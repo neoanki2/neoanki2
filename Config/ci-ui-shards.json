@@ -218,7 +218,8 @@
       "workers": 1,
       "tests": [
         "NeoAnki2MobileUITests/MobileFitStudyAreaUITests/testPromptFitsPortraitAndLandscapeAndKeepsAnswerReadable",
-        "NeoAnki2MobileUITests/MobileGrammarExerciseUITests/testResponseControlsIdentifyAndCheckAllThreeModes"
+        "NeoAnki2MobileUITests/MobileGrammarExerciseUITests/testResponseControlsIdentifyAndCheckAllThreeModes",
+        "NeoAnki2MobileUITests/MobileStudyModesRedesignUITests/testTypedCardRevealsAnswerWithoutSubmittingAResponse"
       ]
     },
     {

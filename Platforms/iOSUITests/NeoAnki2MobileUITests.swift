@@ -1503,6 +1503,29 @@ final class MobileStudyModesRedesignUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(extra.exists)
     }
 
+    func testTypedCardRevealsAnswerWithoutSubmittingAResponse() throws {
+        let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-redesign", "NEOANKI_TEST_ANSWER_REVIEW": "1"])
+        scrollToAndTap(app.staticTexts["Answer Review"], in: app)
+        app.buttons["Study"].tap()
+        XCTAssertTrue(app.textFields["Typed answer"].waitUntilExists(timeout: 10))
+
+        let reveal = app.buttons["revealAndSelfGrade"]
+        let answer = app.otherElements["studyExpectedAnswer"].staticTexts["They canceled the meeting."]
+        XCTAssertTrue(reveal.isHittable)
+        XCTAssertEqual(reveal.label, "Reveal & Self-Grade")
+        XCTAssertFalse(answer.exists)
+        app.buttons["Check Answer"].tap()
+        XCTAssertTrue(app.staticTexts["Enter an answer, or reveal it to self-grade."].waitUntilExists(timeout: 5))
+        reveal.tap()
+
+        XCTAssertTrue(answer.waitUntilExists(timeout: 5))
+        XCTAssertFalse(app.otherElements["studySubmittedAnswer"].exists)
+        let grade = app.buttons["Good"]
+        XCTAssertTrue(grade.waitUntilExists(timeout: 5))
+        grade.tap()
+        XCTAssertTrue(app.staticTexts["Session Complete"].waitUntilExists(timeout: 10))
+    }
+
     func testTypedAnswerComparisonKeepsSubmittedAnswer() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-redesign", "NEOANKI_TEST_ANSWER_REVIEW": "1"])
         scrollToAndTap(app.staticTexts["Answer Review"], in: app)
@@ -2309,6 +2332,9 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         let check = app.buttons["Check Answer"]
         XCTAssertTrue(check.isHittable)
         XCTAssertGreaterThanOrEqual(check.frame.height, 44)
+        let reveal = app.buttons["revealAndSelfGrade"]
+        XCTAssertTrue(reveal.isHittable)
+        XCTAssertGreaterThanOrEqual(reveal.frame.height, 44)
         capture("43-largest-study-keyboard", app)
         check.tap()
         for title in ["Again", "Hard", "Good", "Easy"] {

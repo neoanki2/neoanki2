@@ -262,7 +262,7 @@ Read the prompt, recall the answer, then choose **Show Answer**. This is the int
 
 Enter a response in **Your answer**, then press Return or choose **Check Answer**. Checking ignores case and diacritics, normalizes whitespace, and ignores surrounding punctuation. It compares your response with usable text representations on the answer side. A match shows **Your response matches**; otherwise, NeoAnki2 asks you to compare your response with the answer.
 
-An empty response is not checked. Enter an answer or, on Mac, choose **More → Reveal & Self-Grade** (Right Arrow) to reveal without checking. If the answer side has no checkable text, automatic checking is unavailable and the answer is revealed for self-grading.
+To see the answer without typing, tap **Reveal & Self-Grade** at the bottom of the screen on iPhone or iPad. On Mac, choose **More → Reveal & Self-Grade** or press Right Arrow. If the answer side has no checkable text, the app reveals the answer for self-grading.
 
 [![Typing and checking an answer]({{ site.baseurl }}/assets/screenshots/study-type.png)]({{ site.baseurl }}/assets/screenshots/study-type.png)
 
