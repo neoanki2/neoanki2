@@ -267,7 +267,8 @@ struct StudySessionView: View {
             layout: StudyStageGeometry.effectiveLayout(
                 for: card.template,
                 item: card.item
-            )
+            ),
+            showsFooter: card.studyExercise == nil || session.isAnswerRevealed
         ) {
             Group {
                 if let exercise = card.studyExercise {
@@ -374,29 +375,18 @@ struct StudySessionView: View {
                     }
                 }
             }
-        } else if let card = session.currentCard {
-            VStack(spacing: 4) {
-                if card.response == .record {
-                    recordingStudyActions
-                        .disabled(session.isGrading || session.isCompletingSubmission)
-                } else if card.studyExercise == nil {
-                    studyAction(primaryActionLabel(for: card.response), systemImage: "arrow.right.circle") {
-                        session.performPrimaryAction()
-                    }
-                }
-                if session.supportsRevealWithoutChecking || card.studyExercise != nil {
-                    Button {
-                        if recorder.isRecording || recorder.isRequestingPermission { recorder.cleanup() }
-                        session.revealAnswer()
-                    } label: {
-                        Text("Reveal & Self-Grade")
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("revealAndSelfGrade")
-                }
+        } else if session.currentCard?.response == .record {
+            recordingStudyActions
+                .disabled(session.isGrading || session.isCompletingSubmission)
+        } else if session.currentCard?.studyExercise == nil {
+            Button {
+                session.performPrimaryAction()
+            } label: {
+                Label(primaryActionLabel, systemImage: "arrow.right.circle")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
+            .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
+            .controlSize(.large)
         }
     }
 
@@ -406,19 +396,29 @@ struct StudySessionView: View {
             ProgressView("Requesting microphone access…")
                 .frame(maxWidth: .infinity, minHeight: 44)
         } else if recorder.isRecording {
-            studyAction("Stop Recording", systemImage: "stop.circle") { recorder.stop() }
+            recordingAction("Stop Recording", systemImage: "stop.circle") { recorder.stop() }
         } else if recorder.hasRecording {
-            studyAction("Compare Recording", systemImage: "arrow.right.circle") {
+            recordingAction("Compare Recording", systemImage: "arrow.right.circle") {
                 session.performPrimaryAction()
             }
         } else {
-            studyAction("Record Answer", systemImage: "mic") {
-                Task { await recorder.start() }
+            VStack(spacing: 4) {
+                recordingAction("Record Answer", systemImage: "mic") {
+                    Task { await recorder.start() }
+                }
+                Button {
+                    session.revealAnswer()
+                } label: {
+                    Text("Reveal & Self-Grade")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
             }
         }
     }
 
-    private func studyAction(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func recordingAction(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -522,11 +522,12 @@ struct StudySessionView: View {
         if let message = session.interactionMessage { Text(message).font(.subheadline).foregroundStyle(.secondary) }
     }
 
-    private func primaryActionLabel(for response: ResponseMode) -> LocalizedStringKey {
-        switch response {
+    private var primaryActionLabel: String {
+        switch session.currentCard?.response {
         case .type: "Check Answer"
         case .choose: "Check Choice"
         case .arrange: "Check Order"
+        case .audioSubmission: "Save & Complete"
         default: "Show Answer"
         }
     }

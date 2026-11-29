@@ -110,8 +110,8 @@ Choose **Study** from All Decks, Unassigned, or a deck. The session opens full
 screen and uses the same due-card queue and seven interactions as the Mac app:
 Reveal, Type Answer, Choose, Arrange, Record, Audio Submission, and Cloze.
 
-On a Type Answer card, tap **Reveal & Self-Grade** at the bottom of the screen
-to see the answer whenever you need it, even with the field blank.
+On a Type Answer card, leave the field blank and tap **Check Answer** to see the
+answer and grade your recall.
 
 Once a deck is caught up, tap **Study Extra Cards** on the deck or on its
 regular session completion screen. Choose the batch size, then tap

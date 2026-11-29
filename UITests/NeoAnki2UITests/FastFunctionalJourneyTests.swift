@@ -131,7 +131,7 @@ final class FastFunctionalJourneyTests: NeoAnkiUITestCase {
         try runLegacyCheck("StudyUITests.testStudyEndSessionImmediately") { try checkStudyUITestsStudyEndSessionImmediately() }
         try runLegacyCheck("StudyUITests.testStudyGradeHelpPopover") { try checkStudyUITestsStudyGradeHelpPopover() }
         try runLegacyCheck("StudyUITests.testStudyReverseTemplate") { try checkStudyUITestsStudyReverseTemplate() }
-        try runLegacyCheck("StudyUITests.testTypedAnswerRequiresInputThenAcceptsCorrectAnswer") { try checkStudyUITestsTypedAnswerRequiresInputThenAcceptsCorrectAnswer() }
+        try runLegacyCheck("StudyUITests.testTypedAnswerRevealsWhenBlankAndChecksTypedResponse") { try checkStudyUITestsTypedAnswerRevealsWhenBlankAndChecksTypedResponse() }
         try runLegacyCheck("StudyUITests.testTypedAnswerReportsIncorrectResponse") { try checkStudyUITestsTypedAnswerReportsIncorrectResponse() }
         try runLegacyCheck("StudyUITests.testChoiceRequiresSelectionThenChecksCorrectChoice") { try checkStudyUITestsChoiceRequiresSelectionThenChecksCorrectChoice() }
         try runLegacyCheck("StudyUITests.testArrangeUncheckedOrderIsReportedIncorrect") { try checkStudyUITestsArrangeUncheckedOrderIsReportedIncorrect() }

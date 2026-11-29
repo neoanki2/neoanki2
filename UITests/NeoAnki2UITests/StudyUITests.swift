@@ -171,26 +171,8 @@ extension FastFunctionalJourneyTests {
         }
 
         let typedApp = launchApp(scenario: "study-type")
-        runJourneyActivity("StudyUITests.testTypedAnswerRequiresInputThenAcceptsCorrectAnswer") {
-            startStudy(in: typedApp)
-            let primary = typedApp.buttons.identified("primaryStudyAction")
-            primary.click()
-            XCTAssertTrue(
-                typedApp.descendants(matching: .any)["studyInteractionMessage"]
-                    .waitUntilExists(timeout: 3)
-            )
-            enterText(
-                "Paris",
-                into: typedApp.textFields.identified("typedAnswer"),
-                app: typedApp
-            )
-            triggerPrimaryStudyAction(in: typedApp)
-            XCTAssertTrue(
-                typedApp.descendants(matching: .any)["studyAnswer"].waitUntilExists(timeout: 3)
-            )
-            XCTAssertTrue(typedApp.buttons.identified("gradeGood").exists)
-            clickOrType("gradeGood", shortcut: "3", in: typedApp)
-            finishStudySession(in: typedApp)
+        runJourneyActivity("StudyUITests.testTypedAnswerRevealsWhenBlankAndChecksTypedResponse") {
+            verifyBlankAndTypedAnswers(in: typedApp)
         }
 
         let incorrectTypedApp = launchApp(scenario: "study-type")
@@ -439,18 +421,24 @@ extension FastFunctionalJourneyTests {
         finishStudySession(in: app)
     }
 
-    func checkStudyUITestsTypedAnswerRequiresInputThenAcceptsCorrectAnswer() throws {
-        let app = launchApp(scenario: "study-type")
+    func checkStudyUITestsTypedAnswerRevealsWhenBlankAndChecksTypedResponse() throws {
+        verifyBlankAndTypedAnswers(in: launchApp(scenario: "study-type"))
+    }
+
+    private func verifyBlankAndTypedAnswers(in app: XCUIApplication) {
         startStudy(in: app)
 
         let primary = app.buttons.identified("primaryStudyAction")
-        XCTAssertFalse(app.buttons.identified("revealAndSelfGrade").exists)
+        XCTAssertTrue(primary.waitUntilExists(timeout: 5))
+        XCTAssertEqual(primary.label, "Check Answer")
         primary.click()
-        XCTAssertTrue(app.descendants(matching: .any)["studyInteractionMessage"].waitUntilExists(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["studyAnswer"].waitUntilExists(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any)["studySubmittedAnswer"].exists)
+        clickOrType("gradeAgain", shortcut: "1", in: app)
 
         enterText("Paris", into: app.textFields.identified("typedAnswer"), app: app)
         triggerPrimaryStudyAction(in: app)
-        XCTAssertTrue(app.descendants(matching: .any)["studyAnswer"].waitUntilExists(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["answerCorrect"].waitUntilExists(timeout: 3))
         XCTAssertTrue(app.buttons.identified("gradeGood").exists)
         clickOrType("gradeGood", shortcut: "3", in: app)
         finishStudySession(in: app)
