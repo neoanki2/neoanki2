@@ -102,14 +102,18 @@ private func makeStudyFeatureModel(
 private func makeInteractionModel(
     _ interaction: Interaction,
     answer: ContentValue = .text("one two"),
-    missingCheckableAnswer: Bool = false
+    missingCheckableAnswer: Bool = false,
+    exercise: StudyExercise? = nil
 ) async throws -> (StudyFeatureModel, ItemStore) {
     let (model, store) = try await makeStudyFeatureModel()
     var itemType = try await store.defaultItemType()
     itemType.templates[0].interaction = interaction
-    if interaction == .cloze,
-       let frontIndex = itemType.fields.firstIndex(where: { $0.id == BuiltInItemTypes.frontFieldID }) {
-        itemType.fields[frontIndex].type = .cloze
+    if let frontIndex = itemType.fields.firstIndex(where: { $0.id == BuiltInItemTypes.frontFieldID }) {
+        if interaction == .cloze {
+            itemType.fields[frontIndex].type = .cloze
+        } else if exercise != nil {
+            itemType.fields[frontIndex].type = .studyExercise
+        }
     }
     if missingCheckableAnswer {
         itemType.templates[0].answer = Side(slots: [Slot(source: .literal(""))])
@@ -117,7 +121,7 @@ private func makeInteractionModel(
     _ = try await store.updateItemType(itemType)
     let prompt: ContentValue = interaction == .cloze
         ? .cloze("Prompt", blanks: [ClozeSpan(group: 0, start: 0, length: 6)])
-        : .text("Prompt")
+        : exercise.map(ContentValue.studyExercise) ?? .text("Prompt")
     _ = try await store.createItem(
         Item(
             itemTypeID: itemType.id,
@@ -553,22 +557,50 @@ private actor FirstStudyQueueLoadGate {
     )
 }
 
-@Test @MainActor func interactionInputValidationDoesNotSoftLock() async throws {
-    let (typeModel, _) = try await makeInteractionModel(.type)
-    typeModel.performPrimaryAction()
+@Test(arguments: ["", " \t\n"])
+@MainActor func checkAnswerRevealsBlankTypedResponsesForSelfGrading(response: String) async throws {
+    let (model, _) = try await makeInteractionModel(.type)
+    model.updateTypedAnswer(response)
+    model.performPrimaryAction()
 
-    #expect(typeModel.isAnswerRevealed == false)
-    #expect(typeModel.interactionMessage != nil)
+    #expect(model.canGrade)
+    #expect(model.answerEvaluation == nil)
+    #expect(model.reviewResponse == nil)
+    #expect(model.interactionMessage == nil)
+    #expect(model.reviewedCount == 0)
+    await model.grade(.good)
+    #expect(model.isComplete)
+}
 
-    typeModel.revealAnswer()
-    #expect(typeModel.isAnswerRevealed)
-
+@Test @MainActor func choiceInputValidationDoesNotSoftLock() async throws {
     let (choiceModel, _) = try await makeInteractionModel(.choose)
     choiceModel.performPrimaryAction()
     #expect(choiceModel.isAnswerRevealed == false)
     #expect(choiceModel.interactionMessage != nil)
     choiceModel.revealAnswer()
     #expect(choiceModel.isAnswerRevealed)
+}
+
+@Test @MainActor func checkAnswerDistinguishesBlankExerciseFromExplicitOmission() async throws {
+    let exercise = StudyExercise(
+        mode: .target, parts: ["Start ", " and ", "."],
+        targets: [.init(allowsOmission: true), .init()], answers: [["", "stop"]]
+    )
+    let (blank, _) = try await makeInteractionModel(.type, exercise: exercise)
+    blank.submitTypedAnswer()
+    #expect(blank.canGrade)
+    #expect(blank.answerEvaluation == nil)
+
+    let (entered, _) = try await makeInteractionModel(.type, exercise: exercise)
+    entered.updateExerciseTarget(0, value: "")
+    entered.submitTypedAnswer()
+    #expect(!entered.isAnswerRevealed)
+    #expect(entered.interactionMessage == "Answer each target.")
+
+    entered.updateExerciseTarget(1, value: "stop")
+    entered.submitTypedAnswer()
+    #expect(entered.canGrade)
+    #expect(entered.answerEvaluation == .correct)
 }
 
 @Test @MainActor func typedAnswersAreEvaluatedAgainstRenderedAnswer() async throws {

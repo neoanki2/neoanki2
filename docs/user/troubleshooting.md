@@ -317,8 +317,8 @@ responses are persistent on this device but are not uploaded through Cloud sync.
 
 ## Study and scheduling messages
 
-- If you see **Enter an answer, or reveal it to self-grade**, you can type a
-  response or tap **Reveal & Self-Grade** on iPhone or iPad. On Mac, press Right Arrow.
+- If you get stuck on a typed card, leave the answer field blank and choose
+  **Check Answer** to see the answer and grade your recall.
 - **No usable answer options / nothing to arrange / no checkable answer:** the
   card's content cannot support automatic checking. Review the revealed answer
   and self-grade; then fix the item or Card setup.

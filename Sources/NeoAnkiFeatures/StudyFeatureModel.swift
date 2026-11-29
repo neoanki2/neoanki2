@@ -467,6 +467,11 @@ public final class StudyFeatureModel: Identifiable {
             let response: [String]
             if exercise.mode == .target {
                 response = exercise.targets.indices.compactMap { exerciseTargets[$0] }
+                // The explicit "No word" choice is a response, even though its stored value is empty.
+                guard response.contains(where: { $0.isEmpty || !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+                    revealAnswer()
+                    return
+                }
                 guard response.count == exercise.targets.count,
                       response.allSatisfy({ $0.isEmpty || !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 else {
@@ -475,7 +480,7 @@ public final class StudyFeatureModel: Identifiable {
                 }
             } else {
                 guard !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    interactionMessage = "Enter the rewritten sentence."
+                    revealAnswer()
                     return
                 }
                 response = [typedAnswer]
@@ -493,7 +498,7 @@ public final class StudyFeatureModel: Identifiable {
             return
         }
         guard !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            interactionMessage = "Enter an answer, or reveal it to self-grade."
+            revealAnswer()
             return
         }
         answerEvaluation = evaluation
@@ -565,9 +570,6 @@ public final class StudyFeatureModel: Identifiable {
         learningTime.interaction()
         guard let card = currentCard else { return }
         switch card.response {
-        case .type where VocabularySet.supportsTypedResponse(card) &&
-            typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && card.template.responseOverride == nil:
-            revealAnswer()
         case .onYourOwn:
             revealAnswer()
         case .type:
