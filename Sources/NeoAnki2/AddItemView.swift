@@ -197,7 +197,8 @@ struct AddItemView: View {
     private func listSections(_ type: ItemType) -> some View {
         ForEach(type.lists.filter { $0.sharedRows == nil }) { list in
             Section(list.name) {
-                ItemListRowsEditor(list: VocabularySet.authoringList(list, in: type), rows: listRowsBinding(list.id))
+                ItemListRowsEditor(list: VocabularySet.authoringList(list, in: type), rows: listRowsBinding(list.id),
+                                   richTextEditor: RichTextFieldEditor.listCell)
             }
         }
     }

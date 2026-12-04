@@ -37,7 +37,7 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
     init(url: URL, readOnly: Bool) throws {
         var database: OpaquePointer?
         let flags: Int32 = readOnly
-            // Symlinks and the content digest are validated immediately before this open.
+            // Callers check for symlinks before opening the database.
             // Apple's SQLite build rejects OPEN_NOFOLLOW even for an existing regular file.
             ? SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_URI
             // The compiler creates this file inside a fresh private staging directory. Apple's
@@ -158,15 +158,22 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
     }
 
     func validateForReading(expectedEntries: Int) throws {
+        try validateSchema()
+        guard try scalarText("PRAGMA quick_check(1);") == "ok" else {
+            throw VocabularyPackError.invalidPackage("SQLite integrity check failed.")
+        }
+        guard try scalarInt("SELECT COUNT(*) FROM entries;") == Int64(expectedEntries) else {
+            throw VocabularyPackError.invalidPackage("Manifest entry count does not match database.")
+        }
+    }
+
+    func validateSchema() throws {
         guard try scalarInt("PRAGMA application_id;") == Int64(Self.applicationID) else {
             throw VocabularyPackError.invalidPackage("Unexpected SQLite application ID.")
         }
         let version = try scalarInt("PRAGMA user_version;")
         guard version == Int64(Self.schemaVersion) else {
             throw VocabularyPackError.unsupportedVersion(Int(version))
-        }
-        guard try scalarText("PRAGMA quick_check(1);") == "ok" else {
-            throw VocabularyPackError.invalidPackage("SQLite integrity check failed.")
         }
         let expectedObjects = [
             "index:entries_search_key_idx",
@@ -201,9 +208,6 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
               try indexKeyColumns("entry_forms_search_key_idx") == ["search_key", "language", "entry_id"]
         else {
             throw VocabularyPackError.invalidPackage("SQLite search indexes are malformed.")
-        }
-        guard try scalarInt("SELECT COUNT(*) FROM entries;") == Int64(expectedEntries) else {
-            throw VocabularyPackError.invalidPackage("Manifest entry count does not match database.")
         }
     }
 
@@ -463,9 +467,20 @@ private let vocabularySQLiteTransient = unsafeBitCast(-1, to: sqlite3_destructor
 // MARK: - Known Words lookups
 
 extension VocabularySQLiteDatabase {
-    /// Canonical forms whose stored forms have one of `keys` as their search key, by key. Reuses one
-    /// prepared statement because pack connections allow only a few bound variables.
-    func canonicalForms(searchKeys keys: [String], languagePrimary: String) throws -> [String: [String]] {
+    /// Canonical forms whose stored forms have one of `keys` as their search key, by key.
+    func canonicalForms(searchKeys keys: [String], languagePrimary: String, entryCount: Int) throws -> [String: [String]] {
+        let keys = Set(keys).sorted()
+        // Small lookups are cheaper as point queries. Bulk lookups can scan the covering index
+        // once and avoid random reads through the large entry payloads in the primary table.
+        // Keep using point queries when the keys are sparse relative to a large pack.
+        if keys.count >= max(2_000, entryCount / 100) {
+            let encoded = try encoder.encode(keys)
+            if encoded.count <= 8_000_000 {
+                return try bulkCanonicalForms(keysJSON: String(decoding: encoded, as: UTF8.self),
+                                              languagePrimary: languagePrimary)
+            }
+        }
+
         var result: [String: [String]] = [:]
         let statement = try prepare("""
             SELECT DISTINCT e.canonical FROM entry_forms f JOIN entries e ON e.id = f.entry_id
@@ -474,12 +489,11 @@ extension VocabularySQLiteDatabase {
             ORDER BY e.canonical;
             """)
         defer { sqlite3_finalize(statement) }
-        for key in Set(keys) {
+        try bindText(languagePrimary, at: 2, to: statement)
+        try bindText(languagePrimary + "-%", at: 3, to: statement)
+        for key in keys {
             sqlite3_reset(statement)
-            sqlite3_clear_bindings(statement)
             try bindText(key, at: 1, to: statement)
-            try bindText(languagePrimary, at: 2, to: statement)
-            try bindText(languagePrimary + "-%", at: 3, to: statement)
             while true {
                 let code = sqlite3_step(statement)
                 if code == SQLITE_DONE { break }
@@ -488,6 +502,33 @@ extension VocabularySQLiteDatabase {
             }
         }
         return result
+    }
+
+    private func bulkCanonicalForms(keysJSON: String, languagePrimary: String) throws -> [String: [String]] {
+        let statement = try prepare("""
+            WITH matches AS MATERIALIZED (
+                SELECT f.entry_id, f.language, f.search_key
+                FROM json_each(?) AS keys
+                CROSS JOIN entry_forms AS f ON f.search_key = keys.value
+            )
+            SELECT DISTINCT m.search_key, e.canonical
+            FROM entries AS e INDEXED BY entries_search_key_idx
+            CROSS JOIN matches AS m ON m.entry_id = e.id
+            WHERE COALESCE(m.language, e.language) = ? OR COALESCE(m.language, e.language) LIKE ?
+            ORDER BY m.search_key, e.canonical;
+            """)
+        defer { sqlite3_finalize(statement) }
+        try bindText(keysJSON, at: 1, to: statement)
+        try bindText(languagePrimary, at: 2, to: statement)
+        try bindText(languagePrimary + "-%", at: 3, to: statement)
+        var result: [String: [String]] = [:]
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return result }
+            guard code == SQLITE_ROW, let key = sqlite3_column_text(statement, 0),
+                  let text = sqlite3_column_text(statement, 1) else { throw sqliteError(code) }
+            result[String(cString: key), default: []].append(String(cString: text))
+        }
     }
 
     /// Canonical forms ranked by descending frequency, from `offset` for up to `limit` entries, plus

@@ -1,5 +1,6 @@
 import AppKit
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import SwiftUI
 
 enum SpanFormatting {
@@ -23,7 +24,11 @@ enum SpanFormatting {
         from spans: [Span],
         pointSize: CGFloat = DesignSystem.Typography.richTextPointSize
     ) -> AttributedString {
-        AttributedString(attributedString(from: spans, pointSize: pointSize))
+        spans.reduce(into: AttributedString()) { value, span in
+            var part = AttributedString(attributedString(from: [span], pointSize: pointSize))
+            part.languageIdentifier = LanguageMetadata.accessibilityTag(from: span.language)
+            value.append(part)
+        }
     }
 
     static func spans(from attributedString: NSAttributedString) -> [Span] {
@@ -42,7 +47,9 @@ enum SpanFormatting {
                 styles: styles(from: attributes),
                 textColor: textColor(from: attributes),
                 textSize: textSize(from: attributes),
-                link: link(from: attributes)
+                link: link(from: attributes),
+                ruby: (attributes[RubyEditorRun.key] as? RubyEditorRun)?.reading(for: text),
+                language: attributes[RubyEditorRun.languageKey] as? String
             ))
         }
 
@@ -56,14 +63,8 @@ enum SpanFormatting {
     static func mergeAdjacent(_ spans: [Span]) -> [Span] {
         spans.reduce(into: [Span]()) { result, span in
             guard !span.text.isEmpty else { return }
-            if let last = result.last, last.hasSameFormatting(as: span) {
-                result[result.count - 1] = Span(
-                    last.text + span.text,
-                    styles: last.styles,
-                    textColor: last.textColor,
-                    textSize: last.textSize,
-                    link: last.link
-                )
+            if let last = result.last, last.canMerge(with: span) {
+                result[result.count - 1].text += span.text
             } else {
                 result.append(span)
             }
@@ -86,6 +87,7 @@ enum SpanFormatting {
             if span.link != nil {
                 formatting.append("link")
             }
+            if let reading = span.ruby?.reading { formatting.append("ruby-\(reading)") }
             return "\(formatting.joined(separator: "+")):\(span.text)"
         }.joined(separator: "|")
     }
@@ -96,6 +98,10 @@ enum SpanFormatting {
             .font: font(for: span, pointSize: resolvedPointSize),
             .foregroundColor: span.textColor.map(nsColor(for:)) ?? NSColor.textColor,
         ]
+        if let ruby = span.ruby {
+            attributes[RubyEditorRun.key] = RubyEditorRun(base: span.text, annotation: ruby)
+        }
+        if let language = span.language { attributes[RubyEditorRun.languageKey] = language }
 
         if span.styles.contains(.underline) {
             attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue

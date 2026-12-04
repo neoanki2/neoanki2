@@ -121,10 +121,13 @@ A session moves through a small set of states:
    are added to the same session. The completion screen offers **View Session
    Statistics**, **Undo Last Grade** when available, and **Done**.
 
-After checking a typed answer, choice, or arrangement, **Your answer** stays
-visible with the labeled **Answer** section. For a single plain-text answer,
-changed words are bold and underlined. Answer-only notes open under
-**Explanation**. You still choose your own grade.
+After checking an answer on Mac, iPhone, or iPad, look for **Correct** or
+**Incorrect** above the answer. A matching response appears once. If your
+wording differs, **Your answer** and the reference appear together. For an
+incorrect plain-text answer, changed words are bold and underlined when a
+comparison is available. Revealing without checking shows the answer without a
+verdict. When available, open **Explanation** for more detail. You still choose
+your own grade.
 
 The saving indicator covers the local review and next-card preparation. Badges,
 reminders, widgets, and iCloud updates continue separately after the review is

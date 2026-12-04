@@ -560,6 +560,11 @@ private actor VocabularyPackOpenCounter {
     #expect(first.body == replay.body)
     #expect(try await store.countItems(itemTypeID: VocabularySet.typeID) == 1)
     #expect(try await store.vocabularyStatuses(language: "es").first?.hasCards == true)
+    let spanish = await api.handle(vocabularyRequest(.get, "/v1/known-words", token: read, query: ["language": ["es"]]))
+    #expect(spanish.status == 200)
+    let row = try #require((try jsonObject(spanish)["data"] as? [[String: Any]])?.first)
+    #expect(row["state"] as? String == "unfamiliar")
+    #expect(row["hasReviewedCards"] as? Bool == false)
 }
 
 private func knownWordsBody(_ json: String) -> Data { Data(json.utf8) }

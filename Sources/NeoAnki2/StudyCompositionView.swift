@@ -11,6 +11,8 @@ struct StudyCompositionView: View {
     let clozeGroup: Int?
     var response: String? = nil
     var evaluation: AnswerEvaluation? = nil
+    var inlineAnswer: String? = nil
+    var responseMode: ResponseMode? = nil
 
     private var components: [ResolvedTemplateComponent] {
         VocabularySet.studyComponents(for: template, from: item, clozeGroup: clozeGroup)
@@ -18,6 +20,10 @@ struct StudyCompositionView: View {
 
     private var effectiveLayout: CardLayoutID {
         StudyStageGeometry.effectiveLayout(for: template, item: item)
+    }
+
+    private var keepsCenteredLayout: Bool {
+        effectiveLayout == .focus && (responseMode ?? template.response) == .onYourOwn
     }
 
     var body: some View {
@@ -54,7 +60,8 @@ struct StudyCompositionView: View {
             isAnswerRevealed: isAnswerRevealed,
             response: response,
             evaluation: evaluation,
-            enabled: [.type, .choose, .arrange].contains(template.response) || template.id == VocabularySet.productionID
+            inlineAnswer: inlineAnswer,
+            centersAnswer: keepsCenteredLayout
         ) { component, hole in
             let content = ContentValueView(
                 value: component.value,
@@ -64,7 +71,10 @@ struct StudyCompositionView: View {
                 mediaStore: mediaStore,
                 isStudyContent: true,
                 occlusionGroup: occlusionGroup,
-                clozeGroup: clozeGroup
+                clozeGroup: clozeGroup,
+                textAlignment: isAnswerRevealed && !keepsCenteredLayout
+                    && (effectiveLayout == .focus || hole == .answer || hole == .context)
+                    ? .leading : .center
             )
             if shouldFitPrompt(component, hole: hole), case .text = component.value {
                 StudyAreaFittedPrompt { content }

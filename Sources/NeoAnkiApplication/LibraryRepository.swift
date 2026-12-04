@@ -7,7 +7,14 @@ import NeoAnkiCore
 public protocol LibraryBootstrapping: Sendable {
     func bootstrap() async throws
     func coldHomeSnapshot(scope: DeckScope, asOf: Date) async throws -> ColdLibraryHomeSnapshot
+    func initialHomeSnapshot(scope: DeckScope, asOf: Date) async throws -> ColdLibraryHomeSnapshot
     func mediaStore() async -> MediaStore?
+}
+
+public extension LibraryBootstrapping {
+    func initialHomeSnapshot(scope: DeckScope, asOf: Date) async throws -> ColdLibraryHomeSnapshot {
+        try await coldHomeSnapshot(scope: scope, asOf: asOf)
+    }
 }
 
 /// Read models needed by library, browse, and item-detail presentation.
@@ -163,6 +170,16 @@ extension SQLiteLibraryRepository: LibraryExtraStudying {
         _ draft: StudyResponseDraft, scope: DeckScope, asOf now: Date
     ) async throws -> StudyResponse {
         try await store.completeAudioSubmission(draft, submittedAt: now, extraStudyScope: scope)
+    }
+}
+
+public protocol LibraryStudyQueuePreparing: Sendable {
+    func prepareStudyQueue(scope: DeckScope, asOf: Date) async throws -> (cards: [DueCard], isComplete: Bool)
+}
+
+extension SQLiteLibraryRepository: LibraryStudyQueuePreparing {
+    public func prepareStudyQueue(scope: DeckScope, asOf: Date) async throws -> (cards: [DueCard], isComplete: Bool) {
+        try await store.prepareStudyQueue(scope: scope, asOf: asOf)
     }
 }
 
@@ -684,6 +701,10 @@ public actor SQLiteLibraryRepository:
         asOf: Date
     ) async throws -> ColdLibraryHomeSnapshot {
         try await store.coldLibraryHomeSnapshot(scope: scope, asOf: asOf)
+    }
+
+    public func initialHomeSnapshot(scope: DeckScope, asOf: Date) async throws -> ColdLibraryHomeSnapshot {
+        try await store.coldLibraryHomeSnapshot(scope: scope, asOf: asOf, includingMaturity: false)
     }
 
     public func mediaStore() async -> MediaStore? { await store.media }

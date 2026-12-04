@@ -104,9 +104,11 @@ The allowance is shared by the deck and its entire subtree. When you set a
 parent deck to 20, at most 20 new cards total are available from that parent and
 all of its subdecks that study day. A subdeck can add a stricter limit of its
 own; cards in that subdeck must fit both allowances. Unassigned cards remain
-unlimited. The scope home's due count includes only new cards currently eligible
-under these limits. Its **New** breakdown count includes active new cards
-deferred by the daily limit. On Mac, **Coming up** shows current due dates of introduced
+unlimited. Use the scope home's due count to see what you can study now. It
+counts new cards only when today's allowance makes them eligible. The **New**
+breakdown also counts active new cards waiting for a later day.
+
+On Mac, **Coming up** shows current due dates of introduced
 cards for today and the next six study days. **Today** includes overdue cards
 and intraday reviews scheduled for later today. It excludes unintroduced cards, so changing
 an introduction limit need not change those bars. The chart uses the configured

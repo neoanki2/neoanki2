@@ -239,9 +239,12 @@ to study right now?
 - Below the study controls, the overview shows total cards and the counts
   for **New**, **Learning**, and **Mature**. A parent deck includes its
   subdecks. Suspended cards appear separately and count toward the total.
-- On Mac, **Today so far** shows distinct cards reviewed and recorded study time
-  in the selected scope. **Coming up** shows current scheduled card counts for
-  today and the next six study days, including days with no scheduled cards.
+- On Mac, **Today so far** shows recorded study time and distinct cards reviewed
+  in the selected scope. On **All Decks**, **Today by deck** breaks down both
+  totals in two pie charts and lists decks from most to least study time. Each
+  top-level deck includes its subdecks, using their current deck assignments.
+  **Coming up** shows current scheduled card
+  counts for today and the next six study days, including days with no scheduled cards.
   **Today** includes overdue cards and reviews scheduled for later in the study
   day. Unintroduced cards are excluded; counts change as you study. It is not a
   simulation of repeated reviews. Narrow windows stack today's activity below

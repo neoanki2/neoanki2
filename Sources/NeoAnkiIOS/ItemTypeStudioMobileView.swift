@@ -490,7 +490,7 @@ struct ItemTypeStudioMobileView: View {
                 }
                 .neoAnkiTouchTarget()
                 .accessibilityIdentifier("item-type-studio.add-field")
-                DisclosureGroup("Lists") { ItemListsEditor(lists: draftBinding.lists) }
+                DisclosureGroup("Lists") { ItemListsEditor(lists: draftBinding.lists, richTextEditor: RichSpanTextEditor.listCell) }
             }
         } header: {
             Text("Fields")

@@ -74,8 +74,10 @@
         "Tests/NeoAnkiVocabularyKitTests/VocabularyKnownWordsTests.swift",
         "Tests/NeoAnkiApplicationTests/LearningTimeSyncTests.swift",
         "Tests/NeoAnkiFeaturesTests/KnownWordGroupsTests.swift",
+        "Tests/NeoAnki2Tests/KnownWordsLanguageTests.swift",
         "Tests/NeoAnkiAPITests/APIVocabularyTests.swift",
         "Platforms/iOSUITests/NeoAnki2MobileUITests.swift",
+        "UITests/NeoAnki2UITests/VocabularyUITests.swift",
         "Extensions/Chrome/tests/unit.test.js",
         "Extensions/Chrome/tests/integration.mjs"
       ]
@@ -308,8 +310,8 @@
       "id": "study-reveal",
       "name": "Reveal and self-grade interaction",
       "article": "user/studying.md",
-      "sources": ["Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift"],
-      "tests": ["UITests/NeoAnki2UITests/StudyUITests.swift", "Tests/NeoAnki2Tests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift"],
+      "sources": ["Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnkiSharedUI/RubyText.swift"],
+      "tests": ["UITests/NeoAnki2UITests/StudyUITests.swift", "Tests/NeoAnki2Tests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
       "screenshot": "assets/screenshots/study-answer.png"
     },
     {
@@ -515,7 +517,7 @@
       "id": "vocabulary-pack-sync",
       "name": "Sync dictionary catalogs and download offline packs on demand",
       "article": "user/sync-reminders-widgets.md",
-      "sources": ["Sources/NeoAnkiVocabularyKit/VocabularyPackCloudTransfer.swift", "Sources/NeoAnkiVocabularyKit/VocabularyPackSyncModel.swift", "Sources/NeoAnkiVocabularyKit/InstalledVocabularyPackStore.swift", "Sources/NeoAnkiCloudSync/CKVocabularyPackCloudTransport.swift", "Sources/NeoAnkiSharedUI/VocabularyPackCloudList.swift", "Sources/NeoAnki2/VocabularyPacksView.swift", "Sources/NeoAnkiIOS/ManagementViews.swift", "Sources/NeoAnkiIOS/MobileVocabularyCloudUITestTransport.swift"],
+      "sources": ["Sources/NeoAnkiVocabularyKit/VocabularyPackCloudTransfer.swift", "Sources/NeoAnkiVocabularyKit/VocabularyPackSyncModel.swift", "Sources/NeoAnkiVocabularyKit/InstalledVocabularyPackStore.swift", "Sources/NeoAnkiCloudSync/CKVocabularyPackCloudTransport.swift", "Sources/NeoAnkiSharedUI/VocabularyPackCloudList.swift", "Sources/NeoAnki2/VocabularyPacksView.swift", "Sources/NeoAnkiIOS/ManagementViews.swift", "Sources/NeoAnkiIOS/MobileVocabularyDownloadActivity.swift", "Sources/NeoAnkiIOS/MobileVocabularyCloudUITestTransport.swift"],
       "tests": ["Tests/NeoAnkiVocabularyKitTests/VocabularyPackSyncTests.swift", "Tests/NeoAnkiApplicationTests/VocabularyPackCloudTransportTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift"]
     },
     {

@@ -4,15 +4,24 @@ import NeoAnkiVocabularyKit
 
 public struct KnownWordGroup: Identifiable, Sendable {
     public let term: VocabularyTerm
+    public let id: String
+    public let state: VocabularyReadingState
     private let statuses: [VocabularyStatus]
 
-    public var id: String { term.language + "\u{1F}" + term.matchKey }
     public var clozeMature: Bool { statuses.contains(where: \.clozeMature) }
     public var hasJudgment: Bool { statuses.contains { $0.explicitJudgment != nil } }
 
-    public var state: VocabularyReadingState {
+    private init(id: String, term: VocabularyTerm, statuses: [VocabularyStatus]) {
+        self.term = term
+        self.statuses = statuses
+        self.id = id
+        state = Self.state(of: statuses)
+    }
+
+    private static func state(of statuses: [VocabularyStatus]) -> VocabularyReadingState {
+        if statuses.count == 1 { return statuses[0].state }
         let state = VocabularyStatus.lemmaState(of: statuses)
-        if state == .unfamiliar, statuses.contains(where: \.hasCards) { return .learning }
+        if state == .unfamiliar, statuses.contains(where: \.hasReviewedCards) { return .learning }
         // A form can be ignored without hiding other forms in Reading Mode. Keep
         // its group accessible in the Ignored list when it has no other status.
         if state == .unassessed, statuses.contains(where: { $0.state == .ignored }) { return .ignored }
@@ -54,20 +63,25 @@ public struct KnownWordGroup: Identifiable, Sendable {
         }
         let resolved = statuses.map { status in
             let term = status.term
-            guard term.lemma == nil else { return status }
-            let candidates = recordedForms[status.expressionKey] ?? dictionaryForms[status.expressionKey] ?? []
-            let keys = Set(candidates.map { VocabularyTerm.matchKey($0, language: term.language) })
-            guard keys.count == 1, let lemma = candidates.first else { return status }
+            guard term.lemma == nil, !recordedForms.isEmpty || !dictionaryForms.isEmpty else { return status }
+            let expression = status.expressionKey
+            let candidates = recordedForms[expression] ?? dictionaryForms[expression] ?? []
+            guard let lemma = candidates.first else { return status }
+            if candidates.contains(where: { $0 != lemma }) {
+                let key = VocabularyTerm.matchKey(lemma, language: term.language)
+                guard candidates.allSatisfy({ $0 == lemma || VocabularyTerm.matchKey($0, language: term.language) == key })
+                else { return status }
+            }
             return VocabularyStatus(term: .init(language: term.language, expression: term.expression, sense: term.sense, lemma: lemma),
                                     judgment: status.judgment, readingMature: status.readingMature, clozeMature: status.clozeMature,
-                                    hasCards: status.hasCards, expressionState: status.expressionState,
+                                    hasCards: status.hasCards, hasReviewedCards: status.hasReviewedCards, expressionState: status.expressionState,
                                     origin: status.origin, judgedAt: status.judgedAt)
         }
-        return Dictionary(grouping: resolved, by: \.lemmaKey).values.map { members in
+        return Dictionary(grouping: resolved, by: \.lemmaKey).map { id, members in
             // A recorded dictionary headword is preferred to incidental page casing.
             let term = members[0].term
             let headword = members.compactMap(\.term.lemma).sorted().first
-            return Self(term: .init(language: term.language, expression: headword ?? term.expression, lemma: headword),
+            return Self(id: id, term: .init(language: term.language, expression: headword ?? term.expression, lemma: headword),
                         statuses: members)
         }.sorted { $0.term.expression.localizedStandardCompare($1.term.expression) == .orderedAscending }
     }
@@ -75,39 +89,35 @@ public struct KnownWordGroup: Identifiable, Sendable {
 
 /// Resolves old entries for display without rewriting imported judgments or study cards.
 public actor KnownWordsIndex {
-    private var openedPacks: [URL: Task<VocabularyPack, Error>] = [:]
-
     public init() {}
 
     public func groups(for statuses: [VocabularyStatus], language: String, packRoot: URL?) async -> [KnownWordGroup] {
-        let words = Set(statuses.lazy.filter { $0.term.lemma == nil }.map(\.term.expression))
-        guard !words.isEmpty, let packRoot else { return KnownWordGroup.group(statuses, dictionaryForms: [:]) }
-        let languageKey = VocabularyMatchKey.primaryLanguage(language)
-        let installed = (try? await InstalledVocabularyPackStore(rootURL: packRoot).installedPacks()) ?? []
-        let urls = Set(installed.map(\.packageURL))
-        openedPacks = openedPacks.filter { urls.contains($0.key) }
+        await grouped(statuses, language: language, packRoot: packRoot, resolveMissing: true).rows
+    }
+
+    public func cachedGroups(
+        for statuses: [VocabularyStatus], language: String, packRoot: URL?
+    ) async -> (rows: [KnownWordGroup], needsLookup: Bool) {
+        await grouped(statuses, language: language, packRoot: packRoot, resolveMissing: false)
+    }
+
+    private func grouped(
+        _ statuses: [VocabularyStatus], language: String, packRoot: URL?, resolveMissing: Bool
+    ) async -> (rows: [KnownWordGroup], needsLookup: Bool) {
+        guard let packRoot else { return (KnownWordGroup.group(statuses, dictionaryForms: [:]), false) }
+        // Recorded lemmas take precedence over dictionaries for every status with the same spelling.
+        let recorded = Set(statuses.lazy.filter { $0.term.lemma != nil }.map(\.expressionKey))
+        let words = Set(statuses.lazy.filter { $0.term.lemma == nil && (recorded.isEmpty || !recorded.contains($0.expressionKey)) }
+            .map(\.term.expression))
+        let projection = try? await InstalledVocabularyPackStore(rootURL: packRoot)
+            .dictionaryFormProjection(of: words, language: language, resolveMissing: resolveMissing)
+        guard !Task.isCancelled else { return ([], false) }
         var forms: [String: [String]] = [:]
-        let expressions = words.sorted()
-        let limit = VocabularyPack.maximumResolvedWords
-        for descriptor in installed where descriptor.languages.contains(where: { VocabularyMatchKey.primaryLanguage($0) == languageKey }) {
-            if Task.isCancelled { break }
-            let url = descriptor.packageURL
-            let opening = openedPacks[url] ?? Task { try await VocabularyPack.open(at: url) }
-            openedPacks[url] = opening
-            guard let pack = try? await opening.value else {
-                openedPacks[url] = nil
-                continue
-            }
-            for offset in stride(from: 0, to: expressions.count, by: limit) {
-                let batch = Array(expressions[offset..<min(offset + limit, expressions.count)])
-                if let resolved = try? await pack.resolveDictionaryForms(of: batch, language: language) {
-                    for (word, candidates) in resolved {
-                        let key = language + "\u{1F}" + VocabularyTerm.matchKey(word, language: language)
-                        forms[key, default: []].append(contentsOf: candidates)
-                    }
-                }
-            }
+        for (word, candidates) in projection?.forms ?? [:] {
+            let key = language + "\u{1F}" + VocabularyTerm.matchKey(word, language: language)
+            forms[key, default: []].append(contentsOf: candidates)
         }
-        return KnownWordGroup.group(statuses, dictionaryForms: forms)
+        let needsLookup = projection?.isComplete == false
+        return (KnownWordGroup.group(statuses, dictionaryForms: forms), needsLookup)
     }
 }

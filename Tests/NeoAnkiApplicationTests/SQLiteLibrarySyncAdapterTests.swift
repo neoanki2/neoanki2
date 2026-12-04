@@ -1005,3 +1005,31 @@ func synchronizedImagesSurviveExpiryAndUnrelatedDeletion(mediaArrivesLater: Bool
     #expect(due.response == .type)
     #expect(StudyResponseEvaluator.evaluate("fiume", for: due) == .correct)
 }
+
+@Test func rubyItemUpdateConvergesThroughTheNormalChangeJournal() async throws {
+    let source = try await makeSyncRepository()
+    let target = try await makeSyncRepository()
+    defer {
+        try? FileManager.default.removeItem(at: source.directory)
+        try? FileManager.default.removeItem(at: target.directory)
+    }
+    let sourceAdapter = SQLiteLibrarySyncAdapter(repository: source.repository)
+    let targetAdapter = SQLiteLibrarySyncAdapter(repository: target.repository)
+    let type = try #require(try await source.repository.loadItemTypes().itemTypes.first)
+    var item = Item(itemTypeID: type.id, fields: type.fields.map {
+        FieldValue(fieldID: $0.id, value: .text("田中（たなか）", lang: "ja"))
+    })
+    _ = try await source.repository.createItem(item, asOf: .now)
+    let initial = try await sourceAdapter.initialMerge(remote: [], deviceID: "source")
+    _ = try await targetAdapter.initialMerge(remote: initial, deviceID: "target")
+    let oldCards = try await target.repository.cards().filter { $0.itemID == item.id }
+    let store = try ItemStore(databaseURL: source.directory.appendingPathComponent("library.sqlite"))
+    let cursor = try await store.currentChangeCursor()
+    item.fields[0].value = .rich([Span("田中", ruby: RubyAnnotation(reading: "たなか"), language: "ja")])
+    _ = try await source.repository.updateItem(item, asOf: .now)
+    let changes = try await source.repository.changes(after: cursor, limit: 1000)
+    let records = try await sourceAdapter.encode(changes: changes, deviceID: "source")
+    try await targetAdapter.applyRemote(records, origin: .cloud)
+    #expect(try await target.repository.item(id: item.id)?.item == item)
+    #expect(try await target.repository.cards().filter { $0.itemID == item.id } == oldCards)
+}

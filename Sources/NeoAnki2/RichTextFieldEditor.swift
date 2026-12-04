@@ -1,5 +1,6 @@
 import AppKit
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import NeoAnkiTextEditing
 import SwiftUI
 
@@ -38,6 +39,13 @@ struct RichTextFieldEditor: View {
     @State private var linkDraft = "https://"
     @State private var isLinkEditorPresented = false
     @FocusState private var isLinkFieldFocused: Bool
+    @State private var readingTarget: RubyEditorRun.Target?
+    @State private var readingDraft = ""
+    @State private var showsReadingEditor = false
+
+    static func listCell(_ field: FieldDef, spans: Binding<[Span]>) -> AnyView {
+        AnyView(RichTextFieldEditor(label: field.name, spans: spans))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignSystem.Spacing.rowTight) {
@@ -92,6 +100,14 @@ struct RichTextFieldEditor: View {
             } else {
                 textViewHolder.textView?.window?.makeFirstResponder(textViewHolder.textView)
             }
+        }
+        .alert(readingTarget?.annotation == nil ? "Add Reading" : "Edit Reading", isPresented: $showsReadingEditor) {
+            TextField("Reading", text: $readingDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Apply") { changeReading(readingDraft) }
+                .disabled(readingTarget?.accepts(readingDraft) != true)
+        } message: {
+            if let readingTarget { Text(readingTarget.base) }
         }
     }
 
@@ -177,6 +193,21 @@ struct RichTextFieldEditor: View {
                     refreshSelectionFormatting()
                 }
 
+                Button(selectionFormatting.rubyTarget?.annotation == nil ? "Add Reading…" : "Edit Reading…",
+                       systemImage: "textformat") {
+                    readingTarget = selectionFormatting.rubyTarget
+                    readingDraft = readingTarget?.annotation?.reading ?? ""
+                    showsReadingEditor = true
+                }
+                .disabled(selectionFormatting.rubyTarget == nil)
+
+                if let target = selectionFormatting.rubyTarget, target.annotation != nil {
+                    Button("Remove Reading", systemImage: "minus.circle") {
+                        readingTarget = target
+                        changeReading(nil)
+                    }
+                }
+
                 Divider()
 
                 Button("Clear Formatting", systemImage: "eraser") {
@@ -219,6 +250,13 @@ struct RichTextFieldEditor: View {
             preferredRange: textViewHolder.lastSelectedRange
         )
         refreshSelectionFormatting()
+    }
+
+    private func changeReading(_ reading: String?) {
+        guard let readingTarget else { return }
+        RichTextEditing.setReading(reading, target: readingTarget, in: textViewHolder.textView)
+        refreshSelectionFormatting()
+        if let textView = textViewHolder.textView { textView.window?.makeFirstResponder(textView) }
     }
 
     private func setTextSize(_ size: Span.TextSize?) {
@@ -443,6 +481,9 @@ struct RichTextEditorRepresentable: NSViewRepresentable {
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView else { return }
+            if textView.typingAttributes[RubyEditorRun.key] != nil {
+                textView.typingAttributes.removeValue(forKey: RubyEditorRun.key)
+            }
             textViewHolder.lastSelectedRange = textView.selectedRange()
             let generation = bindingGeneration
             Task { @MainActor [weak self, weak textView] in
@@ -522,7 +563,7 @@ struct RichTextEditorRepresentable: NSViewRepresentable {
 
             let current = textView.attributedString()
             let sanitized = RichTextEditing.sanitizedAttributedString(current)
-            guard !current.isEqual(to: sanitized) else { return }
+            guard !RubyEditorRun.equivalent(current, sanitized) else { return }
 
             isProgrammaticUpdate = true
             defer { isProgrammaticUpdate = false }
@@ -560,7 +601,7 @@ enum RichTextFocusNavigation {
 }
 
 enum RichTextEditing {
-    struct SelectionState: Equatable {
+    struct SelectionState: Equatable, Sendable {
         var activeStyles: Set<Span.Style>
         var mixedStyles: Set<Span.Style>
         var textColor: Span.TextColor?
@@ -569,6 +610,7 @@ enum RichTextEditing {
         var textSizeIsMixed: Bool
         var link: String?
         var linkIsMixed: Bool
+        var rubyTarget: RubyEditorRun.Target? = nil
 
         static let empty = SelectionState(
             activeStyles: [],
@@ -603,15 +645,29 @@ enum RichTextEditing {
     static func selectionState(in textView: NSTextView?) -> SelectionState {
         guard let textView, let textStorage = textView.textStorage else { return .empty }
         let selection = textView.selectedRange()
-        if selection.length == 0 || !rangeIsValid(selection, for: textStorage.length) {
-            return selectionState(from: [span(from: textView.typingAttributes)])
-        }
-
         var spans: [Span] = []
-        textStorage.enumerateAttributes(in: selection) { attributes, _, _ in
-            spans.append(span(from: attributes))
+        if selection.length == 0 || !rangeIsValid(selection, for: textStorage.length) {
+            spans = [span(from: textView.typingAttributes)]
+        } else {
+            textStorage.enumerateAttributes(in: selection) { attributes, _, _ in
+                spans.append(span(from: attributes))
+            }
         }
-        return selectionState(from: spans)
+        var state = selectionState(from: spans)
+        state.rubyTarget = RubyEditorRun.target(in: textStorage, selection: selection, spans: SpanFormatting.spans)
+        return state
+    }
+
+    @MainActor
+    static func setReading(_ reading: String?, target: RubyEditorRun.Target, in textView: NSTextView?) {
+        guard let textView, let storage = textView.textStorage,
+              RubyEditorRun.target(in: storage, selection: target.range, spans: SpanFormatting.spans) == target
+        else { return }
+        let before = storage.attributedSubstring(from: target.range)
+        target.apply(reading, to: storage)
+        registerUndo(before, in: target.range, selectedRange: textView.selectedRange(), textView: textView)
+        textView.typingAttributes.removeValue(forKey: RubyEditorRun.key)
+        textView.didChangeText()
     }
 
     @MainActor
@@ -867,11 +923,12 @@ enum RichTextEditing {
 
     @MainActor
     private static func applyFormatting(
-        in range: NSRange,
+        in selection: NSRange,
         textView: NSTextView,
         update: (inout Span) -> Void
     ) {
         guard let textStorage = textView.textStorage else { return }
+        let range = RubyEditorRun.expandedFormattingRange(selection, in: textStorage)
         guard rangeIsValid(range, for: textStorage.length) else {
             return
         }
@@ -881,7 +938,9 @@ enum RichTextEditing {
         textStorage.enumerateAttributes(in: range) { attributes, subrange, _ in
             var span = span(from: attributes)
             update(&span)
-            updates.append((subrange, self.attributes(for: span)))
+            var updated = self.attributes(for: span)
+            updated[RubyEditorRun.key] = attributes[RubyEditorRun.key]
+            updates.append((subrange, updated))
         }
 
         textStorage.beginEditing()

@@ -214,6 +214,9 @@ refresh. Browse mode is where you search items and open one for editing;
 open it with **Command-Option-B** and leave it with **Escape**. The sidebar can
 also be shown or hidden with the standard macOS split-view controls.
 
+After you've studied, choose **All Decks** on Mac to see today's study time
+and reviewed cards grouped by top-level deck.
+
 On Mac, choose **View → Enter Full Screen** to use the entire display, including
 space normally reserved below an ordinary window. Choose **View → Exit Full
 Screen** to return to the windowed layout. Ordinary windows stay inside the

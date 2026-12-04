@@ -83,7 +83,7 @@ package enum APIEndpointHandler: String, CaseIterable, Sendable {
     package var additionalDescription: String? {
         switch self {
         case .createItem, .replaceItem, .validateItem:
-            "Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type."
+            "Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text."
         case .createItemType, .validateItemType, .replaceItemType:
             "Lists declare typed columns and optional shared rows. Templates select lists, checkbox filters, starting suspension, and a response override. Item rows use the list ID as their field ID."
         case .nextStudyCard:
@@ -97,7 +97,7 @@ package enum APIEndpointHandler: String, CaseIterable, Sendable {
         case .uploadMedia:
             "Media bytes must match the declared kind. An M4A or M4B major brand identifies M4A audio even when generic MP4 brands are listed for compatibility."
         case .listKnownWords:
-            "Rows include state, the state of this exact term, and expressionState, the combined state of the spelling across all its meanings, which is the state to show for the word in text. Filter by expression to read one spelling; expression requires language and matches as a reader would, ignoring case, spacing, and, for Ukrainian, Russian, and Belarusian, stress marks and apostrophe variants. origin archivedReviews marks a word kept as known after the cards that proved it were deleted."
+            "Rows include state, the state of this exact term, and expressionState, the combined state of the spelling across all its meanings, which is the state to show for the word in text. Words with active but unreviewed cards are unfamiliar. Learning requires at least one review on an active card, including Again. Filter by expression to read one spelling; expression requires language and matches as a reader would, ignoring case, spacing, and, for Ukrainian, Russian, and Belarusian, stress marks and apostrophe variants. origin archivedReviews marks a word kept as known after the cards that proved it were deleted."
         case .getKnownWordsSnapshot:
             "Returns the combined reading state of every spelling (expressions) and dictionary form (lemmas) in one language, keyed by match key. Pass the version of a snapshot you hold as since; while it is still current the response contains only version, language, and unchanged true. To find the state of a word in text, use expressions for its match key; otherwise resolve its dictionary forms with a vocabulary pack and look each up in lemmas, then expressions. The word is known if every form is known or ignored and at least one is known, ignored if all are ignored, learning if any is learning, and unassessed otherwise."
         case .recordVocabularyJudgment:

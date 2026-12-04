@@ -69,6 +69,19 @@ struct SyncedReviewSchedulingTests {
         #expect(try await f.database.currentChangeCursor() == cursor)
     }
 
+    @Test func bootstrapTracksAStaleSnapshotWrittenAfterTheRepairSetWasDrained() async throws {
+        let f = try await SchedulingSyncFixture.make()
+        defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
+        try await f.store.bootstrap()
+        #expect(try await f.database.hasNoPendingReviewRepairs())
+
+        try await f.database.upsertSynchronizedCard(f.original)
+        let reopened = try ItemStore(databaseURL: f.url)
+        try await reopened.bootstrap()
+        #expect(try await reopened.card(id: f.original.id).memory == f.reviewed.memory)
+        #expect(try await f.database.hasNoPendingReviewRepairs())
+    }
+
     @Test func lateReviewedSnapshotCannotResurrectUndoneReview() async throws {
         let f = try await SchedulingSyncFixture.make()
         defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
@@ -109,5 +122,12 @@ struct SyncedReviewSchedulingTests {
         reset.memory = .new(due: reset.schedulingHistoryOrigin!)
         try await f.store.applySynchronizedBatch([.card(reset), .review(f.review)])
         #expect(try await f.store.card(id: reset.id).memory == reset.memory)
+    }
+}
+
+
+private extension SQLiteDatabase {
+    func hasNoPendingReviewRepairs() throws -> Bool {
+        try query("SELECT 1 FROM review_schedule_dirty_cards LIMIT 1;").isEmpty
     }
 }

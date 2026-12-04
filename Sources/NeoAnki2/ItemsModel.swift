@@ -49,10 +49,38 @@ final class ItemsModel {
     /// loaded. Sorting stays local because a header click should not cost a
     /// query. The initial comparator mirrors `ItemSortOrder.createdAscending`,
     /// the order the store already returns.
-    var tableSort: [KeyPathComparator<SavedItemSummary>] = [
-        KeyPathComparator(\.createdAt, order: .forward),
-    ] {
-        didSet { items.sort(using: tableSort) }
+    private static let defaultSort = [KeyPathComparator<SavedItemSummary>(\.createdAt, order: .forward)]
+    var tableSort = ItemsModel.defaultSort {
+        didSet { if tableSort != oldValue { sortLoadedItems() } }
+    }
+    @ObservationIgnored private var browseSortTask: Task<Void, Never>?
+    private var browseSortGeneration = 0
+
+    private func sortLoadedItems() {
+        browseSortTask?.cancel()
+        browseSortGeneration &+= 1
+        let generation = browseSortGeneration
+        let order = tableSort
+        let rows = items
+        // Preserve immediate ordering for short lists and keep large sorts
+        // from blocking the native table's update cycle.
+        if rows.count < 256 {
+            items.sort(using: order)
+            browseSortTask = nil
+            return
+        }
+        browseSortTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let sorted = rows.sorted(using: order)
+            guard !Task.isCancelled else { return }
+            await self?.publishSortedItems(sorted, previous: rows, generation: generation)
+        }
+    }
+
+    private func publishSortedItems(_ sorted: [SavedItemSummary], previous: [SavedItemSummary],
+                                    generation: Int) {
+        guard generation == browseSortGeneration else { return }
+        browseSortTask = nil
+        if items == previous { items = sorted }
     }
 
     var searchText = "" {
@@ -124,8 +152,8 @@ final class ItemsModel {
     /// Waits for the current search to settle, including a replacement scan
     /// scheduled by a library refresh while the first scan was running.
     func waitForPendingSearch() async {
-        while let searchTask {
-            await searchTask.value
+        while let task = browseSortTask ?? searchTask {
+            await task.value
         }
     }
 
@@ -158,7 +186,7 @@ final class ItemsModel {
         }
     }
 
-    deinit { libraryChangesTask?.cancel(); searchTask?.cancel() }
+    deinit { libraryChangesTask?.cancel(); searchTask?.cancel(); browseSortTask?.cancel() }
 
     var generatedDeckEditing: GeneratedDeckEditing { .init(library: library) }
     func makeTypeChooser(deckID: UUID?) -> ItemTypeChooserFeatureModel {
@@ -222,7 +250,8 @@ final class ItemsModel {
                 applyItemTypes(ItemTypeLoadResult(itemTypes: catalog.allItemTypes, corruptions: catalog.corruptions))
             }
             if let rows = snapshot.items {
-                items = rows.sorted(using: tableSort)
+                items = rows
+                if tableSort != Self.defaultSort { sortLoadedItems() }
                 loadedItemsScope = scope.filter
                 browseDataInvalidated = false
             }
@@ -250,7 +279,8 @@ final class ItemsModel {
         // The snapshot arrives in creation order. Honor the browse comparator
         // for the same reason `load` does: this path also runs when only the
         // sidebar is uninitialized, and a chosen column order has to survive it.
-        items = snapshot.items.sorted(using: tableSort)
+        items = snapshot.items
+        if tableSort != Self.defaultSort { sortLoadedItems() }
         applyScopeSummary(snapshot.selectedScopeSummary, for: scope.filter)
         hasLoaded = true
         loadedItemsScope = scope.filter
@@ -627,7 +657,8 @@ final class ItemsModel {
                 applyItemTypes(ItemTypeLoadResult(itemTypes: catalog.allItemTypes, corruptions: catalog.corruptions))
             }
             if let rows = snapshot.items {
-                items = rows.sorted(using: tableSort)
+                items = rows
+                if tableSort != Self.defaultSort { sortLoadedItems() }
                 loadedItemsScope = request.scope
                 browseDataInvalidated = false
             }

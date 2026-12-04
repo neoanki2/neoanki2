@@ -195,9 +195,13 @@ public final class LibraryFeatureModel {
             await observeLibraryChanges()
             await dueCounts.open()
             mediaStore = await library.mediaStore()
-            try await reload(demand: [.home, .catalog])
+            try await reload(demand: [.initialHome, .catalog])
             loadState = .ready
             requestDevicePublication(asOf: .now)
+            if allDecksSummary.maturity.activeCardCount < allDecksSummary.newCount
+                + allDecksSummary.inLearningCount + allDecksSummary.reviewCount {
+                requestReadRefresh()
+            }
         } catch {
             loadState = .failed(errorMapper.map(error))
             return
@@ -219,8 +223,10 @@ public final class LibraryFeatureModel {
             for await _ in stream {
                 guard !Task.isCancelled, let self else { return }
                 libraryRevision &+= 1
-                dueCounts.invalidate()
-                requestReadRefresh()
+                if activeStudy == nil {
+                    dueCounts.invalidate()
+                    requestReadRefresh()
+                }
             }
         }
     }
@@ -318,12 +324,14 @@ public final class LibraryFeatureModel {
         }
     }
 
-    public func refresh(asOf now: Date = .now) async {
+    public func refresh(asOf now: Date = .now, refreshBrowse: Bool = true) async {
         // Only bootstrap owns initial readiness; background callers must open
         // the library before asking for a refresh.
         guard loadState == .ready, !Task.isCancelled else { return }
         await dueCounts.refresh(asOf: now)
-        do { try await reload(asOf: now, demand: browseScope != nil ? [.home, .browse, .catalog] : [.home, .catalog]) }
+        let demand: Set<NativeLibraryReadDemand> = refreshBrowse && browseScope != nil
+            ? [.home, .browse, .catalog] : [.home, .catalog]
+        do { try await reload(asOf: now, demand: demand) }
         catch is CancellationError { /* Normal end of view/background work. */ }
         catch {
             guard !Task.isCancelled else { return }
@@ -746,7 +754,7 @@ public final class LibraryFeatureModel {
     private func requestReadRefresh() {
         if refreshWorker == nil {
             refreshWorker = LatestAsyncWork { [weak self] (_: Void) in
-                await self?.refresh()
+                await self?.refresh(refreshBrowse: false)
             }
         }
         refreshWorker?.request(())
@@ -764,6 +772,8 @@ public final class LibraryFeatureModel {
     private func studyDidMutate() async {
         studyMutationRevision &+= 1
         libraryRevision &+= 1
+        // Keep the lightweight device due snapshot current during Study.
+        // Full Home and Browse projections refresh when Study closes.
         dueCounts.invalidate(hidingPublishedCounts: true)
     }
 

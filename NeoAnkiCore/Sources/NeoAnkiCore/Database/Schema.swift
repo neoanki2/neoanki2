@@ -1,7 +1,7 @@
 import Foundation
 
 enum Schema {
-    static let version = 37
+    static let version = 38
 
     static let allDecksStudyExclusionIndex = """
         CREATE INDEX IF NOT EXISTS idx_decks_excluded_from_all_study
@@ -708,6 +708,63 @@ enum Schema {
         + migrationV31Statements
         + scopeChangeTrackingStatements
         + syncResourceChangeTrackingStatements
+        + reviewScheduleRepairStatements
+
+    /// Keep a durable set across app launches, including writes from sync and
+    /// older clients. Existing libraries seed from the authoritative history.
+    static let reviewScheduleRepairStatements: [String] = [
+        "CREATE TABLE IF NOT EXISTS review_schedule_dirty_cards (card_id TEXT PRIMARY KEY NOT NULL);",
+        """
+        CREATE TRIGGER IF NOT EXISTS repair_review_schedule_card_insert
+        AFTER INSERT ON cards BEGIN
+            INSERT INTO review_schedule_dirty_cards
+            SELECT NEW.id WHERE NOT EXISTS (
+                SELECT 1 FROM review_schedule_dirty_cards WHERE card_id = NEW.id
+            );
+        END;
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS repair_review_schedule_card_update
+        AFTER UPDATE OF memory, scheduling_history_origin ON cards BEGIN
+            INSERT INTO review_schedule_dirty_cards
+            SELECT NEW.id WHERE NOT EXISTS (
+                SELECT 1 FROM review_schedule_dirty_cards WHERE card_id = NEW.id
+            );
+        END;
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS repair_review_schedule_card_delete
+        AFTER DELETE ON cards BEGIN
+            DELETE FROM review_schedule_dirty_cards WHERE card_id = OLD.id;
+        END;
+        """,
+    ] + ["INSERT", "UPDATE", "DELETE"].flatMap { operation in
+        let rows = operation == "UPDATE" ? ["OLD", "NEW"] : [operation == "INSERT" ? "NEW" : "OLD"]
+        // An outer INSERT/UPDATE can override a trigger's OR IGNORE policy.
+        // Select only absent markers so trigger behavior is independent of it.
+        let reviewCards = rows.map { row in
+            """
+            INSERT INTO review_schedule_dirty_cards
+            SELECT \(row).card_id WHERE NOT EXISTS (
+                SELECT 1 FROM review_schedule_dirty_cards WHERE card_id = \(row).card_id
+            );
+            """
+        }
+        let revertedCards = rows.map { row in
+            """
+            INSERT INTO review_schedule_dirty_cards
+            SELECT review_logs.card_id FROM review_logs
+            WHERE review_logs.id = \(row).review_log_id AND NOT EXISTS (
+                SELECT 1 FROM review_schedule_dirty_cards WHERE card_id = review_logs.card_id
+            );
+            """
+        }
+        let suffix = operation.lowercased()
+        return [
+            "CREATE TRIGGER IF NOT EXISTS repair_review_schedule_log_\(suffix) AFTER \(operation) ON review_logs BEGIN \(reviewCards.joined(separator: " ")) END;",
+            "CREATE TRIGGER IF NOT EXISTS repair_review_schedule_revert_\(suffix) AFTER \(operation) ON review_reverts BEGIN \(revertedCards.joined(separator: " ")) END;",
+        ]
+    }
 
     static let migrationV31Statements: [String] = [
         "CREATE TABLE IF NOT EXISTS item_type_settings (id TEXT PRIMARY KEY NOT NULL REFERENCES item_types(id) ON DELETE CASCADE, definition BLOB NOT NULL);",

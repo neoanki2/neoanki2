@@ -681,6 +681,7 @@ package enum APIOpenAPI {
             "KnownWord": object(["term", "readingMature", "clozeMature", "hasCards", "state", "expressionState"], [
                 "term": reference("VocabularyTerm"), "judgment": reference("VocabularyJudgment"),
                 "readingMature": ["type": "boolean"], "clozeMature": ["type": "boolean"], "hasCards": ["type": "boolean"],
+                "hasReviewedCards": ["type": "boolean"],
                 "state": reference("VocabularyReadingState"), "expressionState": reference("VocabularyReadingState"),
                 "origin": reference("VocabularyJudgmentOrigin"), "judgedAt": timestamp,
             ]),
@@ -942,6 +943,11 @@ package enum APIOpenAPI {
                                "strikethrough", "highlight", "code", "superscript", "subscript"]]],
                 "textColor": ["type": "string"], "textSize": ["type": "string", "enum": ["small", "large"]],
                 "link": ["type": "string", "format": "uri"],
+                "language": ["type": "string", "description": "Optional BCP-47 language tag for the base text."],
+                "ruby": object(["reading"], [
+                    "reading": ["type": "string", "minLength": 1, "maxLength": 1024,
+                                "description": "Single-line reading for the entire span. At most 1024 UTF-8 bytes."],
+                ]),
             ]),
             "ClozeSpan": object(["group", "start", "length"], [
                 "group": ["type": "integer"], "start": nonnegative, "length": nonnegative,

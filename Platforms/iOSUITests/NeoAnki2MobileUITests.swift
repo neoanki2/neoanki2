@@ -560,21 +560,24 @@ class NeoAnki2MobileUITestCase: XCTestCase {
 @MainActor
 final class MobileNavigationUITests: NeoAnki2MobileUITestCase {
     func testAddWordOpensContextualCaptureAndExplainsUnavailableGeneration() throws {
-        let app = launchApp(additionalArguments: ["-vocabularyLearningLanguage", "en",
-                                                   "-vocabularyMeaningLanguage", "en"])
+        let app = launchApp(additionalArguments: ["-vocabularyLearningLanguage", "en", "-vocabularyMeaningLanguage", "en"],
+                            environment: ["NEOANKI_TEST_SCENARIO": "mobile-vocabulary"])
         open("Create", in: app)
         XCTAssertFalse(app.buttons["Create Vocabulary Set"].exists)
         let entry = app.buttons["create-add-word"]
         XCTAssertTrue(entry.waitUntilExists(timeout: 10)); entry.tap()
         let expression = app.textFields["vocabulary-set-word"]
         XCTAssertTrue(expression.waitUntilExists(timeout: 10))
-        expression.tap(); expression.typeText("take into account")
+        expression.tap(); expression.typeText("swift")
         let find = app.buttons["vocabulary-find-examples"]
         XCTAssertTrue(find.isEnabled && find.isHittable)
         find.tap()
+        let missingExample = app.staticTexts["vocabulary-dictionary-example-unavailable"]
+        XCTAssertTrue(missingExample.waitUntilExists(timeout: 15))
         let explanation = app.staticTexts["vocabulary-generation-unavailable"]
         XCTAssertTrue(explanation.waitUntilExists(timeout: 15))
         XCTAssertTrue(explanation.label.contains("Apple Intelligence"))
+        XCTAssertTrue(explanation.label.contains("Enter an example sentence below."))
         XCTAssertTrue(app.descendants(matching: .any)["vocabulary-set-sentence"].firstMatch.exists)
         XCTAssertTrue(find.isEnabled)
     }
@@ -1423,6 +1426,7 @@ final class MobileStudyModesRedesignUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(title.waitUntilExists(timeout: 10))
         XCTAssertEqual(title.label, "Lesson 1.1: Nouns")
         XCTAssertTrue(app.staticTexts["Lesson reading about nouns."].exists)
+        XCTAssertTrue(app.staticTexts["たなかさんががっこうに来ました（例）。"].exists)
         XCTAssertFalse(app.buttons["Show Answer"].exists)
         capture("japanese-academy-lesson", app)
         XCTAssertTrue(waitUntil(timeout: 5) { next.exists && next.isEnabled })
@@ -1444,11 +1448,14 @@ final class MobileStudyModesRedesignUITests: NeoAnki2MobileUITestCase {
 
         XCTAssertTrue(app.staticTexts["学校"].waitUntilExists(timeout: 5))
         XCTAssertTrue(app.staticTexts["学校です。"].exists)
+        XCTAssertFalse(app.staticTexts["がっこうです。"].exists)
         XCTAssertFalse(app.staticTexts["It is a school."].exists)
         XCTAssertFalse(app.staticTexts["Lesson reading about nouns."].exists)
         capture("japanese-academy-vocabulary", app)
         app.buttons["Show Answer"].tap()
         XCTAssertTrue(app.staticTexts["It is a school."].waitUntilExists(timeout: 5))
+        XCTAssertTrue(app.staticTexts["がっこうです。"].exists)
+        capture("japanese-academy-revealed-furigana", app)
         app.buttons["Easy"].tap()
         XCTAssertTrue(title.waitUntilExists(timeout: 5))
         XCTAssertEqual(title.label, "Lesson 1.2: Particles")
@@ -1503,11 +1510,46 @@ final class MobileStudyModesRedesignUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(extra.exists)
     }
 
-    func testTypedCardRevealsAnswerWithoutSubmittingAResponse() throws {
+    func testPoetryRevealKeepsPromptInPlace() {
+        let app = launchApp(environment: [
+            "NEOANKI_TEST_SCENARIO": "mobile-redesign",
+            "NEOANKI_TEST_POETRY_REVEAL": "1",
+        ])
+        scrollToAndTap(app.staticTexts["Poetry Reveal"], in: app)
+        let study = app.buttons["Study"]
+        XCTAssertTrue(waitUntil(timeout: 10) { study.exists && study.isEnabled })
+        study.tap()
+
+        let stage = app.otherElements["Focus study layout"]
+        let prompt = stage.staticTexts["І все спочиває. Тільки я, мов окаянний,"]
+        let answer = stage.staticTexts["І день і ніч плачу"]
+        let reveal = app.buttons["Show Answer"]
+        XCTAssertTrue(prompt.waitUntilExists(timeout: 10))
+        XCTAssertTrue(reveal.isHittable)
+        XCTAssertFalse(answer.exists)
+        let before = prompt.frame
+        XCTAssertFalse(before.isEmpty)
+        capture("poetry-before-reveal", app)
+
+        reveal.tap()
+        XCTAssertTrue(answer.waitUntilExists(timeout: 5))
+        XCTAssertTrue(answer.isHittable)
+        let after = prompt.frame
+        XCTAssertEqual(after.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(after.minY, before.minY, accuracy: 1)
+        XCTAssertEqual(after.width, before.width, accuracy: 1)
+        XCTAssertEqual(after.height, before.height, accuracy: 1)
+        XCTAssertEqual(answer.frame.minX, after.minX, accuracy: 1)
+        XCTAssertGreaterThan(answer.frame.minY, after.maxY)
+        capture("poetry-after-reveal", app)
+    }
+
+    func testTypedCardRevealsWithoutVerdictAndShowsMatchingAnswerOnce() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-redesign", "NEOANKI_TEST_ANSWER_REVIEW": "1"])
         scrollToAndTap(app.staticTexts["Answer Review"], in: app)
         app.buttons["Study"].tap()
-        XCTAssertTrue(app.textFields["Typed answer"].waitUntilExists(timeout: 10))
+        let input = app.textFields["Typed answer"]
+        XCTAssertTrue(input.waitUntilExists(timeout: 10))
 
         let check = app.buttons["Check Answer"]
         let answer = app.otherElements["studyExpectedAnswer"].staticTexts["They canceled the meeting."]
@@ -1517,6 +1559,16 @@ final class MobileStudyModesRedesignUITests: NeoAnki2MobileUITestCase {
         check.tap()
 
         XCTAssertTrue(answer.waitUntilExists(timeout: 5))
+        XCTAssertFalse(app.otherElements["studySubmittedAnswer"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["answerCorrect"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["answerIncorrect"].exists)
+        app.buttons["Again"].tap()
+        XCTAssertTrue(input.waitUntilExists(timeout: 5))
+        input.tap()
+        input.typeText("They canceled the meeting.")
+        check.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["answerCorrect"].waitUntilExists(timeout: 5))
+        XCTAssertTrue(answer.exists)
         XCTAssertFalse(app.otherElements["studySubmittedAnswer"].exists)
         let grade = app.buttons["Good"]
         XCTAssertTrue(grade.waitUntilExists(timeout: 5))
@@ -2588,7 +2640,7 @@ final class MobileGrammarExerciseUITests: NeoAnki2MobileUITestCase {
                 field.tap()
                 field.typeText("the")
                 app.buttons["Check Answer"].tap()
-                XCTAssertTrue(app.staticTexts["studyExerciseResult"].waitUntilExists(timeout: 5))
+                XCTAssertTrue(app.descendants(matching: .any)["answerIncorrect"].waitUntilExists(timeout: 5))
                 XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Expected")).firstMatch.exists)
                 XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Then I opened a file from another folder.")).firstMatch.exists)
             case "replacement":
@@ -2600,7 +2652,7 @@ final class MobileGrammarExerciseUITests: NeoAnki2MobileUITestCase {
                 replacement.tap()
                 replacement.typeText("need to call")
                 app.buttons["Check Answer"].tap()
-                let result = app.staticTexts["studyExerciseResult"]
+                let result = app.descendants(matching: .any)["answerCorrect"]
                 XCTAssertTrue(result.waitUntilExists(timeout: 5))
                 XCTAssertEqual(result.label, "Correct")
             case "rewrite":
@@ -2616,6 +2668,10 @@ final class MobileGrammarExerciseUITests: NeoAnki2MobileUITestCase {
             }
             XCTAssertTrue(app.buttons["Good"].waitUntilExists(timeout: 8))
             XCTAssertFalse(app.staticTexts["Answer concealed"].exists)
+            if mode != "target" {
+                XCTAssertTrue(app.descendants(matching: .any)["answerCorrect"].waitUntilExists(timeout: 5))
+                XCTAssertFalse(app.otherElements["studySubmittedAnswer"].exists)
+            }
             let after = XCTAttachment(screenshot: app.screenshot())
             after.name = mode + "-checked"
             after.lifetime = .keepAlways

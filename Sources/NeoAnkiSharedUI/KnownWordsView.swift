@@ -10,17 +10,20 @@ private func languageName(_ code: String) -> String {
     Locale.current.localizedString(forIdentifier: code) ?? code
 }
 
+private func languagesByName(_ lhs: String, _ rhs: String) -> Bool {
+    let order = languageName(lhs).localizedStandardCompare(languageName(rhs))
+    return order == .orderedSame ? lhs < rhs : order == .orderedAscending
+}
+
 private struct VocabularyLanguagePicker: View {
     let title: LocalizedStringKey
     @Binding var selection: String
-    var available: [String] = Locale.LanguageCode.isoLanguageCodes.map(\.identifier)
 
     var body: some View {
         Picker(title, selection: $selection) {
             if selection.isEmpty { Text("Choose Language").tag("") }
-            ForEach(Array(Set(available + [selection]).subtracting([""])).sorted {
-                languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending
-            }, id: \.self) { code in
+            ForEach(Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + [selection])
+                .subtracting([""]).sorted(by: languagesByName), id: \.self) { code in
                 Text(languageName(code)).tag(code)
             }
         }
@@ -67,6 +70,74 @@ public struct KnownWordsView: View {
     private static let filters: [VocabularyReadingState] = [.known, .learning, .unfamiliar, .ignored]
     private struct Undo { let batchID: UUID; let undoID = UUID(); let message: String }
     private struct ImportRequest: Identifiable { let id = UUID(); let language: String; let text: String; let fromFile: Bool }
+    struct WordList {
+        let statuses: [VocabularyStatus]
+        let rowsByState: [VocabularyReadingState: [KnownWordGroup]]
+        let counts: [VocabularyReadingState: Int]
+
+        init?(statuses: [VocabularyStatus], rows: [KnownWordGroup]) {
+            let rowsByState = Dictionary(grouping: rows, by: \.state)
+            let counts = rowsByState.mapValues(\.count)
+            guard counts[.known] != nil || counts[.learning] != nil || counts[.unfamiliar] != nil else { return nil }
+            self.statuses = statuses
+            self.rowsByState = rowsByState
+            self.counts = counts
+        }
+    }
+
+    struct WordCatalog {
+        enum LoadedList {
+            case resolving(WordList?)
+            case ready(WordList)
+
+            var list: WordList? {
+                switch self {
+                case let .resolving(list): list
+                case let .ready(list): list
+                }
+            }
+        }
+
+        let id = UUID()
+        let statusesByLanguage: [String: [VocabularyStatus]]
+        private(set) var languages: [String]
+        private(set) var lists: [String: LoadedList] = [:]
+
+        init(statuses: [VocabularyStatus]) {
+            let byLanguage = Dictionary(grouping: statuses, by: \.term.language)
+            statusesByLanguage = byLanguage
+            languages = byLanguage.compactMap { code, entries in
+                let hasVisibleWord = entries.contains {
+                    switch $0.state {
+                    case .known, .learning, .unfamiliar: true
+                    case .ignored, .unassessed: false
+                    }
+                }
+                return hasVisibleWord ? code : nil
+            }.sorted(by: languagesByName)
+        }
+
+        func language(preferred: String) -> String {
+            languages.contains(preferred) ? preferred : languages.first ?? ""
+        }
+
+        mutating func store(_ rows: [KnownWordGroup], for language: String, needsLookup: Bool = false) {
+            let list = WordList(statuses: statusesByLanguage[language, default: []], rows: rows)
+            if needsLookup {
+                lists[language] = .resolving(list)
+            } else if let list {
+                lists[language] = .ready(list)
+            } else {
+                lists[language] = nil
+                languages.removeAll { $0 == language }
+            }
+        }
+    }
+
+    private struct ListRequest: Equatable {
+        let catalogID: UUID
+        let language: String
+    }
 
     private let vocabulary: any PersonalVocabulary
     private let decks: any LibraryDeckManaging
@@ -76,12 +147,9 @@ public struct KnownWordsView: View {
 #if !os(macOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 #endif
-    @AppStorage("vocabularyLearningLanguage") private var language = ""
-    @State private var rows: [KnownWordGroup] = []
-    @State private var wordList: [VocabularyStatus] = []
+    @AppStorage("vocabularyLearningLanguage") private var preferredLanguage = ""
+    @State private var catalog: WordCatalog?
     @State private var index = KnownWordsIndex()
-    @State private var counts: [VocabularyReadingState: Int] = [:]
-    @State private var savedLanguages: [String] = []
     @State private var filter = VocabularyReadingState.known
     @State private var query = ""
     @State private var isAdding = false
@@ -106,25 +174,50 @@ public struct KnownWordsView: View {
     }
 
     private func exportWordList() {
-        let sorted = wordList.sorted {
+        let sorted = (wordList?.statuses ?? []).sorted {
             $0.term.expression.localizedStandardCompare($1.term.expression) == .orderedAscending
         }
         exportDocument = KnownWordsCSV(VocabularyListFormat.csv(sorted))
         isExporting = true
     }
 
-    /// Rows are loaded for the selected language and already sorted.
+    private var language: String { catalog?.language(preferred: preferredLanguage) ?? "" }
+    private var wordList: WordList? { catalog?.lists[language]?.list }
+    private var isResolvingDictionaryForms: Bool {
+        if case .resolving = catalog?.lists[language] { return true }
+        return false
+    }
+    private var listRequest: ListRequest? {
+        guard let catalog, !language.isEmpty else { return nil }
+        return .init(catalogID: catalog.id, language: language)
+    }
+    private var authoringLanguage: String { language.isEmpty ? preferredLanguage : language }
+    private var languageSelection: Binding<String> {
+        Binding(get: { language }, set: { selected in
+            guard selected != language else { return }
+            preferredLanguage = selected
+            undo = nil
+            lastImport = nil
+        })
+    }
+
     private var visible: [KnownWordGroup] {
-        rows.filter { $0.state == filter && (query.isEmpty || $0.matches(query)) }
+        let rows = wordList?.rowsByState[filter] ?? []
+        return query.isEmpty ? rows : rows.filter { $0.matches(query) }
     }
 
     public var body: some View {
         List {
-            Section {
-                VocabularyLanguagePicker(title: "Learning language", selection: $language,
-                                         available: Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + savedLanguages)
+            if !language.isEmpty {
+                Section {
+                    Picker("Learning language", selection: languageSelection) {
+                        ForEach(catalog?.languages ?? [], id: \.self) { code in
+                            Text(languageName(code)).tag(code)
+                        }
+                    }
                     .accessibilityIdentifier("known-words-language")
-                if !language.isEmpty { filterControl }
+                    if wordList != nil { filterControl }
+                }
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.circle")
@@ -156,8 +249,13 @@ public struct KnownWordsView: View {
                 }
             }
             let shown = visible
+            if isResolvingDictionaryForms, wordList != nil {
+                ProgressView("Grouping dictionary forms…")
+            }
             if shown.isEmpty, error == nil {
-                if !language.isEmpty, !query.isEmpty {
+                if catalog == nil || (!language.isEmpty && wordList == nil) {
+                    ProgressView("Loading vocabulary…")
+                } else if !language.isEmpty, !query.isEmpty {
                     ContentUnavailableView.search(text: query)
                 } else {
                     let empty = emptyMessage
@@ -183,7 +281,7 @@ public struct KnownWordsView: View {
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .disabled(isChangingWord)
+                    .disabled(isChangingWord || isResolvingDictionaryForms)
                 }
             }
         }
@@ -196,24 +294,24 @@ public struct KnownWordsView: View {
                 Button("Import Word List…", systemImage: "doc") { isChoosingFile = true }
                     .accessibilityIdentifier("known-words-import")
                 Button("Paste Word List…", systemImage: "doc.on.clipboard") {
-                    importRequest = .init(language: language, text: "", fromFile: false)
+                    importRequest = .init(language: authoringLanguage, text: "", fromFile: false)
                 }
                 .accessibilityIdentifier("known-words-paste")
                 Button("Export Word List…", systemImage: "square.and.arrow.up", action: exportWordList)
-                .disabled(wordList.isEmpty)
+                .disabled(wordList == nil)
                 .accessibilityIdentifier("known-words-export")
             } label: {
                 Label("Word List", systemImage: "list.bullet.rectangle")
             }
-            .disabled(language.isEmpty)
             .accessibilityIdentifier("known-words-word-list")
         }
         .sheet(isPresented: $isAdding, onDismiss: { Task { await refresh() } }) {
-            VocabularyComposerView(vocabulary: vocabulary, decks: decks, language: language, onSaved: onCreated)
+            VocabularyComposerView(vocabulary: vocabulary, decks: decks, language: authoringLanguage, onSaved: onCreated)
         }
         .sheet(item: $importRequest) { request in
             KnownWordsImportView(vocabulary: vocabulary, language: request.language, text: request.text,
-                                 reviewsImmediately: request.fromFile) { receipt in
+                                 reviewsImmediately: request.fromFile) { code, receipt in
+                preferredLanguage = code
                 undo = nil
                 lastImport = receipt
                 Task { await refresh() }
@@ -235,13 +333,10 @@ public struct KnownWordsView: View {
             }
         }
         .refreshable { await refresh() }
-        .task {
-            // Languages with saved words, including regional codes the standard list lacks.
-            guard let all = try? await vocabulary.vocabularyStatuses(language: nil) else { return }
-            savedLanguages = Set(all.map(\.term.language)).sorted()
-            if language.isEmpty, let first = savedLanguages.first { language = first }
+        .task { await refresh() }
+        .task(id: listRequest) {
+            if let request = listRequest { await loadLanguage(request) }
         }
-        .task(id: language) { await refresh() }
         .task {
             if let source = vocabulary as? any LibraryChangePersisting {
                 for await _ in await source.changeNotifications() {
@@ -255,9 +350,6 @@ public struct KnownWordsView: View {
                 guard !Task.isCancelled else { break }
                 refreshSoon()
             }
-        }
-        .onChange(of: language) { _, _ in
-            rows = []; wordList = []; counts = [:]; undo = nil; lastImport = nil
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await refresh() } } }
         .onDisappear { pendingRefresh?.cancel(); pendingRefresh = nil; pendingRefreshID = nil }
@@ -283,7 +375,7 @@ public struct KnownWordsView: View {
     private func filterPicker(counted: Bool) -> some View {
         Picker("Show", selection: $filter) {
             ForEach(Self.filters, id: \.self) { state in
-                Text(counted ? "\(Self.title(of: state)) (\((counts[state] ?? 0).formatted()))" : Self.title(of: state))
+                Text(counted ? "\(Self.title(of: state)) (\((wordList?.counts[state] ?? 0).formatted()))" : Self.title(of: state))
                     .tag(state)
             }
         }
@@ -302,12 +394,14 @@ public struct KnownWordsView: View {
     }
 
     private var emptyMessage: (title: LocalizedStringKey, image: String, detail: LocalizedStringKey) {
-        if language.isEmpty { return ("Choose a Learning Language", "text.book.closed", "Known words are kept by language.") }
+        if language.isEmpty {
+            return ("No Vocabulary Words", "text.book.closed", "Add a word or import a word list to get started.")
+        }
         switch filter {
         case .learning:
-            return ("No Words in Progress", "text.book.closed", "Words you’re studying with vocabulary cards appear here.")
+            return ("No Words in Progress", "text.book.closed", "Words appear here after you review a vocabulary card.")
         case .unfamiliar:
-            return ("No Words Marked Not Known", "text.book.closed", "Words you remove from Known appear here.")
+            return ("No Words in Not Known", "text.book.closed", "Words with unreviewed vocabulary cards and words you mark as not known appear here.")
         case .ignored:
             return ("No Ignored Words", "text.book.closed",
                     "Ignore names, brands, and loanwords to leave them out of reading highlights.")
@@ -358,27 +452,45 @@ public struct KnownWordsView: View {
         }
     }
 
-    /// Loads the selected language. Results apply only if no newer refresh started meanwhile.
-    /// Returns the rows this call loaded, whether or not they were applied, or `nil` if loading failed.
+    /// Loads personal vocabulary once. Dictionary grouping is driven by the language selection.
+    /// A judgment also needs the exact updated rows for its confirmation message.
     @discardableResult
-    private func refresh() async -> [KnownWordGroup]? {
+    private func refresh(returning requestedLanguage: String? = nil) async -> [KnownWordGroup]? {
         refreshGeneration += 1
         let generation = refreshGeneration
-        let requested = language
-        guard !requested.isEmpty else { rows = []; wordList = []; counts = [:]; return nil }
         do {
-            let loaded = try await vocabulary.vocabularyStatuses(language: requested)
-            let grouped = await index.groups(for: loaded, language: requested, packRoot: packRoot)
-            guard generation == refreshGeneration, requested == language, !Task.isCancelled else { return grouped }
-            rows = grouped
-            wordList = loaded
-            counts = Dictionary(grouping: grouped, by: \.state).mapValues(\.count)
-            error = nil
-            return grouped
+            let statuses = try await vocabulary.vocabularyStatuses(language: nil)
+            var updated = WordCatalog(statuses: statuses)
+            var rows: [KnownWordGroup] = []
+            if let requestedLanguage {
+                rows = await index.groups(for: updated.statusesByLanguage[requestedLanguage, default: []],
+                                          language: requestedLanguage, packRoot: packRoot)
+                updated.store(rows, for: requestedLanguage)
+            }
+            if generation == refreshGeneration, !Task.isCancelled {
+                catalog = updated
+                error = nil
+            }
+            return rows
         } catch {
-            if generation == refreshGeneration, requested == language { self.error = error.localizedDescription }
+            if generation == refreshGeneration, !Task.isCancelled { self.error = error.localizedDescription }
             return nil
         }
+    }
+
+    private func loadLanguage(_ request: ListRequest) async {
+        guard let catalog, catalog.id == request.catalogID else { return }
+        let code = request.language
+        if case .ready = catalog.lists[code] { return }
+        let entries = catalog.statusesByLanguage[code, default: []]
+        let packRoot = packRoot
+        let cached = await index.cachedGroups(for: entries, language: code, packRoot: packRoot)
+        guard !Task.isCancelled, listRequest == request else { return }
+        self.catalog?.store(cached.rows, for: code, needsLookup: cached.needsLookup)
+        guard cached.needsLookup else { return }
+        let rows = await index.groups(for: entries, language: code, packRoot: packRoot)
+        guard !Task.isCancelled, listRequest == request else { return }
+        self.catalog?.store(rows, for: code)
     }
 
     private func change(_ judgment: VocabularyJudgment, for row: KnownWordGroup) async {
@@ -386,19 +498,20 @@ public struct KnownWordsView: View {
         isChangingWord = true
         defer { isChangingWord = false }
         let term = row.term
+        let previousPreference = preferredLanguage
         do {
             let receipt = try await vocabulary.setVocabularyJudgments(row.entries(for: judgment), batchID: UUID())
             lastImport = nil
             // Use this call's own rows: a newer refresh may still be running and `rows` may be stale.
             let message: String
-            if let loaded = await refresh() {
+            if let loaded = await refresh(returning: term.language) {
                 message = loaded.first { $0.id == row.id }
                     .map { "Moved “\(term.expression)” to \(Self.title(of: $0.state))." }
                     ?? "Removed “\(term.expression)” from Known Words."
             } else {
                 message = "Updated “\(term.expression)”."
             }
-            if receipt.recorded > 0, language == term.language {
+            if receipt.recorded > 0, preferredLanguage == previousPreference {
                 undo = Undo(batchID: receipt.batchID, message: message)
             }
         } catch { self.error = error.localizedDescription }
@@ -427,9 +540,9 @@ public struct KnownWordsView: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    /// Reads and decodes the file off the main actor, then shows its preview for the language it was chosen for.
+    /// Reads and decodes the file off the main actor before opening the import sheet.
     private func loadWordList(at url: URL) async {
-        let code = language
+        let code = authoringLanguage
         do {
             let text = try await Task.detached(priority: .userInitiated) {
                 try readWordListFile(at: url)
@@ -442,10 +555,10 @@ public struct KnownWordsView: View {
 /// Paste a list, or review one read from a file, then record every word in one undoable batch.
 private struct KnownWordsImportView: View {
     let vocabulary: any PersonalVocabulary
-    let language: String
     let reviewsImmediately: Bool
-    let onImported: @MainActor (VocabularyBatchReceipt) -> Void
+    let onImported: @MainActor (String, VocabularyBatchReceipt) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var language: String
     @State private var text: String
     @State private var preview: VocabularyListFormat.ParseResult?
     /// Stays the same while one preview is shown, so retrying an import cannot record it twice.
@@ -454,19 +567,33 @@ private struct KnownWordsImportView: View {
     @State private var error: String?
 
     init(vocabulary: any PersonalVocabulary, language: String, text: String, reviewsImmediately: Bool,
-         onImported: @escaping @MainActor (VocabularyBatchReceipt) -> Void) {
-        self.vocabulary = vocabulary; self.language = language
+         onImported: @escaping @MainActor (String, VocabularyBatchReceipt) -> Void) {
+        self.vocabulary = vocabulary
         self.reviewsImmediately = reviewsImmediately; self.onImported = onImported
+        _language = State(initialValue: language)
         _text = State(initialValue: text)
+    }
+
+    private var languageSelection: Binding<String> {
+        Binding(get: { language }, set: { selected in
+            guard selected != language else { return }
+            language = selected
+            preview = nil
+            error = nil
+        })
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                if reviewsImmediately || preview == nil {
+                    VocabularyLanguagePicker(title: "Learning language", selection: languageSelection)
+                        .accessibilityIdentifier("known-words-import-language")
+                }
                 if let preview {
                     summary(of: preview)
                 } else if reviewsImmediately {
-                    if error == nil { ProgressView("Reading word list…") }
+                    if !language.isEmpty, error == nil { ProgressView("Reading word list…") }
                 } else {
                     Section {
                         TextEditor(text: $text)
@@ -477,7 +604,7 @@ private struct KnownWordsImportView: View {
 #endif
                             .accessibilityIdentifier("known-words-paste-text")
                     } header: {
-                        Text("Words in \(languageName(language))")
+                        Text("Words")
                     } footer: {
                         Text("Put one word or phrase on each line. A CSV or TSV list with a header row can also set judgment, sense, and lemma columns.")
                     }
@@ -501,12 +628,14 @@ private struct KnownWordsImportView: View {
                         .accessibilityIdentifier("known-words-import-confirm")
                     } else if !reviewsImmediately {
                         Button("Review") { Task { await makePreview() } }
-                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(language.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .accessibilityIdentifier("known-words-paste-review")
                     }
                 }
             }
-            .task { if reviewsImmediately, preview == nil { await makePreview() } }
+            .task(id: language) {
+                if reviewsImmediately, !language.isEmpty, preview == nil { await makePreview() }
+            }
         }
 #if os(macOS)
         .frame(minWidth: 440, minHeight: 350)
@@ -516,7 +645,7 @@ private struct KnownWordsImportView: View {
     @ViewBuilder private func summary(of preview: VocabularyListFormat.ParseResult) -> some View {
         let judgments = Dictionary(grouping: preview.entries, by: \.judgment).mapValues(\.count)
         Section {
-            LabeledContent("Language", value: languageName(language))
+            if !reviewsImmediately { LabeledContent("Language", value: languageName(language)) }
             LabeledContent("Words", value: preview.entries.count.formatted())
             if judgments.keys.contains(where: { $0 != .known }) {
                 ForEach(VocabularyJudgment.recordable, id: \.self) { judgment in
@@ -562,10 +691,13 @@ private struct KnownWordsImportView: View {
             let result = try await Task.detached(priority: .userInitiated) {
                 try VocabularyListFormat.parse(source, language: code)
             }.value
+            guard code == language, !Task.isCancelled else { return }
             batchID = UUID()
             preview = result
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if code == language, !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 
     private func save(_ preview: VocabularyListFormat.ParseResult) async {
@@ -573,7 +705,7 @@ private struct KnownWordsImportView: View {
         defer { busy = false }
         do {
             let receipt = try await vocabulary.setVocabularyJudgments(preview.entries, batchID: batchID)
-            onImported(receipt)
+            onImported(language, receipt)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
@@ -656,6 +788,7 @@ public struct VocabularyComposerView: View {
             Form {
                 Section {
                     VocabularyLanguagePicker(title: "Learning language", selection: $language)
+                        .accessibilityIdentifier("vocabulary-set-language")
                     TextField("Word or phrase", text: $word).autocorrectionDisabled()
                         .focused($focusedField, equals: .word)
                         .accessibilityIdentifier("vocabulary-set-word")
@@ -845,11 +978,17 @@ public struct VocabularyComposerView: View {
             } else if let selectedMeaning {
                 LabeledContent("Headword", value: selectedMeaning.headword)
             }
-            if let examples = selectedMeaning?.examples, !examples.isEmpty {
-                Picker("Dictionary example", selection: Binding(get: { exampleID }, set: { selectExample($0) })) {
-                    Text("Enter a sentence").tag(nil as Int?)
-                    ForEach(examples) { example in
-                        Text(example.sentence).tag(Optional(example.id))
+            if let selectedMeaning {
+                if selectedMeaning.examples.isEmpty {
+                    Text("Your dictionaries have no example sentence for this meaning.")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("vocabulary-dictionary-example-unavailable")
+                } else {
+                    Picker("Dictionary example", selection: Binding(get: { exampleID }, set: { selectExample($0) })) {
+                        Text("Enter a sentence").tag(nil as Int?)
+                        ForEach(selectedMeaning.examples) { example in
+                            Text(example.sentence).tag(Optional(example.id))
+                        }
                     }
                 }
             }
@@ -858,7 +997,7 @@ public struct VocabularyComposerView: View {
                 if generationCapability == .available {
                     Button("Generate Example", action: generateExample).disabled(lookupStatus != nil)
                 } else if let reason = generationCapability?.reason {
-                    Text(reason).foregroundStyle(.secondary)
+                    Text("\(reason) Enter an example sentence below.").foregroundStyle(.secondary)
                         .accessibilityIdentifier("vocabulary-generation-unavailable")
                 }
             }

@@ -174,6 +174,20 @@ actor SQLiteDatabase {
         }
     }
 
+    /// WAL keeps a long statistics snapshot from holding up a review commit.
+    /// Enable it only when the file is opened for concurrent statistics reads.
+    func enableConcurrentStatisticsReads() throws {
+        guard let handle else { throw DatabaseError.openFailed("The statistics connection is closed.") }
+        // Switching journal mode needs a lock in an existing rollback-mode
+        // library. Keep the attempt short and off the primary connection.
+        sqlite3_busy_timeout(handle, 50)
+        defer { sqlite3_busy_timeout(handle, 3_000) }
+        let journal = try query("PRAGMA journal_mode = WAL;").first?["journal_mode"] as? String
+        guard journal?.lowercased() == "wal" else {
+            throw DatabaseError.openFailed("Could not enable concurrent statistics reads.")
+        }
+    }
+
     // Set only after migration: legacy fixture databases may not yet contain
     // the tables consumed by the derived projection.
     private var studyRelationsReady = false
@@ -518,6 +532,22 @@ actor SQLiteDatabase {
         }
     }
 
+    func applyAcademyRuby(_ plan: AcademyRubyMigrationPlan) throws -> AcademyRubyMigrationResult {
+        let version = try schemaVersion()
+        guard version == Schema.version, try tableExists("api_transaction_context") else {
+            throw DatabaseError.unsupportedSchemaVersion(version)
+        }
+        changeTrackingReady = true
+        return try performAcademyRuby(plan)
+    }
+
+    func updateAcademyItemFields(_ item: Item, type: ItemType, createdAt: Date, fields: Data, at now: Date) throws {
+        try execute("UPDATE items SET fields = ?, updated_at = ? WHERE id = ?;", bindings: [
+            .blob(fields), .double(now.timeIntervalSince1970), .text(item.id.uuidString),
+        ])
+        try upsertBrowseProjection(item, itemType: type, createdAt: createdAt)
+    }
+
     func migrate() throws {
         let current = try schemaVersion()
 
@@ -839,6 +869,15 @@ actor SQLiteDatabase {
                         """)
                 }
                 try execute(Schema.allDecksStudyExclusionIndex)
+            }
+
+            if current < 38, try supportsVersionedCardReplay(), try tableExists("review_logs"),
+               try tableExists("review_reverts") {
+                for sql in Schema.reviewScheduleRepairStatements { try execute(sql) }
+                try execute("""
+                    INSERT OR IGNORE INTO review_schedule_dirty_cards
+                    SELECT DISTINCT review_logs.card_id FROM review_logs JOIN cards ON cards.id = review_logs.card_id;
+                    """)
             }
 
             try execute(
@@ -3250,12 +3289,14 @@ actor SQLiteDatabase {
         return try decodeCard(from: row)
     }
 
-    func fetchAllCards() throws -> [Card] {
+    func fetchAllCards(legacySchedulingOnly: Bool = false) throws -> [Card] {
+        let filter = legacySchedulingOnly ? "WHERE memory_model_version IS NULL" : ""
         let rows = try query(
             """
             SELECT id, item_id, template_id, skill, memory, is_suspended, deck_id, cloze_group, occlusion_group, row_selections,
                    memory_model_version, memory_parameter_set_id, scheduling_history_origin
             FROM cards
+            \(filter)
             ORDER BY id ASC;
             """
         )
@@ -4007,7 +4048,12 @@ actor SQLiteDatabase {
                       AND \(usableStudyCardSQL())
                   AND cards.due_at <= ?
                   AND \(scopeFilter.sql)
-                  AND (cards.phase != 'new' OR (\(familyEligibility)))
+                  AND (cards.phase != 'new' OR (
+                      (cards.deck_id IS NULL OR cards.deck_id NOT IN (
+                          SELECT deck_id FROM card_limiters WHERE remaining_capacity = 0
+                      ))
+                      AND (\(familyEligibility))
+                  ))
             )
             """,
             """
@@ -5042,15 +5088,33 @@ actor SQLiteDatabase {
         // Legacy imports and migration fixtures may not yet contain the full
         // card shape, just as with versioned scheduler replay at bootstrap.
         guard try supportsVersionedCardReplay() else { return }
+        let tracksDirtyCards = try tableExists("review_schedule_dirty_cards")
         try inTransaction {
-            for card in try fetchAllCards() {
-                try reconcileReviewedCardScheduling(cardID: card.id)
+            if tracksDirtyCards {
+                let pending = try query("""
+                    SELECT dirty.card_id FROM review_schedule_dirty_cards AS dirty
+                    JOIN cards ON cards.id = dirty.card_id
+                    WHERE EXISTS (SELECT 1 FROM review_logs WHERE review_logs.card_id = dirty.card_id);
+                    """)
+                for row in pending {
+                    guard let id = (row["card_id"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
+                    try reconcileReviewedCardScheduling(cardID: id)
+                }
+                try execute("DELETE FROM review_schedule_dirty_cards;")
+            } else {
+                for card in try fetchAllCards() {
+                    try reconcileReviewedCardScheduling(card)
+                }
             }
         }
     }
 
     private func reconcileReviewedCardScheduling(cardID: UUID) throws {
-        guard let card = try fetchCard(id: cardID) else { return }
+        if let card = try fetchCard(id: cardID) { try reconcileReviewedCardScheduling(card) }
+    }
+
+    private func reconcileReviewedCardScheduling(_ card: Card) throws {
+        let cardID = card.id
         let rows = try query(
             """
             SELECT review_logs.log, review_logs.memory_before,
@@ -5284,6 +5348,17 @@ actor SQLiteDatabase {
     /// Reads learned cards directly because daily introduction limits never
     /// exclude them. The more expensive limit-aware CTE is built only if the
     /// queue also needs new material.
+    func fetchPreparedStudyQueue(scope: CardScope, asOf now: Date, studyDay: String) throws
+        -> (cards: [Card], isComplete: Bool) {
+        try inReadTransaction {
+            let resolved = try scope == .allDecksStudy ? allDecksStudyScope() : scope
+            let hasWork = try hasDueStudyWork(scope: resolved, asOf: now)
+            let cards = try readStudyQueueCards(scope: resolved, asOf: now, studyDay: studyDay,
+                limit: hasWork ? nil : 1, orderWorks: hasWork)
+            return (cards, hasWork || cards.isEmpty)
+        }
+    }
+
     private func fetchStudyQueueCards(
         scope: CardScope,
         asOf now: Date,
@@ -5293,17 +5368,22 @@ actor SQLiteDatabase {
     ) throws -> [Card] {
         try refreshStudyRelationsIfNeeded()
         let hasWork = try hasDueStudyWork(scope: scope, asOf: now, afterWorkGate: afterWorkGate)
-        // A limited head must be the same head as the complete ordered queue.
-        // Ordinary libraries retain their indexed LIMIT fast path.
-        var cards = try fetchStudyQueueCards(limit: hasWork ? nil : limit) { isNew, groupLimit in
+        let cards = try readStudyQueueCards(scope: scope, asOf: now, studyDay: studyDay,
+            limit: hasWork ? nil : limit, orderWorks: hasWork)
+        return limit.map { Array(cards.prefix(max(0, $0))) } ?? cards
+    }
+
+    private func readStudyQueueCards(scope: CardScope, asOf now: Date, studyDay: String?,
+                                     limit: Int?, orderWorks: Bool) throws -> [Card] {
+        var cards = try fetchStudyQueueCards(limit: limit) { isNew, groupLimit in
             let statement = try studyQueueStatement(scope: scope, asOf: now, studyDay: studyDay, isNew: isNew, limit: groupLimit)
             return try query(statement.sql, bindings: statement.bindings)
         }
-        if hasWork {
+        if orderWorks {
             let relations = try studyRelations(itemIDs: Set(cards.map(\.itemID)))
             StudyQueueOrdering.orderWorks(in: &cards, relations: relations)
         }
-        return limit.map { Array(cards.prefix(max(0, $0))) } ?? cards
+        return cards
     }
 
     private func hasDueStudyWork(
@@ -8306,8 +8386,8 @@ actor SQLiteDatabase {
     /// Keeps multi-statement query planning and consumption on one SQLite
     /// snapshot without making read-only transaction control look like a data
     /// revision to cache clients.
-    func inReadTransaction<Result>(_ body: () throws -> Result) throws -> Result {
-        try refreshStudyRelationsIfNeeded()
+    func inReadTransaction<Result>(refreshRelations: Bool = true, _ body: () throws -> Result) throws -> Result {
+        if refreshRelations { try refreshStudyRelationsIfNeeded() }
         if let handle, sqlite3_get_autocommit(handle) == 0 { return try body() }
         try executeTransactionControl("BEGIN DEFERRED TRANSACTION;")
         do {
@@ -8568,26 +8648,41 @@ extension SQLiteDatabase {
     func resolvedTypePolicy(deckID: UUID) throws -> DeckItemTypePolicy? {
         let decks = Dictionary(uniqueKeysWithValues: try fetchAllDecks().map { ($0.id, $0) })
         guard decks[deckID] != nil else { throw DatabaseError.deckNotFound(deckID) }
+        return try typePolicyResolver(
+            decks: decks,
+            types: Dictionary(uniqueKeysWithValues: fetchAllItemTypes().map { ($0.id, $0) }),
+            owners: fetchIncludedItemTypeOwners()
+        )(deckID)
+    }
+
+    /// Build the maps once for a stable snapshot. Catalog callers can reuse the
+    /// same precedence rules for every deck without rereading the definitions.
+    func typePolicyResolver(
+        decks: [UUID: Deck],
+        types: [UUID: ItemType],
+        owners: [IncludedItemTypeOwner]
+    ) throws -> (UUID) -> DeckItemTypePolicy? {
         let configurations = Dictionary(uniqueKeysWithValues: try fetchDeckTypeSettings().map { ($0.deckID, $0) })
         let entries = Dictionary(grouping: try fetchDeckItemTypePolicyEntries(), by: \.deckID)
-        let owners = Dictionary(grouping: try fetchIncludedItemTypeOwners(), by: \.rootDeckID)
-        let types = Dictionary(uniqueKeysWithValues: try fetchAllItemTypes().map { ($0.id, $0) })
-        var current: UUID? = deckID
-        var visited: Set<UUID> = []
-        while let id = current, visited.insert(id).inserted {
-            if let settings = configurations[id] {
-                if !settings.inherits {
-                    let available = settings.itemTypeIDs.compactMap { types[$0] }
-                    return .init(sourceDeckID: id, itemTypes: available, defaultItemTypeID: settings.defaultItemTypeID.flatMap { types[$0] == nil ? nil : $0 })
+        let owners = Dictionary(grouping: owners, by: \.rootDeckID)
+        return { deckID in
+            var current: UUID? = deckID
+            var visited: Set<UUID> = []
+            while let id = current, visited.insert(id).inserted {
+                if let settings = configurations[id] {
+                    if !settings.inherits {
+                        let available = settings.itemTypeIDs.compactMap { types[$0] }
+                        return .init(sourceDeckID: id, itemTypes: available, defaultItemTypeID: settings.defaultItemTypeID.flatMap { types[$0] == nil ? nil : $0 })
+                    }
+                } else if let local = entries[id], !local.isEmpty {
+                    return .init(sourceDeckID: id, itemTypes: local.sorted { $0.ordinal < $1.ordinal }.compactMap { types[$0.itemTypeID] }, defaultItemTypeID: local.first(where: \.isDefault)?.itemTypeID)
+                } else if let included = owners[id], !included.isEmpty {
+                    return .init(sourceDeckID: id, itemTypes: included.sorted { $0.ordinal < $1.ordinal }.compactMap { types[$0.itemTypeID] }, defaultItemTypeID: nil)
                 }
-            } else if let local = entries[id], !local.isEmpty {
-                return .init(sourceDeckID: id, itemTypes: local.sorted { $0.ordinal < $1.ordinal }.compactMap { types[$0.itemTypeID] }, defaultItemTypeID: local.first(where: \.isDefault)?.itemTypeID)
-            } else if let included = owners[id], !included.isEmpty {
-                return .init(sourceDeckID: id, itemTypes: included.sorted { $0.ordinal < $1.ordinal }.compactMap { types[$0.itemTypeID] }, defaultItemTypeID: nil)
+                current = decks[id]?.parentID
             }
-            current = decks[id]?.parentID
+            return nil
         }
-        return nil
     }
     /// Migration changes availability only; content and scheduling rows are untouched.
     func organizeLegacyItemTypes() throws {

@@ -30,6 +30,8 @@ struct StudySessionView: View {
 
     var body: some View {
         sessionContent
+        .preparingStudyAudio(current: session.currentCard, next: session.nextQueuedCard,
+                             store: session.mediaStore, enabled: scenePhase == .active && !isEditing && !showsFullContent)
         .environment(\.learningTimeActivity, LearningTimeMediaActivity { id, active in
             session.learningTime.setMediaActivity(sourceID: id, isActive: active)
         })
@@ -148,7 +150,8 @@ struct StudySessionView: View {
                             MobileStudyCompositionView(template: card.template, item: card.studyItem,
                                 mediaStore: session.mediaStore, isAnswerRevealed: session.isAnswerRevealed,
                                 occlusionGroup: card.card.occlusionGroup, clozeGroup: card.card.clozeGroup,
-                                response: session.reviewResponse, evaluation: session.answerEvaluation)
+                                response: session.reviewResponse, evaluation: session.answerEvaluation,
+                                inlineAnswer: session.isAnswerRevealed ? card.inlineStudyAnswer : nil)
                                 .id(card.id)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(24)
@@ -319,16 +322,15 @@ struct StudySessionView: View {
             MobileStudyCompositionView(
                 template: card.template, item: card.studyItem, mediaStore: session.mediaStore,
                 isAnswerRevealed: session.isAnswerRevealed, occlusionGroup: card.card.occlusionGroup, clozeGroup: card.card.clozeGroup,
-                response: session.reviewResponse, evaluation: session.answerEvaluation
+                response: session.reviewResponse, evaluation: session.answerEvaluation,
+                inlineAnswer: session.isAnswerRevealed ? card.inlineStudyAnswer : nil
             )
             .fixedSize(horizontal: false, vertical: !fitPrompt)
             .frame(maxHeight: fitPrompt ? .infinity : nil)
             if !session.isAnswerRevealed {
                 interaction(for: card)
-            } else if let evaluation = session.answerEvaluation,
-                      session.reviewResponse == nil || evaluation == .unavailable {
-                Label(evaluationLabel(evaluation), systemImage: evaluation == .correct ? "checkmark.circle" : "info.circle")
-                    .font(.headline).accessibilityAddTraits(.isSummaryElement)
+            } else if session.answerEvaluation == .unavailable, let message = session.interactionMessage {
+                Text(message).font(.subheadline).foregroundStyle(.secondary)
             }
             if card.response == .record {
                 practiceRecordingFeedback
@@ -530,10 +532,6 @@ struct StudySessionView: View {
         case .audioSubmission: "Save & Complete"
         default: "Show Answer"
         }
-    }
-
-    private func evaluationLabel(_ value: NeoAnkiCore.AnswerEvaluation) -> String {
-        switch value { case .correct: "Matches"; case .incorrect: "Differs"; case .unavailable: "Self-grade" }
     }
 
     private func openEditor() async {
@@ -759,6 +757,7 @@ struct MobileSideView: View {
 }
 
 struct MobileContentValueView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let value: ContentValue
     var mediaStore: MediaStore? = nil
     var mediaBehavior: MediaBehavior = .default
@@ -767,6 +766,8 @@ struct MobileContentValueView: View {
     var isStudyContent = false
     var occlusionGroup: Int? = nil
     var clozeGroup: Int? = nil
+    var textStyle: UIFont.TextStyle = .body
+    var textAlignment: TextAlignment = .leading
 
     private var visibility: SharedStudyContentVisibility {
         SharedStudyContentVisibilityPolicy.decision(
@@ -805,7 +806,14 @@ struct MobileContentValueView: View {
         case let .text(text, _):
             Text(text)
         case let .rich(spans):
-            Text(Self.attributed(spans))
+            if spans.contains(where: { $0.ruby != nil }) {
+                // Resolve the same system text role as the surrounding SwiftUI card.
+                let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+                RubyText(spans, attributed: RichSpanTextEditor.attributed(spans, textStyle: textStyle, traits: traits),
+                         alignment: textAlignment)
+            } else {
+                Text(Self.attributed(spans))
+            }
         case let .number(number):
             Text(number, format: .number)
         case let .imageOcclusion(content):

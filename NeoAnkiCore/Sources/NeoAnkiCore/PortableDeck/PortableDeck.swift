@@ -178,7 +178,7 @@ struct PortableDeckTypeMapping: Sendable {
 public enum PortableDeck {
     public static let fileExtension = "neodeck"
     public static let applicationID: Int32 = 0x4E44454B // "NDEK"
-    public static let version = 9
+    public static let version = 10
     fileprivate static let supportedVersions = 1...version
 
     public static func export(
@@ -202,7 +202,7 @@ public enum PortableDeck {
         defer { try? FileManager.default.removeItem(at: temporary) }
 
         do {
-            let database = try PortableDeckDatabase.create(at: temporary)
+            let database = try PortableDeckDatabase.create(at: temporary, formatVersion: snapshot.formatVersion)
             try database.write(snapshot)
             try database.close()
             let attributes = try FileManager.default.attributesOfItem(atPath: temporary.path)
@@ -264,7 +264,7 @@ private final class PortableDeckDatabase {
 
     deinit { if let handle { sqlite3_close(handle) } }
 
-    static func create(at url: URL) throws -> PortableDeckDatabase {
+    static func create(at url: URL, formatVersion: Int) throws -> PortableDeckDatabase {
         var handle: OpaquePointer?
         let code = sqlite3_open_v2(
             url.path(percentEncoded: false),
@@ -279,8 +279,8 @@ private final class PortableDeckDatabase {
         try database.execute("PRAGMA foreign_keys = ON;")
         try database.execute("PRAGMA journal_mode = DELETE;")
         try database.execute("PRAGMA application_id = \(PortableDeck.applicationID);")
-        try database.execute("PRAGMA user_version = \(PortableDeck.version);")
-        for statement in schema {
+        try database.execute("PRAGMA user_version = \(formatVersion);")
+        for statement in schema(formatVersion: formatVersion) {
             try database.execute(statement)
         }
         return database
@@ -343,7 +343,7 @@ private final class PortableDeckDatabase {
                 """
                 INSERT INTO manifest(singleton, format_name, format_version, created_at, exporter,
                     source_library_id, root_deck_id, content_only)
-                VALUES (1, 'neoanki-portable-deck', \(PortableDeck.version), ?, 'NeoAnki', ?, ?, 1);
+                VALUES (1, 'neoanki-portable-deck', \(package.formatVersion), ?, 'NeoAnki', ?, ?, 1);
                 """,
                 [
                     .text(Self.timestamp(.now)),
@@ -854,6 +854,11 @@ private final class PortableDeckDatabase {
                 return FieldDef(id: fieldID, name: fieldName, type: kind, isRequired: required == 1)
             }
             let lists: [ItemList] = try (formatVersion >= 9 ? row.text(5) : nil).map { try portableDecode($0) } ?? []
+            if formatVersion < 10, lists.contains(where: { list in
+                ContentValue.rows(list.sharedRows ?? []).requiresPortableRichTextVersion10
+            }) {
+                throw PortableDeckError.invalidPackage("Annotated rich text requires version 10.")
+            }
             guard decodedFields.count + lists.flatMap(\.columns).count <= limits.maximumFieldsPerType else {
                 throw PortableDeckError.limitExceeded("An item type has too many list columns.")
             }
@@ -1040,6 +1045,7 @@ private final class PortableDeckDatabase {
                   listValues.allSatisfy({ field in
                       guard validLists.contains(field.fieldID), case let .rows(rows) = field.value else { return false }
                       return rows.count <= 4096
+                          && (formatVersion >= 10 || !field.value.requiresPortableRichTextVersion10)
                   })
             else { throw PortableDeckError.invalidPackage("Item list values are invalid.") }
             let tagRows = tagsByItem.removeValue(forKey: itemKey) ?? []
@@ -1540,6 +1546,14 @@ enum PortableJSON {
                         guard RichTextValidation.isValidLink(link) else { throw invalid() }
                         object["link"] = link
                     }
+                    if let ruby = span.ruby {
+                        guard ruby.isValid(for: span.text) else { throw invalid() }
+                        object["ruby"] = ["reading": ruby.reading]
+                    }
+                    if let language = span.language {
+                        try validateText(language)
+                        object["language"] = language
+                    }
                     return object
                 },
             ]
@@ -1626,9 +1640,10 @@ enum PortableJSON {
                   raw.count <= 4_096 else { throw invalid() }
             return .rich(try raw.map { rawSpan in
                 let span = try dictionary(rawSpan)
-                let optionalKeys: Set<String> = formatVersion >= 2
+                var optionalKeys: Set<String> = formatVersion >= 2
                     ? ["color", "size", "link"]
                     : []
+                if formatVersion >= 10 { optionalKeys.formUnion(["ruby", "language"]) }
                 guard Set(span.keys).isSubset(of: Set(["text", "styles"]).union(optionalKeys)),
                       Set(span.keys).isSuperset(of: ["text", "styles"])
                 else { throw invalid() }
@@ -1663,12 +1678,28 @@ enum PortableJSON {
                     else { throw invalid() }
                     return value
                 }
+                let ruby = try span["ruby"].map { raw -> RubyAnnotation in
+                    let value = try dictionary(raw)
+                    guard Set(value.keys) == ["reading"], let reading = value["reading"] as? String else {
+                        throw invalid()
+                    }
+                    let annotation = RubyAnnotation(reading: reading)
+                    guard annotation.isValid(for: text) else { throw invalid() }
+                    return annotation
+                }
+                let language = try span["language"].map { raw -> String in
+                    guard let language = raw as? String else { throw invalid() }
+                    try validateText(language)
+                    return language
+                }
                 return Span(
                     text,
                     styles: Set(styles),
                     textColor: textColor,
                     textSize: textSize,
-                    link: link
+                    link: link,
+                    ruby: ruby,
+                    language: language
                 )
             })
         case "checkbox":
@@ -1679,7 +1710,11 @@ enum PortableJSON {
         case "rows":
             guard formatVersion >= 9, Set(value.keys) == ["type", "rows"], let rows = value["rows"] as? [Any],
                   rows.count <= 4096 else { throw invalid() }
-            return .rows(try JSONDecoder().decode([ItemListRow].self, from: JSONSerialization.data(withJSONObject: rows)))
+            let value = ContentValue.rows(
+                try JSONDecoder().decode([ItemListRow].self, from: JSONSerialization.data(withJSONObject: rows))
+            )
+            guard formatVersion >= 10 || !value.requiresPortableRichTextVersion10 else { throw invalid() }
+            return value
         case "number":
             guard Set(value.keys) == ["type", "value"],
                   let number = value["value"] as? NSNumber,
@@ -1853,13 +1888,13 @@ private extension Data {
     }
 }
 
-private let schema = [
+private func schema(formatVersion: Int) -> [String] { [
     "CREATE TABLE deck_type_settings(deck_id TEXT PRIMARY KEY NOT NULL REFERENCES decks(id), definition TEXT NOT NULL);",
     """
     CREATE TABLE manifest (
         singleton INTEGER PRIMARY KEY NOT NULL CHECK (singleton = 1),
         format_name TEXT NOT NULL CHECK (format_name = 'neoanki-portable-deck'),
-        format_version INTEGER NOT NULL CHECK (format_version = 9),
+        format_version INTEGER NOT NULL CHECK (format_version = \(formatVersion)),
         created_at TEXT NOT NULL, exporter TEXT NOT NULL,
         source_library_id TEXT NOT NULL, root_deck_id TEXT REFERENCES decks(id) ON DELETE RESTRICT,
         content_only INTEGER NOT NULL CHECK (content_only = 1),
@@ -1963,7 +1998,7 @@ private let schema = [
     "CREATE INDEX idx_items_deck ON items(deck_id);",
     "CREATE INDEX idx_item_fields_item_type ON item_fields(item_type_id, field_ordinal);",
     "CREATE INDEX idx_item_tags_tag ON item_tags(tag);",
-]
+] }
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 

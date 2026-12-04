@@ -3,8 +3,12 @@ import SwiftUI
 
 public struct ItemListsEditor: View {
     @Binding private var lists: [ItemList]
+    private let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
 
-    public init(lists: Binding<[ItemList]>) { _lists = lists }
+    public init(lists: Binding<[ItemList]>, richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
+        _lists = lists
+        self.richTextEditor = richTextEditor
+    }
 
     public var body: some View {
         ForEach($lists) { $list in
@@ -41,7 +45,7 @@ public struct ItemListsEditor: View {
                     ItemListRowsEditor(list: list, rows: Binding(
                         get: { list.sharedRows ?? [] },
                         set: { list.sharedRows = $0 }
-                    ))
+                    ), richTextEditor: richTextEditor)
                 }
                 Button("Remove List", role: .destructive) {
                     let id = list.id
@@ -58,10 +62,13 @@ public struct ItemListsEditor: View {
 public struct ItemListRowsEditor: View {
     let list: ItemList
     @Binding var rows: [ItemListRow]
+    let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
 
-    public init(list: ItemList, rows: Binding<[ItemListRow]>) {
+    public init(list: ItemList, rows: Binding<[ItemListRow]>,
+                richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
         self.list = list
         _rows = rows
+        self.richTextEditor = richTextEditor
     }
 
     public var body: some View {
@@ -75,7 +82,7 @@ public struct ItemListRowsEditor: View {
                             row.values.removeAll { $0.fieldID == column.id }
                             if !value.isEmpty { row.values.append(FieldValue(fieldID: column.id, value: value)) }
                         }
-                    ))
+                    ), richTextEditor: richTextEditor)
                 }
                 Button("Remove Row", role: .destructive) {
                     let id = row.id
@@ -90,7 +97,9 @@ public struct ItemListRowsEditor: View {
 private struct ListCellEditor: View {
     let column: FieldDef
     @Binding var value: ContentValue
+    let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
     @State private var blankText = ""
+    @State private var keepsSpanEditor = false
 
     var body: some View {
         switch column.type {
@@ -122,12 +131,34 @@ private struct ListCellEditor: View {
                     .buttonStyle(.borderless)
             }
         case .text, .richText:
-            TextField(column.name, text: Binding(
-                get: { value.plainText },
-                set: { value = column.type == .richText ? .rich([Span($0)]) : .text($0) }
-            ), axis: .vertical)
+            if column.type == .richText || usesSpans || keepsSpanEditor {
+                richTextEditor(column, Binding(
+                    get: {
+                        switch value {
+                        case let .rich(spans): spans
+                        case let .text(text, language): [Span(text, language: language)]
+                        default: []
+                        }
+                    },
+                    set: { value = column.contentValue(from: $0) }
+                ))
+                .onAppear { keepsSpanEditor = true }
+            } else {
+                TextField(column.name, text: Binding(
+                    get: { value.plainText },
+                    set: { text in
+                        let language: String? = if case let .text(_, language) = value { language } else { nil }
+                        value = .text(text, lang: language)
+                    }
+                ), axis: .vertical)
+            }
         default: EmptyView()
         }
+    }
+
+    private var usesSpans: Bool {
+        if case .rich = value { return true }
+        return false
     }
 
     private var clozeBlanks: [ClozeSpan] {

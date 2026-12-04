@@ -126,7 +126,8 @@ move or delete the source after import.
 
 With iCloud sync enabled, imported packs upload automatically. Other devices
 receive the catalog and can choose **Download** to install a pack for offline
-use. **Remove from Device** keeps uploaded copies and saved cards. See
+use. On iOS and iPadOS 26 or later, a pack can keep downloading after you lock
+the device. **Remove from Device** keeps uploaded copies and saved cards. See
 [Dictionary packs]({{ '/user/sync-reminders-widgets/' | relative_url }}#dictionary-packs).
 
 Open **Add Word** and choose **Find Examples** to create a contextual pair.
@@ -295,7 +296,7 @@ The file contains the selected deck and its subdecks, items, tags, required item
 types and templates, and referenced media. The selected deck becomes the root
 of the exported tree. Unrelated library items are not loaded into the export snapshot.
 
-`.neodeck` version 9 is deliberately **content-only**. It does not contain:
+`.neodeck` files are **content-only**. They exclude:
 
 - review history, due dates, or scheduler parameters;
 - card or memory state, suspension state, or study statistics; or
@@ -322,6 +323,10 @@ scoped to their decks rather than expanding Available Everywhere.
 
 Portable decks preserve Study Exercise fields and their answers. Importing a
 deck with these fields requires a NeoAnki2 version that supports Study Exercises.
+
+Version 10 preserves furigana and language tags on rich text, including in
+shared rows and item rows. Decks without these features continue to export
+as version 9. Importing version 10 requires a NeoAnki2 build with furigana support.
 
 Template display preferences, including the opt-in **Fit study area** setting,
 are preserved with each item type. Older portable files and authored bundles

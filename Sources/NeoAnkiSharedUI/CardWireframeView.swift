@@ -498,7 +498,8 @@ public struct CardWireframeView<ComponentView: View>: View {
             from: components,
             answerRevealed: isAnswerRevealed
         )
-        if !mobileReading || !projection.visibleComponents.isEmpty || projection.hasConcealedExpectedAnswer {
+        if (!mobileReading && (!isAnswerRevealed || emptyHoleView != nil))
+            || !projection.visibleComponents.isEmpty || projection.hasConcealedExpectedAnswer {
         VStack(spacing: 12) {
             hole(.answer)
             if projection.hasConcealedExpectedAnswer {

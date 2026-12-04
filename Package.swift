@@ -29,6 +29,7 @@ let package = Package(
             targets: ["NeoAnkiTemplateMigrator"]
         ),
         .executable(name: "neoanki-poem-repair", targets: ["NeoAnkiPoemRepair"]),
+        .executable(name: "neoanki-academy-ruby", targets: ["NeoAnkiAcademyRuby"]),
         .library(
             name: "NeoAnkiTemplateMigration",
             targets: ["NeoAnkiTemplateMigration"]
@@ -183,6 +184,11 @@ let package = Package(
             name: "NeoAnkiPoemRepair",
             dependencies: ["NeoAnkiAPI", "PoemDeckBuilder", .product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
             path: "Tools/NeoAnkiPoemRepair"
+        ),
+        .executableTarget(
+            name: "NeoAnkiAcademyRuby",
+            dependencies: [.product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
+            path: "Tools/NeoAnkiAcademyRuby"
         ),
         .target(
             name: "PoemDeckBuilder",

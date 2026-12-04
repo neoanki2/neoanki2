@@ -7,9 +7,19 @@ public struct VocabularyPackTransferProgress: Sendable, Equatable {
     public var totalBytes: Int64
 }
 
+@MainActor public protocol VocabularyPackDownloadActivity: Sendable {
+    func begin()
+    func update(completedBytes: Int64, totalBytes: Int64)
+    func finish(success: Bool)
+}
+
 /// Shared presentation state for independently synchronized, immutable offline dictionaries.
 @MainActor @Observable
 public final class VocabularyPackSyncModel {
+    public typealias DownloadActivityFactory = @MainActor (
+        CloudVocabularyPack, @escaping @MainActor () -> Void
+    ) -> any VocabularyPackDownloadActivity
+
     public private(set) var catalog: [CloudVocabularyPack] = []
     public private(set) var localPacks: [InstalledVocabularyPack] = []
     public private(set) var localKeys: [String: String] = [:]
@@ -23,6 +33,7 @@ public final class VocabularyPackSyncModel {
     private let rootURL: URL
     private let store: InstalledVocabularyPackStore
     private let transport: (any VocabularyPackCloudTransport)?
+    private let makeDownloadActivity: DownloadActivityFactory?
     private let transfer = VocabularyPackCloudTransfer()
     private var accountID: String?
     private var generation = 0
@@ -31,10 +42,12 @@ public final class VocabularyPackSyncModel {
     private var downloads: [String: Task<Void, Never>] = [:]
     private let refreshInterval: Duration
 
-    public init(rootURL: URL, transport: (any VocabularyPackCloudTransport)? = nil, refreshInterval: Duration = .seconds(60)) {
+    public init(rootURL: URL, transport: (any VocabularyPackCloudTransport)? = nil,
+                refreshInterval: Duration = .seconds(60), makeDownloadActivity: DownloadActivityFactory? = nil) {
         self.rootURL = rootURL
         store = InstalledVocabularyPackStore(rootURL: rootURL)
         self.transport = transport
+        self.makeDownloadActivity = makeDownloadActivity
         self.refreshInterval = refreshInterval
         let cache = rootURL.appendingPathComponent(".cloud-catalog.json")
         if let size = try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 8_000_000,
@@ -140,10 +153,20 @@ public final class VocabularyPackSyncModel {
         transfers[pack.id] = .init(isUploading: false, completedBytes: 0, totalBytes: pack.byteCount)
         downloads[pack.id] = Task { [weak self] in
             guard let self else { return }
+            var finished = false
+            let activity = self.makeDownloadActivity?(pack) { [weak self] in
+                guard let self, epoch == self.generation, let task = self.downloads[pack.id], !task.isCancelled else { return }
+                self.errors[pack.id] = "Download paused. Tap Download again to resume."
+                task.cancel()
+            }
             defer {
+                if !finished { activity?.finish(success: false) }
                 if epoch == self.generation { self.transfers[pack.id] = nil; self.downloads[pack.id] = nil }
             }
             do {
+                try self.check(epoch)
+                activity?.begin()
+                try self.check(epoch)
                 try pack.validate()
                 let account = try await transport.accountIdentifier()
                 try self.check(epoch)
@@ -152,13 +175,18 @@ public final class VocabularyPackSyncModel {
                     throw VocabularyPackError.ioFailure("The iCloud account changed. Refresh the dictionary list and try again.")
                 }
                 let staging = try await self.transfer.download(pack, into: self.rootURL, transport: transport,
-                    progress: self.progress(for: pack.id, uploading: false, epoch: epoch))
+                    progress: self.progress(for: pack.id, uploading: false, epoch: epoch, activity: activity))
                 try self.check(epoch)
                 _ = try await self.store.install(from: staging, replacingExisting: true)
                 try? FileManager.default.removeItem(at: staging)
+                if epoch == self.generation { self.errors[pack.id] = nil }
+                finished = true
+                activity?.finish(success: true)
                 await self.reloadLocal()
             } catch {
-                if epoch == self.generation, !(error is CancellationError) { self.errors[pack.id] = error.localizedDescription }
+                if epoch == self.generation, !Task.isCancelled, !(error is CancellationError) {
+                    self.errors[pack.id] = error.localizedDescription
+                }
             }
         }
     }
@@ -207,11 +235,13 @@ public final class VocabularyPackSyncModel {
         }
     }
 
-    private func progress(for id: String, uploading: Bool, epoch: Int) -> @Sendable (Int64, Int64) -> Void {
+    private func progress(for id: String, uploading: Bool, epoch: Int,
+                          activity: (any VocabularyPackDownloadActivity)? = nil) -> @Sendable (Int64, Int64) -> Void {
         { [weak self] completed, total in
             Task { @MainActor in
                 guard let self, self.generation == epoch, self.transfers[id] != nil else { return }
                 self.transfers[id] = .init(isUploading: uploading, completedBytes: completed, totalBytes: total)
+                activity?.update(completedBytes: completed, totalBytes: total)
             }
         }
     }

@@ -36,8 +36,13 @@ struct ContentValueView: View {
                 Text(ContentNumberRendering.string(from: number, locale: locale))
                     .multilineTextAlignment(textAlignment)
             case let .rich(spans):
-                Text(SpanFormatting.swiftUIAttributedString(from: spans, pointSize: richTextPointSize))
-                    .multilineTextAlignment(textAlignment)
+                if spans.contains(where: { $0.ruby != nil }) {
+                    RubyText(spans, attributed: SpanFormatting.attributedString(from: spans, pointSize: richTextPointSize),
+                             alignment: textAlignment)
+                } else {
+                    Text(SpanFormatting.swiftUIAttributedString(from: spans, pointSize: richTextPointSize))
+                        .multilineTextAlignment(textAlignment)
+                }
             case let .media(ref):
                 if let mediaStore {
                     ResolvedMediaView(

@@ -61,22 +61,7 @@ public extension VocabularyPack {
         guard words.count <= Self.maximumResolvedWords else {
             throw VocabularyPackError.limitExceeded("resolve at most \(Self.maximumResolvedWords) words at a time")
         }
-        let primary = VocabularyMatchKey.primaryLanguage(language)
-        var searchKeysByWord: [String: [String]] = [:]
-        for word in Set(words) where !word.isEmpty && word.utf8.count <= 256 {
-            let key = VocabularyMatchKey.make(word, language: language)
-            searchKeysByWord[word] = VocabularyMatchKey.dictionarySpellings(of: key, language: language)
-                .map(VocabularySearchKey.make)
-        }
-        let found = try database.canonicalForms(searchKeys: searchKeysByWord.values.flatMap { $0 },
-                                                languagePrimary: primary)
-        var result: [String: [String]] = [:]
-        for (word, keys) in searchKeysByWord {
-            var seen: Set<String> = []
-            let forms = keys.flatMap { found[$0] ?? [] }.filter { seen.insert(VocabularyMatchKey.make($0, language: language)).inserted }
-            if !forms.isEmpty { result[word] = Array(forms.prefix(8)) }
-        }
-        return result
+        return try database.resolveDictionaryForms(of: words, language: language, entryCount: manifest.entryCount)
     }
 
     /// Dictionary forms ranked from most to least frequent. `offset` and `limit` select a band;
@@ -90,5 +75,26 @@ public extension VocabularyPack {
         guard let sample, sample > 0, sample < band.words.count else { return band }
         let step = Double(band.words.count) / Double(sample)
         return ((0..<sample).map { band.words[Int(Double($0) * step + step / 2)] }, band.total)
+    }
+}
+
+extension VocabularySQLiteDatabase {
+    func resolveDictionaryForms(of words: [String], language: String, entryCount: Int) throws -> [String: [String]] {
+        let primary = VocabularyMatchKey.primaryLanguage(language)
+        var searchKeysByWord: [String: [String]] = [:]
+        for word in Set(words) where !word.isEmpty && word.utf8.count <= 256 {
+            let key = VocabularyMatchKey.make(word, language: language)
+            searchKeysByWord[word] = VocabularyMatchKey.dictionarySpellings(of: key, language: language)
+                .map(VocabularySearchKey.make)
+        }
+        let found = try canonicalForms(searchKeys: searchKeysByWord.values.flatMap { $0 },
+                                       languagePrimary: primary, entryCount: entryCount)
+        var result: [String: [String]] = [:]
+        for (word, keys) in searchKeysByWord {
+            var seen: Set<String> = []
+            let forms = keys.flatMap { found[$0] ?? [] }.filter { seen.insert(VocabularyMatchKey.make($0, language: language)).inserted }
+            if !forms.isEmpty { result[word] = Array(forms.prefix(8)) }
+        }
+        return result
     }
 }

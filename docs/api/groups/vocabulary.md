@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:c114fc88950349745721ed5dde845a5cbfabaac69eb2ab4e486831899501bc97
+contract_digest: sha256:69b03e647d6b992f3f1c5e9f7e2e60d7fcea43272f01f49f93a43c612482816b
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -13,7 +13,7 @@ permalink: /api/vocabulary/
 
 ## `GET /v1/known-words`
 
-List known words through the loopback-only NeoAnki API. Rows include state, the state of this exact term, and expressionState, the combined state of the spelling across all its meanings, which is the state to show for the word in text. Filter by expression to read one spelling; expression requires language and matches as a reader would, ignoring case, spacing, and, for Ukrainian, Russian, and Belarusian, stress marks and apostrophe variants. origin archivedReviews marks a word kept as known after the cards that proved it were deleted.
+List known words through the loopback-only NeoAnki API. Rows include state, the state of this exact term, and expressionState, the combined state of the spelling across all its meanings, which is the state to show for the word in text. Words with active but unreviewed cards are unfamiliar. Learning requires at least one review on an active card, including Again. Filter by expression to read one spelling; expression requires language and matches as a reader would, ignoring case, spacing, and, for Ukrainian, Russian, and Belarusian, stress marks and apostrophe variants. origin archivedReviews marks a word kept as known after the cards that proved it were deleted.
 
 - **Operation ID:** `listKnownWords`
 - **Authorization:** Bearer token with `known-words.read`
@@ -509,6 +509,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:c114fc88950349745721ed5dde845a5cbfabaac69eb2ab4e486831899501bc97`.
+Contract digest: `sha256:69b03e647d6b992f3f1c5e9f7e2e60d7fcea43272f01f49f93a43c612482816b`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

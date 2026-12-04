@@ -198,6 +198,9 @@ their position and selected state.
 
 On deck overviews, VoiceOver reads the total and the labeled card counts
 together. The breakdown reflows into a column when space is limited.
+On **All Decks** on Mac, the **Today by deck** list gives each deck's study time
+and reviewed card count in text. The same values are represented in the two
+pie charts above the list.
 
 The active study stage follows the preset's semantic region order and omits
 concealed answer regions from VoiceOver until reveal. Its fixed regions reserve

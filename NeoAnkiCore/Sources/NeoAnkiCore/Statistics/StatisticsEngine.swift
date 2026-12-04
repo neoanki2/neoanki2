@@ -170,6 +170,20 @@ public enum StatisticsEngine {
         }
         let selected = all.filter { $0.log.reviewedAt >= range.start && $0.log.reviewedAt <= range.end }
         let previous = all.filter { $0.log.reviewedAt >= prior.start && $0.log.reviewedAt < prior.end }
+        let includesDeckActivity = query.period == .today && query.scope == .allDecks && !query.studyTimeAttribution
+        let rootDecks = includesDeckActivity ? rootDeckIDs(source.decks) : [:]
+        func activityGroup(for itemID: UUID?) -> StatisticsDeckActivity.Group {
+            guard let itemID, source.liveItems.contains(itemID) else { return .unavailable }
+            guard let deckID = source.itemDecks[itemID] else { return .unassigned }
+            guard let rootID = rootDecks[deckID] else { return .unavailable }
+            return .deck(rootID)
+        }
+        var distinctCardIDs: Set<UUID> = []
+        var cardsByDeck: [StatisticsDeckActivity.Group: Int] = [:]
+        // Use the latest review's attribution if a card has conflicting evidence.
+        for review in selected.reversed() where distinctCardIDs.insert(review.log.cardID).inserted {
+            if includesDeckActivity { cardsByDeck[activityGroup(for: review.itemID), default: 0] += 1 }
+        }
         // A UTC day overlaps at most three local study days. Resolve those
         // boundaries once, instead of invoking Calendar for every review.
         var dayCache: [Int64: [DateInterval]] = [:]
@@ -224,6 +238,7 @@ public enum StatisticsEngine {
         }
         for review in all { heatCounts[day(review.log.reviewedAt), default: 0] += 1 }
         var totalTime: Int64 = 0
+        var timeByDeck: [StatisticsDeckActivity.Group: Int64] = [:]
         var previousTime: Int64 = 0
         var pending: Int64 = 0
         var sessionTimes: [UUID: (Date, Int64, Set<UUID>, Set<UUID>)] = [:]
@@ -260,6 +275,7 @@ public enum StatisticsEngine {
             totalTime += amount
             previousTime += overlap(prior)
             if amount > 0 {
+                if includesDeckActivity { timeByDeck[activityGroup(for: itemID), default: 0] += amount }
                 var session = sessionTimes[segment.sessionID] ?? (segment.startedAt, 0, [], [])
                 session.0 = min(session.0, segment.startedAt)
                 session.1 += amount
@@ -504,14 +520,36 @@ public enum StatisticsEngine {
             if a.log.durationMs != b.log.durationMs { return a.log.durationMs > b.log.durationMs }
             return a.log.id.uuidString < b.log.id.uuidString
         }.prefix(10)
+        let deckActivity = Set(cardsByDeck.keys).union(timeByDeck.keys).map { group in
+            let name: String
+            switch group {
+            case .deck(let id): name = deckNames[id] ?? "Deck unavailable"
+            case .unassigned: name = "Unassigned"
+            case .unavailable: name = "Deck unavailable"
+            }
+            return StatisticsDeckActivity(
+                id: group, name: name, distinctCards: cardsByDeck[group, default: 0],
+                activeMilliseconds: timeByDeck[group, default: 0])
+        }.sorted { lhs, rhs in
+            if lhs.activeMilliseconds != rhs.activeMilliseconds {
+                return lhs.activeMilliseconds > rhs.activeMilliseconds
+            }
+            switch (lhs.id, rhs.id) {
+            case (.deck(let left), .deck(let right)):
+                let order = lhs.name.localizedStandardCompare(rhs.name)
+                return order == .orderedSame ? left.uuidString < right.uuidString : order == .orderedAscending
+            case (.deck, _), (.unassigned, .unavailable): return true
+            default: return false
+            }
+        }
         return StatisticsSnapshot(
             todayIntroductions: source.introductions.filter {
                 $0.studyDay == StudyDay.key(for: now, rolloverMinutes: source.rollover, calendar: calendar)
             }, range: range, asOf: now, reviews: selected.reversed(), attentionReviews: Array(attention),
             reviewCount: selected.count,
-            distinctCards: Set(selected.map(\.log.cardID)).count,
+            distinctCards: distinctCardIDs.count,
             distinctItems: Set(selected.compactMap(\.itemID)).count,
-            activeMilliseconds: totalTime, previousReviews: previous.count,
+            activeMilliseconds: totalTime, todayDeckActivity: deckActivity, previousReviews: previous.count,
             previousMilliseconds: previousTime, currentStreak: current,
             longestStreak: longest, activeDays: Set(selected.map { day($0.log.reviewedAt) }).count,
             recallPassed: passed, recallTotal: eligible.count, recallLower: bounds.0, recallUpper: bounds.1,
@@ -585,6 +623,19 @@ public enum StatisticsEngine {
             skills: Array(Set(reviewEvents.compactMap(\.skill))).sorted(),
             interactions: Array(Set(reviewEvents.compactMap(\.interaction))).sorted())
     }
+    private static func rootDeckIDs(_ decks: [Deck]) -> [UUID: UUID] {
+        let children = Dictionary(grouping: decks, by: \.parentID)
+        var roots: [UUID: UUID] = [:]
+        for root in children[nil, default: []] {
+            var remaining = [root.id]
+            while let id = remaining.popLast() {
+                roots[id] = root.id
+                remaining.append(contentsOf: children[id, default: []].map(\.id))
+            }
+        }
+        return roots
+    }
+
     public static func skillName(_ skill: Skill) -> String {
         "\(skill.input.rawValue) → \(skill.output.rawValue) · \(skill.operation.rawValue)"
     }
