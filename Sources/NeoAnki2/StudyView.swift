@@ -68,6 +68,8 @@ struct StudyView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DesignSystem.detailBackground)
+        .preparingStudyAudio(current: model.currentCard, next: model.session.nextQueuedCard,
+                             store: mediaStore, enabled: !isEditingCard)
 
         .task {
             if !model.session.isExtraStudy { await model.startSession(scope: scope) }
@@ -433,7 +435,9 @@ struct StudyView: View {
                 isAnswerRevealed: model.isAnswerRevealed,
                 mediaStore: mediaStore,
                 occlusionGroup: card.card.occlusionGroup, clozeGroup: card.card.clozeGroup,
-                response: model.reviewResponse, evaluation: model.answerEvaluation
+                response: model.reviewResponse, evaluation: model.answerEvaluation,
+                inlineAnswer: model.isAnswerRevealed ? card.inlineStudyAnswer : nil,
+                responseMode: card.response
             )
             .playingAcademyCardAudio(
                 card,
@@ -472,12 +476,8 @@ struct StudyView: View {
                     .accessibilityIdentifier("studyInteractionMessage")
             }
 
-            if model.isAnswerRevealed {
-                if model.reviewResponse == nil || model.answerEvaluation == .unavailable { evaluationFeedback }
-
-                if card.response == .record, recording.hasRecording {
-                    revealedRecordingPlayback
-                }
+            if model.isAnswerRevealed, card.response == .record, recording.hasRecording {
+                revealedRecordingPlayback
             }
         }
     }
@@ -569,26 +569,6 @@ struct StudyView: View {
                 .accessibilityIdentifier("audioSubmissionStatus")
         }
         .frame(maxWidth: 620)
-    }
-
-    @ViewBuilder
-    private var evaluationFeedback: some View {
-        switch model.answerEvaluation {
-        case .correct:
-            Label("Matches", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .accessibilityIdentifier("answerCorrect")
-        case .incorrect:
-            Label("Differs", systemImage: "arrow.left.arrow.right")
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("answerIncorrect")
-        case .unavailable:
-            Label("Self-grade", systemImage: "person.crop.circle.badge.questionmark")
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("answerCheckUnavailable")
-        case nil:
-            EmptyView()
-        }
     }
 
     private var recordingResponse: some View {

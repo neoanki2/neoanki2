@@ -1,7 +1,7 @@
 import Foundation
 import NeoAnkiCore
-import NeoAnkiSharedUI
 import Testing
+@testable import NeoAnkiSharedUI
 
 @Test func answerReviewSeparatesAnswerOnlyNotesFromContext() {
     func component(_ purpose: ComponentPurpose, _ reveal: RevealMode = .always) -> ResolvedTemplateComponent {
@@ -50,4 +50,31 @@ import Testing
     let empty = StudyAnswerDifference(response: "", answer: "Зустріч 👋")
     #expect(empty.response.isEmpty)
     #expect(empty.answer.filter(\.changed).map(\.text) == ["Зустріч", "👋"])
+}
+
+@Test func correctReviewKeepsOnlyOneCopyOfTheReferenceAnswer() {
+    let answer = "Обіжники"
+    let review = StudyAnswerFeedback(response: "  \(answer)\n", evaluation: .correct, reference: [answer])
+    #expect(review.submitted == nil)
+    #expect(review.difference == nil)
+
+    let arranged = StudyAnswerFeedback(
+        response: "first\nsecond", evaluation: .correct, reference: ["first", "second"]
+    )
+    #expect(arranged.submitted == nil)
+}
+
+@Test func reviewKeepsDistinctAcceptedVariantsAndHighlightsIncorrectResponses() {
+    let variant = StudyAnswerFeedback(
+        response: "color", evaluation: .correct, reference: ["colour"], comparableAnswer: "colour"
+    )
+    #expect(variant.submitted == "color")
+    #expect(variant.difference == nil)
+
+    let incorrect = StudyAnswerFeedback(
+        response: "a file", evaluation: .incorrect, reference: ["the file"], comparableAnswer: "the file"
+    )
+    #expect(incorrect.submitted == "a file")
+    #expect(incorrect.difference?.response.filter(\.changed).map(\.text) == ["a"])
+    #expect(incorrect.difference?.answer.filter(\.changed).map(\.text) == ["the"])
 }

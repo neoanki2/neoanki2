@@ -219,9 +219,7 @@ extension ItemStore {
     func migrateLegacyCardSchedulingIfNeeded(now: Date) async throws {
         guard schedulerOverride == nil else { return }
         guard try await database.supportsVersionedCardReplay() else { return }
-        let cards = try await database.fetchAllCards().filter {
-            $0.memoryModelVersion == nil
-        }
+        let cards = try await database.fetchAllCards(legacySchedulingOnly: true)
         guard !cards.isEmpty else { return }
         let context = try await activeSchedulingContext()
         let migrationID = try await database.beginSchedulerMigration(

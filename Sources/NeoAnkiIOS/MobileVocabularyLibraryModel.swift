@@ -15,7 +15,9 @@ final class MobileVocabularyLibraryModel {
     var errorMessage: String?
 
     init(rootURL: URL, cloudTransport: (any VocabularyPackCloudTransport)? = nil) {
-        sync = VocabularyPackSyncModel(rootURL: rootURL, transport: cloudTransport)
+        sync = VocabularyPackSyncModel(rootURL: rootURL, transport: cloudTransport) { pack, onExpiration in
+            MobileVocabularyDownloadActivity(pack: pack, onExpiration: onExpiration)
+        }
     }
 
     func seedVisualFixtureIfRequested(library: (any LibraryRepository)? = nil) async throws {

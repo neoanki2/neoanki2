@@ -79,6 +79,17 @@ import Testing
         #expect(!draft.hasChanges)
     }
 
+    @Test func addingRubyToTaggedPlainTextPreservesTheLanguageOnSave() throws {
+        let (source, type, plain, _, _) = fixture()
+        var item = source
+        let index = try #require(item.fields.firstIndex { $0.fieldID == plain.id })
+        item.fields[index].value = .text("田中", lang: "ja")
+        var draft = ItemEditorDraft(item: item, itemType: type)
+        let ruby = RubyAnnotation(reading: "たなか")
+        draft.setValue(.rich([Span("田中", ruby: ruby)]), for: plain.id)
+        #expect(try draft.item().value(for: plain.id) == .rich([Span("田中", ruby: ruby, language: "ja")]))
+    }
+
     @Test func clearingAndThenReeditingClozeDoesNotLeaveShadowTextState() throws {
         let (item, type, _, _, cloze) = fixture()
         var draft = ItemEditorDraft(item: item, itemType: type)

@@ -61,6 +61,30 @@ import Testing
         #expect(try await first.fetchDueCards().isEmpty)
     }
 
+    @Test func firstReviewStartsLearningAndUndoReturnsTheWordToNotKnown() async throws {
+        let store = try store()
+        try await store.bootstrap()
+        let start = Date(timeIntervalSince1970: 1_767_225_600)
+        let term = VocabularyTerm(language: "ja", expression: "学生")
+        _ = try await store.createVocabularySet(.init(term: term, meaning: "student", meaningLanguage: "en",
+                                                      sentence: "学生です。"), now: start)
+        #expect(try await store.vocabularyStatuses(language: "ja").first?.state == .unfamiliar)
+
+        let card = try #require(try await store.fetchDueCards(asOf: start).first)
+        let receipt = try await store.submitReviewWithReceipt(cardID: card.id, rating: .again, now: start)
+        #expect(try await store.vocabularyStatuses(language: "ja").first?.state == .learning)
+        #expect(try await store.vocabularySnapshot(language: "ja").state(of: "学生") == .learning)
+
+        _ = try await store.setVocabularyJudgment(.known, for: term, now: start)
+        #expect(try await store.vocabularyStatuses(language: "ja").first?.state == .known)
+        _ = try await store.setVocabularyJudgment(.ignored, for: term, now: start.addingTimeInterval(1))
+        #expect(try await store.vocabularyStatuses(language: "ja").first?.state == .ignored)
+        _ = try await store.setVocabularyJudgment(.reviewHistory, for: term, now: start.addingTimeInterval(2))
+        try await store.revertReview(reviewLogID: receipt.reviewLogID, now: start.addingTimeInterval(3))
+        #expect(try await store.vocabularyStatuses(language: "ja").first?.state == .unfamiliar)
+        #expect(try await store.vocabularySnapshot(language: "ja").state(of: "学生") == .unfamiliar)
+    }
+
     @Test func spacedReadingAndProductionEvidenceLapseIndependently() async throws {
         let store = try store()
         try await store.bootstrap()

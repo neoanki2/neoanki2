@@ -169,7 +169,9 @@ extension SQLiteDatabase {
     // MARK: - Statuses
 
     func vocabularyStatuses(language: String?, expression: String? = nil) throws -> [VocabularyStatus] {
-        try allVocabularyStatuses().filter { status in
+        let statuses = try allVocabularyStatuses()
+        guard language != nil || expression != nil else { return statuses }
+        return statuses.filter { status in
             guard language == nil || status.term.language == language else { return false }
             guard let expression else { return true }
             return status.term.matchKey == VocabularyTerm.matchKey(expression, language: status.term.language)
@@ -190,27 +192,29 @@ extension SQLiteDatabase {
         return statuses
     }
 
-    private func computeVocabularyStatuses() throws -> [VocabularyStatus] {
+    func computeVocabularyStatuses() throws -> [VocabularyStatus] {
         var results: [String: VocabularyStatus] = [:]
         for change in try latestVocabularyJudgments() {
             results[change.term.id] = VocabularyStatus(term: change.term, judgment: change.judgment,
                                                        origin: change.origin, judgedAt: change.changedAt)
         }
         for evidence in try vocabularySetEvidence() {
-            var result = results[evidence.term.id] ?? .init(term: evidence.term)
+            let id = evidence.term.id
+            var result = results[id] ?? .init(term: evidence.term)
             if result.term.lemma == nil, evidence.term.lemma != nil {
                 result = VocabularyStatus(term: evidence.term, judgment: result.judgment, origin: result.origin,
                                           judgedAt: result.judgedAt)
             }
             result.hasCards = result.hasCards || evidence.hasCards
+            result.hasReviewedCards = result.hasReviewedCards || evidence.hasReviewedCards
             result.readingMature = result.readingMature || evidence.readingMature
             result.clozeMature = result.clozeMature || evidence.clozeMature
-            results[evidence.term.id] = result
+            results[id] = result
         }
-        let visible = results.values.filter {
-            $0.hasCards || $0.readingMature || $0.clozeMature || $0.explicitJudgment != nil
+        let visible = results.filter { _, status in
+            status.hasCards || status.readingMature || status.clozeMature || status.explicitJudgment != nil
         }
-        return VocabularyStatus.combiningExpressions(visible).sorted { $0.id < $1.id }
+        return VocabularyStatus.combiningExpressions(visible.sorted { $0.key < $1.key }.map(\.value))
     }
 
     private func latestVocabularyJudgments() throws -> [VocabularyJudgmentChange] {
@@ -226,6 +230,7 @@ extension SQLiteDatabase {
     private struct VocabularyEvidence {
         let term: VocabularyTerm
         var hasCards = false
+        var hasReviewedCards = false
         var readingMature = false
         var clozeMature = false
     }
@@ -264,6 +269,7 @@ extension SQLiteDatabase {
             let fingerprint: String
             let importedPrompt: String?
             let evidence: Int
+            let canBeMature: Bool
         }
         var evidence: [VocabularyEvidence] = []
         var candidates: [Candidate] = []
@@ -273,19 +279,25 @@ extension SQLiteDatabase {
             for card in cardsByItem[item.id] ?? [] {
                 guard let fingerprint = VocabularySet.prompt(for: card, item: item, type: type) else { continue }
                 if !card.isSuspended { row.hasCards = true }
-                guard card.memory.phase == .review, card.memory.stability.isFinite,
-                      card.memory.stability >= CardMaturityStatus.maintainingStabilityDays else { continue }
+                let canBeMature = card.memory.phase == .review && card.memory.stability.isFinite
+                    && card.memory.stability >= CardMaturityStatus.maintainingStabilityDays
+                guard !card.isSuspended || canBeMature else { continue }
                 candidates.append(.init(card: card, fingerprint: fingerprint,
                                         importedPrompt: VocabularySet.importedPrompt(for: card, item: item, type: type),
-                                        evidence: evidence.count))
+                                        evidence: evidence.count, canBeMature: canBeMature))
             }
             evidence.append(row)
         }
         let logs = try activeReviewLogs(cardIDs: candidates.map(\.card.id))
         for candidate in candidates {
             var card = candidate.card
+            let reviews = logs[card.id] ?? []
+            if !card.isSuspended, !reviews.isEmpty {
+                evidence[candidate.evidence].hasReviewedCards = true
+            }
+            guard candidate.canBeMature else { continue }
             card.isSuspended = false
-            let current = (logs[card.id] ?? []).reversed().prefix {
+            let current = reviews.reversed().prefix {
                 ($0.vocabularyPrompt ?? candidate.importedPrompt) == candidate.fingerprint
             }
             guard CardMaturityStatus.evaluate(card: card, reviews: Array(current)) == .maintaining else { continue }

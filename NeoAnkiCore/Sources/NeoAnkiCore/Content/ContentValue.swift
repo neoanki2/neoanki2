@@ -59,23 +59,29 @@ public struct Span: Codable, Equatable, Sendable {
     public var textColor: TextColor?
     public var textSize: TextSize?
     public var link: String?
+    public var ruby: RubyAnnotation?
+    public var language: String?
 
     public init(
         _ text: String,
         styles: Set<Style> = [],
         textColor: TextColor? = nil,
         textSize: TextSize? = nil,
-        link: String? = nil
+        link: String? = nil,
+        ruby: RubyAnnotation? = nil,
+        language: String? = nil
     ) {
         self.text = text
         self.styles = Self.normalized(styles)
         self.textColor = textColor
         self.textSize = textSize
         self.link = link
+        self.ruby = ruby
+        self.language = language
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, styles, textColor, textSize, link
+        case text, styles, textColor, textSize, link, ruby, language
     }
 
     public init(from decoder: Decoder) throws {
@@ -85,8 +91,15 @@ public struct Span: Codable, Equatable, Sendable {
             styles: try container.decodeIfPresent(Set<Style>.self, forKey: .styles) ?? [],
             textColor: try container.decodeIfPresent(TextColor.self, forKey: .textColor),
             textSize: try container.decodeIfPresent(TextSize.self, forKey: .textSize),
-            link: try container.decodeIfPresent(String.self, forKey: .link)
+            link: try container.decodeIfPresent(String.self, forKey: .link),
+            ruby: try container.decodeIfPresent(RubyAnnotation.self, forKey: .ruby),
+            language: try container.decodeIfPresent(String.self, forKey: .language)
         )
+        if let ruby, !ruby.isValid(for: text) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .ruby, in: container, debugDescription: "Invalid ruby base or reading."
+            )
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -96,10 +109,12 @@ public struct Span: Codable, Equatable, Sendable {
         try container.encodeIfPresent(textColor, forKey: .textColor)
         try container.encodeIfPresent(textSize, forKey: .textSize)
         try container.encodeIfPresent(link, forKey: .link)
+        try container.encodeIfPresent(ruby, forKey: .ruby)
+        try container.encodeIfPresent(language, forKey: .language)
     }
 
     public var hasFormatting: Bool {
-        !styles.isEmpty || textColor != nil || textSize != nil || link != nil
+        !styles.isEmpty || textColor != nil || textSize != nil || link != nil || ruby != nil
     }
 
     public func hasSameFormatting(as other: Span) -> Bool {
@@ -107,6 +122,11 @@ public struct Span: Codable, Equatable, Sendable {
             && textColor == other.textColor
             && textSize == other.textSize
             && link == other.link
+            && language == other.language
+    }
+
+    public func canMerge(with other: Span) -> Bool {
+        ruby == nil && other.ruby == nil && hasSameFormatting(as: other)
     }
 
     /// Resolves unordered legacy style conflicts using the renderer's existing
@@ -157,6 +177,40 @@ public struct Span: Codable, Equatable, Sendable {
     public enum TextSize: String, Codable, CaseIterable, Sendable {
         case small
         case large
+    }
+}
+
+/// A reading attached to the complete base text of one rich-text span.
+public struct RubyAnnotation: Codable, Equatable, Sendable {
+    public static let maximumReadingBytes = 1_024
+    public let reading: String
+
+    public init(reading: String) {
+        self.reading = reading
+    }
+
+    public func isValid(for base: String) -> Bool {
+        reading.utf8.count <= Self.maximumReadingBytes
+            && Self.isSingleLine(base)
+            && Self.isSingleLine(reading)
+    }
+
+    private static func isSingleLine(_ value: String) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && value.rangeOfCharacter(from: .newlines.union(.controlCharacters)) == nil
+    }
+}
+
+extension ContentValue {
+    var requiresPortableRichTextVersion10: Bool {
+        switch self {
+        case let .rich(spans):
+            spans.contains { $0.ruby != nil || $0.language != nil }
+        case let .rows(rows):
+            rows.contains { row in row.values.contains { $0.value.requiresPortableRichTextVersion10 } }
+        default:
+            false
+        }
     }
 }
 

@@ -47,6 +47,24 @@ public enum InstalledVocabularyPackStoreError: LocalizedError, Equatable {
 public actor InstalledVocabularyPackStore {
     public let rootURL: URL
     private let fileManager: FileManager
+    private struct HeadwordPack: Sendable {
+        let database: URL
+        let entryCount: Int
+        let revision: KnownWordFormCache.PackRevision
+
+        func resolve(_ batches: [[String]], language: String) throws -> [String: [String]] {
+            try Task.checkCancellation()
+            let database = try VocabularySQLiteDatabase(url: database, readOnly: true)
+            try database.validateSchema()
+            var forms: [String: [String]] = [:]
+            for batch in batches {
+                try Task.checkCancellation()
+                let matches = try database.resolveDictionaryForms(of: batch, language: language, entryCount: entryCount)
+                forms.merge(matches, uniquingKeysWith: +)
+            }
+            return forms
+        }
+    }
 
     public init(rootURL: URL, fileManager: FileManager = .default) {
         self.rootURL = rootURL
@@ -62,7 +80,106 @@ public actor InstalledVocabularyPackStore {
         )
         .filter { $0.pathExtension.lowercased() == "neovocab" }
         .map { try installedPack(at: $0) }
-        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        .sorted {
+            let order = $0.title.localizedStandardCompare($1.title)
+            return order == .orderedSame ? $0.packageURL.lastPathComponent < $1.packageURL.lastPathComponent
+                : order == .orderedAscending
+        }
+    }
+
+    /// Looks up headwords in device-local packs that were validated at install time.
+    /// The read-only lookup checks the paths and SQLite schema and touches only the search indexes
+    /// and matching rows. Import and full pack opens still validate the database and media contents.
+    package func dictionaryForms(of words: Set<String>, language: String) async throws -> [String: [String]] {
+        try await dictionaryFormProjection(of: words, language: language, resolveMissing: true).forms
+    }
+
+    package func dictionaryFormProjection(
+        of words: Set<String>, language: String, resolveMissing: Bool
+    ) async throws -> (forms: [String: [String]], isComplete: Bool) {
+        let words = Set(words.filter { !$0.isEmpty && $0.utf8.count <= 256 })
+        guard !words.isEmpty else { return ([:], true) }
+        let primary = VocabularyMatchKey.primaryLanguage(language)
+        let packs = try headwordPacks(language: primary)
+        guard !packs.isEmpty else { return ([:], true) }
+
+        let cache = KnownWordFormCache.shared
+        let revisions = packs.map(\.revision)
+        let cached = await cache.load(at: rootURL, language: primary, revisions: revisions)
+        let missing = words.filter { cached[$0] == nil }
+        var forms: [String: [String]] = [:]
+        for word in words {
+            if let candidates = cached[word], !candidates.isEmpty { forms[word] = candidates }
+        }
+        guard !missing.isEmpty, resolveMissing else { return (forms, missing.isEmpty) }
+
+        let batches = headwordBatches(missing)
+        var resolved: [String: [String]] = [:]
+        var completed = true
+        // Pack files are independent. Bound concurrent readers and merge in pack order
+        // so equivalent headwords keep the same preferred display spelling.
+        let parallelReaders = 2
+        for start in stride(from: 0, to: packs.count, by: parallelReaders) {
+            let range = start..<min(start + parallelReaders, packs.count)
+            let results = await withTaskGroup(of: (Int, [String: [String]]?).self) { group in
+                for index in range {
+                    let pack = packs[index]
+                    group.addTask { (index, try? pack.resolve(batches, language: language)) }
+                }
+                var results: [Int: [String: [String]]] = [:]
+                for await (index, matches) in group { results[index] = matches }
+                return results
+            }
+            for index in range {
+                if let matches = results[index] {
+                    resolved.merge(matches, uniquingKeysWith: +)
+                } else {
+                    completed = false
+                }
+            }
+        }
+        try Task.checkCancellation()
+        if completed, (try? headwordPacks(language: primary).map(\.revision)) == revisions {
+            let filled = Dictionary(uniqueKeysWithValues: missing.map { ($0, resolved[$0] ?? []) })
+            await cache.store(filled, at: rootURL, language: primary, revisions: revisions)
+        }
+        forms.merge(resolved, uniquingKeysWith: +)
+        return (forms, completed)
+    }
+
+    private func headwordPacks(language: String) throws -> [HeadwordPack] {
+        let limits = VocabularyPackLimits.default
+        return try installedPacks()
+            .filter { $0.languages.contains { VocabularyMatchKey.primaryLanguage($0) == language } }
+            .compactMap { pack in
+                let url = pack.packageURL
+                guard let (manifest, _) = try? VocabularyPack.readManifest(in: url, limits: limits),
+                      let (databaseURL, _) = try? VocabularyPack.databaseFile(in: url, manifest: manifest, limits: limits),
+                      let revision = try? KnownWordFormCache.PackRevision(
+                        database: databaseURL, digest: manifest.databaseSHA256
+                      ) else { return nil }
+                return HeadwordPack(database: databaseURL, entryCount: manifest.entryCount, revision: revision)
+            }
+    }
+
+    private func headwordBatches(_ words: Set<String>) -> [[String]] {
+        // Budget by input bytes because longer words can generate more stress and spelling variants.
+        let batchBytes = 256_000
+        var batches: [[String]] = []
+        var batch: [String] = []
+        var bytes = 0
+        for word in words.sorted() {
+            let size = word.utf8.count
+            if bytes + size > batchBytes {
+                batches.append(batch)
+                batch = []
+                bytes = 0
+            }
+            batch.append(word)
+            bytes += size
+        }
+        if !batch.isEmpty { batches.append(batch) }
+        return batches
     }
 
     @discardableResult
@@ -78,6 +195,7 @@ public actor InstalledVocabularyPackStore {
             attributes: [.posixPermissions: 0o700]
         )
         let openedSource = try await VocabularyPack.open(at: sourceURL)
+        try Task.checkCancellation()
         var current = try installedPacks()
         if !replacingExisting, current.contains(where: { $0.id == openedSource.manifest.id }) {
             throw InstalledVocabularyPackStoreError.alreadyInstalled(openedSource.manifest.title)
@@ -95,6 +213,7 @@ public actor InstalledVocabularyPackStore {
 
         try fileManager.copyItem(at: sourceURL, to: stagingURL)
         let stagedPack = try await VocabularyPack.open(at: stagingURL)
+        try Task.checkCancellation()
         current = try installedPacks()
         if !replacingExisting, current.contains(where: { $0.id == stagedPack.manifest.id }) {
             throw InstalledVocabularyPackStoreError.alreadyInstalled(stagedPack.manifest.title)

@@ -138,6 +138,10 @@ For each field, set:
   or Cloze.
 - **Required:** whether every item must contain that value.
 
+Use a Rich Text field for words with pronunciation readings. Card setups can
+show the same field on either side of the card. Each item's reading appears
+above its base text wherever the field is shown during study.
+
 Add, rename, change, or remove fields in the draft. Card setup removals are
 also drafts: **Undo Remove** restores the latest one until Save. The last Card
 setup cannot be removed because every item type must be able to generate a

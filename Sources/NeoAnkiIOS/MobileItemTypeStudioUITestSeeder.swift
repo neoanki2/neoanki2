@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
+import PoemDeckBuilder
 
 #if os(iOS)
 /// Deterministic repository fixtures for isolated iOS UI journeys. The reset
@@ -164,6 +165,10 @@ enum MobileRedesignUITestSeeder {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains("-NeoAnkiUITestingReset"),
               process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-redesign" else { return }
+        if process.environment["NEOANKI_TEST_POETRY_REVEAL"] == "1" {
+            try await seedPoetryReveal(library: library)
+            return
+        }
         if process.environment["NEOANKI_TEST_ANSWER_REVIEW"] == "1" {
             try await seedAnswerReview(library: library)
             return
@@ -177,6 +182,21 @@ enum MobileRedesignUITestSeeder {
             return
         }
         try await seed(library: library)
+    }
+
+    private static func seedPoetryReveal(library: any LibraryRepository) async throws {
+        guard try await library.items(scope: .allDecks, sort: .createdAscending, search: "").isEmpty else { return }
+        let deck = try await library.createDeck(Deck(name: "Poetry Reveal"))
+        let opening = "І все спочиває. Тільки я, мов окаянний,"
+        let poem = opening + "\nІ день і ніч плачу"
+        // A title matching the first line makes the builder generate just one recall card.
+        let creation = try PoemDeckGenerator.prepare(input: .init(
+            destinationDeckID: deck.id, author: "Тарас Шевченко", title: opening, text: poem
+        ))
+        _ = try await NativeDeckCreation(library: library).create(
+            creation.prepared, parentDeckID: deck.id,
+            context: NativeCommandContext(operation: "poetry-reveal-fixture", input: Data(poem.utf8))
+        )
     }
 
     /// A single real card keeps answer-review checks independent of media,
@@ -226,10 +246,11 @@ enum MobileRedesignUITestSeeder {
         let chapter = try await library.createDeck(Deck(name: "Chapter", parentID: course.id))
         let title = FieldDef(name: "Lesson", type: .text, isRequired: true)
         let reading = FieldDef(name: "Reading 01", type: .richText, isRequired: true)
+        let annotatedReading = FieldDef(name: "Furigana example", type: .richText)
         let example = FieldDef(name: "Reading 02", type: .richText)
         let illustration = FieldDef(name: "Illustration", type: .image)
         let summary = FieldDef(name: "Reading 03", type: .richText)
-        let lesson = ItemType(name: "Japanese Academy Lesson", fields: [title, reading, example, illustration, summary], templates: [
+        let lesson = ItemType(name: "Japanese Academy Lesson", fields: [title, reading, annotatedReading, example, illustration, summary], templates: [
             Template(name: "Lesson reader", prompt: Side(slots: [.init(source: .field(title.id))]),
                 answer: Side(slots: [.init(source: .field(reading.id))]), interaction: .reveal,
                 skill: Skill(input: .text, output: .text, operation: .recall), generateWhen: .fieldEmpty(title.id))
@@ -238,11 +259,14 @@ enum MobileRedesignUITestSeeder {
         let word = FieldDef(name: "Word", type: .text, isRequired: true)
         let sentence = FieldDef(name: "Sentence", type: .text, isRequired: true)
         let answer = FieldDef(name: "Translation", type: .text, isRequired: true)
-        let vocabulary = ItemType(name: "Japanese Academy Vocabulary", fields: [word, sentence, answer], templates: [
+        let readings = FieldDef(name: "Sentence with readings", type: .richText)
+        let vocabulary = ItemType(name: "Japanese Academy Vocabulary", fields: [word, sentence, answer, readings], templates: [
             Template(name: "Word and sentence", layout: .focus, components: [
                 .init(region: .primary, purpose: .question, source: .field(word.id)),
                 .init(region: .secondary, purpose: .question, source: .field(sentence.id)),
                 .init(region: .secondary, purpose: .expectedAnswer, source: .field(answer.id),
+                    presentation: Presentation(reveal: .hiddenUntilAnswer)),
+                .init(region: .supporting, purpose: .supporting, source: .field(readings.id),
                     presentation: Presentation(reveal: .hiddenUntilAnswer)),
             ], interaction: .reveal, skill: Skill(input: .text, output: .text, operation: .recall))
         ])
@@ -258,6 +282,12 @@ enum MobileRedesignUITestSeeder {
             ]
             if number == 1 {
                 lessonFields += [
+                    .init(fieldID: annotatedReading.id, value: .rich([
+                        Span("田中", styles: [.bold], ruby: RubyAnnotation(reading: "たなか"), language: "ja"),
+                        Span("さんが"),
+                        Span("学校", ruby: RubyAnnotation(reading: "がっこう"), language: "ja"),
+                        Span("に来ました（例）。"),
+                    ])),
                     .init(fieldID: example.id, value: .rich([Span(String(repeating:
                         "学校 means school. Japanese nouns can name a person, a place, or a thing.\n\n", count: 16))])),
                     .init(fieldID: illustration.id, value: .media(image)),
@@ -270,6 +300,10 @@ enum MobileRedesignUITestSeeder {
                 .init(fieldID: word.id, value: .text(number == 1 ? "学校" : "公園", lang: "ja")),
                 .init(fieldID: sentence.id, value: .text(number == 1 ? "学校です。" : "公園です。", lang: "ja")),
                 .init(fieldID: answer.id, value: .text(number == 1 ? "It is a school." : "It is a park.")),
+                .init(fieldID: readings.id, value: number == 1 ? .rich([
+                    Span("学校", ruby: RubyAnnotation(reading: "がっこう"), language: "ja"),
+                    Span("です。"),
+                ]) : .empty),
             ], tags: ["lesson:1.\(number)", "migaku:word-\(number)"], deckID: deck.id),
                 asOf: .now.addingTimeInterval(Double(number - 10)))
         }

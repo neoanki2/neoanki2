@@ -88,7 +88,8 @@ public extension FieldDef {
         case .text:
             if plain.isEmpty { return .empty }
             if merged.allSatisfy({ !$0.hasFormatting }) {
-                return .text(plain)
+                let languages = Set(merged.map(\.language))
+                if languages.count <= 1 { return .text(plain, lang: merged.first?.language) }
             }
             return .rich(merged)
         case .richText:
@@ -121,14 +122,8 @@ public extension FieldDef {
     private static func mergeAdjacent(_ spans: [Span]) -> [Span] {
         spans.reduce(into: [Span]()) { result, span in
             guard !span.text.isEmpty else { return }
-            if let last = result.last, last.hasSameFormatting(as: span) {
-                result[result.count - 1] = Span(
-                    last.text + span.text,
-                    styles: last.styles,
-                    textColor: last.textColor,
-                    textSize: last.textSize,
-                    link: last.link
-                )
+            if let last = result.last, last.canMerge(with: span) {
+                result[result.count - 1].text += span.text
             } else {
                 result.append(span)
             }

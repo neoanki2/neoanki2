@@ -36,7 +36,7 @@ extension SQLiteLibraryRepository: LibraryNativeReadSupporting {
     }
 }
 
-public enum NativeLibraryReadDemand: Hashable, Sendable { case home, summary, browse, catalog }
+public enum NativeLibraryReadDemand: Hashable, Sendable { case initialHome, home, summary, browse, catalog }
 
 /// Immutable data and query identity travel together to the publication boundary.
 public struct NativeLibrarySnapshot: Sendable {
@@ -82,7 +82,11 @@ public actor NativeLibraryReadCoordinator {
             var home: ColdLibraryHomeSnapshot?
             var summary: ScopeSummary?
             var issue: String?
-            if demand.contains(.home) {
+            if demand.contains(.initialHome), !demand.contains(.home),
+               let boot = library as? any LibraryBootstrapping {
+                home = try await boot.initialHomeSnapshot(scope: scope, asOf: asOf)
+                summary = home?.selectedScopeSummary
+            } else if demand.contains(.home) || demand.contains(.initialHome) {
                 if let native = library as? any LibraryNativeReadSupporting {
                     (home, issue) = try await native.nativeHomeSnapshot(scope: scope, asOf: asOf)
                 } else if let boot = library as? any LibraryBootstrapping {

@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import NeoAnkiApplication
 import NeoAnkiCore
+import Observation
 import SwiftUI
 
 package enum CardAudioSession {
@@ -14,6 +15,103 @@ package enum CardAudioSession {
         }
         try session.setActive(true)
         #endif
+    }
+}
+
+/// The first small local clip can use a buffered player. Keep one prepared
+/// player for the session and leave the streaming path available for any file
+/// the buffered player cannot handle.
+@MainActor package final class StudyAudioPreparation {
+    private var prepared: (url: URL, player: AVAudioPlayer)?
+    private var started = false
+
+    package init() {}
+
+    package static func makePlayer(for url: URL) throws -> AVAudioPlayer? {
+        guard url.isFileURL,
+              let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+              values.isRegularFile == true, let size = values.fileSize, size <= 2 * 1024 * 1024 else { return nil }
+        return try AVAudioPlayer(contentsOf: url)
+    }
+
+    package func prepare(_ reference: MediaRef, from store: MediaStore) async {
+        guard !started, let url = try? await store.resolve(reference),
+              !Task.isCancelled, !started, prepared?.url != url,
+              let player = try? Self.makePlayer(for: url) else { return }
+        guard player.prepareToPlay() else { return }
+        prepared = (url, player)
+    }
+
+    func takeFirstPlayer(for url: URL) -> AVAudioPlayer? {
+        guard !started else { return nil }
+        started = true
+        defer { prepared = nil }
+        if let prepared, prepared.url == url { return prepared.player }
+        return try? Self.makePlayer(for: url)
+    }
+
+    func discardPreparedPlayer() { prepared = nil }
+
+    package static func promptClip(for card: DueCard) -> MediaRef? {
+        if let academyClip = AcademyCardAudio.clips(for: card, answerRevealed: false).first {
+            return academyClip
+        }
+        let descriptor = CardWireframeDescriptor.descriptor(for: card.template.layout)
+        return descriptor.renderedComponents(from: card.studyComponents, answerRevealed: false)
+            .lazy.compactMap { rendered -> MediaRef? in
+                let component = rendered.component
+                guard case let .media(ref) = component.value, ref.kind == .audio,
+                      component.presentation.media == .autoplay,
+                      ContentVisibilityPolicy.decision(
+                        for: component.value, revealMode: component.presentation.reveal,
+                        isAnswerRevealed: false
+                      ).shouldResolveMedia else { return nil }
+                return ref
+            }.first
+    }
+}
+
+private struct StudyAudioPreparationKey: EnvironmentKey {
+    static let defaultValue: StudyAudioPreparation? = nil
+}
+
+private extension EnvironmentValues {
+    var studyAudioPreparation: StudyAudioPreparation? {
+        get { self[StudyAudioPreparationKey.self] }
+        set { self[StudyAudioPreparationKey.self] = newValue }
+    }
+}
+
+private struct StudyAudioPreparationModifier: ViewModifier {
+    let current: DueCard?
+    let next: DueCard?
+    let store: MediaStore?
+    let enabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.neoAnkiAccessibilityReduceMotionOverride) private var reduceMotionOverride
+    @State private var preparation = StudyAudioPreparation()
+
+    func body(content: Content) -> some View {
+        let allowsAutoplay = enabled && !(reduceMotionOverride ?? systemReduceMotion)
+        let reference = allowsAutoplay
+            ? current.flatMap(StudyAudioPreparation.promptClip) ?? next.flatMap(StudyAudioPreparation.promptClip)
+            : nil
+        content
+            .environment(\.studyAudioPreparation, allowsAutoplay ? preparation : nil)
+            .task(id: reference) {
+                if let reference, let store {
+                    await preparation.prepare(reference, from: store)
+                } else {
+                    preparation.discardPreparedPlayer()
+                }
+            }
+            .onDisappear { preparation.discardPreparedPlayer() }
+    }
+}
+
+package extension View {
+    func preparingStudyAudio(current: DueCard?, next: DueCard?, store: MediaStore?, enabled: Bool) -> some View {
+        modifier(StudyAudioPreparationModifier(current: current, next: next, store: store, enabled: enabled))
     }
 }
 
@@ -112,6 +210,10 @@ private struct StandaloneAudioClipView: View {
     let behavior: MediaBehavior
     let description: String
     let reduceMotion: Bool
+    @Environment(\.studyAudioPreparation) private var preparation
+    @Environment(\.learningTimeActivity) private var learningTime
+    @State private var directPlayer: AVAudioPlayer?
+    @State private var directActivityID = UUID()
     @State private var player: AVPlayer?
     @State private var timeObserver: Any?
     @State private var isPlaying = false
@@ -128,7 +230,44 @@ private struct StandaloneAudioClipView: View {
 
     var body: some View {
         Group {
-            if let player, let item = player.currentItem {
+            if let directPlayer {
+                HStack(spacing: 12) {
+                    CardAudioButton(description: description, pause: isPlaying ? {
+                        directPlayer.pause()
+                        isPlaying = false
+                    } : nil) {
+                        try CardAudioSession.preparePlayback()
+                        if reachedEnd { directPlayer.currentTime = 0 }
+                        reachedEnd = false
+                        isPlaying = directPlayer.play()
+                    }
+                    Slider(value: $position, in: 0...max(1, duration), onEditingChanged: { editing in
+                        isScrubbing = editing
+                        if !editing {
+                            reachedEnd = false
+                            directPlayer.currentTime = min(position, duration)
+                        }
+                    })
+                    .disabled(duration <= 0)
+                    .accessibilityLabel("Playback position")
+                }
+                .task(id: isPlaying) {
+                    guard isPlaying else { return }
+                    while !Task.isCancelled, directPlayer.isPlaying {
+                        if !isScrubbing { position = directPlayer.currentTime }
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    if !Task.isCancelled, directPlayer === self.directPlayer {
+                        reachedEnd = true
+                        position = duration
+                        isPlaying = false
+                    }
+                }
+                .onChange(of: isPlaying, initial: true) { _, value in
+                    learningTime.changed(directActivityID, value)
+                }
+                .onDisappear { learningTime.changed(directActivityID, false) }
+            } else if let player, let item = player.currentItem {
                 HStack(spacing: 12) {
                     CardAudioButton(description: description, pause: isPlaying ? { player.pause() } : nil) {
                         try CardAudioSession.preparePlayback()
@@ -173,6 +312,13 @@ private struct StandaloneAudioClipView: View {
         .trackingLearningTimePlayback(player)
         .task(id: Configuration(url: url, behavior: behavior, reduceMotion: reduceMotion)) {
             reset()
+            if !reduceMotion, behavior == .autoplay, let buffered = preparation?.takeFirstPlayer(for: url),
+               (try? CardAudioSession.preparePlayback()) != nil, buffered.play() {
+                directPlayer = buffered
+                duration = buffered.duration
+                isPlaying = true
+                return
+            }
             let next = AVPlayer(url: url)
             player = next
             timeObserver = next.addPeriodicTimeObserver(
@@ -191,6 +337,8 @@ private struct StandaloneAudioClipView: View {
     }
 
     private func reset() {
+        directPlayer?.stop()
+        directPlayer = nil
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         timeObserver = nil
         player?.pause()
@@ -210,17 +358,11 @@ package enum AcademyCardAudio {
         let components = card.studyComponents
         let descriptor = CardWireframeDescriptor.descriptor(for: card.template.layout)
         let visible = descriptor.renderedComponents(from: components, answerRevealed: answerRevealed)
-        let collapsedExplanationIDs: Set<UUID> = if [.type, .choose, .arrange].contains(card.template.interaction) {
-            Set(StudyAnswerReviewProjection(components: components).explanation.map(\.id))
-        } else {
-            []
-        }
         var hashes: Set<String> = []
         return visible.compactMap { rendered in
             let component = rendered.component
             guard case let .media(ref) = component.value, ref.kind == .audio,
                   component.presentation.media == .default || component.presentation.media == .autoplay,
-                  !collapsedExplanationIDs.contains(component.id),
                   ContentVisibilityPolicy.decision(
                       for: component.value,
                       revealMode: component.presentation.reveal,
@@ -272,6 +414,9 @@ private struct AcademyCardAudioModifier: ViewModifier {
     let allowsAutoplay: Bool
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.neoAnkiAccessibilityReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.studyAudioPreparation) private var preparation
+    @Environment(\.learningTimeActivity) private var learningTime
+    @State private var directActivityID = UUID()
     @State private var playback = AcademyCardAudioQueue()
 
     func body(content: Content) -> some View {
@@ -281,16 +426,22 @@ private struct AcademyCardAudioModifier: ViewModifier {
                 try playback.replay(url, replacing: clips)
             }
             .trackingLearningTimePlayback(playback.player)
+            .onChange(of: playback.isPlayingDirectly, initial: true) { _, value in
+                learningTime.changed(directActivityID, value)
+            }
             .task(id: PlaybackRequest(clips: autoplay ? clips : nil, answerRevealed: answerRevealed)) {
                 guard !Task.isCancelled else { return }
                 playback.updateReveal(answerRevealed)
                 if autoplay, let store {
-                    await playback.enqueue(clips, from: store)
+                    await playback.enqueue(clips, from: store, preparation: preparation)
                 } else {
                     playback.stop()
                 }
             }
-            .onDisappear { playback.reset() }
+            .onDisappear {
+                learningTime.changed(directActivityID, false)
+                playback.reset()
+            }
     }
 
     private struct PlaybackRequest: Equatable {
@@ -300,11 +451,13 @@ private struct AcademyCardAudioModifier: ViewModifier {
 }
 
 /// One queue per study card keeps clips in order and survives card layout changes.
-@MainActor final class AcademyCardAudioQueue {
+@MainActor @Observable final class AcademyCardAudioQueue: NSObject, AVAudioPlayerDelegate {
     let player = AVQueuePlayer()
     private let autoplay: Bool
     private var alreadyQueued: Set<String> = []
     private var answerWasRevealed = false
+    private var directPlayer: AVAudioPlayer?
+    var isPlayingDirectly: Bool { directPlayer != nil }
 
     init(autoplay: Bool = true) {
         self.autoplay = autoplay
@@ -316,12 +469,12 @@ private struct AcademyCardAudioModifier: ViewModifier {
         answerWasRevealed = answerRevealed
     }
 
-    func enqueue(_ references: [MediaRef], from store: MediaStore) async {
+    func enqueue(_ references: [MediaRef], from store: MediaStore, preparation: StudyAudioPreparation? = nil) async {
         var missing: [MediaRef] = []
         for ref in references where !alreadyQueued.contains(ref.assetHash) {
             guard !Task.isCancelled else { return }
             if let url = try? await store.resolve(ref) {
-                append(url, for: ref)
+                append(url, for: ref, preparation: preparation)
             } else {
                 missing.append(ref)
             }
@@ -337,17 +490,25 @@ private struct AcademyCardAudioModifier: ViewModifier {
             }
             for await result in group {
                 guard let (ref, url) = result else { continue }
-                append(url, for: ref)
+                append(url, for: ref, preparation: preparation)
             }
         }
     }
 
-    private func append(_ url: URL, for ref: MediaRef) {
+    private func append(_ url: URL, for ref: MediaRef, preparation: StudyAudioPreparation?) {
         guard !Task.isCancelled, !alreadyQueued.contains(ref.assetHash) else { return }
-        let startsPlayback = player.currentItem == nil
+        let startsPlayback = player.currentItem == nil && directPlayer == nil
         if startsPlayback && autoplay {
             do { try CardAudioSession.preparePlayback() }
             catch { return }
+            if let buffered = preparation?.takeFirstPlayer(for: url) {
+                buffered.delegate = self
+                if buffered.play() {
+                    alreadyQueued.insert(ref.assetHash)
+                    directPlayer = buffered
+                    return
+                }
+            }
         }
         player.insert(AVPlayerItem(url: url), after: nil)
         alreadyQueued.insert(ref.assetHash)
@@ -362,7 +523,25 @@ private struct AcademyCardAudioModifier: ViewModifier {
         if autoplay { player.play() }
     }
 
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        finishDirectPlayback(ObjectIdentifier(player))
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
+        finishDirectPlayback(ObjectIdentifier(player))
+    }
+
+    nonisolated private func finishDirectPlayback(_ id: ObjectIdentifier) {
+        Task { @MainActor [weak self] in
+            guard let self, let directPlayer, ObjectIdentifier(directPlayer) == id else { return }
+            self.directPlayer = nil
+            if autoplay, player.currentItem != nil { player.play() }
+        }
+    }
+
     func stop() {
+        directPlayer?.stop()
+        directPlayer = nil
         player.pause()
         player.removeAllItems()
     }

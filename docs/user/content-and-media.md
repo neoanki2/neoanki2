@@ -75,6 +75,11 @@ Select text and use the formatting toolbar:
 
 Formatting travels with rich text when you sync or export a deck.
 
+To put a reading above a word, select the base text on one line and choose
+**Add Reading**. On Mac this is under **More Formatting**. On iPhone and iPad,
+find it in the Rich Text selection menu. The reading stays attached to the
+selected text when you study or share the item.
+
 Clicking an active style removes it. Highlight and Code are mutually exclusive
 when applied through the toolbar, as are Superscript and Subscript. Colors are
 derived from the adaptive macOS system palette and contrast-adjusted for

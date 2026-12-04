@@ -73,16 +73,14 @@ extension FastFunctionalJourneyTests {
         let knownWords = app.descendants(matching: .any).identified("knownWordsSidebar")
         XCTAssertTrue(knownWords.waitUntilHittable(timeout: 5))
         knownWords.click()
-        let language = app.popUpButtons.identified("known-words-language")
-        XCTAssertTrue(language.waitUntilHittable(timeout: 5))
-        language.click()
-        app.menuItems["Ukrainian"].click()
 
-        let filter = app.popUpButtons.identified("known-words-filter")
-        XCTAssertTrue(filter.waitUntilHittable(timeout: 5))
         let add = app.buttons.identified("known-words-add")
         XCTAssertTrue(add.waitUntilHittable(timeout: 5))
         add.click()
+        let addLanguage = app.popUpButtons.identified("vocabulary-set-language")
+        XCTAssertTrue(addLanguage.waitUntilHittable(timeout: 5))
+        addLanguage.click()
+        app.menuItems["Ukrainian"].click()
         let wordField = app.textFields.identified("vocabulary-set-word")
         XCTAssertTrue(wordField.waitUntilHittable(timeout: 5))
         let word = "книга"
@@ -93,6 +91,15 @@ extension FastFunctionalJourneyTests {
 
         let row = app.staticTexts[word]
         XCTAssertTrue(row.waitUntilExists(timeout: 5))
+        let language = app.popUpButtons.identified("known-words-language")
+        XCTAssertTrue(language.waitUntilHittable(timeout: 5))
+        language.click()
+        XCTAssertTrue(app.menuItems["Ukrainian"].exists)
+        XCTAssertFalse(app.menuItems["English"].exists)
+        app.menuItems["Ukrainian"].click()
+
+        let filter = app.popUpButtons.identified("known-words-filter")
+        XCTAssertTrue(filter.waitUntilHittable(timeout: 5))
         filter.click()
         app.menuItems["Ignored (0)"].click()
         XCTAssertTrue(app.staticTexts["No Ignored Words"].waitUntilExists(timeout: 5))

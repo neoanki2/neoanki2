@@ -324,6 +324,18 @@ public struct StatisticsSession: Sendable, Identifiable {
     public let items: Int
     public let submissions: Int
 }
+public struct StatisticsDeckActivity: Sendable, Equatable, Identifiable {
+    public enum Group: Hashable, Sendable {
+        case deck(UUID)
+        case unassigned
+        case unavailable
+    }
+
+    public let id: Group
+    public let name: String
+    public let distinctCards: Int
+    public let activeMilliseconds: Int64
+}
 public struct StatisticsSnapshot: Sendable {
     public let todayIntroductions: [StatisticsIntroduction]
     public let range: DateInterval
@@ -334,6 +346,8 @@ public struct StatisticsSnapshot: Sendable {
     public let distinctCards: Int
     public let distinctItems: Int
     public let activeMilliseconds: Int64
+    /// Populated for today's All Decks snapshot with current deck attribution.
+    public let todayDeckActivity: [StatisticsDeckActivity]
     public let previousReviews: Int
     public let previousMilliseconds: Int64
     public let currentStreak: Int

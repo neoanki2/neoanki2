@@ -108,6 +108,59 @@ private func statsReview(
     #expect(result.activeMilliseconds == 120_000)
     #expect(result.daily.filter { $0.series == "Active minutes" }.reduce(0) { $0 + $1.value } == 2)
 }
+@Test func todayDeckActivityRollsUpSubdecksAndReconcilesWithActivityTotals() {
+    let languages = Deck(name: "Languages")
+    let japanese = Deck(name: "Japanese", parentID: languages.id)
+    let vocabulary = Deck(name: "Vocabulary", parentID: japanese.id)
+    let music = Deck(name: "Music")
+    let other = Deck(name: "Other")
+    let nestedCard = UUID()
+    let rootCard = UUID()
+    let musicCard = UUID()
+    let unassignedCard = UUID()
+    let deletedCard = UUID()
+    let pendingCard = UUID()
+    let undoneCard = UUID()
+    let now = statsDate()
+    let start = statsDate(2026, 11, 16, 4)
+    let undo = statsReview(now, undoneCard)
+
+    var source = emptyStatsSource()
+    source.decks = [music, languages, japanese, vocabulary, other]
+    source.liveItems = [nestedCard, rootCard, musicCard, unassignedCard, undoneCard]
+    source.deletedItems = [deletedCard]
+    source.itemDecks = [nestedCard: vocabulary.id, rootCard: languages.id, musicCard: music.id, undoneCard: other.id]
+    source.events = [
+        statsReview(start.addingTimeInterval(-1), undoneCard), statsReview(start, nestedCard),
+        statsReview(now, nestedCard), statsReview(now, rootCard), statsReview(now, unassignedCard),
+        statsReview(now, deletedCard), undo,
+        StatisticsEvent(
+            id: "undo:" + undo.log!.id.uuidString, kind: "undo", occurredAt: now,
+            cardID: undoneCard, templateID: undo.log!.id),
+    ]
+    let session = UUID()
+    let device = UUID()
+    let library = UUID()
+    source.segments = [nestedCard, musicCard, deletedCard, pendingCard].map { card in
+        let seconds = card == musicCard ? 45 : 30
+        return LearningTimeSegment(
+            sessionID: session, deviceID: device, sourceLibraryID: library, itemID: card, cardID: card,
+            startedAt: start.addingTimeInterval(-10), endedAt: start.addingTimeInterval(Double(seconds)),
+            durationMilliseconds: Int64(seconds + 10) * 1000)
+    }
+
+    var query = StatisticsQuery()
+    query.period = .today
+    let result = StatisticsEngine.snapshot(source: source, query: query, now: now, calendar: statsCalendar())
+    #expect(result.todayDeckActivity == [
+        .init(id: .deck(music.id), name: "Music", distinctCards: 0, activeMilliseconds: 45_000),
+        .init(id: .deck(languages.id), name: "Languages", distinctCards: 2, activeMilliseconds: 30_000),
+        .init(id: .unavailable, name: "Deck unavailable", distinctCards: 1, activeMilliseconds: 30_000),
+        .init(id: .unassigned, name: "Unassigned", distinctCards: 1, activeMilliseconds: 0),
+    ])
+    #expect(result.todayDeckActivity.reduce(0) { $0 + $1.distinctCards } == result.distinctCards)
+    #expect(result.todayDeckActivity.reduce(0) { $0 + $1.activeMilliseconds } == result.activeMilliseconds)
+}
 @Test func statisticsHeatmapSupportsLeapYearAndCustomRanges() {
     var source = emptyStatsSource()
     source.events = [statsReview(statsDate(2024, 2, 29))]

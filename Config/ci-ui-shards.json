@@ -219,7 +219,7 @@
       "tests": [
         "NeoAnki2MobileUITests/MobileFitStudyAreaUITests/testPromptFitsPortraitAndLandscapeAndKeepsAnswerReadable",
         "NeoAnki2MobileUITests/MobileGrammarExerciseUITests/testResponseControlsIdentifyAndCheckAllThreeModes",
-        "NeoAnki2MobileUITests/MobileStudyModesRedesignUITests/testTypedCardRevealsAnswerWithoutSubmittingAResponse"
+        "NeoAnki2MobileUITests/MobileStudyModesRedesignUITests/testTypedCardRevealsWithoutVerdictAndShowsMatchingAnswerOnce"
       ]
     },
     {

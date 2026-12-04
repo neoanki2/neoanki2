@@ -76,6 +76,21 @@ import Testing
 
     let receipt = try await store.submitReviewWithReceipt(cardID: original.id, rating: .easy, now: now)
     #expect(try await store.reviewLog(id: receipt.reviewLogID).vocabularyPrompt == initial)
+    let beforeRuby = item
+    row.values[0].value = .rich([
+        Span("ねこ", ruby: RubyAnnotation(reading: "ねこ"), language: "ja"),
+        Span("が昼寝する。", language: "ja"),
+    ])
+    item.fields[listIndex].value = .rows([row])
+    let annotated = try VocabularySet.preservingCoursePrompt(from: beforeRuby, in: item, cards: [migrated], type: type)
+    #expect(VocabularySet.prompt(for: migrated, item: annotated, type: type) == initial)
+    let beforeStatus = try await store.vocabularyStatuses(language: "ja")
+    _ = try await store.updateItem(annotated, now: now)
+    #expect(try await store.vocabularyStatuses(language: "ja") == beforeStatus)
+
+    item = annotated
+    guard case let .rows(updatedRows) = annotated.fields[listIndex].value else { return }
+    row = try #require(updatedRows.first)
     row.values[0].value = .text("白いねこが歩いている。")
     item.fields[listIndex].value = .rows([row])
     _ = try await store.updateItem(item, now: now)

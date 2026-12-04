@@ -55,6 +55,78 @@ import Testing
     #expect(sample.words.count == 2 && sample.total == 4)
 }
 
+@Test func installedHeadwordLookupUsesTheIndexWithoutReadingMedia() async throws {
+    let workspace = try KnownWordsWorkspace()
+    defer { workspace.cleanup() }
+    let media = workspace.root.appendingPathComponent("source-media", isDirectory: true)
+    try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+    try Data([1, 2, 3]).write(to: media.appendingPathComponent("word.ogg"))
+    let entry = LexicalEntry(
+        id: "book", language: "en", canonicalForm: .init(text: .init("book")),
+        forms: [.init(text: .init("books")), .init(text: .init("written works"))],
+        pronunciations: [.init(scheme: "recording", representations: [.audio(.init(path: "word.ogg"))])]
+    )
+    let source = workspace.root.appendingPathComponent("Books.neovocab")
+    try VocabularyPackCompiler.compile(jsonlURL: workspace.writeJSONL([entry]), to: source,
+        descriptor: .init(id: "books", title: "Books", languages: ["en"], capabilities: [.lexicon, .pronunciation]),
+        options: .init(mediaDirectoryURL: media))
+    let store = InstalledVocabularyPackStore(rootURL: workspace.root.appendingPathComponent("installed"))
+    let installed = try await store.install(from: source)
+
+    // A full open would reject the missing recording. Reading the headword needs only the index.
+    try FileManager.default.removeItem(at: installed.packageURL.appendingPathComponent("media/word.ogg"))
+    await #expect(throws: VocabularyPackError.self) { try await VocabularyPack.open(at: installed.packageURL) }
+    let forms = Set(["books", "written works"])
+    let expected = [
+        "books": ["book"],
+        "written works": ["book"],
+    ]
+    let misses = (0..<VocabularyPack.maximumResolvedWords).map { "missing-\($0)" }
+    #expect(try await store.dictionaryForms(of: forms.union(misses), language: "en-GB") == expected)
+    #expect(try await store.dictionaryForms(of: forms, language: "en-GB") == expected)
+    #expect(try await store.dictionaryForms(of: ["books"], language: "fr").isEmpty)
+
+    // Both hits and misses survive reopening the store. A newly added word alone needs a lookup.
+    let reopened = InstalledVocabularyPackStore(rootURL: await store.rootURL)
+    let cached = try await reopened.dictionaryFormProjection(of: forms.union(misses), language: "en", resolveMissing: false)
+    #expect(cached.isComplete)
+    #expect(cached.forms == expected)
+    let partial = try await reopened.dictionaryFormProjection(of: ["books", "new"], language: "en", resolveMissing: false)
+    #expect(!partial.isComplete)
+    #expect(partial.forms == ["books": ["book"]])
+
+    let index = installed.packageURL.appendingPathComponent("lexicon.sqlite")
+    try FileManager.default.removeItem(at: index)
+    try FileManager.default.createSymbolicLink(
+        at: index, withDestinationURL: source.appendingPathComponent("lexicon.sqlite")
+    )
+    #expect(try await store.dictionaryForms(of: ["books"], language: "en").isEmpty)
+}
+
+@Test func headwordProjectionIsInvalidatedByPackReplacement() async throws {
+    let workspace = try KnownWordsWorkspace()
+    defer { workspace.cleanup() }
+    let store = InstalledVocabularyPackStore(rootURL: workspace.root.appendingPathComponent("installed"))
+
+    func source(canonical: String) throws -> URL {
+        let entry = LexicalEntry(id: "term", language: "en", canonicalForm: .init(text: .init(canonical)),
+                                 forms: [.init(text: .init("shared"))])
+        let url = workspace.root.appendingPathComponent("\(canonical).neovocab")
+        try VocabularyPackCompiler.compile(jsonlURL: workspace.writeJSONL([entry]), to: url,
+            descriptor: .init(id: "terms", title: "Terms", languages: ["en"], capabilities: [.lexicon]))
+        return url
+    }
+
+    try await store.install(from: source(canonical: "previous"))
+    #expect(try await store.dictionaryForms(of: ["shared"], language: "en") == ["shared": ["previous"]])
+
+    try await store.install(from: source(canonical: "current"), replacingExisting: true)
+    let pending = try await store.dictionaryFormProjection(of: ["shared"], language: "en", resolveMissing: false)
+    #expect(!pending.isComplete)
+    #expect(pending.forms.isEmpty)
+    #expect(try await store.dictionaryForms(of: ["shared"], language: "en") == ["shared": ["current"]])
+}
+
 private struct KnownWordsWorkspace {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki-known-words-\(UUID().uuidString)", isDirectory: true)

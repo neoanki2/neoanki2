@@ -9,16 +9,16 @@ public struct AppleContextGenerator: ContextGenerating {
     public init() {}
     public func availability(language: String) async -> ContextCapability {
         #if targetEnvironment(simulator)
-        return .unavailable("Apple Intelligence cannot create sentences in Simulator. Installed local examples are still available.")
+        return .unavailable("Apple Intelligence cannot create sentences in Simulator.")
         #else
         #if canImport(FoundationModels)
         if #available(macOS 26, iOS 26, *) {
             let model = SystemLanguageModel.default
             guard model.availability == .available else {
-                return .unavailable("Apple Intelligence is unavailable or its model is not ready. Installed local examples are still available.")
+                return .unavailable("Apple Intelligence is unavailable or its model is not ready.")
             }
             guard model.supportsLocale(Locale(identifier: language)) else {
-                return .unavailable("Apple Intelligence does not support this language on this device. Only installed local examples are available.")
+                return .unavailable("Apple Intelligence does not support this language on this device.")
             }
             return .available
         }

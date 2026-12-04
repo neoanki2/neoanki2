@@ -150,6 +150,11 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     public var isComplete: Bool { isFinished && !didFailToLoad && !isLoading && !isPreparingQueue }
+    package var nextQueuedCard: DueCard? {
+        let next = index + 1
+        return queue.indices.contains(next) ? queue[next] : nil
+    }
+
     public var remainingCount: Int { remainingCardCount }
     public var canUndo: Bool {
         pendingGradeUndo != nil && !isLoading && !isGrading && !isCompletingSubmission && !isPreparingQueue
@@ -351,19 +356,35 @@ public final class StudyFeatureModel: Identifiable {
             guard startIsCurrent(generation) else { return }
 
             let headStart = ContinuousClock.now
-            let head = try await library.dueCards(
-                scope: scope,
-                asOf: sessionNow,
-                limit: 1
-            )
+            let prepared: (cards: [DueCard], isComplete: Bool)
+            if let preparer = library as? any LibraryStudyQueuePreparing, remainingQueueLoadGate == nil {
+                prepared = try await preparer.prepareStudyQueue(scope: scope, asOf: sessionNow)
+            } else {
+                prepared = (try await library.dueCards(scope: scope, asOf: sessionNow, limit: 1), false)
+            }
             timing.headFetchSeconds = headStart.elapsedSeconds
             guard startIsCurrent(generation) else { return }
+
+            if prepared.isComplete {
+                let publicationStart = ContinuousClock.now
+                sessionState.load(prepared.cards)
+                isFinished = prepared.cards.isEmpty && nextLesson == nil
+                prepareCurrentInteraction()
+                if currentCard != nil { resetAttemptTiming() }
+                isLoading = false
+                updateLearningTime()
+                timing.headPublicationSeconds = publicationStart.elapsedSeconds
+                timing.firstReadySeconds = start.elapsedSeconds
+                timing.totalSeconds = timing.firstReadySeconds
+                lastStartTiming = timing
+                return
+            }
 
             // A corrupt definition can make the database's raw due count differ
             // from the renderable queue. Keep the original all-or-failure load
             // behavior for those libraries instead of publishing an inexact
             // progress total.
-            guard itemTypes.corruptions.isEmpty, let firstCard = head.first else {
+            guard itemTypes.corruptions.isEmpty, let firstCard = prepared.cards.first else {
                 try await loadCompleteQueue(
                     scope: scope,
                     asOf: sessionNow,

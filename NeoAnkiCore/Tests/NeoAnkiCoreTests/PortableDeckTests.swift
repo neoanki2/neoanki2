@@ -214,7 +214,7 @@ private func portableStore(in directory: URL, name: String) async throws -> Item
     ) == SQLITE_OK)
     defer { sqlite3_finalize(statement) }
     #expect(sqlite3_step(statement) == SQLITE_ROW)
-    #expect(sqlite3_column_int(statement, 0) == Int32(PortableDeck.version))
+    #expect(sqlite3_column_int(statement, 0) == 9)
     #expect(sqlite3_column_int(statement, 1) == 0)
     #expect(sqlite3_column_int(statement, 2) == 1)
     #expect(sqlite3_step(statement) == SQLITE_DONE)
@@ -637,5 +637,80 @@ private func portableStore(in directory: URL, name: String) async throws -> Item
         let value = ContentValue.studyExercise(exercise)
         let encoded = try PortableJSON.encodeContent(value)
         #expect(try PortableJSON.decodeContent(encoded, formatVersion: PortableDeck.version) == value)
+    }
+}
+
+@Test func portableRubyRoundTripsThroughANewLibrary() async throws {
+    let directory = try portableTestDirectory()
+    let source = try await portableStore(in: directory, name: "ruby-source")
+    let deck = try await source.createDeck(Deck(name: "Ruby"))
+    let type = try await source.defaultItemType()
+    let annotation = RubyAnnotation(reading: "たなか")
+    let rich = ContentValue.rich([
+        Span("田中", styles: [.bold], ruby: annotation, language: "ja"),
+        Span("田中", styles: [.bold], ruby: annotation, language: "ja"),
+        Span("さん（例）", language: "ja"),
+    ])
+    let item = Item(itemTypeID: type.id, fields: [
+        .init(fieldID: BuiltInItemTypes.frontFieldID, value: rich),
+        .init(fieldID: BuiltInItemTypes.backFieldID, value: .text("Tanaka")),
+    ], deckID: deck.id)
+    _ = try await source.createItem(item)
+
+    let file = directory.appendingPathComponent("ruby.neodeck")
+    try await PortableDeck.export(deckID: deck.id, from: source, to: file)
+    let destination = try await portableStore(in: directory, name: "ruby-destination")
+    let imported = try await PortableDeck.importDeck(from: file, into: destination)
+    #expect(imported.itemCount == 1)
+    let rows = try await destination.listItems()
+    let id = try #require(rows.first?.id)
+    let record = try await destination.synchronizedItemRecord(id: id)
+    #expect(record.item.value(for: BuiltInItemTypes.frontFieldID) == rich)
+
+    let encoded = try PortableJSON.encodeContent(rich)
+    #expect(throws: (any Error).self) { try PortableJSON.decodeContent(encoded, formatVersion: 9) }
+    #expect(try PortableJSON.decodeContent(encoded, formatVersion: 10) == rich)
+    let nested = ContentValue.rows([.init(values: [.init(fieldID: UUID(), value: rich)])])
+    let nestedJSON = try PortableJSON.encodeContent(nested)
+    #expect(throws: (any Error).self) { try PortableJSON.decodeContent(nestedJSON, formatVersion: 9) }
+    #expect(try PortableJSON.decodeContent(nestedJSON, formatVersion: 10) == nested)
+    #expect(throws: (any Error).self) {
+        try PortableJSON.decodeContent(#"{"type":"rich","spans":[{"text":"田中","styles":[],"ruby":{"reading":""}}]}"#)
+    }
+}
+
+@Test func portableDeckUsesVersionTenForRubyInItemAndSharedRows() async throws {
+    let directory = try portableTestDirectory()
+    let source = try await portableStore(in: directory, name: "ruby-list-source")
+    let deck = try await source.createDeck(Deck(name: "Ruby rows"))
+    let title = FieldDef(name: "Title", type: .text, isRequired: true)
+    let example = FieldDef(name: "Example", type: .richText)
+    let shared = FieldDef(name: "Shared example", type: .richText)
+    let ruby = ContentValue.rich([Span("学校", ruby: RubyAnnotation(reading: "がっこう"), language: "ja")])
+    let examples = ItemList(name: "Examples", columns: [example])
+    let sharedExamples = ItemList(name: "Shared examples", columns: [shared], sharedRows: [
+        .init(values: [.init(fieldID: shared.id, value: ruby)])
+    ])
+    let type = try await source.createItemType(ItemType(name: "Ruby in rows", fields: [title], templates: [
+        Template(name: "Read", prompt: Side(slots: [.init(source: .field(title.id))]),
+                 answer: Side(slots: [.init(source: .literal("Read the examples"))]),
+                 interaction: .reveal, skill: .init(input: .text, output: .text, operation: .recall)),
+    ], lists: [examples, sharedExamples]))
+    _ = try await source.createItem(Item(itemTypeID: type.id, fields: [
+        .init(fieldID: title.id, value: .text("School")),
+        .init(fieldID: examples.id, value: .rows([.init(values: [.init(fieldID: example.id, value: ruby)])])),
+    ], deckID: deck.id))
+
+    let file = directory.appendingPathComponent("examples.neodeck")
+    try await PortableDeck.export(deckID: deck.id, from: source, to: file)
+    let destination = try await portableStore(in: directory, name: "ruby-list-destination")
+    _ = try await PortableDeck.importDeck(from: file, into: destination)
+    let id = try #require(try await destination.listItems().first?.id)
+    let item = try await destination.synchronizedItemRecord(id: id).item
+    let database = await destination.database
+    let newType = try #require(try await database.fetchItemType(id: item.itemTypeID))
+    #expect(newType.lists.count == 2)
+    for list in newType.lists {
+        #expect(list.rows(in: item).flatMap(\.values).map(\.value) == [ruby])
     }
 }

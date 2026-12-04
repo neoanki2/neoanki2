@@ -163,6 +163,7 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
     public var readingMature = false
     public var clozeMature = false
     public var hasCards = false
+    public var hasReviewedCards = false
     /// The state used when this spelling appears in text, combining every meaning of the term.
     public var expressionState: VocabularyReadingState?
     public var origin: VocabularyJudgmentOrigin?
@@ -171,13 +172,15 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
     public var id: String { term.id }
 
     public init(term: VocabularyTerm, judgment: VocabularyJudgment? = nil, readingMature: Bool = false,
-                clozeMature: Bool = false, hasCards: Bool = false, expressionState: VocabularyReadingState? = nil,
+                clozeMature: Bool = false, hasCards: Bool = false, hasReviewedCards: Bool = false,
+                expressionState: VocabularyReadingState? = nil,
                 origin: VocabularyJudgmentOrigin? = nil, judgedAt: Date? = nil) {
         self.term = term
         self.judgment = judgment
         self.readingMature = readingMature
         self.clozeMature = clozeMature
         self.hasCards = hasCards
+        self.hasReviewedCards = hasReviewedCards
         self.expressionState = expressionState
         self.origin = origin
         self.judgedAt = judgedAt
@@ -201,18 +204,18 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
         switch explicitJudgment {
         case .ignored: .ignored
         case .known: .known
-        case .unfamiliar: hasCards ? .learning : .unfamiliar
-        default: readingMature ? .known : hasCards ? .learning : .unassessed
+        case .unfamiliar: hasReviewedCards ? .learning : .unfamiliar
+        default: readingMature ? .known : hasReviewedCards ? .learning : hasCards ? .unfamiliar : .unassessed
         }
     }
 
     /// One rule for every surface: an explicit judgment of the word as a whole wins; otherwise the
-    /// spelling is known if any meaning is known and learning if any meaning has cards.
+    /// spelling is known if any meaning is known and learning if any meaning has reviewed cards.
     public static func combinedState(of statuses: [VocabularyStatus]) -> VocabularyReadingState {
         switch latestGeneral(in: statuses)?.explicitJudgment {
         case .known: return .known
         case .ignored: return .ignored
-        case .unfamiliar: return statuses.contains(where: \.hasCards) ? .learning : .unfamiliar
+        case .unfamiliar: return statuses.contains(where: \.hasReviewedCards) ? .learning : .unfamiliar
         default: break
         }
         let states = statuses.map(\.state)
@@ -260,7 +263,7 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case term, judgment, readingMature, clozeMature, hasCards, state, expressionState, origin, judgedAt
+        case term, judgment, readingMature, clozeMature, hasCards, hasReviewedCards, state, expressionState, origin, judgedAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -270,6 +273,7 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
         readingMature = try container.decodeIfPresent(Bool.self, forKey: .readingMature) ?? false
         clozeMature = try container.decodeIfPresent(Bool.self, forKey: .clozeMature) ?? false
         hasCards = try container.decodeIfPresent(Bool.self, forKey: .hasCards) ?? false
+        hasReviewedCards = try container.decodeIfPresent(Bool.self, forKey: .hasReviewedCards) ?? false
         expressionState = try? container.decodeIfPresent(VocabularyReadingState.self, forKey: .expressionState)
         origin = try? container.decodeIfPresent(VocabularyJudgmentOrigin.self, forKey: .origin)
         judgedAt = try container.decodeIfPresent(Date.self, forKey: .judgedAt)
@@ -282,6 +286,7 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
         try container.encode(readingMature, forKey: .readingMature)
         try container.encode(clozeMature, forKey: .clozeMature)
         try container.encode(hasCards, forKey: .hasCards)
+        try container.encode(hasReviewedCards, forKey: .hasReviewedCards)
         try container.encode(state, forKey: .state)
         try container.encode(expressionState ?? state, forKey: .expressionState)
         try container.encodeIfPresent(origin, forKey: .origin)
@@ -712,10 +717,18 @@ public enum VocabularySet {
     }
 
     public static func term(in item: Item) -> VocabularyTerm? {
-        guard let identity = identity(in: item),
-              case let .text(expression, language)? = item.value(for: item.itemTypeID == legacyTypeID ? target.id : wordField.id),
-              VocabularyTerm.normalized(expression) == VocabularyTerm.normalized(identity.term.expression),
-              language == nil || language == identity.term.language else { return nil }
+        guard let identity = identity(in: item) else { return nil }
+        let value = item.value(for: item.itemTypeID == legacyTypeID ? target.id : wordField.id)
+        switch value {
+        case let .text(expression, language):
+            guard VocabularyTerm.normalized(expression) == VocabularyTerm.normalized(identity.term.expression),
+                  language == nil || language == identity.term.language else { return nil }
+        case let .rich(spans):
+            guard VocabularyTerm.normalized(spans.map(\.text).joined()) == VocabularyTerm.normalized(identity.term.expression),
+                  spans.allSatisfy({ $0.language == nil || $0.language == identity.term.language }) else { return nil }
+        default:
+            return nil
+        }
         return try? identity.term.validated()
     }
 
@@ -767,7 +780,9 @@ public enum VocabularySet {
               let bound = CardGenerator.boundItem(item, type: type, selections: card.rowSelections) else { return nil }
         if actual.id == courseRecognitionTemplate(in: type)?.id {
             let values = SideContent.resolvedComponents(for: actual, from: bound).map(\.value)
-            return fingerprint(term: term, content: CoursePrompt(template: actual, values: values))
+            let current = fingerprint(term: term, content: CoursePrompt(template: actual, values: values))
+            if let anchor = promptMigration(in: bound), anchor.migrated == current { return anchor.original }
+            return current
         }
         guard actual == (legacy ? legacyItemType : itemType).templates.first(where: { $0.id == card.templateID }) else {
             return nil
@@ -800,7 +815,51 @@ public enum VocabularySet {
         guard card.templateID == courseRecognitionTemplate(in: type)?.id,
               let bound = CardGenerator.boundItem(item, type: type, selections: card.rowSelections),
               case let .text(prompt, _)? = bound.value(for: importedRecognitionPrompt.id) else { return nil }
+        if let migration = promptMigration(in: bound) { return migration.noFingerprintFallback }
         return prompt
+    }
+
+    private struct CoursePromptMigration: Codable {
+        let original: String
+        let migrated: String
+        let noFingerprintFallback: String?
+    }
+
+    private static func promptMigration(in bound: Item) -> CoursePromptMigration? {
+        guard case let .text(value, _)? = bound.value(for: importedRecognitionPrompt.id),
+              value.hasPrefix("{") else { return nil }
+        return try? JSONDecoder().decode(CoursePromptMigration.self, from: Data(value.utf8))
+    }
+
+    /// Carry the review identity forward only while the exact migrated prompt
+    /// still applies to this row. Existing logs and their evidence stay intact.
+    static func preservingCoursePrompt(from previous: Item, in migrated: Item, cards: [Card], type: ItemType) throws -> Item {
+        guard let template = courseRecognitionTemplate(in: type),
+              let list = type.lists.first(where: { $0.id == examples.id }),
+              let index = migrated.fields.firstIndex(where: { $0.fieldID == list.id }),
+              case var .rows(rows) = migrated.fields[index].value else { return migrated }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        for card in cards where card.templateID == template.id {
+            guard let rowID = card.rowSelections.first(where: { $0.listID == list.id })?.rowID,
+                  let rowIndex = rows.firstIndex(where: { $0.id == rowID }),
+                  let original = prompt(for: card, item: previous, type: type),
+                  let current = prompt(for: card, item: migrated, type: type), original != current else { continue }
+            let anchor = CoursePromptMigration(
+                original: original, migrated: current,
+                noFingerprintFallback: importedPrompt(for: card, item: previous, type: type)
+            )
+            let stored = FieldValue(fieldID: importedRecognitionPrompt.id,
+                                    value: .text(String(decoding: try encoder.encode(anchor), as: UTF8.self)))
+            if let field = rows[rowIndex].values.firstIndex(where: { $0.fieldID == stored.fieldID }) {
+                rows[rowIndex].values[field] = stored
+            } else {
+                rows[rowIndex].values.append(stored)
+            }
+        }
+        var result = migrated
+        result.fields[index].value = .rows(rows)
+        return result
     }
 
     private struct CoursePrompt: Encodable {

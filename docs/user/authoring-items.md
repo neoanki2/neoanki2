@@ -35,16 +35,17 @@ current search text and sort order.
 
 ## Known Words and vocabulary card sets
 
-Open **Library → Known Words** and choose the language you’re learning. Known
-Words tracks each language separately and lists each dictionary headword once.
+Open **Library → Known Words**. The **Learning language** menu lists languages
+with at least one **Known**, **Learning**, or **Not known** word. Known Words
+tracks each language separately and lists each dictionary headword once.
 A saved dictionary form or an unambiguous match in an installed pack can group
 forms such as *пагорків* and *пагорок*. You can find the row by searching either
 its headword or a saved form. On Mac, open the filter menu to switch between
 **Known**, **Learning**, **Not known**, and **Ignored**. The menu counts headwords
 for the selected language.
 
-Use **Add Word** and choose **Mark Known** to record a word or phrase you already
-understand. You can also mark words from
+Use **Add Word** to choose a language and **Mark Known** to record a word or
+phrase you already understand. You can also mark words from
 [Chrome Reading Mode](../chrome-companion/#use-reading-mode).
 
 Choose **Create Cards** in **Add Word** to practice a term in context. Give it a short
@@ -58,8 +59,9 @@ Words can become **Known · From reviews** after spaced, successful meaning
 recall. **Cloze recall** reflects production separately. Known words from
 deleted card sets stay known and show **Kept from deleted cards**.
 Japanese Academy recognition cards saved as Vocabulary Sets contribute to
-**Japanese**. Unlearned course words start in **Learning**, and successful
-spaced reviews can move them to **Known**.
+**Japanese**. Unreviewed course words start in **Not known**. The first
+review, including **Again**, moves a word to **Learning**. Successful spaced
+reviews can move it to **Known**.
 
 Choose **Known**, **Learning**, **Not known**, or **Ignored** above the list to
 see each group. Open a word's actions to correct it: **I Know This**, **Remove
@@ -71,9 +73,10 @@ returns the word to the automatic estimate. **Undo** reverses the last change.
 A card set still practices the meaning you gave it.
 
 Use **Word List → Import Word List…** to add a text, CSV, or TSV file with one
-word or phrase per line, or **Paste Word List…** to paste one. The preview shows
-how many words will be marked known and which lines were skipped. A CSV or TSV
-file with a header row can also set `judgment`, `sense`, and `lemma` columns.
+word or phrase per line, or **Paste Word List…** to paste one. Choose the
+language in the import sheet. The preview shows how many words will be marked
+known and which lines were skipped. A CSV or TSV file with a header row can
+also set `judgment`, `sense`, and `lemma` columns.
 After importing, choose **Undo** to reverse the whole import. **Export Word
 List…** saves the selected language as a CSV file you can import again.
 
@@ -121,10 +124,11 @@ Words → Add Word**, choose **Create Cards**.
 3. Check the meaning, the exact form to blank, and the Cloze preview. Choose a
    deck or **Unassigned**, then choose **Add Cards**.
 
-You can enter a sentence and meaning yourself. When the dictionary has no usable
-sentence, **Generate Example** uses Apple Intelligence on supported devices and
-languages. Generated examples are labeled in the preview. The selected source
-is saved with the item.
+Definitions and example sentences vary by dictionary meaning. If your
+dictionaries have no example for the selected meaning, enter a sentence
+yourself or choose **Generate Example** on devices and languages that support
+Apple Intelligence. Generated examples are labeled in the preview. The selected
+source is saved with the item.
 
 Existing **Context Example** items remain editable and studyable. In a
 Vocabulary Set, edit the source text in **Examples**. Its recording and
@@ -166,6 +170,12 @@ subscript, small/default/large text, adaptive system colors, links, and
 **Clear Formatting**. A plain Text field stores ordinary text when no
 formatting is used and preserves semantic rich spans when formatting is
 applied; a Rich Text field always stores rich spans.
+
+To add furigana, select the base text on one line and choose **Add Reading**.
+On Mac, open **More Formatting**. On iPhone or iPad, use the text selection menu
+in a Rich Text field. Select an annotated word to edit or remove its reading.
+The reading appears above the base text while studying and travels with the
+item through sync and portable deck export.
 
 [![Rich-text formatting while authoring]({{ site.baseurl }}/assets/screenshots/item-rich-text.png)]({{ site.baseurl }}/assets/screenshots/item-rich-text.png)
 

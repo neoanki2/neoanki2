@@ -271,28 +271,32 @@ private func paintedTextBounds<V: View>(_ view: V) throws -> CGRect {
     }
 }
 
-@Test("Poetry prompts and revealed answers retain the native study type sizes")
-@MainActor func studyTextRetainsReadableQuestionAndAnswerFonts() throws {
+@Test("Poetry prompts and answers stay centered at native study type sizes")
+@MainActor func poetryReviewKeepsCenteredNativeText() throws {
     // Exercise the real composition, not a duplicated font-selection helper.
     // Comparing painted glyph bounds catches font(nil) resetting inheritance.
     let line = "І день і ніч плачу"
-    for (region, purpose, font) in [
-        (ComponentRegion.primary, ComponentPurpose.question, DesignSystem.Typography.cardPrompt),
-        (.secondary, .expectedAnswer, DesignSystem.Typography.cardAnswer),
+    for (region, purpose, font, isRevealed) in [
+        (ComponentRegion.primary, ComponentPurpose.question, DesignSystem.Typography.cardPrompt, false),
+        (.primary, .question, DesignSystem.Typography.cardPrompt, true),
+        (.secondary, .expectedAnswer, DesignSystem.Typography.cardAnswer, true),
     ] {
         let field = UUID()
         let template = Template(name: "Poetry", layout: .focus, components: [
             TemplateComponent(region: region, purpose: purpose, source: .field(field))
         ], interaction: .reveal, skill: Skill(input: .text, output: .text, operation: .recall))
         let item = Item(itemTypeID: UUID(), fields: [FieldValue(fieldID: field, value: .text(line))])
-        let actual = try paintedTextBounds(
-            StudyCompositionView(template: template, item: item, isAnswerRevealed: true,
-                                 mediaStore: nil, clozeGroup: nil)
-                .frame(width: 960, height: 640)
-        )
-        let expected = try paintedTextBounds(Text(line).font(font).frame(width: 960, height: 640))
-        #expect(abs(actual.width - expected.width) <= 2)
-        #expect(abs(actual.height - expected.height) <= 2)
+        for width in [CGFloat(620), 960] {
+            let actual = try paintedTextBounds(
+                StudyCompositionView(template: template, item: item, isAnswerRevealed: isRevealed,
+                                     mediaStore: nil, clozeGroup: nil)
+                    .frame(width: width, height: 640)
+            )
+            let expected = try paintedTextBounds(Text(line).font(font).frame(width: width, height: 640))
+            #expect(abs(actual.width - expected.width) <= 2)
+            #expect(abs(actual.height - expected.height) <= 2)
+            #expect(abs(actual.midX - expected.midX) <= 2)
+        }
     }
 }
 

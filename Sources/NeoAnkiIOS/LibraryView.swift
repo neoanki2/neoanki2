@@ -36,10 +36,37 @@ struct LibraryView: View {
     @State private var showDeleteConfirmation = false
     @State private var errorMessage: String?
 
-    private var visibleItems: [SavedItemSummary] {
-        ItemBrowsing.arrange(attentionOnly ? items.filter { $0.schedule?.needsAttention == true } : items,
-                             sort: sort, search: searchText)
+    @State private var arrangedItems: [SavedItemSummary] = []
+    @State private var itemsRevision = 0
+
+    private struct BrowseArrangement: Equatable {
+        let revision: Int
+        let sort: ItemSortOrder
+        let search: String
+        let attentionOnly: Bool
+
+        var usesReadingOrder: Bool { sort == .createdAscending && search.isEmpty && !attentionOnly }
     }
+
+    private var arrangement: BrowseArrangement {
+        BrowseArrangement(revision: itemsRevision, sort: sort,
+                          search: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+                          attentionOnly: attentionOnly)
+    }
+    private var visibleItems: [SavedItemSummary] { arrangement.usesReadingOrder ? items : arrangedItems }
+
+    private func arrangeRows(_ request: BrowseArrangement) async {
+        guard !request.usesReadingOrder else { return }
+        let rows = items
+        let worker = Task.detached(priority: .userInitiated) {
+            let input = request.attentionOnly ? rows.filter { $0.schedule?.needsAttention == true } : rows
+            return ItemBrowsing.arrange(input, sort: request.sort, search: request.search)
+        }
+        let arranged = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        guard !Task.isCancelled, request == arrangement else { return }
+        arrangedItems = arranged
+    }
+
     private var deckID: UUID? { if case let .deck(id, _) = scope { id } else { nil } }
 
     var body: some View {
@@ -51,7 +78,13 @@ struct LibraryView: View {
             AddItemView(model: model, deckID: deckID)
         }
         .task { await load() }
-        .onChange(of: model.libraryRevision) { _, _ in Task { await load() } }
+        .task(id: arrangement) { await arrangeRows(arrangement) }
+        .onChange(of: model.libraryRevision) { _, _ in
+            if model.activeStudy == nil { Task { await load() } }
+        }
+        .onChange(of: model.activeStudy?.id) { previous, current in
+            if previous != nil, current == nil { Task { await load() } }
+        }
         .onChange(of: model.route, initial: true) { _, route in
             guard embedsNavigation else { return }
             if case let .itemDetail(id) = route {
@@ -210,7 +243,10 @@ struct LibraryView: View {
         do {
             let rows = try await model.loadBrowse(scope: requestedScope)
             guard generation == loadGeneration, requestedScope == scope else { return }
-            items = rows
+            if items != rows {
+                items = rows
+                itemsRevision &+= 1
+            }
         } catch {
             if generation == loadGeneration { errorMessage = MobileAppModel.message(for: error) }
         }
@@ -358,7 +394,7 @@ struct AddItemView: View {
                                 ItemListRowsEditor(list: VocabularySet.authoringList(list, in: selectedType), rows: Binding(
                                     get: { listRows[list.id, default: []] },
                                     set: { listRows[list.id] = $0 }
-                                ))
+                                ), richTextEditor: RichSpanTextEditor.listCell)
                             }
                         }
                     }
@@ -976,7 +1012,7 @@ struct ItemEditMobileView: View {
                         ItemListRowsEditor(list: VocabularySet.authoringList(list, in: itemType), rows: Binding(
                             get: { draft.snapshot.listRows[list.id, default: []] },
                             set: { set(.rows($0), list.id) }
-                        ))
+                        ), richTextEditor: RichSpanTextEditor.listCell)
                     }
                 }
                 if let cardPreview, let candidate = try? draft.item() {

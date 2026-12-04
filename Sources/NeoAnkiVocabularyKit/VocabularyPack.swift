@@ -219,6 +219,25 @@ public actor VocabularyPack {
         }
         try FileSafety.requireDirectory(root, label: "package")
 
+        let (manifest, manifestSize) = try readManifest(in: root, limits: limits)
+        let (databaseURL, databaseSize) = try databaseFile(in: root, manifest: manifest, limits: limits)
+        let digest = try SHA256File.hexDigest(of: databaseURL)
+        guard digest == manifest.databaseSHA256.lowercased() else {
+            throw VocabularyPackError.invalidPackage("Database checksum does not match manifest.")
+        }
+        let mediaSize = try validateMedia(in: root, manifest: manifest, limits: limits)
+        let (dataSize, dataOverflow) = databaseSize.addingReportingOverflow(mediaSize)
+        let (packageSize, manifestOverflow) = dataSize.addingReportingOverflow(manifestSize)
+        guard !dataOverflow, !manifestOverflow, packageSize <= limits.maximumPackBytes else {
+            throw VocabularyPackError.limitExceeded("package exceeds total byte limit")
+        }
+
+        let database = try VocabularySQLiteDatabase(url: databaseURL, readOnly: true)
+        try database.validateForReading(expectedEntries: manifest.entryCount)
+        return VocabularyPack(packageURL: root, manifest: manifest, database: database, limits: limits)
+    }
+
+    static func readManifest(in root: URL, limits: VocabularyPackLimits) throws -> (VocabularyPackManifest, Int64) {
         let manifestURL = root.appendingPathComponent("manifest.json", isDirectory: false)
         try FileSafety.requireRegularFile(manifestURL, label: "manifest")
         let manifestSize = try FileSafety.fileSize(manifestURL)
@@ -244,7 +263,15 @@ public actor VocabularyPack {
         guard manifest.entryCount >= 0, manifest.entryCount <= limits.maximumEntries else {
             throw VocabularyPackError.limitExceeded("entry count")
         }
+        guard FileSafety.isSHA256Hex(manifest.databaseSHA256) else {
+            throw VocabularyPackError.invalidPackage("Database checksum is not a SHA-256 digest.")
+        }
+        return (manifest, manifestSize)
+    }
 
+    static func databaseFile(
+        in root: URL, manifest: VocabularyPackManifest, limits: VocabularyPackLimits
+    ) throws -> (URL, Int64) {
         try FileSafety.validatePackageRoot(root, databaseFilename: manifest.databaseFile)
         let databaseURL = root.appendingPathComponent(manifest.databaseFile, isDirectory: false)
         try FileSafety.requireRegularFile(databaseURL, label: "database")
@@ -252,23 +279,7 @@ public actor VocabularyPack {
         guard databaseSize <= limits.maximumPackBytes else {
             throw VocabularyPackError.limitExceeded("database file is too large")
         }
-        guard FileSafety.isSHA256Hex(manifest.databaseSHA256) else {
-            throw VocabularyPackError.invalidPackage("Database checksum is not a SHA-256 digest.")
-        }
-        let digest = try SHA256File.hexDigest(of: databaseURL)
-        guard digest == manifest.databaseSHA256.lowercased() else {
-            throw VocabularyPackError.invalidPackage("Database checksum does not match manifest.")
-        }
-        let mediaSize = try validateMedia(in: root, manifest: manifest, limits: limits)
-        let (dataSize, dataOverflow) = databaseSize.addingReportingOverflow(mediaSize)
-        let (packageSize, manifestOverflow) = dataSize.addingReportingOverflow(manifestSize)
-        guard !dataOverflow, !manifestOverflow, packageSize <= limits.maximumPackBytes else {
-            throw VocabularyPackError.limitExceeded("package exceeds total byte limit")
-        }
-
-        let database = try VocabularySQLiteDatabase(url: databaseURL, readOnly: true)
-        try database.validateForReading(expectedEntries: manifest.entryCount)
-        return VocabularyPack(packageURL: root, manifest: manifest, database: database, limits: limits)
+        return (databaseURL, databaseSize)
     }
 
     private static func validateMedia(

@@ -127,11 +127,13 @@ public enum ItemEditorState {
             var value: ContentValue
             switch field.type {
             case .text, .richText:
-                value = field.contentValue(from: snapshot.fieldSpans[field.id, default: []])
-                if case let .text(text, _) = value,
-                   case let .text(_, language)? = original?.value(for: field.id) {
-                    value = .text(text, lang: language)
+                var spans = snapshot.fieldSpans[field.id, default: []]
+                if case let .text(_, language?)? = original?.value(for: field.id) {
+                    for index in spans.indices where spans[index].language == nil {
+                        spans[index].language = language
+                    }
                 }
+                value = field.contentValue(from: spans)
             case .studyExercise:
                 let input = snapshot.fieldText[field.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
                 value = input.isEmpty ? .empty : .studyExercise(try StudyExercise(editorText: input))

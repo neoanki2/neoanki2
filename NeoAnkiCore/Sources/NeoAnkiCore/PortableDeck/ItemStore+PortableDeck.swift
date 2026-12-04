@@ -167,8 +167,17 @@ extension ItemStore {
             totalBytes = newTotal
             media.append(.init(descriptor: descriptor, fileURL: url))
         }
+        let usesExtendedSpans = records.contains { record in
+            record.item.fields.contains { $0.value.requiresPortableRichTextVersion10 }
+        } || types.contains { record in
+            record.itemType.lists.contains { list in
+                (list.sharedRows ?? []).contains { row in
+                    row.values.contains { $0.value.requiresPortableRichTextVersion10 }
+                }
+            }
+        }
         return .init(
-            formatVersion: PortableDeck.version,
+            formatVersion: usesExtendedSpans ? PortableDeck.version : 9,
             sourceLibraryID: sourceLibraryID,
             rootDeckID: rootDeckID,
             decks: selectedDecks,

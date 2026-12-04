@@ -229,7 +229,11 @@ extension SQLiteDatabase {
             throw DatabaseError.queryFailed("Invalid statistics cursor.")
         }
         try prepareStatisticsEvidence()
-        return try query(
+        return try readStatisticsEvents(after: cursor, limit: limit)
+    }
+
+    private func readStatisticsEvents(after cursor: Int64, limit: Int) throws -> [StatisticsStoredEvent] {
+        try query(
             "SELECT sequence,payload FROM statistics_events WHERE sequence > ? ORDER BY sequence LIMIT ?;",
             bindings: [.int(cursor), .int(Int64(limit))]
         ).map {
@@ -249,10 +253,33 @@ extension SQLiteDatabase {
         return "\(token.localRevision):\(token.dataVersion)"
     }
 
-    func statisticsSource() throws -> StatisticsSource {
+    func statisticsSnapshot(readOnly: Bool) throws -> (StatisticsSource, [ReviewLog]) {
+        if !readOnly { try prepareStatisticsSnapshot() }
+        return try inReadTransaction(refreshRelations: false) {
+            // A writer may have committed between preparing evidence and
+            // opening the snapshot. Never omit unpublished evidence.
+            if readOnly, try statisticsEvidencePending() { throw DueProjectionNeedsRefresh() }
+            try refreshStudyRelationsIfNeeded()
+            let source = try readStatisticsSource()
+            let requiresReplay = source.cards.contains {
+                $0.card.memory.reps > 0 && $0.parameters.weights != $0.forecastParameters?.weights
+            }
+            return (source, requiresReplay ? try fetchActiveReviewLogs() : [])
+        }
+    }
+
+    func prepareStatisticsSnapshot() throws {
         try prepareStatisticsEvidence()
+        try refreshStudyRelationsIfNeeded()
+    }
+
+    private func statisticsEvidencePending() throws -> Bool {
+        !(try query("SELECT 1 FROM statistics_changes LIMIT 1;")).isEmpty
+    }
+
+    private func readStatisticsSource() throws -> StatisticsSource {
         while true {
-            let page = try statisticsEvents(after: statisticsCache.eventSequence, limit: 1000)
+            let page = try readStatisticsEvents(after: statisticsCache.eventSequence, limit: 1000)
             guard let last = page.last else { break }
             statisticsCache.events.append(contentsOf: page.map(\.event))
             statisticsCache.eventSequence = last.sequence
@@ -264,6 +291,9 @@ extension SQLiteDatabase {
             statisticsCache.segmentSequence = last.sequence
         }
         let decks = try fetchAllDecks()
+        let deckLimits = Dictionary(uniqueKeysWithValues: decks.compactMap { deck in
+            deck.newCardsPerDay.map { (deck.id, $0) }
+        })
         let items = try query("SELECT id,deck_id,item_type_id FROM items;")
         var itemDecks: [UUID: UUID] = [:]
         var types: [UUID: UUID] = [:]
@@ -305,7 +335,7 @@ extension SQLiteDatabase {
                 parameters: .init(
                     weights: weights, requestRetention: preset?.desiredRetention ?? 0.9,
                     maximumInterval: preset?.maximumIntervalDays ?? 36500),
-                newCardsPerDay: decks.first { $0.id == card.deckID }?.newCardsPerDay,
+                newCardsPerDay: card.deckID.flatMap { deckLimits[$0] },
                 forecastParameters: .init(
                     weights: futureWeights, requestRetention: preset?.desiredRetention ?? 0.9,
                     maximumInterval: preset?.maximumIntervalDays ?? 36500),
@@ -345,12 +375,11 @@ extension ItemStore {
             try Task.checkCancellation()
             await Task.yield()
         }
-        var source = try await database.statisticsSource()
-        let stale = source.cards.filter {
+        var (source, replayLogs) = try await loadStatisticsSnapshot()
+        if !replayLogs.isEmpty || source.cards.contains(where: {
             $0.card.memory.reps > 0 && $0.parameters.weights != $0.forecastParameters?.weights
-        }
-        if !stale.isEmpty {
-            let logs = Dictionary(grouping: try await database.fetchActiveReviewLogs(), by: \.cardID)
+        }) {
+            let logs = Dictionary(grouping: replayLogs, by: \.cardID)
             source.cards = source.cards.map { entry in
                 var result = entry
                 if entry.card.memory.reps > 0, let parameters = entry.forecastParameters,
@@ -368,6 +397,34 @@ extension ItemStore {
         }
         return source
     }
+    private func loadStatisticsSnapshot() async throws -> (StatisticsSource, [ReviewLog]) {
+        if statisticsReaderTask == nil {
+            let url = databaseURL
+            statisticsReaderTask = Task {
+                let reader = try SQLiteDatabase(path: url, createIfMissing: false)
+                try await reader.enableConcurrentStatisticsReads()
+                try await reader.prepareDueReader()
+                return reader
+            }
+        }
+        let reader: SQLiteDatabase
+        do {
+            reader = try await statisticsReaderTask!.value
+        } catch {
+            statisticsReaderTask = nil
+            try Task.checkCancellation()
+            return try await database.statisticsSnapshot(readOnly: false)
+        }
+        for _ in 0..<3 {
+            try Task.checkCancellation()
+            try await database.prepareStatisticsSnapshot()
+            do { return try await reader.statisticsSnapshot(readOnly: true) }
+            catch is DueProjectionNeedsRefresh { continue }
+        }
+        // A continuously changing library still needs a valid snapshot.
+        return try await database.statisticsSnapshot(readOnly: false)
+    }
+
     public func statisticsEvents(after cursor: Int64, limit: Int = 500) async throws
         -> [StatisticsStoredEvent]
     {

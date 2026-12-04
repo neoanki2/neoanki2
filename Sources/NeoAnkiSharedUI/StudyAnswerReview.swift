@@ -71,136 +71,93 @@ public struct StudyAnswerDifference {
     }
 }
 
-/// Native review content shared by the mobile reader and Mac study stage.
-public struct StudyAnswerReview<Content: View>: View {
-    let layout: CardLayoutID
-    let components: [ResolvedTemplateComponent]
-    let isAnswerRevealed: Bool
-    let response: String?
+/// Derive feedback from the visible answer so matching responses need only one row.
+struct StudyAnswerFeedback {
+    let submitted: String?
+    let difference: StudyAnswerDifference?
+
+    init(response: String?, evaluation: AnswerEvaluation?, reference: [String], comparableAnswer: String? = nil) {
+        let duplicatesReference = response.map { response in
+            reference.contains { Self.matches($0, response) }
+                || (reference.count > 1 && Self.matches(reference.joined(separator: " "), response))
+        } ?? false
+        submitted = evaluation == .correct && duplicatesReference ? nil : response
+        if evaluation == .incorrect, let response, let comparableAnswer {
+            difference = StudyAnswerDifference(response: response, answer: comparableAnswer)
+        } else {
+            difference = nil
+        }
+    }
+
+    static func matches(_ first: String, _ second: String) -> Bool {
+        first.split(whereSeparator: \.isWhitespace) == second.split(whereSeparator: \.isWhitespace)
+    }
+}
+
+/// The response, reference, and optional explanation use the same hierarchy
+/// for authored exercises and template-based cards.
+struct StudyAnswerReveal<Answer: View, Explanation: View>: View {
     let evaluation: AnswerEvaluation?
-    let mobileReading: Bool
-    let enabled: Bool
-    let content: (ResolvedTemplateComponent, CardWireframeHole) -> Content
+    let feedback: StudyAnswerFeedback
+    let hasAnswer: Bool
+    let hasExplanation: Bool
+    var alignment: HorizontalAlignment = .leading
+    @ViewBuilder let answer: (AttributedString?) -> Answer
+    @ViewBuilder let explanation: () -> Explanation
     @State private var showsExplanation = false
 
-    public init(
-        layout: CardLayoutID,
-        components: [ResolvedTemplateComponent],
-        isAnswerRevealed: Bool,
-        response: String? = nil,
-        evaluation: AnswerEvaluation? = nil,
-        mobileReading: Bool = false,
-        enabled: Bool = true,
-        @ViewBuilder content: @escaping (ResolvedTemplateComponent, CardWireframeHole) -> Content
-    ) {
-        self.layout = layout
-        self.components = components
-        self.isAnswerRevealed = isAnswerRevealed
-        self.response = response
-        self.evaluation = evaluation
-        self.mobileReading = mobileReading
-        self.enabled = enabled
-        self.content = content
-    }
-
-    public var body: some View {
-        if enabled {
-            review
-        } else {
-            CardWireframeView(
-                layout: layout, components: components,
-                isAnswerRevealed: isAnswerRevealed, mobileReading: mobileReading,
-                componentView: content
-            )
-        }
-    }
-
-    private var review: some View {
-        let projection = StudyAnswerReviewProjection(components: components)
-        return VStack(alignment: .leading, spacing: 16) {
-            CardWireframeView(
-                layout: layout,
-                components: isAnswerRevealed ? projection.prompt : components,
-                isAnswerRevealed: isAnswerRevealed,
-                mobileReading: mobileReading
-            ) { component, hole in
-                VStack(alignment: .leading, spacing: 4) {
-                    if component.id == projection.prompt.first(where: {
-                        $0.region == .supporting && $0.purpose == .supporting
-                    })?.id {
-                        caption("Context")
-                    }
-                    content(component, hole)
+    var body: some View {
+        VStack(alignment: alignment, spacing: SharedDesignSystem.standardSpacing) {
+            if let evaluation, evaluation != .unavailable {
+                let correct = evaluation == .correct
+                Label {
+                    Text(correct ? LocalizedStringKey("Correct") : "Incorrect")
+                } icon: {
+                    Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle")
+                        .foregroundStyle(correct ? Color.green : Color.secondary)
                 }
+                .font(.headline)
+                .accessibilityIdentifier(correct ? "answerCorrect" : "answerIncorrect")
             }
 
-            if isAnswerRevealed {
-                let difference = textDifference(in: projection.answer)
-                if let response {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            caption("Your answer")
-                            Spacer()
-                            if let evaluation, evaluation != .unavailable {
-                                Text(evaluation == .correct ? "Matches" : "Differs")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityIdentifier(evaluation == .correct ? "answerCorrect" : "answerIncorrect")
-                            }
-                        }
-                        Text(difference.map { attributed($0.response) } ?? AttributedString(response))
-                            .font(.body)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("studySubmittedAnswer")
-                }
-
-                if !projection.answer.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        caption("Answer")
-                        if let difference {
-                            Text(attributed(difference.answer))
-                                .font(.body)
-                        } else {
-                            ForEach(projection.answer) { component in
-                                content(component, .answer)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("studyExpectedAnswer")
-                }
-
-                if !projection.explanation.isEmpty {
-                    DisclosureGroup(isExpanded: $showsExplanation) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(projection.explanation) { component in
-                                content(component, .context)
-                            }
-                        }
+            if let submitted = feedback.submitted {
+                StudyAnswerSection("Your answer", alignment: alignment) {
+                    Text(feedback.difference.map { attributed($0.response) } ?? AttributedString(submitted))
                         .font(.body)
-                        .padding(.top, 8)
-                    } label: {
-                        Text("Explanation")
-                            .frame(minHeight: SharedDesignSystem.minimumTouchTarget)
-                    }
-                    .font(.subheadline)
-                    .accessibilityIdentifier("studyExplanation")
                 }
+                .accessibilityIdentifier("studySubmittedAnswer")
+            }
+
+            if hasAnswer {
+                StudyAnswerSection(answerTitle, alignment: alignment) {
+                    answer(feedback.difference.map { attributed($0.answer) })
+                        .font(.title)
+                }
+                .accessibilityIdentifier("studyExpectedAnswer")
+            }
+
+            if hasExplanation {
+                DisclosureGroup(isExpanded: $showsExplanation) {
+                    explanation()
+                        .font(.body)
+                        .padding(.top, SharedDesignSystem.compactSpacing)
+                } label: {
+                    Text("Explanation")
+                        .frame(minHeight: SharedDesignSystem.minimumTouchTarget, alignment: .leading)
+                }
+                .font(.subheadline)
+                .accessibilityIdentifier("studyExplanation")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: isAnswerRevealed) { _, _ in showsExplanation = false }
+        .multilineTextAlignment(alignment == .center ? .center : .leading)
+        .frame(maxWidth: SharedDesignSystem.readingColumnMax,
+               alignment: Alignment(horizontal: alignment, vertical: .center))
+        .frame(maxWidth: .infinity)
     }
 
-    private func caption(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.caption).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-    }
-
-    private func textDifference(in answer: [ResolvedTemplateComponent]) -> StudyAnswerDifference? {
-        guard let response, evaluation == .incorrect, answer.count == 1,
-              case let .text(text, _) = answer[0].value else { return nil }
-        return StudyAnswerDifference(response: response, answer: text)
+    private var answerTitle: LocalizedStringKey? {
+        if evaluation == .incorrect { return "Expected answer" }
+        return feedback.submitted == nil ? nil : "Answer"
     }
 
     private func attributed(_ segments: [StudyAnswerDifference.Segment]) -> AttributedString {
@@ -212,5 +169,171 @@ public struct StudyAnswerReview<Content: View>: View {
             }
             result.append(text)
         }
+    }
+}
+
+struct StudyAnswerSection<Content: View>: View {
+    let title: LocalizedStringKey?
+    let alignment: HorizontalAlignment
+    let content: Content
+
+    init(_ title: LocalizedStringKey?, alignment: HorizontalAlignment = .leading, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.alignment = alignment
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 4) {
+            if let title {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            content
+                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Native card composition around the shared answer reveal.
+public struct StudyAnswerReview<Content: View>: View {
+    let layout: CardLayoutID
+    let components: [ResolvedTemplateComponent]
+    let isAnswerRevealed: Bool
+    let response: String?
+    let evaluation: AnswerEvaluation?
+    let inlineAnswer: String?
+    let mobileReading: Bool
+    let centersAnswer: Bool
+    let content: (ResolvedTemplateComponent, CardWireframeHole) -> Content
+
+    public init(
+        layout: CardLayoutID,
+        components: [ResolvedTemplateComponent],
+        isAnswerRevealed: Bool,
+        response: String? = nil,
+        evaluation: AnswerEvaluation? = nil,
+        inlineAnswer: String? = nil,
+        mobileReading: Bool = false,
+        centersAnswer: Bool = false,
+        @ViewBuilder content: @escaping (ResolvedTemplateComponent, CardWireframeHole) -> Content
+    ) {
+        self.layout = layout
+        self.components = components
+        self.isAnswerRevealed = isAnswerRevealed
+        self.response = response
+        self.evaluation = evaluation
+        self.inlineAnswer = inlineAnswer
+        self.mobileReading = mobileReading
+        self.centersAnswer = centersAnswer
+        self.content = content
+    }
+
+    public var body: some View {
+        let projection = StudyAnswerReviewProjection(components: components)
+        let usesReadingColumn = isAnswerRevealed && layout == .focus && !centersAnswer
+        VStack(alignment: .leading, spacing: SharedDesignSystem.sectionSpacing) {
+            CardWireframeView(
+                layout: layout,
+                components: isAnswerRevealed ? projection.prompt : components,
+                isAnswerRevealed: isAnswerRevealed,
+                mobileReading: mobileReading || usesReadingColumn
+            ) { component, hole in
+                VStack(alignment: centersAnswer ? .center : .leading, spacing: 4) {
+                    if component.id == projection.prompt.first(where: {
+                        $0.region == .supporting && $0.purpose == .supporting
+                    })?.id {
+                        Text("Context")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    if usesReadingColumn && !mobileReading && hole == .question {
+                        content(component, hole).font(.largeTitle)
+                    } else {
+                        content(component, hole)
+                    }
+                }
+            }
+            .frame(maxWidth: usesReadingColumn ? SharedDesignSystem.readingColumnMax : .infinity)
+            .frame(maxWidth: .infinity)
+
+            if isAnswerRevealed {
+                reveal(projection)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func reveal(_ projection: StudyAnswerReviewProjection) -> some View {
+        let hasVerdict = evaluation == .correct || evaluation == .incorrect
+        // Unchecked cards can use reveal-only supporting fields as their
+        // answer. Keep those fields and playable media immediately visible.
+        let inlineSupport = projection.explanation.filter { component in
+            if !hasVerdict { return true }
+            if case .media = component.value { return true }
+            return false
+        }
+        let supportIDs = Set(inlineSupport.map(\.id))
+        let explanation = projection.explanation.filter { !supportIDs.contains($0.id) }
+        let reference = projection.answer.compactMap { component -> String? in
+            switch component.value {
+            case let .cloze(text, _): text
+            case .text, .rich, .number, .checkbox: ItemDisplay.plainText(from: component.value)
+            default: nil
+            }
+        }
+        let comparable = projection.answer.count == 1 ? projection.answer.first : nil
+        let plainAnswer: String? = if case let .text(text, _)? = comparable?.value { text } else { nil }
+        let feedback = StudyAnswerFeedback(
+            response: response, evaluation: evaluation, reference: reference + [inlineAnswer].compactMap { $0 },
+            comparableAnswer: plainAnswer ?? (projection.answer.isEmpty ? inlineAnswer : nil)
+        )
+        let showInlineComparison = projection.answer.isEmpty && evaluation == .incorrect && inlineAnswer != nil
+        let hasAnswer = !projection.answer.isEmpty || !inlineSupport.isEmpty || showInlineComparison
+
+        if hasVerdict || feedback.submitted != nil || hasAnswer || !explanation.isEmpty {
+            let alignment: HorizontalAlignment = centersAnswer ? .center : .leading
+            StudyAnswerReveal(
+                evaluation: evaluation, feedback: feedback, hasAnswer: hasAnswer,
+                hasExplanation: !explanation.isEmpty, alignment: alignment
+            ) { difference in
+                VStack(alignment: alignment, spacing: SharedDesignSystem.compactSpacing) {
+                    if showInlineComparison, let inlineAnswer {
+                        Text(difference ?? AttributedString(inlineAnswer))
+                    }
+                    ForEach(projection.answer) { component in
+                        if component.id == comparable?.id, let difference {
+                            Text(difference)
+                        } else {
+                            content(component, .answer)
+                        }
+                    }
+                    ForEach(inlineSupport) { component in
+                        content(component, .context)
+                            .font(.body)
+                    }
+                }
+            } explanation: {
+                VStack(alignment: .leading, spacing: SharedDesignSystem.compactSpacing) {
+                    ForEach(explanation) { component in
+                        content(component, .context)
+                    }
+                }
+            }
+        }
+    }
+}
+
+package extension DueCard {
+    /// A checked cloze or occlusion can reveal its reference inside the prompt.
+    var inlineStudyAnswer: String? {
+        guard template.responseOverride == .type,
+              template.interaction == .cloze || template.interaction == .imageOcclusion
+        else { return nil }
+        return StudyResponseEvaluator.acceptedAnswers(for: self).first
     }
 }

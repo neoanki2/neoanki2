@@ -18,6 +18,11 @@ Editing an item does not add a review to these totals. After correcting a card,
 refresh the report to inspect its current content and memory state; recorded
 review history remains separate from the edit.
 
+On Mac, **All Decks → Today by deck** shows two charts for the current study
+day. The first breaks down recorded study time and the second breaks down
+distinct cards reviewed. Both roll subdecks up to their current top-level deck.
+The list below the charts gives the values in descending order of study time.
+
 ## Explore your history
 
 Choose All Decks, Unassigned, or a deck, optionally including subdecks. Choose

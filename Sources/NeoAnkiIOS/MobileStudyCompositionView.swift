@@ -12,6 +12,7 @@ struct MobileStudyCompositionView: View {
     let clozeGroup: Int?
     var response: String? = nil
     var evaluation: AnswerEvaluation? = nil
+    var inlineAnswer: String? = nil
 
     private var components: [ResolvedTemplateComponent] {
         VocabularySet.studyComponents(for: template, from: item, clozeGroup: clozeGroup)
@@ -28,8 +29,8 @@ struct MobileStudyCompositionView: View {
             isAnswerRevealed: isAnswerRevealed,
             response: response,
             evaluation: evaluation,
-            mobileReading: true,
-            enabled: [.type, .choose, .arrange].contains(template.response) || template.id == VocabularySet.productionID
+            inlineAnswer: inlineAnswer,
+            mobileReading: true
         ) { component, hole in
             let content = MobileContentValueView(
                 value: component.value,
@@ -39,7 +40,8 @@ struct MobileStudyCompositionView: View {
                 isAnswerRevealed: isAnswerRevealed,
                 isStudyContent: true,
                 occlusionGroup: occlusionGroup,
-                clozeGroup: clozeGroup
+                clozeGroup: clozeGroup,
+                textStyle: hole == .question ? .title2 : hole == .instruction ? .caption1 : .body
             )
             if template.fitStudyArea && !isAnswerRevealed
                 && hole == .question && component.purpose == .question,

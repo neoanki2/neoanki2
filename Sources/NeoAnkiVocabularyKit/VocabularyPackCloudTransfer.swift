@@ -145,7 +145,9 @@ public actor VocabularyPackCloudTransfer {
                          progress: @Sendable (Int64, Int64) -> Void) async throws -> URL {
         try pack.validate()
         let staging = root.appendingPathComponent(".download-\(pack.id).neovocab", isDirectory: true)
+        try checkLocalPath(staging, inside: staging)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try protectDownloadWhileLocked(staging)
         var completed: Int64 = 0
         for (index, file) in pack.files.enumerated() {
             try Task.checkCancellation()
@@ -157,6 +159,7 @@ public actor VocabularyPackCloudTransfer {
                     throw VocabularyPackError.ioFailure("Could not create the dictionary download.")
                 }
             }
+            try protectDownloadWhileLocked(url)
             let handle = try FileHandle(forUpdating: url)
             defer { try? handle.close() }
             let size = try handle.seekToEnd()
@@ -190,6 +193,15 @@ public actor VocabularyPackCloudTransfer {
             throw VocabularyPackError.invalidPackage("Downloaded dictionary does not match its catalog entry.")
         }
         return staging
+    }
+
+    private func protectDownloadWhileLocked(_ url: URL) throws {
+        #if os(iOS)
+        // Dictionary chunks can finish after the screen locks. Keep only the
+        // download staging accessible after the device's first unlock.
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                              ofItemAtPath: url.path)
+        #endif
     }
 
     private func checkLocalPath(_ url: URL, inside root: URL) throws {

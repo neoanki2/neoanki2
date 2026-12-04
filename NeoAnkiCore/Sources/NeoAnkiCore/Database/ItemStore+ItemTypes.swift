@@ -28,35 +28,7 @@ public extension ItemStore {
     }
 
     func loadItemTypeCatalog() async throws -> ItemTypeCatalog {
-        let result = try await database.fetchItemTypesWithCorruption()
-        let settings = Dictionary(uniqueKeysWithValues: try await database.fetchTypeSettings().map { ($0.itemTypeID, $0) })
-        let libraryIDs = try await database.fetchLibraryItemTypeIDs()
-        let owners = try await database.fetchIncludedItemTypeOwners()
-        let decks = try await database.fetchAllDecks()
-        let typesByID = Dictionary(uniqueKeysWithValues: result.itemTypes.map { ($0.id, $0) })
-        let decksByID = Dictionary(uniqueKeysWithValues: decks.map { ($0.id, $0) })
-        let shared = result.itemTypes.filter { settings[$0.id]?.isShared ?? BuiltInItemTypes.isBuiltIn($0.id) }
-        var groups: [IncludedItemTypeGroup] = []
-        var attached: Set<UUID> = []
-        for deck in decks {
-            guard let policy = try await database.resolvedTypePolicy(deckID: deck.id), policy.sourceDeckID == deck.id else { continue }
-            let local = policy.itemTypes
-            attached.formUnion(local.map(\.id))
-            if !local.isEmpty { groups.append(.init(rootDeck: deck, deckPath: itemStoreDeckPath(for: deck.id, decksByID: decksByID), itemTypes: local)) }
-        }
-        // Provenance remains discoverable even when an override excludes an imported type.
-        for owner in owners where !attached.contains(owner.itemTypeID) {
-            guard let deck = decksByID[owner.rootDeckID], let type = typesByID[owner.itemTypeID], !shared.contains(type) else { continue }
-            if let index = groups.firstIndex(where: { $0.id == deck.id }) {
-                groups[index] = .init(rootDeck: deck, deckPath: groups[index].deckPath, itemTypes: groups[index].itemTypes + [type])
-            } else { groups.append(.init(rootDeck: deck, deckPath: itemStoreDeckPath(for: deck.id, decksByID: decksByID), itemTypes: [type])) }
-            attached.insert(type.id)
-        }
-        let protected = Set(result.itemTypes.filter { type in
-            !(settings[type.id]?.isEditable ?? (libraryIDs.contains(type.id) || !owners.contains { owner in owner.itemTypeID == type.id }))
-        }.map(\.id))
-        return .init(itemTypes: shared, includedWithDecks: groups.sorted { $0.deckPath < $1.deckPath }, corruptions: result.corruptions,
-            needsOrganization: result.itemTypes.filter { !attached.contains($0.id) && !shared.contains($0) }, readOnlyIDs: protected)
+        try await database.itemTypeCatalog()
     }
 
     func effectiveItemTypePolicy(for deckID: UUID) async throws -> DeckItemTypePolicy? {
@@ -118,9 +90,10 @@ public extension ItemStore {
         let byID = Dictionary(uniqueKeysWithValues: decks.map { ($0.id, $0) })
         let usage = Set(try await database.fetchItems(itemTypeID: id).compactMap { $0.item.deckID })
         let shared = try await loadItemTypeCatalog().itemTypes.contains { $0.id == id }
+        let policies = try await database.resolvedTypePolicies(decks: byID)
         var paths: [String] = []
         for deck in decks {
-            let policy = try await database.resolvedTypePolicy(deckID: deck.id)
+            let policy = policies[deck.id]
             if usage.contains(deck.id) || policy?.itemTypes.contains(where: { $0.id == id }) == true || (shared && policy?.itemTypes.isEmpty != false) {
                 paths.append(itemStoreDeckPath(for: deck.id, decksByID: byID))
             }
@@ -247,4 +220,50 @@ private func itemStoreDeckPath(for deckID: UUID, decksByID: [UUID: Deck]) -> Str
         currentID = deck.parentID
     }
     return names.reversed().joined(separator: " / ")
+}
+
+extension SQLiteDatabase {
+    func resolvedTypePolicies(decks: [UUID: Deck]) throws -> [UUID: DeckItemTypePolicy] {
+        let policy = try typePolicyResolver(
+            decks: decks,
+            types: Dictionary(uniqueKeysWithValues: fetchAllItemTypes().map { ($0.id, $0) }),
+            owners: fetchIncludedItemTypeOwners()
+        )
+        return decks.reduce(into: [:]) { $0[$1.key] = policy($1.key) }
+    }
+
+    func itemTypeCatalog() throws -> ItemTypeCatalog {
+        try inReadTransaction(refreshRelations: false) {
+            let result = try fetchItemTypesWithCorruption()
+            let settings = Dictionary(uniqueKeysWithValues: try fetchTypeSettings().map { ($0.itemTypeID, $0) })
+            let libraryIDs = try fetchLibraryItemTypeIDs()
+            let owners = try fetchIncludedItemTypeOwners()
+            let decks = try fetchAllDecks()
+            let typesByID = Dictionary(uniqueKeysWithValues: result.itemTypes.map { ($0.id, $0) })
+            let decksByID = Dictionary(uniqueKeysWithValues: decks.map { ($0.id, $0) })
+            let policyForDeck = try typePolicyResolver(decks: decksByID, types: typesByID, owners: owners)
+            let shared = result.itemTypes.filter { settings[$0.id]?.isShared ?? BuiltInItemTypes.isBuiltIn($0.id) }
+            var groups: [IncludedItemTypeGroup] = []
+            var attached: Set<UUID> = []
+            for deck in decks {
+                guard let policy = policyForDeck(deck.id), policy.sourceDeckID == deck.id else { continue }
+                let local = policy.itemTypes
+                attached.formUnion(local.map(\.id))
+                if !local.isEmpty { groups.append(.init(rootDeck: deck, deckPath: itemStoreDeckPath(for: deck.id, decksByID: decksByID), itemTypes: local)) }
+            }
+            // Provenance remains discoverable even when an override excludes an imported type.
+            for owner in owners where !attached.contains(owner.itemTypeID) {
+                guard let deck = decksByID[owner.rootDeckID], let type = typesByID[owner.itemTypeID], !shared.contains(type) else { continue }
+                if let index = groups.firstIndex(where: { $0.id == deck.id }) {
+                    groups[index] = .init(rootDeck: deck, deckPath: groups[index].deckPath, itemTypes: groups[index].itemTypes + [type])
+                } else { groups.append(.init(rootDeck: deck, deckPath: itemStoreDeckPath(for: deck.id, decksByID: decksByID), itemTypes: [type])) }
+                attached.insert(type.id)
+            }
+            let protected = Set(result.itemTypes.filter { type in
+                !(settings[type.id]?.isEditable ?? (libraryIDs.contains(type.id) || !owners.contains { owner in owner.itemTypeID == type.id }))
+            }.map(\.id))
+            return .init(itemTypes: shared, includedWithDecks: groups.sorted { $0.deckPath < $1.deckPath }, corruptions: result.corruptions,
+                needsOrganization: result.itemTypes.filter { !attached.contains($0.id) && !shared.contains($0) }, readOnlyIDs: protected)
+        }
+    }
 }

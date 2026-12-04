@@ -156,8 +156,9 @@ public actor ItemStore {
     }
 
     let database: SQLiteDatabase
-    private let databaseURL: URL
+    let databaseURL: URL
     private var availabilityDatabaseTask: Task<SQLiteDatabase, Error>?
+    var statisticsReaderTask: Task<SQLiteDatabase, Error>?
     let schedulerOverride: (any Scheduler)?
     let profileID: String
     var fsrsParameters = FSRSScheduler.Parameters()
@@ -729,6 +730,16 @@ public actor ItemStore {
             }
         }
         return try await hydrateDueCards(cards)
+    }
+
+    public func prepareStudyQueue(scope: DeckScope, asOf now: Date) async throws
+        -> (cards: [DueCard], isComplete: Bool) {
+        let resolved: CardScope
+        if scope == .allDecks { resolved = .allDecksStudy }
+        else { resolved = try await resolveCardScope(scope, asOf: now) }
+        let day = try await studyDayKey(asOf: now)
+        let batch = try await database.fetchPreparedStudyQueue(scope: resolved, asOf: now, studyDay: day)
+        return (try await hydrateDueCards(batch.cards), batch.isComplete)
     }
 
     public func isNewStudyCardEligible(cardID: UUID, scope: DeckScope, asOf now: Date = .now) async throws -> Bool {
@@ -1799,6 +1810,9 @@ public actor ItemStore {
             case let .rich(spans):
                 guard spans.allSatisfy({ $0.link.map(RichTextValidation.isValidLink) ?? true }) else {
                     throw DatabaseError.invalidItem("Rich-text links must use a safe portable URL.")
+                }
+                guard spans.allSatisfy({ span in span.ruby?.isValid(for: span.text) ?? true }) else {
+                    throw DatabaseError.invalidItem("A reading needs valid single-line base text and reading.")
                 }
             default:
                 break

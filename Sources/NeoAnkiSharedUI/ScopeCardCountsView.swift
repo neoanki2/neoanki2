@@ -26,7 +26,10 @@ package struct ScopeCardCountsView: View {
                         VStack(alignment: .leading, spacing: 4) { breakdown }
                     }
                 } else {
-                    Text("Card breakdown unavailable")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { schedulingBreakdown }
+                        VStack(alignment: .leading, spacing: 4) { schedulingBreakdown }
+                    }
                 }
             }
             .font(.subheadline)
@@ -35,6 +38,14 @@ package struct ScopeCardCountsView: View {
         .monospacedDigit()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("scopeHomeCardStates")
+    }
+
+    @ViewBuilder
+    private var schedulingBreakdown: some View {
+        Text("\(summary.newCount) new")
+        Text("\(summary.inLearningCount) learning")
+        Text("\(summary.reviewCount) review")
+        if suspendedCount > 0 { Text("\(suspendedCount) suspended") }
     }
 
     @ViewBuilder

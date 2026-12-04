@@ -1,3 +1,4 @@
+import Foundation
 import NeoAnkiCore
 import NeoAnkiFeatures
 import SwiftUI
@@ -61,7 +62,7 @@ public struct StudyExerciseCard: View {
     }
 }
 
-public struct StudyExerciseReview: View {
+private struct StudyExerciseReview: View {
     let exercise: StudyExercise
     let evaluation: AnswerEvaluation?
     let targets: [Int: String]
@@ -69,80 +70,77 @@ public struct StudyExerciseReview: View {
     let solution: [String]
     let explanation: [String]
 
-    private var referenceTargets: [String] {
-        let entered = exercise.targets.indices.compactMap { targets[$0] }
-        return exercise.acceptedAnswer(matching: entered) ?? exercise.answers.first ?? []
-    }
+    var body: some View {
+        let reference = referenceAnswer
+        let submitted = submittedAnswer
+        let example = distinctSolution(reference: reference, submitted: submitted)
+        let feedback = StudyAnswerFeedback(
+            response: submitted, evaluation: evaluation, reference: [reference].compactMap { $0 },
+            comparableAnswer: exercise.mode == .rewrite ? reference : nil
+        )
 
-    private var correctChoice: String? {
-        exercise.options.first(where: { $0.id == exercise.correctOptionID })?.label
-    }
-
-    private var visibleSolution: [String] {
-        guard exercise.mode == .choose, let correctChoice, let first = solution.first else { return solution }
-        let remaining = first.split(separator: "\n", omittingEmptySubsequences: false)
-        guard remaining.first.map(String.init) == correctChoice else { return solution }
-        let example = remaining.dropFirst().joined(separator: "\n")
-        return (example.isEmpty ? [] : [example]) + solution.dropFirst()
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let evaluation, evaluation != .unavailable {
-                Label(evaluation == .correct ? "Correct" : "Incorrect",
-                      systemImage: evaluation == .correct ? "checkmark.circle.fill" : "xmark.circle")
-                    .font(.headline)
-                    .foregroundStyle(evaluation == .correct ? Color.green : Color.primary)
-                    .accessibilityIdentifier("studyExerciseResult")
-            }
-            switch exercise.mode {
-            case .target:
-                if evaluation == .incorrect, !targets.isEmpty {
-                    answer("Your answer", value: targetList(referenceTargets.indices.map { targets[$0] }))
-                }
-                if !referenceTargets.isEmpty {
-                    answer(evaluation == .correct ? "Answer" : "Expected", value: targetList(referenceTargets.map(Optional.some)))
-                }
-                solutionSection(referenceTargets.count > 1 ? "Completed text" : "Completed sentence")
-            case .rewrite:
-                if evaluation == .incorrect, let response { answer("Your rewrite", value: response) }
-                if evaluation == .correct, let response {
-                    answer("Rewritten sentence", value: response)
-                } else {
-                    solutionSection("Expected rewrite")
-                }
-            case .choose:
-                if evaluation == .incorrect, let response { answer("Your choice", value: response) }
-                if let correctChoice { answer("Correct choice", value: correctChoice) }
-                solutionSection("Example")
-            }
-            if !explanation.isEmpty {
-                DisclosureGroup("Explanation") {
-                    Text(explanation.joined(separator: "\n\n"))
-                        .font(.body)
+        StudyAnswerReveal(
+            evaluation: evaluation, feedback: feedback, hasAnswer: reference != nil || !example.isEmpty,
+            hasExplanation: !explanation.isEmpty
+        ) { difference in
+            VStack(alignment: .leading, spacing: SharedDesignSystem.standardSpacing) {
+                if let reference {
+                    Text(difference ?? AttributedString(reference))
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityIdentifier("studyExerciseExplanation")
+                if !example.isEmpty {
+                    StudyAnswerSection(exercise.mode == .target ? "Completed text" : "Example") {
+                        Text(example.joined(separator: "\n"))
+                            .font(.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func solutionSection(_ title: String) -> some View {
-        let text = visibleSolution.joined(separator: "\n")
-        return Group {
-            if !text.isEmpty { answer(title, value: text) }
+        } explanation: {
+            Text(explanation.joined(separator: "\n\n"))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func answer(_ label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(value).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+    private var referenceAnswer: String? {
+        switch exercise.mode {
+        case .target:
+            let entered = exercise.targets.indices.compactMap { targets[$0] }
+            guard let reference = exercise.acceptedAnswer(matching: entered) ?? exercise.answers.first else { return nil }
+            return targetList(reference.map(Optional.some))
+        case .rewrite:
+            let accepted = response.flatMap { exercise.acceptedAnswer(matching: [$0]) }
+            return (accepted ?? exercise.answers.first)?.first
+        case .choose:
+            return exercise.options.first(where: { $0.id == exercise.correctOptionID })?.label
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var submittedAnswer: String? {
+        guard evaluation == .correct || evaluation == .incorrect else { return nil }
+        if exercise.mode == .target && !targets.isEmpty {
+            return targetList(exercise.targets.indices.map { targets[$0] })
+        }
+        return response
+    }
+
+    private func distinctSolution(reference: String?, submitted: String?) -> [String] {
+        solution.compactMap { example in
+            // Some authored solutions repeat the selected choice above an example.
+            let lines = example.split(separator: "\n", omittingEmptySubsequences: false)
+            let exampleText: String
+            if exercise.mode == .choose, let reference, let first = lines.first,
+               StudyAnswerFeedback.matches(String(first), reference) {
+                exampleText = lines.dropFirst().joined(separator: "\n")
+            } else {
+                exampleText = example
+            }
+            guard !exampleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  ![reference, submitted].compactMap({ $0 }).contains(where: {
+                      StudyAnswerFeedback.matches(exampleText, $0)
+                  }) else { return nil }
+            return exampleText
+        }
     }
 
     private func targetList(_ values: [String?]) -> String {

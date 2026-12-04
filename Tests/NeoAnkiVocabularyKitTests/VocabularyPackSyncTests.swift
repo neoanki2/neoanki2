@@ -15,6 +15,9 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
     var gate: CheckedContinuation<Void, Never>?
     private var catalogObservers: [CheckedContinuation<Void, Never>] = []
     private var publicationObservers: [CheckedContinuation<Void, Never>] = []
+    private var pausedDownload: String?
+    private var downloadGate: CheckedContinuation<Void, Never>?
+    private var downloadObservers: [CheckedContinuation<Void, Never>] = []
     func accountIdentifier() -> String { account }
     func catalog() async -> [CloudVocabularyPack] {
         catalogRequests += 1
@@ -43,12 +46,28 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
         if let prior = chunks[id] { #expect(prior == data) }
         chunks[id] = data
     }
-    func downloadChunk(id: String, maximumBytes: Int) throws -> Data {
+    func downloadChunk(id: String, maximumBytes: Int) async throws -> Data {
         if id == failedDownload { throw TestCloudError.offline }
         reads[id, default: 0] += 1
+        if id == pausedDownload {
+            await withCheckedContinuation { gate in
+                downloadGate = gate
+                for observer in downloadObservers { observer.resume() }
+                downloadObservers = []
+            }
+        }
         let data = try #require(chunks[id])
         #expect(data.count <= maximumBytes)
         return data
+    }
+    func pauseDownload(_ id: String) { pausedDownload = id }
+    func waitForPausedDownload() async {
+        if downloadGate == nil { await withCheckedContinuation { downloadObservers.append($0) } }
+    }
+    func releaseDownload() {
+        pausedDownload = nil
+        downloadGate?.resume()
+        downloadGate = nil
     }
     func failDownload(_ id: String?) { failedDownload = id }
     func failUpload(_ id: String?) { failedUpload = id }
@@ -57,6 +76,17 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
     func changeAccount() { account = "account-two"; packs = [:]; chunks = [:] }
 }
 private enum TestCloudError: Error { case offline }
+
+@MainActor private final class DownloadActivityProbe: VocabularyPackDownloadActivity {
+    let expire: @MainActor () -> Void
+    private(set) var progress: Int64 = 0
+    private(set) var finishedSuccessfully: Bool?
+
+    init(expire: @escaping @MainActor () -> Void) { self.expire = expire }
+    func begin() {}
+    func update(completedBytes: Int64, totalBytes: Int64) { progress = completedBytes }
+    func finish(success: Bool) { finishedSuccessfully = success }
+}
 
 private func fixturePack(at root: URL, large: Bool = false, definition: String = "Одиниця мови.") throws -> URL {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -160,6 +190,52 @@ private func workspace() throws -> URL {
     let completed = try await transfer.download(pack, into: downloads, transport: cloud) { _, _ in }
     #expect(await cloud.reads[pack.chunkID(file: 1, chunk: 0)] == 1)
     #expect(try await VocabularyPack.open(at: completed).manifest.id == pack.manifest.id)
+}
+
+@Test @MainActor func expiredDownloadActivityRetainsCompleteChunksForAnExplicitResume() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"), large: true)
+    let cloud = MemoryPackCloud()
+    let transfer = VocabularyPackCloudTransfer()
+    let pack = try await transfer.describe(at: source)
+    try #require(pack.files[1].byteCount > Int64(CloudVocabularyPack.chunkBytes))
+    try await transfer.upload(pack, from: source, transport: cloud) { _, _ in }
+    let interruptedChunk = pack.chunkID(file: 1, chunk: 1)
+    await cloud.pauseDownload(interruptedChunk)
+    defer { Task { await cloud.releaseDownload() } }
+
+    var activities: [DownloadActivityProbe] = []
+    let installedRoot = root.appendingPathComponent("installed")
+    let model = VocabularyPackSyncModel(rootURL: installedRoot, transport: cloud) { _, expire in
+        let activity = DownloadActivityProbe(expire: expire)
+        activities.append(activity)
+        return activity
+    }
+    model.setEnabled(true)
+    defer { model.setEnabled(false) }
+    await waitForPackState { model.catalog.contains(pack) && !model.isRefreshing }
+    model.download(pack)
+    await cloud.waitForPausedDownload()
+    let initialProgress = pack.files[0].byteCount + Int64(CloudVocabularyPack.chunkBytes)
+    await waitForPackState { model.transfers[pack.id]?.completedBytes == initialProgress }
+    let first = try #require(activities.first)
+    #expect(first.progress == initialProgress)
+    first.expire()
+    await cloud.releaseDownload()
+    await waitForPackState { model.transfers.isEmpty }
+    #expect(first.finishedSuccessfully == false)
+    #expect(model.errors[pack.id]?.contains("Download paused") == true)
+    #expect(model.localPacks.isEmpty)
+    await model.refresh()
+    #expect(activities.count == 1, "Refreshing after a canceled system activity must leave the download paused.")
+
+    model.download(pack)
+    await waitForPackState { model.transfers.isEmpty && model.isDownloaded(pack) }
+    #expect(activities.count == 2)
+    #expect(activities.last?.finishedSuccessfully == true)
+    #expect(model.errors[pack.id] == nil)
+    #expect(await cloud.reads[pack.chunkID(file: 1, chunk: 0)] == 1)
+    #expect(await cloud.reads[interruptedChunk] == 2)
 }
 
 @Test @MainActor func disablingPackSyncRejectsLateCatalogAndDoesNotUpload() async throws {

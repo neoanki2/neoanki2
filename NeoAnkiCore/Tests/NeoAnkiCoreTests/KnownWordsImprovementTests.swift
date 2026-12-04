@@ -69,15 +69,17 @@ import Testing
     // MARK: 0.2 One rule for every surface
 
     @Test func combinedStateFollowsTheGeneralJudgmentThenAnyMeaning() {
-        func row(_ sense: String?, _ judgment: VocabularyJudgment? = nil, mature: Bool = false, cards: Bool = false) -> VocabularyStatus {
+        func row(_ sense: String?, _ judgment: VocabularyJudgment? = nil, mature: Bool = false,
+                 cards: Bool = false, reviewed: Bool = false) -> VocabularyStatus {
             VocabularyStatus(term: .init(language: "en", expression: "bank", sense: sense), judgment: judgment,
-                             readingMature: mature, hasCards: cards)
+                             readingMature: mature, hasCards: cards || reviewed, hasReviewedCards: reviewed)
         }
         #expect(VocabularyStatus.combinedState(of: [row("river", .known)]) == .known)
         #expect(VocabularyStatus.combinedState(of: [row(nil, .known), row("money", cards: true)]) == .known)
         #expect(VocabularyStatus.combinedState(of: [row(nil, .unfamiliar), row("money", mature: true)]) == .unfamiliar)
-        #expect(VocabularyStatus.combinedState(of: [row(nil, .unfamiliar), row("money", cards: true)]) == .learning)
-        #expect(VocabularyStatus.combinedState(of: [row("river"), row("money", cards: true)]) == .learning)
+        #expect(VocabularyStatus.combinedState(of: [row(nil, .unfamiliar), row("money", cards: true)]) == .unfamiliar)
+        #expect(VocabularyStatus.combinedState(of: [row(nil, .unfamiliar), row("money", reviewed: true)]) == .learning)
+        #expect(VocabularyStatus.combinedState(of: [row("river"), row("money", reviewed: true)]) == .learning)
         #expect(VocabularyStatus.combinedState(of: [row(nil, .ignored), row("money", .known)]) == .ignored)
         #expect(VocabularyStatus.combinedState(of: [row(nil, .reviewHistory, mature: true)]) == .known)
         #expect(VocabularyStatus.combinedState(of: [row(nil, .unrecognized)]) == .unassessed)
@@ -97,10 +99,12 @@ import Testing
     }
 
     @Test func statusesEncodeTheirStatesForClients() throws {
-        let status = VocabularyStatus(term: .init(language: "en", expression: "x"), judgment: .unrecognized, hasCards: true)
+        let status = VocabularyStatus(term: .init(language: "en", expression: "x"), judgment: .unrecognized,
+                                      hasCards: true, hasReviewedCards: true)
         let object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(status)) as? [String: Any])
         #expect(object["state"] as? String == "learning")
         #expect(object["expressionState"] as? String == "learning")
+        #expect(object["hasReviewedCards"] as? Bool == true)
         #expect(object["judgment"] == nil)
     }
 
