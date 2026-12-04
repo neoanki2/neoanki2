@@ -137,12 +137,15 @@ extension SQLiteDatabase {
                     let bytes: Data
                     switch row[key] {
                     case let value as Data: bytes = value
-                    case let value as Int64: bytes = withUnsafeBytes(of: value.littleEndian, Data.init)
-                    case let value as Double: bytes = withUnsafeBytes(of: value.bitPattern.littleEndian, Data.init)
+                    case let value as Int64:
+                        bytes = withUnsafeBytes(of: value.littleEndian) { Data($0) }
+                    case let value as Double:
+                        bytes = withUnsafeBytes(of: value.bitPattern.littleEndian) { Data($0) }
                     case let value as String: bytes = Data(value.utf8)
                     default: bytes = Data()
                     }
-                    hash.update(data: withUnsafeBytes(of: UInt64(bytes.count).littleEndian, Data.init))
+                    let length = withUnsafeBytes(of: UInt64(bytes.count).littleEndian) { Data($0) }
+                    hash.update(data: length)
                     hash.update(data: bytes)
                 }
                 hash.update(data: Data([0]))
