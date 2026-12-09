@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiDeckBuilderKit
 import PoemDeckBuilder
@@ -17,7 +18,7 @@ import Testing
     #expect(registry.feature(id: "missing") == nil)
 }
 
-@Test @MainActor func generatedPoemImportsThroughAppTransferAndRefreshesModels() async throws {
+@Test @MainActor func generatedPoemUsesNativeCreationAndRefreshesModels() async throws {
     let destination = Deck(name: "Poetry")
     let generated = try PoemDeckGenerator.generate(
         input: PoemDeckInput(
@@ -35,19 +36,17 @@ import Testing
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()
     try await store.createDeck(destination)
-    let transfer = PortableDeckTransferModel(store: store)
+    let creation = NativeDeckCreation(library: SQLiteLibraryRepository(store: store))
     let decksModel = DecksModel(store: store)
     let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
 
-    let result = try #require(await transfer.importDeck(from: generated.bundleURL))
-    var poem = try await store.deck(id: try #require(result.deckIDs.first))
-    poem.parentID = generated.destinationDeckID
-    try await store.updateDeck(poem)
+    let result = try await creation.importGeneratedBundle(from: generated.bundleURL, parentDeckID: destination.id)
+    let poem = try await store.deck(id: try #require(result.deckIDs.first))
     await decksModel.load()
     await itemsModel.load()
 
     #expect(result.itemCount == 3)
-    #expect(transfer.notice?.title == "Deck Imported")
+    #expect(poem.parentID == destination.id)
     #expect(decksModel.deckTree.count == 1)
     #expect(decksModel.deckTree.first?.summary.name == "Poetry")
     #expect(decksModel.deckTree.first?.children.first?.summary.name == "Title")

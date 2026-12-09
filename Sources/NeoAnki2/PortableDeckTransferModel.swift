@@ -14,15 +14,6 @@ extension UTType {
         )!
     }()
 
-    static let neoAnkiSource: UTType = {
-        if let declared = UTType("com.neoanki2.authored-deck") {
-            return declared
-        }
-        return UTType(
-            filenameExtension: AuthoredDeck.fileExtension,
-            conformingTo: .package
-        )!
-    }()
 }
 
 struct PortableDeckTransferNotice: Identifiable, Equatable {
@@ -42,9 +33,6 @@ final class PortableDeckTransferModel {
         URL,
         PortableDeckTypeConflictResolution
     ) async throws -> PortableDeckImportResult
-    typealias AuthoredImportOperation = @MainActor (
-        URL
-    ) async throws -> PortableDeckImportResult
     typealias ExportOperation = @MainActor (UUID, URL) async throws -> Void
 
     private(set) var isBusy = false
@@ -52,7 +40,6 @@ final class PortableDeckTransferModel {
     var notice: PortableDeckTransferNotice?
 
     private let importOperation: ImportOperation
-    private let authoredImportOperation: AuthoredImportOperation
     private let exportOperation: ExportOperation
     private let scopedAccess: any SecurityScopedResourceAccessing
 
@@ -61,10 +48,7 @@ final class PortableDeckTransferModel {
         scopedAccess: any SecurityScopedResourceAccessing = SystemSecurityScopedResourceAccess()
     ) {
         importOperation = { source, resolution in
-            try await NativeLibraryCommands.importDeck(on: library, source: source, authored: false, conflict: resolution)
-        }
-        authoredImportOperation = { source in
-            try await NativeLibraryCommands.importDeck(on: library, source: source, authored: true)
+            try await NativeLibraryCommands.importDeck(on: library, source: source, conflict: resolution)
         }
         exportOperation = { deckID, destination in
             try await PortableDeckExportFile.write(to: destination) { staged in
@@ -77,21 +61,10 @@ final class PortableDeckTransferModel {
     init(
         scopedAccess: any SecurityScopedResourceAccessing = SystemSecurityScopedResourceAccess(),
         importOperation: @escaping ImportOperation,
-        authoredImportOperation: @escaping AuthoredImportOperation = { _ in
-            throw AuthoredDeckError.invalid([
-                .init(
-                    file: AuthoredDeck.manifestName,
-                    line: 1,
-                    code: "AD900",
-                    message: "Authored import is unavailable in this test."
-                ),
-            ])
-        },
         exportOperation: @escaping ExportOperation
     ) {
         self.scopedAccess = scopedAccess
         self.importOperation = importOperation
-        self.authoredImportOperation = authoredImportOperation
         self.exportOperation = exportOperation
     }
 
@@ -115,12 +88,7 @@ final class PortableDeckTransferModel {
         }
 
         do {
-            let result: PortableDeckImportResult
-            if source.pathExtension.lowercased() == AuthoredDeck.fileExtension {
-                result = try await authoredImportOperation(source)
-            } else {
-                result = try await importOperation(source, conflictResolution)
-            }
+            let result = try await importOperation(source, conflictResolution)
             conflictingSource = nil
             let noun = result.itemCount == 1 ? "item" : "items"
             notice = PortableDeckTransferNotice(

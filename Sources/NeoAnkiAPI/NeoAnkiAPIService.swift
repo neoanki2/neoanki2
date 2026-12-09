@@ -69,10 +69,9 @@ public actor NeoAnkiAPIService {
     private struct ImportJobRecord: Codable {
         let id: UUID
         var revision: Int
-        let format: APIImportFormat
+        let format: String
         let itemTypeID: UUID?
         let csvItemTypeName: String?
-        let destinationDeckID: UUID?
         var state: String
         var files: [ImportFileRecord]
         var report: APITransferReport?
@@ -3509,16 +3508,22 @@ public actor NeoAnkiAPIService {
             CreateImportJobInput.self,
             from: request.body,
             allowedKeys: [
-                "format", "itemTypeId", "csvItemTypeName", "destinationDeckId", "files",
+                "format", "itemTypeId", "csvItemTypeName", "files",
             ]
         )
-        guard !input.files.isEmpty, input.files.count <= 1_000 else {
-            throw APIServiceError.validation("An import must declare between 1 and 1000 files.")
+        guard input.files.count == 1, let file = input.files.first else {
+            throw APIServiceError.validation("An import must declare exactly one file.", pointer: "/files")
         }
-        let declaredTotal = input.files.reduce(into: Int64(0)) { total, file in
-            total = total.addingReportingOverflow(Int64(file.byteSize)).partialValue
+        try validateImportRelativePath(file.relativePath, pointer: "/files/0/relativePath")
+        guard file.byteSize >= 0, file.sha256.count == 64,
+              file.sha256 == file.sha256.lowercased(), file.sha256.allSatisfy({ $0.isHexDigit })
+        else {
+            throw APIServiceError.validation(
+                "The import file must have a non-negative size and lowercase SHA-256 digest.",
+                pointer: "/files/0"
+            )
         }
-        guard declaredTotal >= 0, declaredTotal <= Int64(Self.maximumStagedImportBytes) else {
+        guard file.byteSize <= Self.maximumStagedImportBytes else {
             throw APIServiceError.problem(
                 status: 413,
                 code: "payload_too_large",
@@ -3526,45 +3531,18 @@ public actor NeoAnkiAPIService {
                 detail: "Declared import files may not exceed \(Self.maximumStagedImportBytes) bytes in total."
             )
         }
-        var paths: Set<String> = []
-        var files: [ImportFileRecord] = []
-        for (index, file) in input.files.enumerated() {
-            try validateImportRelativePath(file.relativePath, pointer: "/files/\(index)/relativePath")
-            guard paths.insert(file.relativePath).inserted,
-                  file.byteSize >= 0,
-                  file.sha256.count == 64,
-                  file.sha256 == file.sha256.lowercased(),
-                  file.sha256.allSatisfy({ $0.isHexDigit })
-            else {
-                throw APIServiceError.validation(
-                    "Import file declarations must have unique safe paths, non-negative sizes, and lowercase SHA-256 digests.",
-                    pointer: "/files/\(index)"
-                )
-            }
-            files.append(.init(
-                id: UUID(),
-                relativePath: file.relativePath,
-                byteSize: file.byteSize,
-                sha256: file.sha256,
-                data: nil
-            ))
-        }
-        if input.format != .authoredDeck, files.count != 1 {
-            throw APIServiceError.validation("This import format requires exactly one file.")
-        }
+        let declaredFile = ImportFileRecord(id: UUID(), relativePath: file.relativePath,
+            byteSize: file.byteSize, sha256: file.sha256, data: nil)
         let now = Date.now
         let id = UUID()
         let record = ImportJobRecord(
             id: id,
             revision: 1,
-            format: input.format,
+            format: input.format.rawValue,
             itemTypeID: try input.itemTypeId.map { try parseUUID($0, pointer: "/itemTypeId") },
             csvItemTypeName: input.csvItemTypeName,
-            destinationDeckID: try input.destinationDeckId.map {
-                try parseUUID($0, pointer: "/destinationDeckId")
-            },
             state: "uploading",
-            files: files,
+            files: [declaredFile],
             report: nil,
             planToken: nil,
             dependencyCursor: nil,
@@ -3666,7 +3644,7 @@ public actor NeoAnkiAPIService {
         guard let primary = job.files.first?.data else {
             throw APIServiceError.validation("The import upload is incomplete.")
         }
-        switch job.format {
+        switch APIImportFormat(rawValue: job.format) {
         case .json:
             let payload = try JSONImportAdapter().parse(primary)
             let type = try await resolvedImportType(id: job.itemTypeID, name: payload.itemTypeName)
@@ -3686,23 +3664,8 @@ public actor NeoAnkiAPIService {
                 itemCount: payload.rows.count, deckCount: 0,
                 createdItemTypeCount: 0, reusedItemTypeCount: 1, warnings: []
             )
-        case .authoredDeck:
-            return try await withStagedImport(job) { directory async throws in
-                try await withTransferValidationStore { validationStore in
-                    let result: PortableDeckImportResult
-                    if let deckID = job.destinationDeckID {
-                        result = try await validationStore.importAuthoredItems(
-                            from: directory,
-                            into: deckID
-                        )
-                    } else {
-                        result = try await validationStore.importAuthoredDeck(from: directory)
-                    }
-                    return transferReport(result)
-                }
-            }
         case .portableDeck:
-            return try await withStagedImport(job, primaryExtension: "neodeck") {
+            return try await withStagedDeck(primary) {
                 source async throws in
                 try await withTransferValidationStore { validationStore in
                     transferReport(
@@ -3713,6 +3676,8 @@ public actor NeoAnkiAPIService {
                     )
                 }
             }
+        case nil:
+            throw APIServiceError.validation("This import format is no longer supported.", pointer: "/format")
         }
     }
 
@@ -3866,7 +3831,7 @@ public actor NeoAnkiAPIService {
         guard let primary = job.files.first?.data else {
             throw APIServiceError.validation("The import upload is incomplete.")
         }
-        switch job.format {
+        switch APIImportFormat(rawValue: job.format) {
         case .json:
             let imported = try await store.importJSONItems(
                 from: primary,
@@ -3893,24 +3858,16 @@ public actor NeoAnkiAPIService {
                 itemCount: imported.count, deckCount: 0, createdItemTypeCount: 0,
                 reusedItemTypeCount: 1, warnings: []
             )
-        case .authoredDeck:
-            return try await withStagedImport(job) { directory async throws in
-                let result: PortableDeckImportResult
-                if let deckID = job.destinationDeckID {
-                    result = try await store.importAuthoredItems(from: directory, into: deckID)
-                } else {
-                    result = try await store.importAuthoredDeck(from: directory)
-                }
-                return transferReport(result)
-            }
         case .portableDeck:
-            return try await withStagedImport(job, primaryExtension: "neodeck") {
+            return try await withStagedDeck(primary) {
                 source async throws in
                 transferReport(try await store.importPortableDeck(
                     from: source,
                     conflictResolution: .reject
                 ))
             }
+        case nil:
+            throw APIServiceError.validation("This import format is no longer supported.", pointer: "/format")
         }
     }
 
@@ -4158,12 +4115,15 @@ public actor NeoAnkiAPIService {
     }
 
     private func ensureTransferStateLoaded() async throws {
+        var discardedUnsupportedImports = false
         if !transferStateLoaded {
             let stateURL = await store.apiTransferStateURL()
             if FileManager.default.fileExists(atPath: stateURL.path) {
                 let data = try Data(contentsOf: stateURL, options: [.mappedIfSafe])
                 let decoded = try PropertyListDecoder().decode(TransferState.self, from: data)
-                importJobs = Dictionary(uniqueKeysWithValues: decoded.imports.map { ($0.id, $0) })
+                let supportedImports = decoded.imports.filter { APIImportFormat(rawValue: $0.format) != nil }
+                discardedUnsupportedImports = supportedImports.count != decoded.imports.count
+                importJobs = Dictionary(uniqueKeysWithValues: supportedImports.map { ($0.id, $0) })
                 exportJobs = Dictionary(uniqueKeysWithValues: decoded.exports.map { ($0.id, $0) })
             }
             transferStateLoaded = true
@@ -4171,7 +4131,7 @@ public actor NeoAnkiAPIService {
         let cutoff = Date.now.addingTimeInterval(-transferJobLifetime)
         let expiredImportIDs = importJobs.values.filter { $0.updatedAt <= cutoff }.map(\.id)
         let expiredExportIDs = exportJobs.values.filter { $0.updatedAt <= cutoff }.map(\.id)
-        guard !expiredImportIDs.isEmpty || !expiredExportIDs.isEmpty else { return }
+        guard discardedUnsupportedImports || !expiredImportIDs.isEmpty || !expiredExportIDs.isEmpty else { return }
         expiredImportIDs.forEach { importJobs.removeValue(forKey: $0) }
         expiredExportIDs.forEach { exportJobs.removeValue(forKey: $0) }
         try await persistTransferState()
@@ -4208,7 +4168,7 @@ public actor NeoAnkiAPIService {
     private func importRepresentation(_ job: ImportJobRecord) -> APIImportJob {
         APIImportJob(
             id: job.id.uuidString.lowercased(), revision: job.revision,
-            format: job.format.rawValue,
+            format: job.format,
             state: job.state,
             files: job.files.map {
                 APIImportFile(
@@ -4272,62 +4232,18 @@ public actor NeoAnkiAPIService {
         )
     }
 
-    private func withStagedImport<Result: Sendable>(
-        _ job: ImportJobRecord,
-        primaryExtension: String? = nil,
-        _ body: (URL) throws -> Result
-    ) throws -> Result {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(
-                "neoanki-api-import-\(UUID().uuidString)"
-                    + (job.format == .authoredDeck ? ".neoanki" : ""),
-                isDirectory: true
-            )
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        if let primaryExtension, let data = job.files.first?.data {
-            let source = directory.appendingPathComponent("source.\(primaryExtension)")
-            try data.write(to: source, options: [.atomic])
-            return try body(source)
-        }
-        for file in job.files {
-            guard let data = file.data else { throw APIServiceError.validation("Upload incomplete.") }
-            let url = directory.appendingPathComponent(file.relativePath)
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try data.write(to: url, options: [.atomic])
-        }
-        return try body(directory)
-    }
-
-    private func withStagedImport<Result>(
-        _ job: ImportJobRecord,
-        primaryExtension: String? = nil,
+    private func withStagedDeck<Result>(
+        _ data: Data,
         _ body: (URL) async throws -> Result
     ) async throws -> Result {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(
-                "neoanki-api-import-\(UUID().uuidString)"
-                    + (job.format == .authoredDeck ? ".neoanki" : ""),
-                isDirectory: true
-            )
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            .appendingPathComponent("neoanki-api-import-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }
-        if let primaryExtension, let data = job.files.first?.data {
-            let source = directory.appendingPathComponent("source.\(primaryExtension)")
-            try data.write(to: source, options: [.atomic])
-            return try await body(source)
-        }
-        for file in job.files {
-            guard let data = file.data else { throw APIServiceError.validation("Upload incomplete.") }
-            let url = directory.appendingPathComponent(file.relativePath)
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try data.write(to: url, options: [.atomic])
-        }
-        return try await body(directory)
+        let source = directory.appendingPathComponent("source").appendingPathExtension(PortableDeck.fileExtension)
+        try data.write(to: source, options: [.atomic])
+        return try await body(source)
     }
 
     private func uploadMedia(

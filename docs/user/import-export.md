@@ -1,6 +1,6 @@
 ---
 title: Import and export
-description: Choose JSON, CSV, portable decks, or authored decks and recover safely from validation and conflict errors.
+description: Choose JSON, CSV, or portable decks and recover safely from validation and conflict errors.
 audience: user
 nav_order: 7
 parent: User Guide
@@ -14,23 +14,21 @@ in a [complete library backup](../troubleshooting/#where-the-library-is-stored).
 
 When importing JSON or CSV into a deck, placement, generated cards, media
 references, and item-type attachment are saved together. An attachment or
-destination error leaves no partial imported batch. Nested portable and authored
-decks preserve their hierarchy regardless of internal identifier ordering. A
+destination error leaves no partial imported batch. Nested portable decks preserve their hierarchy regardless of internal identifier ordering. A
 saved import followed by a refresh warning should be refreshed rather than
 imported again.
 
-NeoAnki2 has four native ways to bring in content:
+NeoAnki2 has three native ways to bring in content:
 
-- A bundled deck builder turns guided input into an authored deck.
+- A bundled deck builder creates a deck from guided input.
 - JSON and CSV add rows to an item type already in your library.
-- `.neoanki` is an editable, import-only authored deck bundle.
 - `.neodeck` is a portable, content-only deck file that NeoAnki2 can import and export.
 
 Anki `.apkg` and `.colpkg` packages, shared-deck imports, HTML/CSS cards, and
 Anki template markup are not supported.
 
 Automatic repair of synced schedules uses reviews already saved in your library.
-It does not import review history from portable or authored deck files.
+It does not import review history from portable deck files.
 Imported independent cards use the normal introduction rules: generated siblings
 share one new introduction per study day, so the saved card count can exceed
 today's eligible-new count. A completed import refreshes local due availability
@@ -46,7 +44,7 @@ language and expression across creation batches.
 - [Import and use a vocabulary pack](#import-and-use-a-vocabulary-pack)
 - [Import JSON or CSV](#import-json-or-csv)
 - [Export a portable deck](#export-a-portable-deck)
-- [Import `.neodeck` or `.neoanki`](#import-neodeck-or-neoanki)
+- [Import a `.neodeck` file](#import-a-neodeck-file)
 - [Choose the right format](#choosing-the-right-format)
 </nav>
 
@@ -85,7 +83,7 @@ require the same number of source lines. To upgrade existing decks in bulk, see
 [Repair local poem decks](../cli/#repair-local-poem-decks).
 
 The builder first writes a temporary `.neoanki` bundle, validates the complete
-bundle with the same rules as an imported authored deck, imports it atomically,
+bundle with the same rules as the deck-building CLI, saves it atomically,
 and removes the temporary files. It does not write directly to the library.
 
 Creation saves the new deck and its selected parent together. If the parent was
@@ -250,7 +248,7 @@ commas or line breaks, and represent a quote inside a quoted field as `""`.
 Every row must have the same number of columns as the header.
 
 CSV imports text values only. It does not represent structured cloze spans or
-media objects; use JSON or `.neoanki` for those.
+media objects. Use JSON for structured rows or build a `.neodeck` for a complete deck.
 
 ### Limits, validation, and duplicates
 
@@ -280,7 +278,7 @@ sample first.
 ## Export a portable deck
 
 > **Format terminology:** the app displays a persisted Template as a **Card
-> setup**. Portable and authored files continue to use `template` because their
+> setup**. Portable decks and editable source continue to use `template` because their
 > schema is unchanged.
 
 Select a real deck in the sidebar, then choose **File → Export Deck…**. Choose
@@ -310,11 +308,10 @@ Because imported cards carry no history, importing a deck contributes nothing to
 scheduler fitting until you have actually reviewed those cards. See
 [Scheduling](../scheduling/#when-a-fit-is-attempted).
 
-## Import `.neodeck` or `.neoanki`
+## Import a `.neodeck` file
 
-Choose **File → Import Deck…**, then select either format.
-
-### Portable `.neodeck`
+Choose **File → Import Deck…** and select the file. On Mac, you can also
+double-click the file in Finder and confirm the import in NeoAnki2.
 
 Portable format 8 preserves deck-scoped type attachments, defaults, and explicit
 empty inheritance overrides. Exporting a subtree materializes the root's inherited
@@ -329,9 +326,7 @@ shared rows and item rows. Decks without these features continue to export
 as version 9. Importing version 10 requires a NeoAnki2 build with furigana support.
 
 Template display preferences, including the opt-in **Fit study area** setting,
-are preserved with each item type. Older portable files and authored bundles
-that omit this setting retain the default, which leaves existing layouts
-unchanged.
+are preserved with each item type. Older portable files that omit this setting retain the default.
 
 NeoAnki2 validates the entire portable database—including its format version,
 schema, limits, item-type digests, and media—before changing the library.
@@ -364,57 +359,25 @@ Portable imports are atomic. An unsupported version, malformed package,
 conflict left unresolved, media error, size limit, disk error, or cancellation
 does not leave a partial deck behind.
 
-### Authored `.neoanki`
+## Build a deck from source files
 
-On Mac, you can also double-click a `.neoanki` bundle in Finder and confirm
-the import in NeoAnki2.
-
-Authored batches imported into an existing deck preserve its default and extend
-its attachments.
-
-A `.neoanki` source is a directory bundle whose name ends in `.neoanki`. It has
-this shape:
-
-```text
-Biology.neoanki/
-  deck.jsonl
-  items/
-    cells.jsonl
-  media/
-    cell.webp
-```
-
-It is editable, text-based, and import-only. It can declare its own deck tree,
-item types, templates, items, tags, and local media. Import allocates fresh
-local identifiers and never-reviewed cards. An unchanged item-type schema may
-reuse an exact local match; changing the schema creates a distinct type.
-Re-importing creates duplicate content.
-
-Authored format version 3 and later require the root to declare its ordered
-`itemTypes`, supports inherited descendant policies and optional
-`defaultType`, and keeps every declared type included with the imported root.
-Version-1 and version-2 bundles remain compatible and import their types as
-normal Item Types without contextual policy metadata.
-
-Paths must remain inside the bundle. Remote URLs, absolute paths, `..`,
-symlinks, executable includes, HTML/SVG, and embedded base64 media are not
-accepted by this format. Validate a bundle before import with the
-[`neoanki-deck` command](../cli/).
+Use the [deck-building CLI](../cli/) to turn a directory with `deck.jsonl`, item files,
+and media into a single `.neodeck` file. Source directories with the former
+`.neoanki` suffix work as input to the build command.
 
 ## Choosing the right format
 
 - Use **CSV** for simple text rows targeting one existing item type.
 - Use **JSON** for rows targeting one existing item type, especially structured
   cloze or media fields.
-- Use **`.neoanki`** for editable, reviewable source that defines a whole deck.
 - Use **`.neodeck`** to exchange a complete native deck with its schemas and
   media, understanding that learner progress is excluded.
 
 ## Image occlusion transfers
 
 Portable format 6 introduced support for occlusion images, rectangular masks,
-groups, masking mode, and the next-group allocator. New exports use portable
-format 8. Authored bundles support image occlusion in manifest version 6.
+groups, masking mode, and the next-group allocator. Editable sources support
+image occlusion in manifest version 6.
 
 Structured JSON import represents an occlusion cell as:
 

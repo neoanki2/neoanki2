@@ -160,6 +160,74 @@ private func statsReview(
     ])
     #expect(result.todayDeckActivity.reduce(0) { $0 + $1.distinctCards } == result.distinctCards)
     #expect(result.todayDeckActivity.reduce(0) { $0 + $1.activeMilliseconds } == result.activeMilliseconds)
+    #expect(result.todayDeckActivity == result.deckActivity)
+}
+@Test func statisticsDeckActivityFollowsTheSelectedPeriod() {
+    let deck = Deck(name: "Languages")
+    let now = statsDate()
+    let dates = [now, statsDate(2026, 11, 13), statsDate(2026, 5, 1), statsDate(2024, 1, 1)]
+    var source = emptyStatsSource()
+    source.decks = [deck]
+    source.events = dates.map { statsReview($0) }
+    let items = source.events.map(\.cardID)
+    source.liveItems = Set(items)
+    source.itemDecks = Dictionary(uniqueKeysWithValues: items.map { ($0, deck.id) })
+    source.segments = source.events.map { event in
+        LearningTimeSegment(
+            sessionID: UUID(), deviceID: UUID(), sourceLibraryID: UUID(), itemID: event.cardID,
+            cardID: event.cardID, startedAt: event.occurredAt.addingTimeInterval(-15),
+            endedAt: event.occurredAt, durationMilliseconds: 15_000)
+    }
+
+    let periods: [(StatisticsPeriod, Int)] = [(.today, 1), (.week, 2), (.year, 3), (.all, 4)]
+    for (period, count) in periods {
+        var query = StatisticsQuery()
+        query.period = period
+        let result = StatisticsEngine.snapshot(source: source, query: query, now: now, calendar: statsCalendar())
+        #expect(result.deckActivity == [
+            .init(id: .deck(deck.id), name: deck.name, distinctCards: count, activeMilliseconds: Int64(count) * 15_000),
+        ])
+        #expect(result.distinctCards == count)
+        #expect(result.activeMilliseconds == Int64(count) * 15_000)
+    }
+}
+@Test func statisticsDeckActivityUsesLatestIncludedReviewForHistoricalAttribution() {
+    let languages = Deck(name: "Languages")
+    let japanese = Deck(name: "Japanese", parentID: languages.id)
+    let music = Deck(name: "Music")
+    let item = UUID()
+    let now = statsDate()
+    var older = statsReview(now.addingTimeInterval(-30), item)
+    older.deckID = japanese.id
+    var latest = statsReview(now, item)
+    latest.deckID = music.id
+    var source = emptyStatsSource()
+    source.decks = [music, japanese, languages]
+    source.events = [latest, older]
+    source.liveItems = [item]
+    source.itemDecks = [item: japanese.id]
+    source.segments = [
+        LearningTimeSegment(
+            sessionID: UUID(), deviceID: UUID(), sourceLibraryID: UUID(), itemID: item, cardID: item,
+            startedAt: now.addingTimeInterval(-10), endedAt: now, durationMilliseconds: 10_000),
+    ]
+
+    var query = StatisticsQuery()
+    query.period = .all
+    query.studyTimeAttribution = true
+    let all = StatisticsEngine.snapshot(source: source, query: query, now: now, calendar: statsCalendar())
+    let currentTime = StatisticsDeckActivity(
+        id: .deck(languages.id), name: languages.name, distinctCards: 0, activeMilliseconds: 10_000)
+    let latestReview = StatisticsDeckActivity(
+        id: .deck(music.id), name: music.name, distinctCards: 1, activeMilliseconds: 0)
+    #expect(all.deckActivity == [currentTime, latestReview])
+    #expect(all.distinctCards == 1)
+
+    query.scope = .deck(languages.id)
+    let scoped = StatisticsEngine.snapshot(source: source, query: query, now: now, calendar: statsCalendar())
+    #expect(scoped.deckActivity == [
+        .init(id: .deck(languages.id), name: languages.name, distinctCards: 1, activeMilliseconds: 10_000),
+    ])
 }
 @Test func statisticsHeatmapSupportsLeapYearAndCustomRanges() {
     var source = emptyStatsSource()

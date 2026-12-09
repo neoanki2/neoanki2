@@ -7,7 +7,8 @@ struct NeoAnkiDeckCLI {
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
         guard let command = arguments.first else {
-            writeError("Usage: neoanki-deck validate <path.neoanki>\n")
+            writeError("Usage: neoanki-deck build <source-directory> <output.neodeck>\n")
+            writeError("       neoanki-deck validate <source-directory>\n")
             writeError("       neoanki-deck generate-ui-fixtures <output-directory>\n")
             exit(EXIT_FAILURE)
         }
@@ -15,10 +16,21 @@ struct NeoAnkiDeckCLI {
         switch command {
         case "validate":
             guard arguments.count == 2 else {
-                writeError("Usage: neoanki-deck validate <path.neoanki>\n")
+                writeError("Usage: neoanki-deck validate <source-directory>\n")
                 exit(EXIT_FAILURE)
             }
             validateAuthoredDeck(at: arguments[1])
+        case "build":
+            guard arguments.count == 3 else {
+                writeError("Usage: neoanki-deck build <source-directory> <output.neodeck>\n")
+                exit(EXIT_FAILURE)
+            }
+            do {
+                try await buildDeck(from: arguments[1], to: arguments[2])
+            } catch {
+                writeError("\(error.localizedDescription)\n")
+                exit(EXIT_FAILURE)
+            }
         case "generate-ui-fixtures":
             guard arguments.count == 2 else {
                 writeError("Usage: neoanki-deck generate-ui-fixtures <output-directory>\n")
@@ -46,6 +58,31 @@ struct NeoAnkiDeckCLI {
             exit(EXIT_FAILURE)
         }
         print("Valid authored deck: \(source.path)")
+    }
+
+    private static func buildDeck(from sourcePath: String, to destinationPath: String) async throws {
+        let source = URL(fileURLWithPath: sourcePath, isDirectory: true)
+        let destination = URL(fileURLWithPath: destinationPath)
+        guard destination.pathExtension.lowercased() == PortableDeck.fileExtension else {
+            throw PortableDeckError.ioFailure("Build destination must end in .neodeck.")
+        }
+        let existing = try? destination.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard !destination.hasDirectoryPath, existing?.isDirectory != true, existing?.isSymbolicLink != true else {
+            throw PortableDeckError.ioFailure("Choose a regular file as the build destination.")
+        }
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("neoanki-deck-build-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false,
+                                                 attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        let store = try await makeStore(in: work)
+        let result = try await AuthoredDeck.importDeck(from: source, into: store)
+        guard let rootID = result.deckIDs.first else {
+            throw PortableDeckError.invalidPackage("The source did not build a root deck.")
+        }
+        try await PortableDeck.export(deckID: rootID, from: store, to: destination)
+        print("Built deck: \(destination.path) (\(result.itemCount) items)")
     }
 
     private static func generateUIFixtures(into outputPath: String) async throws {

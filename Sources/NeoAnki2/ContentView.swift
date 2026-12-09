@@ -27,7 +27,7 @@ enum ContentLayoutPolicy {
 struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(AuthoredDeckOpenRequests.self) private var authoredDeckOpenRequests
+    @Environment(PortableDeckOpenRequests.self) private var portableDeckOpenRequests
     @Bindable var itemsModel: ItemsModel
     @Bindable var decksModel: DecksModel
     @Bindable var schedulingModel: SchedulingModel
@@ -262,13 +262,13 @@ struct ContentView: View {
         }
         .onChange(of: nextFinderDeckSource, initial: true) { _, source in
             if source != nil {
-                finderDeckSource = authoredDeckOpenRequests.claimNext()
+                finderDeckSource = portableDeckOpenRequests.claimNext()
             }
         }
         .onDisappear {
             if let source = finderDeckSource {
                 finderDeckSource = nil
-                authoredDeckOpenRequests.release(source)
+                portableDeckOpenRequests.release(source)
             }
         }
         .environment(\.vocabularyPackRootURL, vocabularyLibraryModel.rootURL)
@@ -380,18 +380,18 @@ struct ContentView: View {
             )
         }
         .alert(
-            "Import Authored Deck?",
+            "Import Deck?",
             isPresented: Binding(get: { finderDeckSource != nil }, set: { _ in }),
             presenting: finderDeckSource
         ) { source in
             Button("Cancel", role: .cancel) {
                 finderDeckSource = nil
-                authoredDeckOpenRequests.finish(source)
+                portableDeckOpenRequests.finish(source)
             }
             Button("Import Deck") {
                 finderDeckSource = nil
                 Task {
-                    defer { authoredDeckOpenRequests.finish(source) }
+                    defer { portableDeckOpenRequests.finish(source) }
                     await importSelectedDeck(from: source)
                 }
             }
@@ -592,7 +592,7 @@ struct ContentView: View {
               portableDeckTransfer.notice == nil,
               portableDeckTransfer.conflictingSource == nil,
               vocabularyLibraryModel.notice == nil else { return nil }
-        return authoredDeckOpenRequests.next
+        return portableDeckOpenRequests.next
     }
 
     private var canUseVocabularyUI: Bool {
@@ -948,7 +948,7 @@ struct ContentView: View {
         case .invalidSelection:
             portableDeckTransfer.notice = PortableDeckTransferNotice(
                 title: "Could Not Import Deck",
-                message: "Choose a .neoanki folder or a .neodeck file."
+                message: "Choose a .neodeck file."
             )
         case let .selected(source):
             Task { await importSelectedDeck(from: source) }

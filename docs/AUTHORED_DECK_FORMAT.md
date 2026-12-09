@@ -1,11 +1,11 @@
 ---
 title: Authored deck format
-description: Implement or inspect editable .neoanki bundles, records, validation rules, and safety limits.
+description: Define editable deck source files, records, validation rules, and safety limits.
 audience: reference
 parent: Reference
 ---
 
-# NeoAnki Authored Deck Format (`.neoanki`)
+# NeoAnki deck source format
 
 ## 1. Status and purpose
 
@@ -13,21 +13,19 @@ This document is the normative specification for NeoAnki Authored Deck Format
 version 7. The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**,
 **SHOULD NOT**, and **MAY** are interpreted as in RFC 2119 and RFC 8174.
 
-The format is an import-only, text-based source representation for coding
-agents and humans. It can declare deck trees, item types, templates, items,
+The format is an editable source representation for coding agents and humans. It can declare deck trees, item types, templates, items,
 tags, and local media. It never contains cards, scheduling state, review
 history, statistics, or stable library identifiers.
 
-An authored deck is not `.neodeck`. `.neoanki` is editable source; `.neodeck`
-is the SQLite-based portable interchange format.
+Use `neoanki-deck build` to compile the source into a portable `.neodeck` file
+for import.
 
 ## 2. Bundle layout
 
-An authored deck MUST be a regular, non-symlink directory whose name ends in
-`.neoanki`:
+An authored deck source MUST be a regular, non-symlink directory.
 
 ```text
-Biology.neoanki/
+Biology/
   deck.jsonl
   items/
     cells-001.jsonl
@@ -65,13 +63,13 @@ templates, slots, rich spans, and tags.
 `deck.jsonl` MUST contain exactly one manifest record:
 
 ```json
-{"kind":"neoanki","version":6,"root":"biology","parts":["items/cells-001.jsonl"]}
+{"kind":"neoanki","version":7,"root":"biology","parts":["items/cells-001.jsonl"]}
 ```
 
 Members are exact:
 
 - `kind`: `"neoanki"`;
-- `version`: integer `6`;
+- `version`: integer `7` for newly written source;
 - `root`: identifier of the root deck; and
 - `parts`: ordered, unique relative paths to `.jsonl` item files.
 
@@ -280,38 +278,32 @@ Validation is all-or-nothing. Syntax, exact members, identifiers, references,
 deck topology, type semantics, field values, cloze markers, limits, and media
 are checked before the destination transaction.
 
-## 10. Import semantics
+## 10. Build semantics
 
-Import allocates fresh deck and item UUIDs and generates fresh cards through
-the destination's normal `CardGenerator`. Scheduling starts never-reviewed.
+The builder validates source, stages its media, and writes a portable deck.
+A library import of that file allocates fresh local identifiers and starts each
+card with no review history.
 
-Authored types carry no provenance. An exact canonical schema digest reuses the
-lexicographically first matching local type; otherwise import creates a type.
-Changing a schema creates a distinct type. Re-import creates duplicate content
-but reuses an unchanged schema. Digest reuse never removes an existing type's
-ordinary, reusable Item Type status.
+Source definitions use bundle-local identifiers. For manifest version 3 and
+later the build preserves the deck hierarchy, declared item-type policies, and
+included types. The resulting file follows the
+[portable format's import rules](PORTABLE_DECK_FORMAT.md#8-export-and-import-semantics)
+for schema reuse, media, and scheduling.
 
-Version-3 types and deck policies are imported contextually. Version-1 and
-version-2 bundles keep their historical behavior: imported types become normal
-Item Types and no deck policy is created.
-
-Media is staged through reservation records. Item types, decks, items, cards,
-and media references commit in one database transaction. Any failure rolls
-back the database and media reservations.
-
-## 11. Validation command
+## 11. Build and validation commands
 
 From the repository:
 
 ```bash
-swift run --package-path NeoAnkiCore neoanki-deck validate path/to/Biology.neoanki
+swift run --package-path NeoAnkiCore neoanki-deck validate path/to/Biology
+swift run --package-path NeoAnkiCore neoanki-deck build path/to/Biology Biology.neodeck
 ```
 
 Success exits zero. Failure exits nonzero and emits stable compiler-style
 diagnostics:
 
 ```text
-Biology.neoanki/items/cells-001.jsonl:18: AD222: Item contains unknown field "backs".
+Biology/items/cells-001.jsonl:18: AD222: Item contains unknown field "backs".
 ```
 
 ## 12. Evolution
@@ -360,3 +352,8 @@ Template `response` accepts `onYourOwn`, `type`, `choose`, `arrange`,
 `record`, or `audioSubmission`. With a Cloze or Image Occlusion prompt,
 use `onYourOwn` or `type`. The existing `interaction` selects the prompt
 format and supplies the default response when `response` is omitted.
+
+For a visual Choose card, put a Study Exercise with `mode: "choose"` and
+the image, GIF, or video in question components. The exercise supplies the
+displayed choices and their correct option. The composition supplies the
+media and the material displayed after checking the response.

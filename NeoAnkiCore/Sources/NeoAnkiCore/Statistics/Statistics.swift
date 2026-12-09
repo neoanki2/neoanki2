@@ -346,6 +346,8 @@ public struct StatisticsSnapshot: Sendable {
     public let distinctCards: Int
     public let distinctItems: Int
     public let activeMilliseconds: Int64
+    /// Top-level deck activity within the report's range and filters, ordered by study time.
+    public let deckActivity: [StatisticsDeckActivity]
     /// Populated for today's All Decks snapshot with current deck attribution.
     public let todayDeckActivity: [StatisticsDeckActivity]
     public let previousReviews: Int

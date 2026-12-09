@@ -17,19 +17,22 @@ spec.loader.exec_module(mac)
 
 
 class MacStoreTests(unittest.TestCase):
-    def test_mac_packages_associate_authored_decks_with_the_app(self):
+    def test_mac_packages_associate_portable_decks_with_the_app(self):
+        identifier = "com.neoanki2.portable-deck"
         for path in ("Packaging/Info.plist", "Packaging/AppStore/Info.plist"):
             with self.subTest(path=path):
                 plist = plistlib.loads((mac.ROOT / path).read_bytes())
-                authored = next(
-                    entry for entry in plist["UTExportedTypeDeclarations"]
-                    if "neoanki" in entry["UTTypeTagSpecification"]["public.filename-extension"]
-                )
-                self.assertIn("com.apple.package", authored["UTTypeConformsTo"])
+                types = {entry["UTTypeIdentifier"]: entry for entry in plist["UTExportedTypeDeclarations"]}
+                self.assertIn(identifier, types)
+                self.assertNotIn("com.neoanki2.authored-deck", types)
+                portable = types[identifier]
+                self.assertEqual(portable["UTTypeTagSpecification"]["public.filename-extension"], ["neodeck"])
+                self.assertIn("public.data", portable["UTTypeConformsTo"])
                 document = next(
-                    entry for entry in plist["CFBundleDocumentTypes"]
-                    if authored["UTTypeIdentifier"] in entry["LSItemContentTypes"]
+                    (entry for entry in plist["CFBundleDocumentTypes"] if identifier in entry["LSItemContentTypes"]),
+                    None,
                 )
+                self.assertIsNotNone(document)
                 self.assertEqual(document["CFBundleTypeRole"], "Viewer")
                 self.assertEqual(document["LSHandlerRank"], "Owner")
 

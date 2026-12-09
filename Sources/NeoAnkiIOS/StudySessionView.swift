@@ -144,7 +144,7 @@ struct StudySessionView: View {
             NavigationStack {
                 ScrollView {
                     if let card = session.currentCard {
-                        if let exercise = card.studyExercise {
+                        if let exercise = card.standaloneStudyExercise {
                             StudyExerciseCard(card: card, exercise: exercise, model: session, showsControls: false)
                         } else {
                             MobileStudyCompositionView(template: card.template, item: card.studyItem,
@@ -271,10 +271,10 @@ struct StudySessionView: View {
                 for: card.template,
                 item: card.item
             ),
-            showsFooter: card.studyExercise == nil || session.isAnswerRevealed
+            showsFooter: card.standaloneStudyExercise == nil || session.isAnswerRevealed
         ) {
             Group {
-                if let exercise = card.studyExercise {
+                if let exercise = card.standaloneStudyExercise {
                     ScrollView {
                         StudyExerciseCard(card: card, exercise: exercise, model: session)
                     }
@@ -380,7 +380,7 @@ struct StudySessionView: View {
         } else if session.currentCard?.response == .record {
             recordingStudyActions
                 .disabled(session.isGrading || session.isCompletingSubmission)
-        } else if session.currentCard?.studyExercise == nil {
+        } else if session.currentCard?.standaloneStudyExercise == nil {
             Button {
                 session.performPrimaryAction()
             } label: {
@@ -460,14 +460,29 @@ struct StudySessionView: View {
                 .textFieldStyle(.roundedBorder).submitLabel(.done).onSubmit { session.performPrimaryAction() }
                 .frame(maxWidth: 520).accessibilityLabel("Typed answer")
         case .choose:
-            VStack(spacing: 8) {
-                ForEach(session.choiceOptions, id: \.self) { option in
-                    Button { session.selectChoice(option) } label: {
-                        HStack { Text(option).multilineTextAlignment(.leading); Spacer(); if session.selectedChoice == option { Image(systemName: "checkmark.circle.fill") } }
+            StudyChoiceLayout(options: session.choiceOptions) { index, option, compact in
+                let selected = session.selectedChoice == option
+                Button { session.selectChoice(option) } label: {
+                    if compact {
+                        CompactStudyChoiceLabel(option, isSelected: selected)
+                    } else {
+                        HStack {
+                            Text(option).multilineTextAlignment(.leading)
+                            Spacer()
+                            if selected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .accessibilityHidden(true)
+                            }
+                        }
                             .frame(maxWidth: .infinity, minHeight: 44).padding(.horizontal, 12)
-                    }.buttonStyle(.bordered).accessibilityAddTraits(session.selectedChoice == option ? .isSelected : [])
+                    }
                 }
-            }.frame(maxWidth: 520)
+                .studyChoiceButtonStyle(compact: compact, selected: selected)
+                .accessibilityLabel(option)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("choiceOption\(index)")
+            }
+            .frame(maxWidth: 520)
         case .arrange:
             VStack(spacing: 8) {
                 ForEach(Array(session.arrangedItems.enumerated()), id: \.offset) { index, value in

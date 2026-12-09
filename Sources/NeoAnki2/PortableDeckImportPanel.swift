@@ -6,14 +6,14 @@ import UniformTypeIdentifiers
 /// Finder can deliver deck URLs before the library window has finished starting.
 @MainActor
 @Observable
-final class AuthoredDeckOpenRequests {
+final class PortableDeckOpenRequests {
     private var pending: [URL] = []
     private var active: URL?
 
     var next: URL? { active == nil ? pending.first : nil }
 
     func enqueue(_ urls: [URL]) {
-        for url in urls where url.isFileURL && url.pathExtension.lowercased() == AuthoredDeck.fileExtension {
+        for url in urls where url.isFileURL && url.pathExtension.lowercased() == PortableDeck.fileExtension {
             let path = url.standardizedFileURL
             guard active?.standardizedFileURL != path,
                   !pending.contains(where: { $0.standardizedFileURL == path }) else { continue }
@@ -46,18 +46,9 @@ enum PortableDeckImportChoice: Equatable {
 
 enum PortableDeckImportSelection {
     static func isValid(_ url: URL) -> Bool {
-        let fileExtension = url.pathExtension.lowercased()
+        guard url.isFileURL, url.pathExtension.lowercased() == PortableDeck.fileExtension else { return false }
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-            return false
-        }
-        if fileExtension == AuthoredDeck.fileExtension {
-            return isDirectory.boolValue
-        }
-        if fileExtension == PortableDeck.fileExtension {
-            return !isDirectory.boolValue
-        }
-        return false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }
 
     /// Presents the modal open panel, so this belongs to the main actor. Older
@@ -69,9 +60,9 @@ enum PortableDeckImportSelection {
         panel.title = "Import Deck"
         panel.prompt = "Import"
         panel.canChooseFiles = true
-        panel.canChooseDirectories = true
+        panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.neoDeck, .neoAnkiSource]
+        panel.allowedContentTypes = [.neoDeck]
         panel.treatsFilePackagesAsDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return .cancelled }
         guard isValid(url) else { return .invalidSelection }

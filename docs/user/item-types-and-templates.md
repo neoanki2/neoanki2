@@ -236,8 +236,13 @@ menu offers recipes that apply to the current fields:
   completes without grading.
 
 The Answer method picker also supports Reveal, Type Answer, Choose, Arrange,
-Record, Audio Submission, and Cloze. Choose and Arrange need usable textual
-answers. Record is a temporary compare-and-grade exercise. During study,
+Record, Audio Submission, and Cloze. Choose and Arrange ordinarily use textual
+answers. In a Choose setup with an image, GIF, or video in the question, a
+Study Exercise can supply the answer choices. The media stays visible while
+the learner selects an option. [Build a deck with the CLI](../cli/) to author
+this combination in source files.
+
+Record is a temporary compare-and-grade exercise. During study,
 learners can record an answer or choose **Reveal & Self-Grade**. Audio
 Submission has no expected answer. Converting an existing setup asks before
 removing its answer. If you switch back before Save, the Studio restores the

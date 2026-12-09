@@ -455,14 +455,13 @@ public protocol LibraryImporting: Sendable {
     ) async throws -> [SavedItemSummary]
 }
 
-/// Portable formats are workflows. Callers should not need access to the database actor.
+/// Deck transfer workflows do not require access to the database actor.
 public protocol LibraryTransferring: Sendable {
     func importPortableDeck(
         from source: URL,
         conflictResolution: PortableDeckTypeConflictResolution
     ) async throws -> PortableDeckImportResult
     func importAuthoredDeck(from source: URL) async throws -> PortableDeckImportResult
-    func importAuthoredItems(from source: URL, into deckID: UUID) async throws -> PortableDeckImportResult
     func exportPortableDeck(id: UUID, to destination: URL) async throws
 }
 
@@ -1038,12 +1037,6 @@ public actor SQLiteLibraryRepository:
     }
     public func importAuthoredDeck(from source: URL) async throws -> PortableDeckImportResult {
         try await AuthoredDeck.importDeck(from: source, into: store)
-    }
-    public func importAuthoredItems(
-        from source: URL,
-        into deckID: UUID
-    ) async throws -> PortableDeckImportResult {
-        try await AuthoredDeck.importItems(from: source, into: store, deckID: deckID)
     }
     public func exportPortableDeck(id: UUID, to destination: URL) async throws {
         try await PortableDeck.export(deckID: id, from: store, to: destination)

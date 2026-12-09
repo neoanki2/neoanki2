@@ -5,108 +5,6 @@ import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
 
-private struct TodayDeckActivityView: View {
-    private static let deckColors: [Color] = [
-        Color(hue: 0.62, saturation: 0.46, brightness: 0.79), // Cornflower
-        Color(hue: 0.45, saturation: 0.47, brightness: 0.70), // Sea glass
-        Color(hue: 0.07, saturation: 0.46, brightness: 0.83), // Apricot
-        Color(hue: 0.75, saturation: 0.35, brightness: 0.76), // Orchid
-        Color(hue: 0.14, saturation: 0.50, brightness: 0.78), // Honey
-        Color(hue: 0.54, saturation: 0.42, brightness: 0.75), // Lagoon
-        Color(hue: 0.94, saturation: 0.39, brightness: 0.79), // Rose
-    ]
-
-    let activity: [StatisticsDeckActivity]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignSystem.Spacing.md) {
-            Text("Today by deck")
-                .font(DesignSystem.Typography.uiBody.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-
-            HStack(alignment: .top, spacing: DesignSystem.Spacing.lg) {
-                pie("Study time", empty: "No study time recorded", value: \.activeMilliseconds)
-                pie("Cards reviewed", empty: "No cards reviewed", value: \.distinctCards)
-            }
-
-            Grid(alignment: .leading, horizontalSpacing: DesignSystem.Spacing.md,
-                 verticalSpacing: DesignSystem.Spacing.xs) {
-                GridRow {
-                    Text("Top-level deck")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Study time").gridColumnAlignment(.trailing)
-                    Text("Cards").gridColumnAlignment(.trailing)
-                }
-                .foregroundStyle(.secondary)
-
-                ForEach(Array(activity.enumerated()), id: \.element.id) { index, deck in
-                    GridRow {
-                        HStack(spacing: DesignSystem.Spacing.xs) {
-                            Circle()
-                                .fill(color(for: deck, at: index))
-                                .frame(width: 8, height: 8)
-                                .accessibilityHidden(true)
-                            Text(deck.name)
-                        }
-                        Text(deck.activeMilliseconds > 0 && deck.activeMilliseconds < 1000
-                             ? "<1s" : LearningTimeFormat.duration(deck.activeMilliseconds))
-                            .fontWeight(.medium)
-                            .monospacedDigit()
-                            .accessibilityLabel(durationLabel(deck.activeMilliseconds))
-                        Text(deck.distinctCards, format: .number)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .accessibilityLabel("\(deck.distinctCards) cards reviewed")
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .font(DesignSystem.Typography.uiCaption)
-        }
-        .accessibilityIdentifier("scopeHomeDeckActivity")
-    }
-
-    private func pie<Value: BinaryInteger>(
-        _ title: LocalizedStringKey, empty: LocalizedStringKey, value: KeyPath<StatisticsDeckActivity, Value>
-    ) -> some View {
-        let slices = activity.enumerated().filter { $0.element[keyPath: value] > 0 }
-        return VStack(spacing: DesignSystem.Spacing.xs) {
-            Text(title)
-                .font(DesignSystem.Typography.uiCaption.weight(.medium))
-            Group {
-                if !slices.isEmpty {
-                    Chart(slices, id: \.element.id) { index, deck in
-                        SectorMark(angle: .value(title, Double(deck[keyPath: value])))
-                            .foregroundStyle(color(for: deck, at: index))
-                    }
-                    // The shared legend exposes the same data as labeled text.
-                    .accessibilityHidden(true)
-                } else {
-                    Text(empty)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .frame(height: 136)
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func color(for deck: StatisticsDeckActivity, at index: Int) -> Color {
-        switch deck.id {
-        case .deck: Self.deckColors[index % Self.deckColors.count]
-        case .unassigned: .gray
-        case .unavailable: .secondary.opacity(0.55)
-        }
-    }
-
-    private func durationLabel(_ milliseconds: Int64) -> String {
-        if milliseconds > 0 && milliseconds < 1000 { return "Less than one second of study" }
-        return "\(LearningTimeFormat.accessibleDuration(milliseconds)) of study"
-    }
-}
-
 /// The default detail pane: what this scope owes you right now, and one way to
 /// start. Enumerating items is a separate, deliberate mode.
 struct ScopeHomeView: View {
@@ -229,7 +127,8 @@ struct ScopeHomeView: View {
                         cardCounts
                     }
                     if let snapshot = statistics.snapshot, !snapshot.todayDeckActivity.isEmpty {
-                        TodayDeckActivityView(activity: snapshot.todayDeckActivity)
+                        StatisticsDeckActivityView("Today by deck", activity: snapshot.todayDeckActivity)
+                            .accessibilityIdentifier("scopeHomeDeckActivity")
                     }
                     upcomingSection
                     if summary.leechCount > 0 {

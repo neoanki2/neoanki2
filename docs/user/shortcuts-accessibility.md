@@ -65,8 +65,8 @@ The app adds these commands to the standard macOS menu bar.
   **Use Custom Item Type…**, arrow keys navigate dictionary matches, Return
   selects one, and **Command-Return** adds a valid word without closing the sheet.
 - **Import…** opens a JSON or CSV file.
-- **Import Deck…** opens a `.neodeck` file or `.neoanki` bundle.
-  You can also open an authored `.neoanki` bundle from Finder to start its import preview.
+- **Import Deck…** opens a `.neodeck` file. You can also double-click the file
+  in Finder and confirm the import.
 - **Export Deck…** exports the selected real deck as `.neodeck`.
 - **Build Deck…** opens the catalog containing Poem Deck and Prose Deck.
 

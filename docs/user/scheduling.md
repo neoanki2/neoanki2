@@ -113,7 +113,9 @@ cards for today and the next six study days. **Today** includes overdue cards
 and intraday reviews scheduled for later today. It excludes unintroduced cards, so changing
 an introduction limit need not change those bars. The chart uses the configured
 study-day rollover, rather than calendar midnight, and is not a simulation of
-future grades or repeated attempts.
+future grades or repeated attempts. For recorded study, use the **Activity by
+deck** charts in [Statistics](../statistics/).
+
 Generated poem and prose decks are children of the selected root without their
 own default cap. Their new cards share the parent's allowance as soon as the
 save completes. Creating a deck does not consume that allowance; first grading

@@ -679,8 +679,7 @@ contract is defined in [Vocabulary API requirements]({{ '/VOCABULARY_API/' | rel
 `POST /v1/items/bulk` with `items.write` creates, replaces, or deletes up to 500
 items in one request. The request declares `atomic: true`; version 1 rejects
 `atomic: false`. Client-supplied UUIDs allow items in the request to refer to
-decks, item types, and media that already exist. Cross-resource creation belongs
-to the authored-deck import path, not this endpoint.
+decks, item types, and media that already exist. To import a deck with its own item types and media, use the portable-deck import endpoint.
 
 The endpoint supports `dryRun: true`. A dry run performs complete decoding,
 authorization, domain validation, duplicate-ID checking, generated-card
@@ -726,12 +725,10 @@ validation MAY return to `uploading` after replacement of an invalid file.
 | `GET` | `/v1/exports/{id}/content` | `library.export` | Download completed output |
 | `DELETE` | `/v1/exports/{id}` | `library.export` | Remove staged output |
 
-Supported import formats are `json`, `csv`, `authoredDeck`, and `portableDeck`.
-An authored-deck manifest declares every relative bundle file and its expected
-byte size and SHA-256. The server allocates opaque file IDs; upload routes never
-contain caller-supplied paths. The authored-deck rules and portable-deck rules
-remain normative for their respective content. A staged import may declare up
-to 4,000,000,000 bytes across its files.
+Supported import formats are `json`, `csv`, and `portableDeck`. Each import
+declares one file with its expected byte size and SHA-256. The server allocates
+an opaque file ID for upload. A staged import may declare up to 4,000,000,000 bytes.
+The portable-deck format also applies its own size and content limits.
 
 Validation is complete and non-mutating. It returns exact planned counts,
 warnings, conflicts, and a plan token bound to uploaded digests and destination
@@ -739,12 +736,11 @@ revisions. Commit requires that token and an idempotency key. All destination
 database and media-reference changes commit atomically. Upload and output
 staging is private, bounded, and removed after cancellation or expiry.
 
-Version 1 exports only `portableDeck`. It MUST NOT claim to reconstruct authored
-source. Export reads a transactionally consistent snapshot.
+Version 1 exports `portableDeck` from a transactionally consistent snapshot.
 
 **Acceptance criteria**
 
-- **TRANSFER-001:** Valid fixtures for all four import formats produce the same
+- **TRANSFER-001:** Valid fixtures for all three import formats produce the same
   plan and committed domain state as the corresponding native import path.
 - **TRANSFER-002:** Validation of every malformed, over-limit, traversal,
   symlink-equivalent, digest-mismatch, and schema-conflict fixture produces no

@@ -125,84 +125,11 @@ import Testing
         record.item.value(for: BuiltInItemTypes.frontFieldID) == .text("Imported")
     })
 
-    let authoredManifest = Data(([
-        #"{"kind":"neoanki","version":2,"root":"root","parts":["items/items.jsonl"]}"#,
-        #"{"kind":"type","id":"Study","name":"API Authored","fields":[{"id":"front","name":"Front","type":"text","required":true},{"id":"back","name":"Back","type":"text","required":true}],"templates":[{"name":"Forward","prompt":[{"field":"front"}],"answer":[{"field":"back"}],"interaction":"reveal","skill":{"input":"text","output":"text","operation":"recall"}}]}"#,
-        #"{"kind":"deck","id":"root","name":"Authored through API"}"#,
-    ].joined(separator: "\n") + "\n").utf8)
-    let authoredItems = Data((
-        #"{"kind":"item","deck":"root","type":"Study","fields":{"front":{"text":"Question"},"back":{"text":"Answer"}}}"#
-            + "\n"
-    ).utf8)
-    let authoredFiles: [[String: Any]] = [
-        [
-            "relativePath": "deck.jsonl",
-            "byteSize": authoredManifest.count,
-            "sha256": APICrypto.sha256Hex(authoredManifest),
-        ],
-        [
-            "relativePath": "items/items.jsonl",
-            "byteSize": authoredItems.count,
-            "sha256": APICrypto.sha256Hex(authoredItems),
-        ],
-    ]
-    let authoredCreated = await api.handle(APIRequest(
-        method: .post,
-        path: "/v1/imports",
-        headers: [
-            "Host": "127.0.0.1:8766",
-            "Authorization": "Bearer \(token)",
-        ],
-        body: try JSONSerialization.data(
-            withJSONObject: ["format": "authoredDeck", "files": authoredFiles],
-            options: [.sortedKeys]
-        )
+    let unsupported = await api.handle(request(
+        .post, "/v1/imports", headers: auth,
+        body: #"{"format":"authoredDeck","files":[]}"#
     ))
-    #expect(authoredCreated.status == 201)
-    let authoredObject = try jsonObject(authoredCreated)
-    let authoredID = try #require(authoredObject["id"] as? String)
-    let authoredFileObjects = try #require(authoredObject["files"] as? [[String: Any]])
-    for file in authoredFileObjects {
-        let path = try #require(file["relativePath"] as? String)
-        let bytes = path == "deck.jsonl" ? authoredManifest : authoredItems
-        #expect(await upload(
-            api: api,
-            token: token,
-            importID: authoredID,
-            fileID: try #require(file["id"] as? String),
-            bytes: bytes
-        ).status == 204)
-    }
-    let authoredValidation = await api.handle(request(
-        .post, "/v1/imports/\(authoredID)/validations", headers: auth
-    ))
-    #expect(authoredValidation.status == 200)
-    let authoredValidationObject = try jsonObject(authoredValidation)
-    let authoredPlan = try #require(authoredValidationObject["planToken"] as? String)
-    let authoredReport = try #require(authoredValidationObject["report"] as? [String: Any])
-    #expect(authoredReport["itemCount"] as? Int == 1)
-    #expect(authoredReport["deckCount"] as? Int == 1)
-    #expect(authoredReport["createdItemTypeCount"] as? Int == 1)
-    #expect(authoredReport["warnings"] as? [String] == [])
-    let authoredCommit = await api.handle(request(
-        .post,
-        "/v1/imports/\(authoredID)/commits",
-        headers: auth.merging([
-            "Idempotency-Key": "authored-import",
-            "If-Match": try #require(authoredValidation.headers["ETag"]),
-        ]) { _, new in new },
-        body: #"{"planToken":"\#(authoredPlan)"}"#
-    ))
-    #expect(authoredCommit.status == 200)
-    let committedAuthoredReport = try #require(
-        try jsonObject(authoredCommit)["report"] as? [String: Any]
-    )
-    #expect(committedAuthoredReport["itemCount"] as? Int == authoredReport["itemCount"] as? Int)
-    #expect(committedAuthoredReport["deckCount"] as? Int == authoredReport["deckCount"] as? Int)
-    #expect(
-        committedAuthoredReport["createdItemTypeCount"] as? Int
-            == authoredReport["createdItemTypeCount"] as? Int
-    )
+    #expect(unsupported.status == 422)
 
     let exportDeck = try await store.createDeck(Deck(name: "Portable API"))
     _ = try await store.createItem(Item(
@@ -359,7 +286,25 @@ import Testing
     let attributes = try FileManager.default.attributesOfItem(atPath: stateURL.path)
     #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
 
+    // Retired authored jobs may still be on disk from a previous app version.
+    let bytes = try Data(contentsOf: stateURL)
+    var persisted = try #require(
+        PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any]
+    )
+    var imports = try #require(persisted["imports"] as? [[String: Any]])
+    var authoredJob = try #require(imports.first)
+    let authoredID = UUID().uuidString.lowercased()
+    authoredJob["id"] = authoredID
+    authoredJob["format"] = "authoredDeck"
+    imports.append(authoredJob)
+    persisted["imports"] = imports
+    try PropertyListSerialization.data(fromPropertyList: persisted, format: .binary, options: 0)
+        .write(to: stateURL)
+
     let restartedService = service()
+    #expect(await restartedService.handle(request(
+        .get, "/v1/imports/\(authoredID)", headers: auth
+    )).status == 404)
     let restoredImport = await restartedService.handle(request(
         .get, "/v1/imports/\(importID)", headers: auth
     ))

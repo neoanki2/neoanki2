@@ -230,7 +230,7 @@ library-backed services are ready.
 
 - **Choose a JSON or CSV file:** use **File → Import…** on Mac or
   **Settings → Import or Export** on iPhone and iPad. On Mac, use
-  **File → Import Deck…** for `.neodeck` or `.neoanki`.
+  **File → Import Deck…** for `.neodeck` files.
 - **File larger than 5 MB / row or field limit:** split a JSON or CSV import
   into smaller valid files.
 - **No item type named…:** create that item type first or correct JSON's

@@ -91,13 +91,12 @@ public enum NativeLibraryCommands {
 
     @MainActor
     public static func importDeck(on repository: any LibraryTransferring, source: URL,
-        authored: Bool, conflict: PortableDeckTypeConflictResolution = .reject,
+        conflict: PortableDeckTypeConflictResolution = .reject,
         context: NativeCommandContext? = nil) async throws -> PortableDeckImportResult {
-        let context = context ?? NativeCommandContext(operation: authored ? "import-authored" : "import-portable",
+        let context = context ?? NativeCommandContext(operation: "import-portable",
             input: Data(source.standardizedFileURL.path.utf8))
         let outcome = try await perform(on: repository, context: context) {
-            if authored { return try await repository.importAuthoredDeck(from: source) }
-            return try await repository.importPortableDeck(from: source, conflictResolution: conflict)
+            try await repository.importPortableDeck(from: source, conflictResolution: conflict)
         }
         if let result = outcome.value { return result }
         guard let data = outcome.receipt?.resultData else { throw DatabaseError.decodingFailed }

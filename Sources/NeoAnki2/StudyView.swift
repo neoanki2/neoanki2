@@ -103,7 +103,7 @@ struct StudyView: View {
             cardEditor
         }
         .focusedSceneValue(\.studyPrimaryActionHandler, primaryActionHandler)
-        .editingShortcut(.space, modifiers: [], isEnabled: !isEditingCard && (canGrade || (model.currentCard?.studyExercise == nil && primaryActionHandler.isEnabled))) {
+        .editingShortcut(.space, modifiers: [], isEnabled: !isEditingCard && (canGrade || (model.currentCard?.standaloneStudyExercise == nil && primaryActionHandler.isEnabled))) {
             if canGrade { Task { await model.grade(.good) } }
             else { primaryActionHandler.invoke() }
         }
@@ -309,7 +309,7 @@ struct StudyView: View {
                     for: card.template,
                     item: card.item
                 ),
-                showsFooter: card.studyExercise == nil || model.isAnswerRevealed || model.errorMessage != nil
+                showsFooter: card.standaloneStudyExercise == nil || model.isAnswerRevealed || model.errorMessage != nil
             ) {
                 studyCardContent(card)
             } footer: {
@@ -411,7 +411,7 @@ struct StudyView: View {
 
     @ViewBuilder
     private func studyCardContent(_ card: DueCard) -> some View {
-        if let exercise = card.studyExercise {
+        if let exercise = card.standaloneStudyExercise {
             GeometryReader { viewport in
                 ScrollView {
                     StudyExerciseCard(card: card, exercise: exercise, model: model.session)
@@ -509,33 +509,36 @@ struct StudyView: View {
                     .foregroundStyle(.tertiary)
             }
         case .choose:
-            VStack(spacing: DesignSystem.Spacing.xs) {
-                ForEach(Array(model.choiceOptions.enumerated()), id: \.offset) { index, option in
-                    Button {
-                        model.selectChoice(option)
-                    } label: {
+            StudyChoiceLayout(options: model.choiceOptions) { index, option, compact in
+                let selected = model.selectedChoice == option
+                Button {
+                    model.selectChoice(option)
+                } label: {
+                    if compact {
+                        CompactStudyChoiceLabel(option, shortcut: index + 1, isSelected: selected)
+                    } else {
                         HStack {
                             Text("\(index + 1).")
                                 .foregroundStyle(.secondary)
                             Text(option)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            if model.selectedChoice == option {
+                            if selected {
                                 Image(systemName: "checkmark")
                                     .accessibilityHidden(true)
                             }
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .editingShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [], isEnabled: !model.isAnswerRevealed && !isEditingCard) {
-                        model.selectChoice(option)
-                    }
-                    .help("Choose option \(index + 1) (\(index + 1))")
-                    .accessibilityLabel("Option \(index + 1), \(option)")
-                    .accessibilityValue(model.selectedChoice == option ? "Selected" : "")
-                    .accessibilityIdentifier("choiceOption\(index)")
                 }
+                .studyChoiceButtonStyle(compact: compact, selected: selected)
+                .controlSize(compact ? .regular : .large)
+                .editingShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [], isEnabled: !model.isAnswerRevealed && !isEditingCard) {
+                    model.selectChoice(option)
+                }
+                .help("Choose option \(index + 1) (\(index + 1))")
+                .accessibilityLabel("Option \(index + 1), \(option)")
+                .accessibilityValue(selected ? "Selected" : "")
+                .accessibilityIdentifier("choiceOption\(index)")
             }
             .frame(maxWidth: .infinity)
         case .record:
@@ -668,7 +671,7 @@ struct StudyView: View {
                 gradeButtons
             } else if card.response == .record {
                 recordingStudyFooter
-            } else if card.studyExercise == nil {
+            } else if card.standaloneStudyExercise == nil {
                 Button(primaryActionTitle(for: card.response)) {
                     StudyAnimation.revealAnswer(reduceMotion: reduceMotion) {
                         model.performPrimaryAction()

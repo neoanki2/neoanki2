@@ -277,7 +277,11 @@ If the answer side has no checkable text, the app reveals it for self-grading.
 
 ### Choose
 
-Select one of the numbered options, then choose **Check Choice**. NeoAnki2 derives up to four options from the card’s answer, item fields, and prompt. Options are reordered consistently for that card. If no usable options can be made, reveal the answer and self-grade.
+Select an option, then choose **Check Choice**. A Choose card with a visual
+prompt and a Study Exercise uses the exercise’s authored options. Short choices
+appear in a row when there is room and wrap at narrower widths. Other Choose
+cards derive up to four options from the answer, item fields, and prompt. If
+there are no usable options, reveal the answer and self-grade.
 
 Press the plain number shown beside an option to select it before reveal.
 

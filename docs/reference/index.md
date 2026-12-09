@@ -12,7 +12,7 @@ permalink: /reference/
   request and response schemas, shared errors, examples, and OpenAPI JSON
 - [Local automation API guide]({{ '/user/local-api/' | relative_url }}) — enablement, client
   approval, least-privilege scopes, revocation, and safe troubleshooting
-- [Authored deck format]({{ '/AUTHORED_DECK_FORMAT/' | relative_url }}) — normative `.neoanki`
+- [Authored deck format]({{ '/AUTHORED_DECK_FORMAT/' | relative_url }}) — editable deck
   JSONL source format
 - [Portable deck format]({{ '/PORTABLE_DECK_FORMAT/' | relative_url }}) — normative `.neodeck`
   interchange format

@@ -326,8 +326,8 @@
       "id": "study-choose",
       "name": "Multiple-choice interaction",
       "article": "user/studying.md",
-      "sources": ["Sources/NeoAnki2/StudySupport.swift", "Sources/NeoAnki2/StudyView.swift"],
-      "tests": ["UITests/NeoAnki2UITests/StudyUITests.swift", "Tests/NeoAnki2Tests/StudyRecordingControllerTests.swift"]
+      "sources": ["Sources/NeoAnki2/StudySupport.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiIOS/StudySessionView.swift", "Sources/NeoAnkiSharedUI/StudyChoiceLayout.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Content/StudyExercise.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Study/StudyResponseEvaluation.swift"],
+      "tests": ["UITests/NeoAnki2UITests/StudyUITests.swift", "Tests/NeoAnki2Tests/StudyRecordingControllerTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"]
     },
     {
       "id": "study-arrange",
@@ -430,8 +430,8 @@
     },
     {
       "id": "authored-deck",
-      "name": "Import authored deck bundles",
-      "article": "user/import-export.md",
+      "name": "Build portable decks from editable source",
+      "article": "user/cli.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/AuthoredDeck.swift", "NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/ItemStore+AuthoredDeck.swift",
         "NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/AuthoredDeckDraft.swift"],
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/AuthoredDeckTests.swift",
@@ -522,7 +522,7 @@
     },
     {
       "id": "deck-cli",
-      "name": "Validate authored decks from the command line",
+      "name": "Build and validate deck source from the command line",
       "article": "user/cli.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiDeckCLI/main.swift"],
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/AuthoredDeckTests.swift"]
@@ -537,6 +537,7 @@
         "NeoAnkiCore/Sources/NeoAnkiCore/Statistics/StatisticsEngine.swift",
         "NeoAnkiCore/Sources/NeoAnkiCore/Statistics/StatisticsForecast.swift",
         "Sources/NeoAnkiSharedUI/StatisticsView.swift",
+        "Sources/NeoAnkiSharedUI/StatisticsDeckActivityView.swift",
         "Sources/NeoAnkiSharedUI/StatisticsCharts.swift",
         "Sources/NeoAnkiSharedUI/StatisticsCalendarPlot.swift",
         "Sources/NeoAnkiApplication/LibraryStatistics.swift",
