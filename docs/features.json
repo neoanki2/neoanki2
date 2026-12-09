@@ -47,7 +47,8 @@
       "UITests/NeoAnki2UITests/DocumentationScreenshotTests.swift",
       "UITests/NeoAnki2UITests/FastFunctionalJourneyTests.swift",
       "Tests/NeoAnki2Tests/DocumentationClaimsTests.swift",
-      "Tests/NeoAnki2Tests/FunctionalUICoverageManifestTests.swift"
+      "Tests/NeoAnki2Tests/FunctionalUICoverageManifestTests.swift",
+      "Tests/NeoAnki2Tests/JourneyUnitCoverageTests.swift"
     ]
   },
   "features": [

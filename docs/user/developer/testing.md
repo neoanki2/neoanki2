@@ -391,6 +391,24 @@ foreground changes and 8 seconds at p95 with receiving push delivery suppressed.
 Capture empty foreground checks, CloudKit retry-after responses, and idle iPhone
 energy on the same reference device.
 
+## Journey coverage in unit tests
+
+UI journeys in `UITests/NeoAnki2UITests` and `Platforms/iOSUITests` need a
+GUI session, so CI doesn't run them. Each journey check instead has unit tests
+that drive the same steps and assertions through feature models, app
+sessions, and repositories. `Tests/JourneyCoverage/*.tsv` maps each UI check to
+those tests, with one file for each journey group:
+
+```text
+StudyUITests.testStudyBasicItemFlow	Tests/NeoAnki2Tests/StudyJourneyTests.swift::studyBasicItemFlow
+```
+
+`JourneyUnitCoverageTests` fails when a UI check has no row, when a row names
+a check that no longer exists, or when a referenced test function is missing.
+A new or renamed UI journey check therefore needs its unit tests in the same
+change. If a behavior lives only in a SwiftUI view, move its logic into a
+model or presentation type that a unit test can drive.
+
 ## CI reliability and optional UI investigations
 
 The app unit job uses the Apple Silicon `xcode-27` image with Xcode 27.2.
