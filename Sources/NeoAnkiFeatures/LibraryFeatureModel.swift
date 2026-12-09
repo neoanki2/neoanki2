@@ -39,6 +39,7 @@ public final class LibraryFeatureModel {
     public private(set) var isRefreshing = false
     public private(set) var syncStatus: SyncStatus = .offline
     public private(set) var syncIssues: [SyncIssue] = []
+    public private(set) var syncMediaProgress: SyncMediaProgress = .none
     public private(set) var mediaStore: MediaStore?
     public private(set) var isStartingStudy = false
     public var activeStudy: StudyFeatureModel?
@@ -438,6 +439,29 @@ public final class LibraryFeatureModel {
     public func refreshSyncStatus() async {
         syncStatus = await syncService.status()
         syncIssues = await syncService.issues()
+        syncMediaProgress = await syncService.mediaProgress()
+    }
+
+    public func syncMediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
+        guard syncEnabled else { return Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) }) }
+        return await syncService.mediaAvailability(hashes: hashes)
+    }
+
+    public func requestSyncMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
+        guard syncEnabled else { return SyncMediaRequestReport(unavailable: hashes) }
+        let report = await syncService.requestMedia(hashes: hashes)
+        await refreshSyncStatus()
+        return report
+    }
+
+    public func makeMissingMediaCheck() -> MissingMediaCheckModel {
+        MissingMediaCheckModel(library: library, availability: { [weak self] hashes in
+            guard let self else { return [:] }
+            return await self.syncMediaAvailability(hashes: hashes)
+        }, request: { [weak self] hashes in
+            guard let self else { return SyncMediaRequestReport(unavailable: hashes) }
+            return await self.requestSyncMedia(hashes: hashes)
+        })
     }
 
     public func retrySyncIssue(id: UUID) async {

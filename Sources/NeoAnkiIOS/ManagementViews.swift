@@ -266,42 +266,29 @@ private struct PortableDeckDocument: FileDocument {
 
 struct SyncIssuesMobileView: View {
     @Bindable var model: MobileAppModel
-    @State private var errorMessage: String?
     var body: some View {
-        List {
-        ForEach(model.syncIssues) { issue in
-          Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(issue.summary).font(.headline)
-                Text(issue.resourceID).font(.caption.monospaced()).foregroundStyle(.secondary)
-                if issue.conflictCopy?.isRestorable == true {
-                    Label("A restorable conflict copy is preserved", systemImage: "doc.on.doc").font(.subheadline)
-                }
-            }.padding(.vertical, 5)
-                if issue.conflictCopy?.isRestorable == true {
-                    Button {
-                        Task {
-                            do { try await model.restoreSyncConflict(id: issue.id) }
-                            catch { errorMessage = MobileAppModel.message(for: error) }
-                        }
-                    } label: { Text("Restore as New Copy").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
-                    .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
-                }
-                Button { Task { await model.retrySyncIssue(id: issue.id) } } label: {
-                    Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                Button(role: .destructive) { Task { await model.dismissSyncIssue(id: issue.id) } } label: {
-                    Label("Dismiss", systemImage: "xmark.circle").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-          }
+        SyncIssuesView(issues: model.syncIssues, actions: SyncIssueActions(
+            retry: { await model.retrySyncIssue(id: $0) },
+            dismiss: { await model.dismissSyncIssue(id: $0) },
+            restore: { try await model.restoreSyncConflict(id: $0) }
+        ))
+    }
+}
+
+struct MissingMediaMobileView: View {
+    let model: MobileAppModel
+    @State private var check: MissingMediaCheckModel?
+    var body: some View {
+        Group {
+            if let check { MissingMediaCheckView(model: check) }
+            else { ProgressView() }
         }
+        .task {
+            guard check == nil else { return }
+            let created = model.makeMissingMediaCheck()
+            check = created
+            await created.check()
         }
-        .buttonStyle(.borderless)
-        .overlay { if model.syncIssues.isEmpty { ContentUnavailableView("No Sync Issues", systemImage: "checkmark.icloud") } }
-        .navigationTitle("Sync Issues")
-        .alert("Could Not Restore Copy", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(errorMessage ?? "Please try again.") }
     }
 }
 

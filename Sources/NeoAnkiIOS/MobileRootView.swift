@@ -68,6 +68,10 @@ public struct MobileRootView: View {
         }
         .tint(SharedDesignSystem.mobileTint(for: colorScheme))
         .environment(\.vocabularyPackRootURL, vocabularyRootURL)
+        .environment(\.mediaRecovery, MediaRecoveryActions(
+            availability: { [model] in await model.syncMediaAvailability(hashes: $0) },
+            request: { [model] in await model.requestSyncMedia(hashes: $0) }
+        ))
         .environment(\.openWordCapture, { deckID in
             wordCaptureDeckID = deckID
             showsWordCapture = true
@@ -326,8 +330,8 @@ private struct SettingsView: View {
                     } else {
                         Button("Enable iCloud Sync…") { showsSyncConsent = true }
                     }
-                    if case .reconcilingCardUpdates = model.syncStatus {
-                        SyncStatusView(status: model.syncStatus)
+                    if SyncStatusView.hasDetail(status: model.syncStatus, media: model.syncMediaProgress) {
+                        SyncStatusView(status: model.syncStatus, media: model.syncMediaProgress)
                     } else {
                         LabeledContent("Status", value: syncLabel)
                     }
@@ -339,6 +343,10 @@ private struct SettingsView: View {
                 }
                 Section("Library") {
                     NavigationLink { TransferToolsView(model: model) } label: { Label("Import or Export", systemImage: "arrow.up.arrow.down.square") }
+                    NavigationLink { MissingMediaMobileView(model: model) } label: {
+                        Label("Check Missing Media", systemImage: "photo.badge.exclamationmark")
+                    }
+                    .accessibilityIdentifier("mobile-missing-media")
                     NavigationLink { VocabularyToolsView(model: vocabularyLibrary) } label: { Label("Vocabulary Packs", systemImage: "books.vertical") }
                 }
                 Section("Daily Reminder") {

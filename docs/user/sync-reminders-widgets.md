@@ -135,7 +135,8 @@ update. The updated app resumes its saved queue when it next runs, preserving
 existing reviews and card schedules.
 
 Large media transfers save progress in small batches and reuse files already
-installed. On iPhone and iPad, media for the deck you have open or are studying
+installed. While attachments are still moving, iCloud settings list how many
+are waiting to upload from this device and how many are waiting to download. On iPhone and iPad, media for the deck you have open or are studying
 gets priority. NeoAnki2 also requests background processing so transfers can
 continue when iOS grants runtime after you leave the app. If iOS interrupts
 the transfer, the next sync continues from saved progress. A newly synced deck
@@ -289,9 +290,30 @@ attempt while preserving pending uploads and downloaded changes. Reviews made
 only on an iPhone or iPad can then continue syncing to an idle Mac without
 turning sync off or resetting either library.
 
-The iPhone and iPad **Sync Issues** view remains available for unresolved
-operational failures. **Retry** attempts synchronization again; **Dismiss**
-removes an issue record.
+Unresolved problems appear in **Sync Issues**. On iPhone and iPad, open
+**Settings → Sync Issues**. On Mac, open **NeoAnki2 → Settings → iCloud** and
+choose **Review…** beside **Sync Issues**. Both list the same issues, grouped by
+what happened:
+
+- **Edited on More Than One Device:** the synced version was kept and your
+  earlier version is saved on this device. Choose **Restore as New Copy** to
+  keep both, or **Dismiss** if you don't need the earlier version.
+- **Changes from Other Devices:** changes arrived but couldn't be added yet.
+  They wait on this device and your library is unchanged. Choose **Retry**. If
+  it keeps happening, update NeoAnki2 on every device, then retry.
+- **Changes from This Device:** your changes are saved locally and upload when
+  the problem clears. If iCloud storage is full, free up space, then retry.
+- **Attachments:** an image, audio, or video file couldn't transfer or failed
+  its integrity check. Choose **Retry**, or use
+  [Check Missing Media](#missing-attachments).
+- **Study History:** statistics, learning time, or known words are saved
+  locally and haven't synced yet.
+
+Each issue says what happened and what to do next. **Retry** tries again right
+away; **Dismiss** removes the issue record. Open **Technical Details** to see
+the underlying error, then choose **Copy Details** to include it in a support
+request. Issues recorded by older versions show the same plain wording, with
+their original error text under **Technical Details**.
 
 Review the summary before dismissing. Invalid remote batches are staged outside
 domain tables and applied transactionally, so a rejected batch does not partly
@@ -306,6 +328,27 @@ When both apps are active, reviews, undos, and library edits update automaticall
 Opening the app starts a catch-up check immediately. Large attachments can arrive
 after the cards that reference them. A locked iPhone updates when iOS grants the
 app background time.
+
+## Missing attachments
+
+When a card's image, audio, or video file isn't on this device, the card shows
+why instead of a generic "unavailable" message:
+
+- **Downloading … from iCloud:** the file is queued and appears automatically
+  when it arrives. **Retry Download** skips any automatic wait.
+- **… not downloaded yet:** sync is on but this device hasn't asked for the
+  file. Choose **Download from iCloud**.
+- **… isn't in iCloud yet:** iCloud has no copy. Open the device that added
+  the file, choose **Sync Now**, then choose **Try Again**.
+- **… missing on this device:** sync is off. Turn on iCloud sync, or choose
+  the file again in **Edit Item**.
+
+To check the whole library, open **Settings → Check Missing Media** on iPhone
+and iPad, or **NeoAnki2 → Settings → iCloud → Check Library…** on Mac. NeoAnki2
+lists each item whose attachment is missing and its status. **Download All
+from iCloud** requests every file iCloud may still have. A request only queues
+downloads. It never edits items, schedules, or other devices, and every card
+that uses the file updates when it installs.
 
 ## Troubleshoot iCloud
 

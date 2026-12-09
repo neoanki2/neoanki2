@@ -20,13 +20,28 @@ public enum SyncIssueKind: String, Codable, Sendable {
     case mediaFailure
 }
 
+/// Learner-facing cause of an operational failure. Persisted as a string so
+/// older and newer releases can read each other's sync metadata.
+public enum SyncIssueCause: String, Codable, Sendable, Equatable {
+    case storageFull
+    case invalidData
+    case newerFormat
+    case missingDependency
+    case unknown
+}
+
 public struct SyncIssue: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let kind: SyncIssueKind
     public let resourceID: String
+    /// Plain-language summary. Releases before technical details existed stored
+    /// raw error text here; `SyncIssuePresentation` recognizes that form.
     public let summary: String
     public let createdAt: Date
     public let conflictCopy: SyncConflictCopy?
+    /// Troubleshooting text, such as the underlying error description.
+    public let detail: String?
+    public let cause: SyncIssueCause?
 
     public init(
         id: UUID = UUID(),
@@ -34,7 +49,9 @@ public struct SyncIssue: Codable, Sendable, Equatable, Identifiable {
         resourceID: String,
         summary: String,
         createdAt: Date = .now,
-        conflictCopy: SyncConflictCopy? = nil
+        conflictCopy: SyncConflictCopy? = nil,
+        detail: String? = nil,
+        cause: SyncIssueCause? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -42,6 +59,91 @@ public struct SyncIssue: Codable, Sendable, Equatable, Identifiable {
         self.summary = summary
         self.createdAt = createdAt
         self.conflictCopy = conflictCopy
+        self.detail = detail
+        self.cause = cause
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, resourceID, summary, createdAt, conflictCopy, detail, cause
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decode(SyncIssueKind.self, forKey: .kind)
+        resourceID = try container.decode(String.self, forKey: .resourceID)
+        summary = try container.decode(String.self, forKey: .summary)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        conflictCopy = try container.decodeIfPresent(SyncConflictCopy.self, forKey: .conflictCopy)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
+        // An unknown future cause must not make the whole metadata unreadable.
+        cause = (try? container.decodeIfPresent(String.self, forKey: .cause)).flatMap { SyncIssueCause(rawValue: $0) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(resourceID, forKey: .resourceID)
+        try container.encode(summary, forKey: .summary)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(conflictCopy, forKey: .conflictCopy)
+        try container.encodeIfPresent(detail, forKey: .detail)
+        try container.encodeIfPresent(cause, forKey: .cause)
+    }
+}
+
+/// Attachment transfers still queued on this device.
+public struct SyncMediaProgress: Sendable, Equatable {
+    public var pendingDownloads: Int
+    public var pendingUploads: Int
+
+    public init(pendingDownloads: Int = 0, pendingUploads: Int = 0) {
+        self.pendingDownloads = pendingDownloads
+        self.pendingUploads = pendingUploads
+    }
+
+    public static let none = SyncMediaProgress()
+    public var isEmpty: Bool { pendingDownloads == 0 && pendingUploads == 0 }
+}
+
+/// Why a referenced attachment file is not on this device.
+public enum SyncMediaAvailability: Sendable, Equatable {
+    /// Sync is off or cannot transfer attachments in this build.
+    case syncUnavailable
+    /// The file is queued in this device's download inbox.
+    case pendingDownload
+    /// The file is queued for upload from this device.
+    case pendingUpload
+    /// Sync is on but nothing is queued; it can be requested from iCloud.
+    case notQueued
+    /// A request found no copy in iCloud.
+    case notInCloud
+}
+
+/// Result of asking iCloud for specific attachment files again.
+public struct SyncMediaRequestReport: Sendable, Equatable {
+    /// Hashes now queued for download (including ones that already were).
+    public var queued: Set<String>
+    /// Hashes with no file in iCloud.
+    public var notInCloud: Set<String>
+    /// Hashes that could not be checked; see `failureMessage`.
+    public var unavailable: Set<String>
+    public var failureMessage: String?
+
+    public init(queued: Set<String> = [], notInCloud: Set<String> = [], unavailable: Set<String> = [],
+                failureMessage: String? = nil) {
+        self.queued = queued
+        self.notInCloud = notInCloud
+        self.unavailable = unavailable
+        self.failureMessage = failureMessage
+    }
+
+    public func availability(for hash: String) -> SyncMediaAvailability? {
+        if queued.contains(hash) { return .pendingDownload }
+        if notInCloud.contains(hash) { return .notInCloud }
+        if unavailable.contains(hash) { return failureMessage == nil ? .syncUnavailable : .notQueued }
+        return nil
     }
 }
 
@@ -207,6 +309,9 @@ public protocol SyncService: Sendable {
     func retryIssue(id: UUID) async
     func dismissIssue(id: UUID) async
     func restoreConflictCopy(forIssueID id: UUID) async throws
+    func mediaProgress() async -> SyncMediaProgress
+    func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability]
+    func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport
 }
 
 public enum SyncRemoteScope: Sendable {
@@ -235,6 +340,13 @@ public extension SyncService {
     func restoreConflictCopy(forIssueID id: UUID) async throws {
         _ = id
         throw UserFacingError(title: "Conflict Can’t Be Restored", message: "No restorable copy is available.")
+    }
+    func mediaProgress() async -> SyncMediaProgress { .none }
+    func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
+        Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) })
+    }
+    func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
+        SyncMediaRequestReport(unavailable: hashes)
     }
 }
 

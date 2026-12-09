@@ -185,3 +185,46 @@ private func waitForStatus(_ status: SyncStatus, in model: MacCloudSyncStatusMod
     try await waitForObservedCondition { !refreshed.sources.isEmpty }
     #expect(refreshed.sources == ["replacement"])
 }
+
+private actor IssueSyncService: SyncService {
+    private var current: [SyncIssue]
+    private(set) var retried: [UUID] = []
+    private(set) var requestedMedia: [Set<String>] = []
+    init(issues: [SyncIssue]) { current = issues }
+    func start() async {}
+    func synchronize() async {}
+    func stop() async {}
+    func status() async -> SyncStatus { current.isEmpty ? .current(lastSync: nil) : .needsAttention(issueCount: current.count) }
+    func issues() async -> [SyncIssue] { current }
+    func retryIssue(id: UUID) async { retried.append(id) }
+    func dismissIssue(id: UUID) async { current.removeAll { $0.id == id } }
+    func mediaProgress() async -> SyncMediaProgress { SyncMediaProgress(pendingDownloads: 3, pendingUploads: 1) }
+    func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
+        requestedMedia.append(hashes)
+        return SyncMediaRequestReport(queued: hashes)
+    }
+}
+
+@MainActor
+@Test func macSyncIssuesExposeSharedActionsAndAttachmentCounts() async {
+    let issue = SyncIssue(kind: .invalidRemoteChange, resourceID: "sync-batch", summary: "Plain")
+    let service = IssueSyncService(issues: [issue])
+    let model = MacCloudSyncStatusModel(interval: .seconds(3_600))
+    await model.observe(service)
+    await model.refresh()
+    #expect(model.issues == [issue])
+    #expect(model.mediaProgress == SyncMediaProgress(pendingDownloads: 3, pendingUploads: 1))
+
+    await model.retryIssue(id: issue.id)
+    #expect(await service.retried == [issue.id])
+    #expect(await model.requestMedia(hashes: ["h"]).queued == ["h"])
+    #expect(await service.requestedMedia == [["h"]])
+
+    await model.dismissIssue(id: issue.id)
+    #expect(model.issues.isEmpty)
+    #expect(model.status == .current(lastSync: nil))
+
+    model.stop()
+    #expect(model.issues.isEmpty && model.mediaProgress == .none)
+    #expect(await model.mediaAvailability(hashes: ["h"]) == ["h": .syncUnavailable])
+}

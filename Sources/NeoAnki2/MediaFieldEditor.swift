@@ -214,12 +214,15 @@ struct MediaPreviewView: View {
 
     @State private var resolvedURL: URL?
     @State private var resolutionError: String?
+    @State private var waitingForFile = false
     @State private var loadedImage: NSImage?
     @State private var imageLoadFailed = false
 
     var body: some View {
         Group {
-            if let resolutionError {
+            if waitingForFile {
+                MissingMediaPlaceholder(reference: ref, style: .compact)
+            } else if let resolutionError {
                 ErrorBanner(message: resolutionError)
             } else {
                 mediaContent
@@ -228,14 +231,16 @@ struct MediaPreviewView: View {
         .task(id: ref.id) {
             resolvedURL = nil
             resolutionError = nil
+            waitingForFile = false
             loadedImage = nil
             imageLoadFailed = false
             do {
                 let url = try await store.resolveSynchronized(ref) { @MainActor in
-                    resolutionError = UserFacingError.message(from: MediaError.readFailed)
+                    waitingForFile = true
                 }
                 guard !Task.isCancelled else { return }
                 resolutionError = nil
+                waitingForFile = false
                 resolvedURL = url
             } catch {
                 guard !Task.isCancelled else { return }

@@ -1,6 +1,7 @@
 import NeoAnkiCore
 import NeoAnkiApplication
 import NeoAnkiDeckBuilderKit
+import NeoAnkiSharedUI
 import NeoAnkiCloudSync
 import PoemDeckBuilder
 import ProseDeckBuilder
@@ -146,6 +147,8 @@ struct NeoAnki2App: App {
             )
             .textFieldStyle(.roundedBorder)
             .environment(appDelegate.portableDeckOpenRequests)
+            .environment(syncStatusModel)
+            .environment(\.mediaRecovery, mediaRecovery)
             .task {
                 // The loading view disappears as models are assigned. Keep
                 // startup on the stable root so that it cannot cancel sync.
@@ -219,7 +222,8 @@ struct NeoAnki2App: App {
                 if let library {
                     MacCloudSyncSettings(
                         isEnabled: $cloudSyncEnabled,
-                        status: syncStatusModel.status,
+                        syncModel: syncStatusModel,
+                        library: library,
                         isAvailable: CKSyncEngineTransport.isAvailable,
                         onChange: { enabled in await updateCloudSync(enabled: enabled, library: library) },
                         synchronize: { await syncService?.synchronize(); await vocabularyLibraryModel?.sync.refresh(); await syncStatusModel.refresh() }
@@ -229,6 +233,14 @@ struct NeoAnki2App: App {
             }
             .textFieldStyle(.roundedBorder)
         }
+    }
+
+    private var mediaRecovery: MediaRecoveryActions {
+        let model = syncStatusModel
+        return MediaRecoveryActions(
+            availability: { await model.mediaAvailability(hashes: $0) },
+            request: { await model.requestMedia(hashes: $0) }
+        )
     }
 
     @MainActor
