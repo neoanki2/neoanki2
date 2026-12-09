@@ -61,6 +61,9 @@ struct ContentView: View {
     @State private var libraryWasEmptyAtAdd = false
     @State private var confirmsSampleDeckRemoval = false
     @State private var firstStudyError: String?
+    @State private var libraryBackup: LibraryBackupFeatureModel?
+    @State private var libraryBackupRequest: LibraryBackupRequest?
+    private let libraryDirectory: URL?
     private let features: LibraryFeatureFactory
     private let makeStudyModel: () -> StudyModel
     private let makeImportModel: () -> ImportModel
@@ -183,6 +186,7 @@ struct ContentView: View {
         self.schedulingModel = schedulingModel
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
+        self.libraryDirectory = (library as? SQLiteLibraryRepository)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
@@ -210,6 +214,7 @@ struct ContentView: View {
         self.schedulingModel = schedulingModel
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
+        self.libraryDirectory = (library as? SQLiteLibraryRepository)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
@@ -323,6 +328,14 @@ struct ContentView: View {
                     onCancel: { isShowingImport = false },
                     onImported: finishImport
                 )
+            }
+        }
+        .sheet(item: $libraryBackupRequest) { request in
+            if let libraryBackup {
+                LibraryBackupSheet(model: libraryBackup, initialAction: request.action,
+                                   testingDirectory: libraryBackupTestingDirectory) {
+                    libraryBackupRequest = nil
+                }
             }
         }
         .sheet(isPresented: deckBuilderPresentation) {
@@ -541,6 +554,7 @@ struct ContentView: View {
             openImport: { openImport() },
             openPortableDeckImport: openPortableDeckImport,
             openPortableDeckExport: { openPortableDeckExport() },
+            openLibraryBackup: { openLibraryBackup($0) },
             openVocabularyPacks: { isShowingVocabularyPacks = true },
             openAddFromVocabulary: { isAddingFromVocabulary = true },
             openDeckBuilder: { isShowingDeckBuilder = true },
@@ -569,6 +583,8 @@ struct ContentView: View {
                 && !isAddingFromVocabulary,
             canImportPortableDeck: canTransferPortableDeck,
             canExportPortableDeck: canTransferPortableDeck && decksModel.selectedDeckID != nil,
+            canManageLibraryBackup: libraryDirectory != nil && libraryBackupRequest == nil
+                && !isStudying && !isShowingImport && !portableDeckTransfer.isBusy,
             canOpenVocabularyPacks: canUseVocabularyUI,
             canAddFromVocabulary: canUseVocabularyUI,
             canOpenDeckBuilder: canTransferPortableDeck && !deckBuilderRegistry.features.isEmpty,
@@ -888,6 +904,41 @@ struct ContentView: View {
         selectedItemID = nil
         itemsModel.addItemDeckID = decksModel.defaultDeckIDForNewItem
         isAddingItem = true
+    }
+
+    private func openLibraryBackup(_ action: LibraryBackupAction) {
+        guard let libraryDirectory else { return }
+        if libraryBackup == nil {
+            libraryBackup = features.makeLibraryBackup(
+                plan: .beside(libraryDirectory: libraryDirectory, syncStateNames: MacLibraryBackup.syncStateNames),
+                isSyncEnabled: { UserDefaults.standard.bool(forKey: AppPreferences.cloudSyncEnabled) },
+                restoreBlockedReason: {
+                    studyModel != nil || isStudying ? "End the current study session before restoring." : nil
+                },
+                onRestored: { _ in await reloadAfterLibraryRestore() }
+            )
+        }
+        libraryBackupRequest = LibraryBackupRequest(action: action)
+    }
+
+    private var libraryBackupTestingDirectory: URL? {
+#if DEBUG
+        guard AppDatabase.isTesting, testingEnvironment["NEOANKI_TEST_BACKUP_FIXTURE"] == "1"
+            || ProcessInfo.processInfo.environment["NEOANKI_TEST_BACKUP_FIXTURE"] == "1" else { return nil }
+        return libraryDirectory?.appendingPathComponent("ui-test-backups", isDirectory: true)
+#else
+        nil
+#endif
+    }
+
+    /// Every projection describes the replaced database; rebuild them.
+    private func reloadAfterLibraryRestore() async {
+        appSession.route = .scopeHome
+        templatesModel = nil
+        statisticsWorkspace = features.makeStatisticsWorkspace()
+        await decksModel.load(asOf: .now)
+        await reloadScope()
+        await refreshCounts()
     }
 
     private func openImport() {

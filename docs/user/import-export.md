@@ -10,7 +10,8 @@ parent: User Guide
 
 Imported and synced items can share an image asset. Cleanup retains that asset
 while any saved item references it. Include both the database and media folder
-in a [complete library backup](../troubleshooting/#where-the-library-is-stored).
+in a [complete library backup](../troubleshooting/#back-up-and-restore-your-library),
+which **Back Up Library…** creates as one verified file.
 
 When importing JSON or CSV into a deck, placement, generated cards, media
 references, and item-type attachment are saved together. An attachment or
@@ -258,7 +259,16 @@ UTF-8. Unknown fields, missing required values, missing item types, malformed
 rows, invalid media, and empty payloads stop the import.
 
 The operation is all-or-nothing: a failed import leaves the existing library
-unchanged. Every successful row is always added as a new item. NeoAnki2 does
+unchanged. When rows are invalid, NeoAnki2 checks the whole file in one pass and
+lists every problem row with its row number, field, and reason, for example
+"Row 3 · Notes: “Notes” is not a field of Basic." Fix the listed rows and import
+the same file again. JSON rows are numbered from 1 in the order of `rows`; CSV
+counts the header as row 1. The problems appear in the import sheet on Mac and
+in the import review on iPhone and iPad, which stays open; on iPhone and iPad
+**Import** stays unavailable until you choose a corrected file.
+Up to 200 problems are listed with a count of the rest.
+
+Every successful row is always added as a new item. NeoAnki2 does
 not search for matching content, so importing the same file twice creates
 duplicates and new due cards. JSON and CSV rows are placed in **Unassigned**.
 They do not create decks or change the saved order and hierarchy of existing

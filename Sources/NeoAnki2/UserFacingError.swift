@@ -19,6 +19,9 @@ enum UserFacingError {
     }
 
     static func importMessage(from error: Error) -> String {
+        if let failure = error as? ImportValidationFailure {
+            return failure.summary
+        }
         if let importError = error as? ImportError {
             return importMessage(importError)
         }

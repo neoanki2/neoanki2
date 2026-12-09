@@ -50,6 +50,8 @@ struct NeoAnkiIOSApp: App {
                 paths.syncMetadataDirectory,
                 paths.backupURL,
                 paths.vocabularyPacksURL,
+                paths.applicationSupport.appendingPathComponent("Restore Safety Copies", isDirectory: true),
+                fileManager.temporaryDirectory.appendingPathComponent("ui-test-backups", isDirectory: true),
             ] {
                 try? fileManager.removeItem(at: url)
             }
@@ -89,6 +91,8 @@ struct NeoAnkiIOSApp: App {
             badgePublisher: badgePublisher,
             settingsStore: IOSMobileSettingsStore()
         )
+        model.libraryRestorePlan = .beside(libraryDirectory: paths.applicationSupport,
+            syncStateNames: [paths.syncMetadataDirectory.lastPathComponent, paths.backupURL.lastPathComponent])
         _model = State(initialValue: model)
         fixtures = MobileUITestFixtures(library: repository)
         IOSBackgroundRefresh.shared.model = model

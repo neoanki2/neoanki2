@@ -2680,3 +2680,84 @@ final class MobileGrammarExerciseUITests: NeoAnki2MobileUITestCase {
         }
     }
 }
+
+/// Milestone 0 recovery journeys: whole-library backup and restore, and an
+/// import that reports every problem row, is fixed, and is retried.
+@MainActor
+final class MobileRecoverabilityUITests: NeoAnki2MobileUITestCase {
+    private func createDeck(_ name: String, in app: XCUIApplication) {
+        open("Create", in: app)
+        app.buttons["New Deck"].tap()
+        let field = app.textFields["e.g. Spanish vocabulary"]
+        XCTAssertTrue(field.waitUntilExists(timeout: 3))
+        field.tap(); field.typeText(name)
+        app.buttons["new-deck-create"].tap()
+        open("Home", in: app)
+        XCTAssertTrue(app.staticTexts[name].waitUntilExists(timeout: 10))
+    }
+
+    private func openTransfer(in app: XCUIApplication) {
+        open("Settings", in: app)
+        // The Settings tab keeps its navigation stack between visits.
+        if !app.navigationBars["Transfer"].exists {
+            app.buttons["Import or Export"].tap()
+        }
+        XCTAssertTrue(app.navigationBars["Transfer"].waitUntilExists(timeout: 5))
+    }
+
+    private func acknowledge(_ title: String, in app: XCUIApplication) {
+        let alert = app.alerts[title]
+        XCTAssertTrue(alert.waitUntilExists(timeout: 30), "Missing \(title) notice")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(alert.waitUntilGone(timeout: 5))
+    }
+
+    func testLibraryBackupVerifyAndRestoreReplacesLaterChanges() throws {
+        let app = launchApp(environment: ["NEOANKI_TEST_BACKUP_FIXTURE": "1"])
+        createDeck("Backed Up Deck", in: app)
+
+        openTransfer(in: app)
+        scrollToAndTap(app.buttons["backUpLibrary"], in: app)
+        acknowledge("Backup Saved", in: app)
+        scrollToAndTap(app.buttons["verifyLibraryBackup"], in: app)
+        acknowledge("Backup Verified", in: app)
+
+        createDeck("Created After Backup", in: app)
+
+        openTransfer(in: app)
+        scrollToAndTap(app.buttons["restoreLibraryBackup"], in: app)
+        let replace = app.buttons["Replace Library"]
+        XCTAssertTrue(replace.waitUntilExists(timeout: 20), "Restore impact confirmation did not appear")
+        replace.tap()
+        acknowledge("Library Restored", in: app)
+
+        open("Home", in: app)
+        XCTAssertTrue(app.staticTexts["Backed Up Deck"].waitUntilExists(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Created After Backup"].waitUntilGone(timeout: 10),
+                      "A deck created after the backup survived the restore")
+    }
+
+    func testImportRowProblemsThenFixedFileImports() throws {
+        let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-transfer-row-errors"])
+        open("Settings", in: app)
+        app.buttons["Import or Export"].tap()
+        XCTAssertTrue(app.navigationBars["Review Import"].waitUntilExists(timeout: 10))
+        let importButton = app.buttons["confirmMobileImport"]
+        XCTAssertTrue(importButton.waitUntilExists(timeout: 5))
+        // Field problems need the item type, so they are found when Import
+        // validates the whole file. Nothing is saved and the review stays open.
+        importButton.tap()
+
+        let rowTwo = app.descendants(matching: .any)["importRowIssue-2"]
+        XCTAssertTrue(rowTwo.waitUntilExists(timeout: 10), "Row-level problems were not listed")
+        XCTAssertTrue(app.descendants(matching: .any)["importRowIssue-3"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["importRowIssue-1"].exists)
+        XCTAssertFalse(importButton.isEnabled, "A file with known problems must not be importable")
+
+        scrollToAndTap(app.buttons["use-fixed-import-fixture"], in: app)
+        XCTAssertTrue(rowTwo.waitUntilGone(timeout: 10))
+        XCTAssertTrue(importButton.waitUntil(timeout: 5) { $0.isEnabled })
+        importButton.tap()
+        XCTAssertTrue(app.staticTexts["Imported 3 items"].waitUntilExists(timeout: 10))
+    }
+}

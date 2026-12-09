@@ -26,6 +26,9 @@ item's current deck. See [Statistics](../statistics/) and
 
 The sidebar controls which items and due cards appear in the detail area.
 Decks organize items without changing their item type or generated cards.
+Before a large reorganization or deletion, a
+[library backup](../troubleshooting/#back-up-and-restore-your-library)
+preserves the whole deck hierarchy, items, and progress in one file.
 
 **Add Word → Create Cards** adds a single item with two independently scheduled
 cards. Choose a destination deck in the composer.

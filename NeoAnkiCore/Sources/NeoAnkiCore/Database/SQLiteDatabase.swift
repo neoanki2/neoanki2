@@ -532,6 +532,51 @@ actor SQLiteDatabase {
         }
     }
 
+    /// Replaces every page of the open library with a verified, already
+    /// migrated database file, using SQLite's backup API in one write
+    /// transaction. The connection stays open, so other connections and
+    /// processes observe an ordinary committed write and never a swapped file.
+    /// A failure leaves the current contents untouched.
+    func replaceContents(withDatabaseAt source: URL) throws {
+        guard let handle else {
+            throw DatabaseError.executeFailed("The database connection is closed.")
+        }
+        guard sqlite3_get_autocommit(handle) != 0 else {
+            throw LibraryBackupError.libraryBusy(
+                "The library is in the middle of another operation. Finish any connected study session and try again."
+            )
+        }
+        var sourceHandle: OpaquePointer?
+        let openCode = sqlite3_open_v2(source.path(percentEncoded: false), &sourceHandle, SQLITE_OPEN_READONLY, nil)
+        guard openCode == SQLITE_OK, let sourceHandle else {
+            if let sourceHandle { sqlite3_close(sourceHandle) }
+            throw LibraryBackupError.damaged("The staged library could not be opened.")
+        }
+        defer { sqlite3_close(sourceHandle) }
+        guard let backup = sqlite3_backup_init(handle, "main", sourceHandle, "main") else {
+            throw DatabaseError.executeFailed(errorMessage(from: handle))
+        }
+        let stepCode = sqlite3_backup_step(backup, -1)
+        let finishCode = sqlite3_backup_finish(backup)
+        guard stepCode == SQLITE_DONE, finishCode == SQLITE_OK else {
+            if stepCode == SQLITE_BUSY || stepCode == SQLITE_LOCKED {
+                throw LibraryBackupError.libraryBusy("Another process is writing to the library. Quit other NeoAnki2 windows or tools and try again.")
+            }
+            throw DatabaseError.executeFailed("The library could not be replaced: \(String(cString: sqlite3_errstr(stepCode)))")
+        }
+        // Every derived cache describes the replaced contents.
+        statisticsCache = StatisticsDatabaseCache()
+        vocabularyStatusCache = nil
+        maturityProjection = MaturityProjection()
+        dueSnapshotCache = nil
+        localRevision &+= 1
+        let cursor = (try? currentChangeCursor()) ?? 0
+        lastNotifiedChangeCursor = cursor
+        for observer in changeObservers.values { observer.continuation.yield(cursor) }
+        for observer in vocabularyObservers.values { observer.yield(()) }
+        for observer in learningTimeObservers.values { observer.yield(()) }
+    }
+
     func applyAcademyRuby(_ plan: AcademyRubyMigrationPlan) throws -> AcademyRubyMigrationResult {
         let version = try schemaVersion()
         guard version == Schema.version, try tableExists("api_transaction_context") else {

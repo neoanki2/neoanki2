@@ -69,6 +69,9 @@ The app adds these commands to the standard macOS menu bar.
   in Finder and confirm the import.
 - **Export Deck…** exports the selected real deck as `.neodeck`.
 - **Build Deck…** opens the catalog containing Poem Deck and Prose Deck.
+- **Back Up Library…**, **Verify Backup…**, and **Restore from Backup…** open
+  the Library Backup sheet. They are unavailable during a study session, and
+  restore asks you to turn off iCloud sync first.
 
 There is no **New Window** or **New Tab**; NeoAnki2 has one library. Create decks
 with the controls in the sidebar.

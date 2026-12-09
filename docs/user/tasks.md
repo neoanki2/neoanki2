@@ -53,7 +53,7 @@ Choose what you want to accomplish.
 - **Import JSON or CSV:** [Import and export](../import-export/)
 - **Transfer a deck between NeoAnki2 libraries:** [Import and export](../import-export/#export-a-portable-deck)
 - **Author a deck as validated source files:** [Deck authoring CLI](../cli/)
-- **Back up the complete local library:** [Troubleshooting](../troubleshooting/#where-the-library-is-stored)
+- **Back up the complete local library:** [Troubleshooting](../troubleshooting/#back-up-and-restore-your-library)
 
 NeoAnki2 does not import Anki `.apkg` or `.colpkg` packages and does not render
 HTML/CSS templates.

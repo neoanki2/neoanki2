@@ -60,6 +60,23 @@
                 </array>
             </dict>
         </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.neoanki2.library-backup</string>
+            <key>UTTypeDescription</key>
+            <string>NeoAnki2 Library Backup</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>neobackup</string>
+                </array>
+            </dict>
+        </dict>
     </array>
 </dict>
 </plist>

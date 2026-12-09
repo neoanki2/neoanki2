@@ -17,6 +17,7 @@ public struct LibraryFeatureFactory {
         deckCreation = .init(library: library)
         generatedDeckEditing = .init(library: library)
     }
+    var backupCapability: (any LibraryBackupManaging)? { library as? any LibraryBackupManaging }
     public func makeItemTypesModel() -> ItemTypesFeatureModel? {
         guard let studio = library as? any LibraryBrowsing & LibraryItemTypeManaging
             & LibraryItemTypeEditingSafeguarding & LibraryItemTypeStudioSaving else { return nil }

@@ -1,3 +1,4 @@
+import NeoAnkiSharedUI
 import SwiftUI
 
 struct LibraryCommandHandlers {
@@ -5,6 +6,7 @@ struct LibraryCommandHandlers {
     var openImport: (() -> Void)?
     var openPortableDeckImport: (() -> Void)?
     var openPortableDeckExport: (() -> Void)?
+    var openLibraryBackup: ((LibraryBackupAction) -> Void)?
     var openVocabularyPacks: (() -> Void)?
     var openAddFromVocabulary: (() -> Void)?
     var openDeckBuilder: (() -> Void)?
@@ -18,6 +20,7 @@ struct LibraryCommandHandlers {
     var canImport = false
     var canImportPortableDeck = false
     var canExportPortableDeck = false
+    var canManageLibraryBackup = false
     var canOpenVocabularyPacks = false
     var canAddFromVocabulary = false
     var canOpenDeckBuilder = false
@@ -76,6 +79,23 @@ struct LibraryCommands: Commands {
                 handlers?.openPortableDeckExport?()
             }
             .disabled(!(handlers?.canExportPortableDeck ?? false))
+
+            Divider()
+
+            Button("Back Up Library…") {
+                handlers?.openLibraryBackup?(.backUp)
+            }
+            .disabled(!(handlers?.canManageLibraryBackup ?? false))
+
+            Button("Verify Backup…") {
+                handlers?.openLibraryBackup?(.verify)
+            }
+            .disabled(!(handlers?.canManageLibraryBackup ?? false))
+
+            Button("Restore from Backup…") {
+                handlers?.openLibraryBackup?(.restore)
+            }
+            .disabled(!(handlers?.canManageLibraryBackup ?? false))
 
             Divider()
 

@@ -42,11 +42,13 @@ struct ItemTypesMobileView: View {
 }
 
 private struct MobileImportPreview: Identifiable {
-    let id = UUID()
+    var id = UUID()
     let url: URL
     let sourceName: String
     let bytes: Int64
     let payload: ImportPayload?
+    /// Row-level problems from the preview parse or a failed import attempt.
+    var issues: ImportValidationFailure?
 }
 
 struct TransferToolsView: View {
@@ -61,6 +63,14 @@ struct TransferToolsView: View {
     @State private var stagedDirectory: URL?
     @State private var progressMessage: String?
     @State private var errorMessage: String?
+    @State private var libraryBackup: LibraryBackupFeatureModel?
+
+    private var backupTestingDirectory: URL? {
+        let process = ProcessInfo.processInfo
+        guard process.arguments.contains("-NeoAnkiUITestingReset"),
+              process.environment["NEOANKI_TEST_BACKUP_FIXTURE"] == "1" else { return nil }
+        return FileManager.default.temporaryDirectory.appendingPathComponent("ui-test-backups", isDirectory: true)
+    }
 
     var body: some View {
         List {
@@ -76,7 +86,13 @@ struct TransferToolsView: View {
                     NavigationLink { ExportDeckView(model: model, deck: deck) } label: { Label(deck.name, systemImage: "square.and.arrow.up") }
                 }
             }
+            if let libraryBackup {
+                Section("Library Backup") {
+                    LibraryBackupControls(model: libraryBackup, testingDirectory: backupTestingDirectory)
+                }
+            }
         }
+        .task { if libraryBackup == nil { libraryBackup = model.makeLibraryBackupModel() } }
         .disabled(isWorking)
         .navigationTitle("Transfer")
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .commaSeparatedText, .neoDeck]) { result in
@@ -119,12 +135,29 @@ struct TransferToolsView: View {
                     } else {
                         Section { Text("This package includes its decks, item types, and media. It will be checked before importing into your library.") }
                     }
+                    if let issues = preview.issues {
+                        Section {
+                            ImportIssueList(failure: issues)
+                        } header: {
+                            Text("Problems")
+                        } footer: {
+                            Text("Fix these rows in the file, then choose it again.")
+                        }
+                        if isRowErrorScenario {
+                            Button("Use Fixed File") { Task { await loadRowErrorFixture(fixed: true) } }
+                                .accessibilityIdentifier("use-fixed-import-fixture")
+                        }
+                    }
                     if isWorking { ProgressView("Importing…") }
                 }
                 .navigationTitle("Review Import").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cleanupPreview(); pendingImport = nil }.disabled(isWorking) }
-                    ToolbarItem(placement: .confirmationAction) { Button("Import") { Task { await importPreview(preview) } }.disabled(isWorking) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Import") { Task { await importPreview(preview) } }
+                            .disabled(isWorking || preview.issues != nil)
+                            .accessibilityIdentifier("confirmMobileImport")
+                    }
                 }
                 .interactiveDismissDisabled(isWorking)
                 .task(id: importDeckID) {
@@ -157,7 +190,30 @@ struct TransferToolsView: View {
                     try? FileManager.default.removeItem(at: file)
                 } catch { errorMessage = MobileAppModel.message(for: error) }
             }
+            if isRowErrorScenario { await loadRowErrorFixture(fixed: false) }
         }
+    }
+
+    private var isRowErrorScenario: Bool {
+        let process = ProcessInfo.processInfo
+        return process.arguments.contains("-NeoAnkiUITestingReset")
+            && process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-transfer-row-errors"
+    }
+
+    /// Reset-only fixture for the import failure, fix, and retry journey. The
+    /// fixed file stands in for choosing a corrected copy in the Files app.
+    private func loadRowErrorFixture(fixed: Bool) async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Rows.json")
+        let rows = fixed
+            ? #"[{"Front":"Row one","Back":"One"},{"Front":"Row two","Back":"Two"},{"Front":"Row three","Back":"Three"}]"#
+            : #"[{"Front":"Row one","Back":"One"},{"Front":"Row two"},{"Front":"Row three","Back":"Three","Notes":"Not a field"}]"#
+        do {
+            try Data(#"{"itemType":"Basic","rows":"#.utf8 + Data(rows.utf8) + Data("}".utf8)).write(to: file)
+            // Replacing the reviewed file keeps the same sheet on screen.
+            cleanupPreview()
+            await preparePreview(.success(file))
+            try? FileManager.default.removeItem(at: file)
+        } catch { errorMessage = MobileAppModel.message(for: error) }
     }
 
     private func preparePreview(_ result: Result<URL, Error>) async {
@@ -179,13 +235,19 @@ struct TransferToolsView: View {
                 try FileManager.default.copyItem(at: source, to: staged)
                 let payload: ImportPayload?
                 switch staged.pathExtension.lowercased() {
-                case "json": payload = try JSONImportAdapter().parse(Data(contentsOf: staged))
-                case "csv": payload = try CSVImportAdapter(itemTypeName: "Imported").parse(Data(contentsOf: staged))
+                case "json": payload = try JSONImportAdapter().parseCollectingRowIssues(Data(contentsOf: staged))
+                case "csv": payload = try CSVImportAdapter(itemTypeName: "Imported").parseCollectingRowIssues(Data(contentsOf: staged))
                 default: payload = nil
                 }
                 let size = Int64((try staged.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0)
                 stagedDirectory = folder
-                pendingImport = MobileImportPreview(url: staged, sourceName: source.lastPathComponent, bytes: size, payload: payload)
+                let issues = payload.flatMap { payload in
+                    payload.rowIssues.isEmpty ? nil
+                        : ImportValidationFailure(issues: payload.rowIssues, rowCount: payload.rows.count + payload.rowIssues.count)
+                }
+                pendingImport = MobileImportPreview(id: pendingImport?.id ?? UUID(), url: staged,
+                                                    sourceName: source.lastPathComponent, bytes: size,
+                                                    payload: payload, issues: issues)
             } catch {
                 try? FileManager.default.removeItem(at: folder)
                 throw error
@@ -210,6 +272,9 @@ struct TransferToolsView: View {
             }
             progressMessage = "Imported \(count) \(count == 1 ? "item" : "items")"
             cleanupPreview(); pendingImport = nil
+        } catch let failure as ImportValidationFailure {
+            // Keep the review open so every row-level problem stays visible.
+            pendingImport?.issues = failure
         } catch { cleanupPreview(); pendingImport = nil; errorMessage = MobileAppModel.message(for: error) }
     }
 

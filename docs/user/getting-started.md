@@ -186,10 +186,11 @@ That directory contains:
 - `neoanki2.sqlite`, the library database
 - `media/`, the app-managed copies of attached images, GIFs, audio, and video
 
-NeoAnki2 creates these files automatically and keeps data on this Mac. For a
-manual backup, quit the app and copy the whole `neoanki2` directory so the
-database and media remain together. Editing the database or hash-named media
-files by hand can break references.
+NeoAnki2 creates these files automatically and keeps data on this Mac. To back
+up, choose **File → Back Up Library…**. It saves one verified `.neobackup` file
+with the database and media together while the app keeps running; see
+[Back up and restore your library](../troubleshooting/#back-up-and-restore-your-library).
+Editing the database or hash-named media files by hand can break references.
 
 Removing the source checkout or rebuilding `.build/NeoAnki2.app` does not
 remove the library. Deleting the Application Support directory does.

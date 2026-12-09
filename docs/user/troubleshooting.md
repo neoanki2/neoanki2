@@ -111,33 +111,67 @@ Validated offline dictionaries are immutable `.neovocab` directories under
 location. Do not rename, edit, or partially copy an installed pack while
 NeoAnki2 is running.
 
-For a safe manual backup:
-
-1. Quit NeoAnki2 completely.
-2. Copy the entire `neoanki2` folder, including the database and `media`.
-3. Keep the copy on a reliable, access-controlled volume.
+Back up this library from inside the app instead of copying these files; see
+[Back up and restore your library](#back-up-and-restore-your-library).
 
 Do not edit the database, rename managed media, replace individual files while
 the app is running, or open a `.neodeck` as the library database. A `.neodeck`
 omits learner progress and is not a complete backup.
 
-To restore a complete backup safely:
+## Back up and restore your library
 
-1. Quit NeoAnki2 and confirm no Terminal-attached instance remains.
-2. In `~/Library/Application Support/`, rename the current `neoanki2` folder to
-   a dated name such as `neoanki2-damaged-2026-07-27`. Preserve it until the
-   restore is verified.
-3. Copy the backed-up **whole** `neoanki2` folder into Application Support.
-   Do not merge individual database or media files.
-4. Confirm your macOS account can read and write the restored folder.
-5. Launch the same or a newer compatible NeoAnki2 source revision. Check
-   **All Decks**, open an item containing media, and confirm due counts appear.
-6. If verification fails, quit immediately, preserve the failed restored copy,
-   and put the renamed original folder back before seeking support.
+A library backup is one `.neobackup` file containing every deck, item type,
+item, card, review, schedule, and media file. NeoAnki2 checks every part of the
+file before saying it was saved. Study and editing keep working while a backup
+is written.
 
-Do not use a build older than the one that last opened the backup. Cloud-syncing
-the live folder while NeoAnki2 is running has not been validated as a backup
-method.
+- **Mac:** choose **File → Back Up Library…**, **File → Verify Backup…**, or
+  **File → Restore from Backup…**.
+- **iPhone and iPad:** open **Settings → Import or Export** and use the
+  **Library Backup** section.
+
+**Back Up Library…** asks where to save the file. Keep backups somewhere other
+than this device, such as an external drive or a cloud folder. Offline
+dictionaries are not included; reinstall them from **Vocabulary Packs**.
+
+If a media file is missing on this device (for example, an image that has not
+downloaded from iCloud yet), the backup still succeeds and
+**Verify Backup…** lists how many files are not included. Open those items once
+with sync on, or back up from the device that has them.
+
+**Verify Backup…** checks a saved file without changing your library. It
+reports when the backup was made and what it contains, or that it is damaged,
+incomplete, from a newer NeoAnki2 version, or not a NeoAnki2 backup.
+
+**Restore from Backup…** replaces this device's whole library:
+
+1. Turn off iCloud sync on this device (Mac: **NeoAnki2 → Settings → iCloud**,
+   **Sync this Mac**; iPhone and iPad: **Settings**, **Sync this device**), and
+   end any study session.
+2. Choose the backup. NeoAnki2 verifies it, then shows its date and totals
+   next to your current library's totals.
+3. Choose **Replace Library**. Items, reviews, and media added or changed after
+   the backup was made are removed from this device.
+
+Before anything changes, NeoAnki2 saves a verified safety copy of the current
+library as `Before restore <date and time>.neobackup` in the
+`Restore Safety Copies` folder next to the library. To undo a restore, restore
+that file. A damaged or unreadable backup is rejected before your library is
+touched.
+
+**Turning iCloud sync back on after a restore** merges the restored library with
+iCloud as if this were a new device. Nothing in iCloud is deleted, so records
+that exist only in iCloud or on your other devices come back. Where both sides
+changed the same item, the iCloud version is kept and this device's version is
+preserved in **Sync Issues**. To return every device to the backup, restore on
+one device before re-enabling sync, and expect the union of both libraries.
+The previous sync bookkeeping is kept in
+`Restore Safety Copies/Sync state before restore <date and time>`.
+
+If **Restore Failed** appears, your library was not replaced. "The library
+changed while the restore was being prepared" means something saved during the
+restore; try again. Do not use a NeoAnki2 build older than the one that made the
+backup.
 
 ## Startup problems
 
@@ -262,6 +296,13 @@ library-backed services are ready.
   by their owning deck. Use **Unlock for Editing…** to adopt the existing
   definition and update its existing items, or **Duplicate as Item Type…** for
   an independent copy.
+- **Rows can't be imported:** the import sheet lists every problem row with its
+  row number, field, and reason, such as a missing required value or a column
+  that is not a field of the item type. Nothing was imported. Fix those rows in
+  the file and choose **Import** again. JSON rows are numbered from 1; CSV row 1
+  is the header, so the first data row is row 2. Up to 200 problems are shown.
+- **Backup or restore problems:** see
+  [Back up and restore your library](#back-up-and-restore-your-library).
 - **Disk is full / could not export:** free space and choose a writable
   destination. Failed portable transfers are atomic and should not leave
   imported partial content.

@@ -177,6 +177,8 @@ final class FastFunctionalJourneyTests: NeoAnkiUITestCase {
         try runLegacyCheck("PortableDeckUITests.testImportConflictUseMatchingLocalType") { try checkPortableDeckUITestsImportConflictUseMatchingLocalType() }
         try runLegacyCheck("PortableDeckUITests.testImportConflictImportAsNewType") { try checkPortableDeckUITestsImportConflictImportAsNewType() }
         try runLegacyCheck("PortableDeckUITests.testImportConflictCancel") { try checkPortableDeckUITestsImportConflictCancel() }
+        try runLegacyCheck("ImportExportUITests.testImportRowErrorsListedThenFixedFileImports") { try checkImportExportUITestsImportRowErrorsListedThenFixedFileImports() }
+        try runLegacyCheck("ImportExportUITests.testLibraryBackupRestoresEarlierLibrary") { try checkImportExportUITestsLibraryBackupRestoresEarlierLibrary() }
     }
 
     func testLaunchGatingAndAccessibilityJourney() throws {

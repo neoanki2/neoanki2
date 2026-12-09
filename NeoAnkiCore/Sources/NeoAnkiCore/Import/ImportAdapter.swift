@@ -5,15 +5,20 @@ public struct ImportRow: Sendable, Equatable {
     public var fieldValues: [String: String]
     public var structuredFields: [String: StructuredFieldValue]
     public var tags: [String]
+    /// 1-based position in the source: the JSON `rows` index, or the CSV
+    /// record number counting the header as row 1 (as a spreadsheet shows it).
+    public var sourceRow: Int?
 
     public init(
         fieldValues: [String: String] = [:],
         structuredFields: [String: StructuredFieldValue] = [:],
-        tags: [String] = []
+        tags: [String] = [],
+        sourceRow: Int? = nil
     ) {
         self.fieldValues = fieldValues
         self.structuredFields = structuredFields
         self.tags = tags
+        self.sourceRow = sourceRow
     }
 }
 
@@ -21,10 +26,61 @@ public struct ImportRow: Sendable, Equatable {
 public struct ImportPayload: Sendable, Equatable {
     public var itemTypeName: String
     public var rows: [ImportRow]
+    /// Rows that could not be read at all. Only populated by
+    /// `parseCollectingRowIssues`; `parse` rejects such files outright.
+    public var rowIssues: [ImportRowIssue]
 
-    public init(itemTypeName: String, rows: [ImportRow]) {
+    public init(itemTypeName: String, rows: [ImportRow], rowIssues: [ImportRowIssue] = []) {
         self.itemTypeName = itemTypeName
         self.rows = rows
+        self.rowIssues = rowIssues
+    }
+}
+
+/// One reason a source row cannot be imported.
+public struct ImportRowIssue: Sendable, Equatable, Hashable, Codable {
+    public let row: Int
+    public let field: String?
+    public let reason: String
+
+    public init(row: Int, field: String? = nil, reason: String) {
+        self.row = row
+        self.field = field
+        self.reason = reason
+    }
+}
+
+/// Every row-level problem found in one validation pass. Nothing is imported
+/// when this is thrown; the library is unchanged.
+public struct ImportValidationFailure: Error, Sendable, Equatable, LocalizedError {
+    /// Bounded so a badly mismatched file cannot produce an unbounded report.
+    public static let reportedIssueLimit = 200
+
+    /// Issues ordered by row, capped at `reportedIssueLimit`.
+    public let issues: [ImportRowIssue]
+    public let totalIssueCount: Int
+    public let affectedRowCount: Int
+    public let rowCount: Int
+
+    public init(issues: [ImportRowIssue], rowCount: Int) {
+        let ordered = issues.sorted {
+            $0.row != $1.row ? $0.row < $1.row : ($0.field ?? "") < ($1.field ?? "")
+        }
+        self.issues = Array(ordered.prefix(Self.reportedIssueLimit))
+        totalIssueCount = ordered.count
+        affectedRowCount = Set(ordered.map(\.row)).count
+        self.rowCount = rowCount
+    }
+
+    public var summary: String {
+        let rows = affectedRowCount == 1 ? "1 row" : "\(affectedRowCount.formatted()) rows"
+        return "\(rows) can’t be imported. Nothing was imported; fix the listed rows and try again."
+    }
+
+    public var errorDescription: String? {
+        guard let first = issues.first else { return summary }
+        let field = first.field.map { ", \($0)" } ?? ""
+        return "\(summary) Row \(first.row)\(field): \(first.reason)"
     }
 }
 
@@ -61,10 +117,14 @@ public protocol ImportAdapter: Sendable {
     /// Whether the source format can represent cloze and media objects.
     var supportsStructuredFields: Bool { get }
     func parse(_ data: Data) throws -> ImportPayload
+    /// Like `parse`, but unreadable rows become `rowIssues` instead of
+    /// failing the file. File-level problems still throw.
+    func parseCollectingRowIssues(_ data: Data) throws -> ImportPayload
 }
 
 public extension ImportAdapter {
     var supportsStructuredFields: Bool { true }
+    func parseCollectingRowIssues(_ data: Data) throws -> ImportPayload { try parse(data) }
 }
 
 /// Native JSON import format:
@@ -72,7 +132,39 @@ public extension ImportAdapter {
 public struct JSONImportAdapter: ImportAdapter {
     private struct Payload: Decodable {
         var itemType: String
-        var rows: [Row]
+        var rows: [LenientRow]
+
+        /// Captures one row's decoding failure so other rows still decode.
+        struct LenientRow: Decodable {
+            let row: Row?
+            let issue: (field: String?, reason: String)?
+
+            init(from decoder: Decoder) throws {
+                do {
+                    row = try Row(from: decoder)
+                    issue = nil
+                } catch let error as DecodingError {
+                    row = nil
+                    issue = Self.describe(error)
+                }
+            }
+
+            private static func describe(_ error: DecodingError) -> (field: String?, reason: String) {
+                switch error {
+                case let .dataCorrupted(context):
+                    return (context.codingPath.last?.stringValue, context.debugDescription)
+                case let .typeMismatch(_, context), let .valueNotFound(_, context):
+                    if let key = context.codingPath.last?.stringValue {
+                        return (key, key == "tags" ? "Tags must be a list of strings." : "Field values must be strings or supported structured values.")
+                    }
+                    return (nil, "Each row must be a JSON object.")
+                case let .keyNotFound(key, _):
+                    return (key.stringValue, "A required value is missing.")
+                @unknown default:
+                    return (nil, "The row could not be read.")
+                }
+            }
+        }
 
         struct Row: Decodable {
             let values: [String: String]
@@ -125,6 +217,14 @@ public struct JSONImportAdapter: ImportAdapter {
     public init() {}
 
     public func parse(_ data: Data) throws -> ImportPayload {
+        let payload = try parseCollectingRowIssues(data)
+        guard payload.rowIssues.isEmpty else {
+            throw ImportError.invalidFormat("The JSON structure is invalid.")
+        }
+        return payload
+    }
+
+    public func parseCollectingRowIssues(_ data: Data) throws -> ImportPayload {
         let decoder = JSONDecoder()
         let payload: Payload
         do {
@@ -137,10 +237,18 @@ public struct JSONImportAdapter: ImportAdapter {
             throw ImportError.emptyPayload
         }
 
-        let rows = payload.rows.map { row in
-            ImportRow(fieldValues: row.values, structuredFields: row.structured, tags: row.tags)
+        var rows: [ImportRow] = []
+        var issues: [ImportRowIssue] = []
+        rows.reserveCapacity(payload.rows.count)
+        for (index, entry) in payload.rows.enumerated() {
+            if let row = entry.row {
+                rows.append(ImportRow(fieldValues: row.values, structuredFields: row.structured,
+                                      tags: row.tags, sourceRow: index + 1))
+            } else if let issue = entry.issue {
+                issues.append(ImportRowIssue(row: index + 1, field: issue.field, reason: issue.reason))
+            }
         }
-        return ImportPayload(itemTypeName: payload.itemType, rows: rows)
+        return ImportPayload(itemTypeName: payload.itemType, rows: rows, rowIssues: issues)
     }
 }
 
@@ -154,6 +262,14 @@ public struct CSVImportAdapter: ImportAdapter {
     }
 
     public func parse(_ data: Data) throws -> ImportPayload {
+        try parsePayload(data, collectingRowIssues: false)
+    }
+
+    public func parseCollectingRowIssues(_ data: Data) throws -> ImportPayload {
+        try parsePayload(data, collectingRowIssues: true)
+    }
+
+    private func parsePayload(_ data: Data, collectingRowIssues: Bool) throws -> ImportPayload {
         try ImportLimits.validatePayloadSize(data)
         guard let text = String(data: data, encoding: .utf8) else {
             throw ImportError.invalidFormat("Expected UTF-8 text.")
@@ -173,11 +289,19 @@ public struct CSVImportAdapter: ImportAdapter {
         }
 
         var rows: [ImportRow] = []
+        var issues: [ImportRowIssue] = []
         rows.reserveCapacity(records.count - 1)
 
-        for values in records.dropFirst() {
+        for (offset, values) in records.dropFirst().enumerated() {
+            // Row 1 is the header, matching a spreadsheet's row numbers.
+            let sourceRow = offset + 2
             guard values.count == headers.count else {
-                throw ImportError.invalidFormat("Every CSV row must have \(headers.count) fields.")
+                guard collectingRowIssues else {
+                    throw ImportError.invalidFormat("Every CSV row must have \(headers.count) fields.")
+                }
+                issues.append(ImportRowIssue(row: sourceRow,
+                    reason: "Every CSV row must have \(headers.count) fields; this row has \(values.count)."))
+                continue
             }
 
             var fieldValues: [String: String] = [:]
@@ -195,14 +319,14 @@ public struct CSVImportAdapter: ImportAdapter {
                 }
             }
 
-            rows.append(ImportRow(fieldValues: fieldValues, tags: tags))
+            rows.append(ImportRow(fieldValues: fieldValues, tags: tags, sourceRow: sourceRow))
         }
 
-        guard !rows.isEmpty else {
+        guard !rows.isEmpty || !issues.isEmpty else {
             throw ImportError.emptyPayload
         }
 
-        return ImportPayload(itemTypeName: itemTypeName, rows: rows)
+        return ImportPayload(itemTypeName: itemTypeName, rows: rows, rowIssues: issues)
     }
 
     private enum CSVState {

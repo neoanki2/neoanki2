@@ -22,12 +22,15 @@ extension SQLiteLibraryRepository: LibraryNativeCommandSupporting {
     public func importItems(_ data: Data, format: NativeImportFormat, itemTypeID: UUID?,
         destinationDeckID: UUID?, context: ImportContext, asOf: Date) async throws -> [SavedItemSummary] {
         switch format {
+        // Native import sheets report every row-level problem in one pass.
         case .json:
             try await store.importItemSummaries(from: data, adapter: JSONImportAdapter(),
-                itemTypeID: itemTypeID, context: context, destinationDeckID: destinationDeckID, now: asOf)
+                itemTypeID: itemTypeID, context: context, destinationDeckID: destinationDeckID,
+                collectingRowIssues: true, now: asOf)
         case let .csv(name):
             try await store.importItemSummaries(from: data, adapter: CSVImportAdapter(itemTypeName: name),
-                itemTypeID: itemTypeID, context: context, destinationDeckID: destinationDeckID, now: asOf)
+                itemTypeID: itemTypeID, context: context, destinationDeckID: destinationDeckID,
+                collectingRowIssues: true, now: asOf)
         }
     }
     public func deleteItemsAtomically(_ ids: Set<UUID>, asOf: Date) async throws -> Int {
