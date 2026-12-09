@@ -14,8 +14,7 @@ struct FirstStudyBanner: View {
         VStack(spacing: 0) {
             if guide.showsFirstItemHint, dueCount > 0 {
                 row(
-                    title: "Your first card is ready",
-                    message: "Study it now: recall the answer, reveal it, then grade how it went.",
+                    title: "Recall the answer, reveal it, then grade how it went.",
                     systemImage: "checkmark.circle"
                 ) {
                     Button("Study Now") {
@@ -32,7 +31,6 @@ struct FirstStudyBanner: View {
             if isViewingSampleDeck {
                 row(
                     title: "Sample Deck",
-                    message: "Practice content to try a session. Remove it whenever you are ready.",
                     systemImage: "sparkles"
                 ) {
                     Button("Remove Sample Deck…", role: .destructive, action: onRemoveSampleDeck)
@@ -47,7 +45,6 @@ struct FirstStudyBanner: View {
 
     private func row<Actions: View>(
         title: String,
-        message: String,
         systemImage: String,
         @ViewBuilder actions: () -> Actions
     ) -> some View {
@@ -56,12 +53,7 @@ struct FirstStudyBanner: View {
                 Image(systemName: systemImage)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(DesignSystem.Typography.uiBody.weight(.semibold))
-                    Text(message)
-                        .font(DesignSystem.Typography.uiCaption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(title).font(DesignSystem.Typography.uiBody.weight(.semibold))
                 Spacer(minLength: DesignSystem.Spacing.sm)
                 actions()
             }

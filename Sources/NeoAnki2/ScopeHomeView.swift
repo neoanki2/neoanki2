@@ -202,14 +202,8 @@ struct ScopeHomeView: View {
 
     private var upcomingSection: some View {
         VStack(alignment: .leading, spacing: DesignSystem.Spacing.md) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Coming up")
-                    .font(DesignSystem.Typography.uiBody.weight(.semibold))
-                Spacer(minLength: DesignSystem.Spacing.xs)
-                Text("Scheduled cards")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Coming up")
+                .font(DesignSystem.Typography.uiBody.weight(.semibold))
             if let snapshot = statistics.snapshot {
                 let days = ScopeHomeUpcoming.days(
                     points: snapshot.due, asOf: snapshot.asOf, rollover: statistics.rollover)
@@ -221,7 +215,7 @@ struct ScopeHomeView: View {
             ScopeBacklogLine(summary: summary, onOpenBacklog: onOpenBacklog)
             if statistics.error != nil {
                 VStack(alignment: .leading, spacing: DesignSystem.Spacing.xs) {
-                    Text("\(statistics.snapshot == nil ? "Scheduled cards are unavailable." : "Activity and scheduled cards may be out of date.") You can still study.")
+                    Text(statistics.snapshot == nil ? "Scheduled cards are unavailable." : "Activity and scheduled cards may be out of date.")
                         .font(DesignSystem.Typography.uiCaption)
                         .foregroundStyle(.secondary)
                     Button("Retry") { Task { await statistics.refresh() } }
@@ -280,7 +274,7 @@ struct ScopeHomeView: View {
     /// nothing. Cards become due on a schedule; saying when is the answer.
     private var nextDueSentence: String {
         guard let nextStudyAt = summary.nextStudyAt else {
-            return "Nothing is scheduled yet. Cards become due after their first review."
+            return "Nothing is scheduled yet."
         }
         // Named presentation reads as plain language ("tomorrow") where numeric
         // does not.
@@ -315,18 +309,9 @@ struct ScopeHomeView: View {
 
     private func leechMessage(noun: String) -> some View {
         Label {
-            VStack(alignment: .leading, spacing: DesignSystem.Spacing.rowTight) {
-                Text("\(summary.leechCount) \(noun) been forgotten repeatedly")
-                    .font(DesignSystem.Typography.uiSecondary.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text(
-                    "Check the affected items. Rewrite unclear content, or mark it OK if it "
-                        + "still reads well. Each card has lapsed at least "
-                        + "\(ScopeSummary.leechThreshold) times."
-                )
-                .font(DesignSystem.Typography.uiCaption)
-                .foregroundStyle(.secondary)
-            }
+            Text("\(summary.leechCount) \(noun) been forgotten at least \(ScopeSummary.leechThreshold) times")
+                .font(DesignSystem.Typography.uiSecondary.weight(.semibold))
+                .foregroundStyle(.primary)
         } icon: {
             Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
                 .foregroundStyle(.secondary)
@@ -345,16 +330,15 @@ struct ScopeHomeView: View {
 
     // MARK: - Empty
 
-    /// Empty states teach what the app does with what you add, rather than
-    /// reporting that nothing is here.
+    /// A title and the action; a message only where the title and button do
+    /// not already say it (docs/DESIGN.md, Empty states).
     @ViewBuilder
     private var emptyState: some View {
         switch scope.filter {
         case .allDecks:
             SidebarEmptyState(
                 title: "Nothing to Remember Yet",
-                message: "Add an item and NeoAnki2 turns it into cards, then brings each one back "
-                    + "just before you would forget it.",
+                message: nil,
                 systemImage: "rectangle.stack.badge.plus",
                 actionTitle: "Add Item",
                 action: onAddItem,
@@ -379,7 +363,7 @@ struct ScopeHomeView: View {
         case .deck:
             SidebarEmptyState(
                 title: "No Items in This Deck",
-                message: "Add an item here and its cards join this deck's reviews.",
+                message: nil,
                 // Distinct from the whole-library empty state: this deck is
                 // empty, the library may not be.
                 systemImage: "folder.badge.plus",

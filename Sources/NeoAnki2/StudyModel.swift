@@ -12,8 +12,6 @@ typealias StudyStartTiming = StudySessionStartTiming
 @MainActor @Observable
 final class StudyModel {
     let session: StudyFeatureModel
-    /// Set by the host before presentation when the learner chose Resume.
-    var resumesSavedSession = false
 
     init(
         library: any LibraryBrowsing & LibraryStudying & LibraryStudyResponses,
@@ -93,12 +91,7 @@ final class StudyModel {
     }
 
     func startSession(scope: StudyScope = .allDecks) async {
-        if resumesSavedSession {
-            resumesSavedSession = false
-            await session.resumeSavedSession()
-        } else {
-            await session.start(scope: scope.filter, title: scope.label)
-        }
+        await session.continueOrStart(scope: scope.filter, title: scope.label)
     }
     func retryLoadingCards() async { await session.retryLoadingCards() }
     func revealAnswer() { session.revealAnswer() }

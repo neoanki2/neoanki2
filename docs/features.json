@@ -423,9 +423,9 @@
     },
     {
       "id": "study-resume",
-      "name": "Resume an interrupted study session on the same device",
+      "name": "Pick up where you left off when studying again on the same device",
       "article": "user/studying.md",
-      "sources": ["Sources/NeoAnkiApplication/StudySessionSnapshot.swift", "Sources/NeoAnkiApplication/StudySessionState.swift", "Sources/NeoAnkiFeatures/StudySessionRecoveryModel.swift", "Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiFeatures/LibraryFeatureModel.swift", "Sources/NeoAnki2/StudyResumeCard.swift", "Sources/NeoAnki2/ContentView.swift", "Sources/NeoAnkiIOS/StudyResumeSection.swift", "Sources/NeoAnkiIOS/MobileRootView.swift"],
+      "sources": ["Sources/NeoAnkiApplication/StudySessionSnapshot.swift", "Sources/NeoAnkiApplication/StudySessionState.swift", "Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiFeatures/LibraryFeatureModel.swift", "Sources/NeoAnki2/StudyModel.swift"],
       "tests": ["Tests/NeoAnkiApplicationTests/StudySessionRecoveryStateTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionRecoveryFeatureTests.swift"]
     },
     {

@@ -285,9 +285,11 @@ The sidebar has one selection model and two clear groups. **Library** contains A
 ### Empty states
 
 - **Component:** `ContentUnavailableView` + SF Symbol + one primary action
-- **Tone:** Direct, encouraging, no exclamation-mark hype
-- **Content:** Teach what the app will do with what you add, rather than
-  reporting that nothing is here
+- **Tone:** Direct, no exclamation-mark hype, no motivational filler
+- **Content:** A short title and the action. Add at most one short line, and
+  only when it says something the title and button do not (for example, what
+  Unassigned collects). Screen space on Home and scope homes goes to counts,
+  next-due times, and actions, not to captions restating them
 - **Action size:** `.borderedProminent` at `.controlSize(.large)` — an empty
   surface has exactly one thing worth doing, so it is not a small button
 - **Iconography:** Each state that can be reached in sequence carries a distinct

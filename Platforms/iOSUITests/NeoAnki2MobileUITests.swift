@@ -58,11 +58,10 @@ class NeoAnki2MobileUITestCase: XCTestCase {
         // first app gesture can trigger an interruption monitor.
         if environment["NEOANKI_TEST_SCENARIO"] == "mobile-redesign" {
             allowBadgePermissionIfPresented(timeout: 10)
-            let readyNavigationTitles = ["Home"] + [alternateFixtureDestination].compactMap { $0 }
-            let readyNavigationBar = app.navigationBars.matching(
-                NSPredicate(format: "identifier IN %@", readyNavigationTitles)
-            ).firstMatch
-            XCTAssertTrue(readyNavigationBar.waitUntilExists(timeout: 20))
+            // Home has no navigation bar; another fixture destination does.
+            let home = app.descendants(matching: .any)["mobileHome"]
+            let alternate = alternateFixtureDestination.map { app.navigationBars[$0] }
+            XCTAssertTrue(waitUntil(timeout: 20) { home.exists || alternate?.exists == true })
             let fixtureFailure = app.alerts["Visual Fixture Failed"]
             XCTAssertFalse(fixtureFailure.exists, fixtureFailure.debugDescription)
         }
@@ -266,8 +265,8 @@ class NeoAnki2MobileUITestCase: XCTestCase {
     }
 
     private func activeNavigationBars(in app: XCUIApplication) -> [XCUIElement] {
-        // A sheet leaves Home's large-title bar in the accessibility tree.
-        // Its bottom can extend below the sheet's inline bar, falsely marking
+        // A sheet can leave the presenting screen's bar in the accessibility
+        // tree. Its bottom can extend below the sheet's inline bar, falsely marking
         // the visible capture header as occluded and provoking needless drags.
         for title in ["Set Up This Pair", "Add Word"] {
             let bar = app.navigationBars[title]
@@ -440,14 +439,13 @@ class NeoAnki2MobileUITestCase: XCTestCase {
     }
 
     func open(_ title: String, in app: XCUIApplication) {
-        XCTAssertTrue(app.navigationBars.firstMatch.waitUntilExists(timeout: 5), "App navigation unavailable")
         let tabDestination = app.tabBars.buttons[title]
         let sidebarDestination = app.buttons["top-level-\(title.lowercased())"]
         XCTAssertTrue(
             waitUntil(timeout: 2, condition: {
                 tabDestination.exists || sidebarDestination.exists
             }),
-            "Top-level destination is unavailable: \(title)"
+            "App navigation unavailable: \(title)"
         )
         if sidebarDestination.exists {
             XCTAssertFalse(app.tabBars.firstMatch.exists, "iPad must have one top-level navigation surface")
@@ -461,7 +459,9 @@ class NeoAnki2MobileUITestCase: XCTestCase {
             if destination.isSelected { return }
             destination.tap()
             if waitUntil(timeout: 5, condition: {
-                destination.isSelected && app.navigationBars.firstMatch.exists
+                destination.isSelected && (title == "Home"
+                    ? app.descendants(matching: .any)["mobileHome"].exists
+                    : app.navigationBars.firstMatch.exists)
             }) {
                 return
             }
@@ -636,8 +636,11 @@ final class MobileNavigationUITests: NeoAnki2MobileUITestCase {
         let app = launchApp()
         for title in ["Home", "Library", "Create", "Statistics", "Settings"] {
             open(title, in: app)
-            let navigationTitle = title
-            XCTAssertTrue(app.navigationBars[navigationTitle].waitUntilExists(timeout: 3))
+            // Home is identified by the selected tab or sidebar row, not a title.
+            let screen = title == "Home"
+                ? app.descendants(matching: .any)["mobileHome"]
+                : app.navigationBars[title]
+            XCTAssertTrue(screen.waitUntilExists(timeout: 3))
         }
     }
 }
@@ -783,7 +786,7 @@ final class MobileCardJourneyUITests: NeoAnki2MobileUITestCase {
         app.buttons["Good"].tap()
         XCTAssertTrue(app.staticTexts["Session Complete"].waitUntilExists(timeout: 15))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 5))
         scrollToAndTap(app.staticTexts["All Decks"], in: app)
         let counts = app.descendants(matching: .any)["scopeHomeCardStates"]
         XCTAssertTrue(counts.waitUntil(timeout: 5) { $0.exists && $0.label.contains("1 learning") })
@@ -1219,7 +1222,7 @@ final class MobileProductionReviewJourneyUITests: NeoAnki2MobileUITestCase {
         app.launchArguments = []
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 15))
         XCTAssertTrue(app.buttons["Add First Item"].waitUntilExists(timeout: 5),
                       "This review must start with an empty, newly installed library")
         XCTAssertFalse(app.alerts.firstMatch.exists, "Normal launch must not request optional permissions")
@@ -1252,7 +1255,7 @@ final class MobileProductionReviewJourneyUITests: NeoAnki2MobileUITestCase {
         capture("03-first-item-authoring", in: app)
         save.tap()
         allowBadgePermissionIfPresented()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 10))
         let start = app.buttons["Study"]
         XCTAssertTrue(start.waitUntilExists(timeout: 10))
         start.tap()
@@ -1267,11 +1270,11 @@ final class MobileProductionReviewJourneyUITests: NeoAnki2MobileUITestCase {
         app.buttons["Good"].tap()
         XCTAssertTrue(app.staticTexts["Session Complete"].waitUntilExists(timeout: 15))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 5))
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 15))
         XCTAssertFalse(app.buttons["Add First Item"].exists,
                        "A normal relaunch must preserve the first item")
         open("Library", in: app)
@@ -1302,7 +1305,7 @@ final class MobileVisualRedesignUITests: NeoAnki2MobileUITestCase {
     }
     func testManagementScreenInventory() throws {
         let app = launchApp()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 15))
         capture("01-home-empty", app)
         open("Library", in: app); capture("02-library-empty", app)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Saved Responses")).firstMatch.tap()
@@ -1901,7 +1904,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         XCTAssertEqual(RichSpanTextEditor.spans(from: edited), expected,
                        "Editing must preserve formatting on both edited and untouched runs")
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-redesign"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         open("Library", in: app)
         let search = app.searchFields["Search items"]
         XCTAssertTrue(search.waitUntilExists(timeout: 5))
@@ -1955,7 +1958,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testVocabularyPackPersistenceWithoutLegacyBuilder() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-vocabulary"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         XCTAssertFalse(app.buttons["home-add-word"].exists)
         XCTAssertFalse(app.buttons["New Deck"].exists)
         open("Create", in: app)
@@ -1972,7 +1975,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testCloudVocabularyCatalogDownloadsAndRemovesOnlyLocalCopy() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-vocabulary-cloud"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         open("Settings", in: app)
         scrollToAndTap(app.buttons["Vocabulary Packs"], in: app)
         let download = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "downloadVocabularyPack-acceptance.cloud-")).firstMatch
@@ -2003,7 +2006,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testSimpleNewItemOmitsDictionaryLookupAndSavesToChosenDeck() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         open("Create", in: app)
         app.buttons["New Item"].tap()
         app.buttons["add-card-type"].tap(); app.buttons["Basic"].tap()
@@ -2035,7 +2038,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testSimpleNewItemOmitsDictionaryLookupForCustomType() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 30))
         open("Create", in: app)
         app.buttons["New Item"].tap()
         app.buttons["add-card-type"].tap()
@@ -2066,7 +2069,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testQuickWordCaptureRemembersPairAndSavesStressWithoutDefinition() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 30))
         open("Create", in: app)
         app.buttons["create-add-word"].tap()
         scrollToAndTap(app.buttons["vocabulary-use-custom-item-type"], in: app)
@@ -2118,7 +2121,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testQuickWordCaptureGenericMeaningAndManualFallback() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 30))
         open("Create", in: app)
         app.buttons["create-add-word"].tap()
         scrollToAndTap(app.buttons["vocabulary-use-custom-item-type"], in: app)
@@ -2161,7 +2164,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
     func testQuickWordCaptureLargestTypeKeepsContentAndAddReachable() throws {
         let app = launchApp(additionalArguments: ["-NeoAnkiUITestingAccessibility"],
                             environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 30))
         open("Create", in: app)
         scrollToAndTap(app.buttons["create-add-word"], in: app)
         scrollToAndTap(app.buttons["vocabulary-use-custom-item-type"], in: app)
@@ -2204,7 +2207,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
     func testOversizedImageCanBePastedSavedAndReplaced() throws {
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup",
                                          "NEOANKI_TEST_IMAGE_CLIPBOARD": "large"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         open("Create", in: app)
         app.buttons["New Item"].tap()
         app.buttons["add-card-type"].tap(); app.buttons["Photo Names"].tap()
@@ -2241,7 +2244,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         }
         photos.terminate()
         let app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-item-lookup"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         open("Create", in: app)
         app.buttons["New Item"].tap()
         app.buttons["add-card-type"].tap(); app.buttons["Photo Names"].tap()
@@ -2294,7 +2297,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
 
     func testSyncConflictRecoveryAndImportFailure() throws {
         var app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-sync-recovery"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         open("Settings", in: app)
         let issues = app.buttons["Sync Issues (2)"]
         XCTAssertTrue(issues.waitUntilExists(timeout: 10)); issues.tap()
@@ -2315,7 +2318,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(app.staticTexts["No Sync Issues"].waitUntilExists(timeout: 5))
         capture("69-sync-resolved", app)
         app = launchApp(environment: ["NEOANKI_TEST_SCENARIO": "mobile-transfer-error"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 15))
         open("Settings", in: app); app.buttons["Import or Export"].tap()
         XCTAssertTrue(app.alerts["Import Failed"].waitUntilExists(timeout: 5))
         capture("70-transfer-error", app); app.buttons["OK"].tap()
@@ -2328,13 +2331,13 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(app.buttons["Try Again"].isHittable)
         capture("71-library-recovery", app)
         app.buttons["Try Again"].tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 15))
         capture("72-library-retry-success", app)
     }
 
     func testLargeTextGradesReflowWithoutBreakingLabels() throws {
         let app = launchApp(additionalArguments: ["-NeoAnkiUITestingLargeText"], environment: ["NEOANKI_TEST_SCENARIO": "mobile-redesign"])
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         scrollToAndTap(app.staticTexts["Study Fixtures"], in: app)
         scrollToAndTap(app.staticTexts["reveal"], in: app)
         scrollToAndTap(app.buttons["Study"], in: app)
@@ -2357,7 +2360,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         let studyAuditTypes: XCUIAccessibilityAuditType = UIDevice.current.userInterfaceIdiom == .pad
             ? [.contrast, .hitRegion, .sufficientElementDescription]
             : [.hitRegion, .sufficientElementDescription]
-        XCTAssertTrue(app.navigationBars["Home"].waitUntilExists(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["mobileHome"].waitUntilExists(timeout: 20))
         func currentDeckList() throws -> XCUIElement {
             XCTAssertTrue(app.buttons["Study"].waitUntilExists(timeout: 5))
             // Query by container position after navigation settles. Do not bind

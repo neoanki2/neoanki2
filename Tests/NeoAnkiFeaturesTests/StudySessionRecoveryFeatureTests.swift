@@ -203,7 +203,7 @@ private struct RecoveryLibrary {
     #expect(!model.isEvaluationOverridden)
 }
 
-// MARK: - Resume
+// MARK: - Continuing after an interruption
 
 @Test @MainActor func relaunchResumesPositionRepeatsUndoAndDraft() async throws {
     let library = try await RecoveryLibrary.make()
@@ -224,7 +224,7 @@ private struct RecoveryLibrary {
 
     // A new process: nothing in memory survives except the device-local files.
     let resumed = library.model()
-    await resumed.resumeSavedSession()
+    await resumed.continueOrStart(scope: .allDecks, title: "All Decks")
 
     #expect(resumed.error == nil)
     #expect(resumed.currentCard?.id == current)
@@ -254,7 +254,7 @@ private struct RecoveryLibrary {
     await first.grade(.again)
 
     let resumed = library.model()
-    await resumed.resumeSavedSession()
+    await resumed.continueOrStart(scope: .allDecks, title: "All Decks")
     #expect(resumed.remainingCount == 2)
     resumed.revealAnswer()
     await resumed.grade(.good)
@@ -284,7 +284,7 @@ private struct RecoveryLibrary {
     _ = try await library.repository.deleteItem(id: remaining[1].item.id, asOf: .now)
 
     let resumed = library.model()
-    await resumed.resumeSavedSession()
+    await resumed.continueOrStart(scope: .allDecks, title: "All Decks")
     #expect(resumed.restoreResult == .init(droppedCardCount: 2, droppedUndoCount: 1))
     #expect(resumed.currentCard?.id == remaining[2].id)
     #expect(resumed.remainingCount == 1)
@@ -303,43 +303,57 @@ private struct RecoveryLibrary {
     #expect(library.store.load() != nil)
 
     clock.set(.now.addingTimeInterval(2 * 24 * 60 * 60))
-    let recovery = StudySessionRecoveryModel(library: library.repository, clock: { clock.now() })
-    await recovery.refresh()
-    #expect(recovery.offer == nil)
-    #expect(library.store.load() == nil)
-
     let resumed = library.model(clock: clock)
-    await resumed.resumeSavedSession()
+    await resumed.continueOrStart(scope: .allDecks, title: "All Decks")
     #expect(resumed.reviewedCount == 0)
     #expect(!resumed.canUndo)
     #expect(resumed.restoreResult == nil)
 }
 
-@Test @MainActor func homeOfferDescribesTheSavedSessionAndDiscardForgetsIt() async throws {
+@Test @MainActor func studyWithoutSavedProgressStartsNormally() async throws {
     let library = try await RecoveryLibrary.make()
     defer { try? FileManager.default.removeItem(at: library.directory) }
     try await library.seed(3)
-    let recovery = StudySessionRecoveryModel(library: library.repository)
-    await recovery.refresh()
-    #expect(recovery.offer == nil)
+    let opened = library.model()
+    await opened.continueOrStart(scope: .allDecks, title: "All Decks")
+    // Opening study without answering anything saves nothing to continue.
+    #expect(library.store.load() == nil)
 
     let model = library.model()
-    await model.start()
-    // Opening a session without progress offers nothing.
-    await recovery.refresh()
-    #expect(recovery.offer == nil)
-    model.revealAnswer()
-    await model.grade(.good)
-    await recovery.refresh()
-    let offer = try #require(recovery.offer)
-    #expect(offer.scope == .allDecks && offer.title == "All Decks")
-    #expect(offer.reviewedCount == 1 && offer.remainingEstimate == 2 && offer.undoableGradeCount == 1)
+    await model.continueOrStart(scope: .allDecks, title: "All Decks")
+    #expect(model.error == nil)
+    #expect(model.reviewedCount == 0)
+    #expect(model.remainingCount == 3)
+    #expect(model.restoreResult == nil)
+}
 
-    recovery.discard()
-    #expect(recovery.offer == nil)
-    #expect(library.store.load() == nil)
-    // Discarding never touches committed reviews.
-    #expect(try await library.repository.dueCount(scope: .allDecks, asOf: .now) == 2)
+@Test @MainActor func progressSavedForAnotherScopeDoesNotTakeOverStudy() async throws {
+    let library = try await RecoveryLibrary.make()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    try await library.seed(3)
+    let unassigned = StudyFeatureModel(library: library.repository, scope: .unassigned, title: "Unassigned")
+    await unassigned.continueOrStart(scope: .unassigned, title: "Unassigned")
+    unassigned.revealAnswer()
+    await unassigned.grade(.good)
+    #expect(library.store.load()?.scope.scope == .unassigned)
+
+    let allDecks = library.model()
+    await allDecks.continueOrStart(scope: .allDecks, title: "All Decks")
+    #expect(allDecks.sessionScope == .allDecks)
+    #expect(allDecks.reviewedCount == 0)
+    #expect(!allDecks.canUndo)
+    #expect(allDecks.restoreResult == nil)
+    // The other scope's progress stays until this study saves its own.
+    #expect(library.store.load()?.scope.scope == .unassigned)
+
+    let back = StudyFeatureModel(library: library.repository, scope: .unassigned, title: "Unassigned")
+    await back.continueOrStart(scope: .unassigned, title: "Unassigned")
+    #expect(back.reviewedCount == 1)
+    #expect(back.canUndo)
+
+    allDecks.revealAnswer()
+    await allDecks.grade(.good)
+    #expect(library.store.load()?.scope.scope == .allDecks)
 }
 
 @Test @MainActor func revealedAnswerAndOverrideSurviveRelaunch() async throws {
@@ -356,7 +370,7 @@ private struct RecoveryLibrary {
     #expect(library.store.loadDraft()?.isEvaluationOverridden == true)
 
     let resumed = library.model()
-    await resumed.resumeSavedSession()
+    await resumed.continueOrStart(scope: .allDecks, title: "All Decks")
     #expect(resumed.isAnswerRevealed)
     #expect(resumed.typedAnswer == "color")
     #expect(resumed.answerEvaluation == .correct)

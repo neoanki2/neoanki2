@@ -67,7 +67,9 @@ in its deck settings and use **Study** from the deck itself.
 On iPhone, five labeled tabs stay available at the bottom:
 
 - **Home** shows All Decks, Unassigned, individual deck scopes, current due
-  counts and the primary Study action.
+  counts and the primary Study action. When nothing is due, it says when the
+  next card is due. Home has no title bar; the selected tab or sidebar item
+  names it.
 - **Library** browses, searches every field, filters by tag, item type, deck, or state with chips and saved filters, and selects, moves, tags, suspends, forgets, edits, and deletes items.
   Item details show populated fields followed by the maturity of each generated
   card. Open a synced course's lesson item here to read its text and play its audio.
@@ -168,11 +170,12 @@ revert earlier grades in order, and **Change** replaces the last grade in one
 step. If the automatic check marked your answer wrong but it was right, choose
 **I Was Right** before grading. See [Undo and ending a session]({{ '/user/studying/' | relative_url }}#undo-and-ending-a-session).
 
-If you leave a session early or the app is closed, **Home** offers
-**Resume** for the rest of the study day, restoring the queue position, pending
-repeats, undo history, and the answer you were typing. See
-[Resume an interrupted session]({{ '/user/studying/' | relative_url }}#resume-an-interrupted-session).
-Starting a new session and grading a card replaces the saved one.
+If you leave in the middle of studying or the app is closed, choose **Study**
+again for the same scope later that study day to pick up where you left off,
+with the same remaining cards, pending repeats, undo history, and the answer
+you were typing. See
+[Pick up where you left off]({{ '/user/studying/' | relative_url }}#pick-up-where-you-left-off).
+Studying a different scope and grading a card replaces the place kept.
 
 After a grade is saved locally, the next card is ready while badges, reminders,
 and widgets refresh in the background. These updates also follow review undo
@@ -218,8 +221,8 @@ at the largest accessibility text size in landscape. **Home** also offers
 **Try a Sample Deck** while the library is empty; it creates a five-card
 practice deck, starts studying it, and leaves a **Remove Sample Deck** action
 on Home that deletes the deck with its items in one step. After the first item
-of an empty library, Home shows **Your first card is ready** with **Study Now**
-until you study or choose **Not Now**. When an edit adds or retires cards, the
+of an empty library, Home shows a one-line reminder of how grading works with
+**Study Now** until you study or choose **Not Now**. When an edit adds or retires cards, the
 editor's **Card changes** section names each card and why. After you add an item,
 the toolbar offers **Add Item**. The Saved Responses shortcut keeps the
 local-only status readable with increased contrast and accessibility text

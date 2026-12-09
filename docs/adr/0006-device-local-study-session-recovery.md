@@ -6,7 +6,7 @@ audience: developer
 
 # ADR 0006: Device-local study session recovery and ordered undo
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-09 (no visible resume offer)
 - Date: 2026-12-09
 
 ## Context
@@ -49,8 +49,29 @@ ability to resume.
 There is one slot per library on a device. A session writes it only after it
 has progress (a grade, a saved response, undo history, or a draft), so opening
 another deck to look does not replace it. Completing a session clears it.
-Ending early keeps it so the learner can resume. Extra Study batches are not
+Ending early keeps it so Study can continue from it. Extra Study batches are not
 persisted because their eligibility is defined at batch start.
+
+### Continuing is what Study does
+
+There is no separate resume offer, Resume button, or Discard action. A
+"session" is an internal concept; the learner just studies. When the learner
+chooses Study for a scope on Mac, iPhone, or iPad,
+`StudyFeatureModel.continueOrStart(scope:title:)` loads the snapshot and, if it
+is valid and was saved for that same scope, restores it as described below.
+Otherwise Study starts normally:
+
+- An invalid snapshot (see below) is deleted first.
+- A valid snapshot for a different scope is left in place. Study for the
+  requested scope starts fresh and replaces the slot once it has progress of
+  its own, so a quick look at another deck does not lose the learner's place.
+- Launching the app never opens study by itself.
+
+The original design showed a Home card ("Resume *Scope* session" with Resume and
+Discard). It was removed because it exposed an implementation term and asked
+the learner to manage state that Study can handle on its own. Discard is not
+needed: committed reviews are never affected by the snapshot, the snapshot
+expires with the study day, and finishing or studying another scope replaces it.
 
 ### Validation on restore
 
@@ -105,9 +126,12 @@ are not changed. Self-graded and unavailable checks cannot be overridden.
 
 ## Consequences
 
-- Restoring costs one due-queue read plus at most one item read per undoable or
-  repeating card, bounded by the undo depth and the repeat set.
-- Session Statistics for a resumed session start a new learning-time session.
+- Choosing Study costs one snapshot file read before the normal start. When it
+  continues, restoring costs one due-queue read plus at most one item read per
+  undoable or repeating card, bounded by the undo depth and the repeat set.
+- Session Statistics after continuing start a new learning-time session.
+- A learner cannot explicitly abandon their place; studying the same scope
+  always continues it until it completes, expires, or is replaced.
 - Unsaved audio drafts are not restored. The recorder owns a temporary file
   and audio session per platform, and restoring it is a separate change.
 - A correction from review history outside the active session is not part of
