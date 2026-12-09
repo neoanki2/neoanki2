@@ -101,7 +101,8 @@
   "history": {
     "article": "user/authoring-items.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/Database/Schema.swift",
-    "reviewLogRetention": "survives-item-and-card-deletion"
+    "reviewLogRetention": "survives-item-and-card-deletion",
+    "cardDeckAssignmentRepairPreservesReviewHistory": true
   },
   "compatibility": {
     "article": "user/getting-started.md",

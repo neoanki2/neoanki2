@@ -17,6 +17,25 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 STAND_INS = r"""
 import Foundation
+import OSLog
+
+enum UIBackgroundTaskIdentifier: Equatable { case invalid, sync }
+
+@MainActor final class UIApplication {
+    static let shared = UIApplication()
+    private(set) var expirationHandler: (() -> Void)?
+    private(set) var tasksEnded = 0
+    func beginBackgroundTask(withName: String, expirationHandler: @escaping () -> Void) -> UIBackgroundTaskIdentifier {
+        precondition(self.expirationHandler == nil)
+        self.expirationHandler = expirationHandler
+        return .sync
+    }
+    func endBackgroundTask(_ task: UIBackgroundTaskIdentifier) {
+        precondition(task == .sync && expirationHandler != nil)
+        expirationHandler = nil
+        tasksEnded += 1
+    }
+}
 
 final class Callback: @unchecked Sendable {
     let body: () -> Void
@@ -52,6 +71,9 @@ final class BGProcessingTaskRequest: BGTaskRequest { var requiresNetworkConnecti
         return true
     }
     func submit(_ request: BGTaskRequest) throws { requests.append(request) }
+    func cancel(taskRequestWithIdentifier identifier: String) {
+        requests.removeAll { $0.identifier == identifier }
+    }
     func deliver(_ task: BGTask, identifier: String) async {
         let (queue, handler) = registrations[identifier]!
         let callback = Callback { handler(task) }
@@ -66,14 +88,13 @@ final class BGProcessingTaskRequest: BGTaskRequest { var requiresNetworkConnecti
 
 @MainActor final class LibraryFeatureModel {
     enum LoadState { case loading, ready, failed }
-    enum SyncStatus { case syncing, current }
     var loadState = LoadState.loading
-    var syncStatus = SyncStatus.current
     var failBootstrap = false
     var bootstrapCount = 0
     var syncEnabled = true
     var refreshCount = 0
-    var syncCount = 0
+    var syncRequests: [Bool] = []
+    var syncSucceeds = true
     var holdBootstrap = false
     var holdSync = false
     var continuation: CheckedContinuation<Void, Never>?
@@ -88,11 +109,12 @@ final class BGProcessingTaskRequest: BGTaskRequest { var requiresNetworkConnecti
         precondition(loadState == .ready, "Background refresh must initialize the library first")
         refreshCount += 1
     }
-    func synchronize() async {
+    func synchronizeInBackground(includeMedia: Bool) async -> Bool {
         precondition(loadState == .ready, "Background sync must initialize the library first")
-        syncCount += 1
+        syncRequests.append(includeMedia)
         if holdSync { await withCheckedContinuation { continuation = $0 } }
         finishedCanceledSync = Task.isCancelled
+        return syncSucceeds
     }
 }
 """
@@ -104,13 +126,45 @@ HARNESS = r"""
         let fails = CommandLine.arguments.contains("fail-startup")
         let processing = CommandLine.arguments.contains("processing")
         let disabled = CommandLine.arguments.contains("disabled")
+        let failedSync = CommandLine.arguments.contains("fail-sync")
+        let transition = CommandLine.arguments.contains("transition")
         let model = LibraryFeatureModel()
         model.failBootstrap = fails
         model.holdBootstrap = expires && !processing
-        model.holdSync = expires && processing
+        model.holdSync = expires && (processing || transition)
         model.syncEnabled = !disabled
-        IOSBackgroundRefresh.shared.register(model: model)
+        model.syncSucceeds = !failedSync
+        let background = IOSBackgroundRefresh.shared
+        background.model = model
+        background.register()
         let scheduler = BGTaskScheduler.shared
+        if transition {
+            model.loadState = .ready
+            background.finishSyncOnBackgrounding()
+            background.finishSyncOnBackgrounding()
+            let application = UIApplication.shared
+            precondition((application.expirationHandler != nil) == !disabled)
+            if expires {
+                for _ in 0..<1_000 {
+                    if model.continuation != nil { break }
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+                guard let continuation = model.continuation else { fatalError("No sync to cancel") }
+                application.expirationHandler?()
+                continuation.resume()
+            }
+            for _ in 0..<1_000 {
+                if disabled || (application.tasksEnded == 1 && (!expires || model.finishedCanceledSync)) { break }
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            precondition(model.syncRequests == (disabled ? [] : [false]))
+            precondition(model.finishedCanceledSync == expires)
+            precondition(application.tasksEnded == (disabled ? 0 : 1))
+            return
+        }
+        background.schedule()
+        background.schedule()
+        precondition(scheduler.requests.filter { $0 is BGAppRefreshTaskRequest }.count == 1)
         let task: BGTask = processing ? BGProcessingTask() : BGAppRefreshTask()
         let identifier = processing ? "com.neoanki2.ios.library-processing" : "com.neoanki2.ios.refresh"
         await scheduler.deliver(task, identifier: identifier)
@@ -139,9 +193,10 @@ HARNESS = r"""
         }
         precondition(model.bootstrapCount == 1)
         precondition(model.refreshCount == (!expires && !fails && disabled && !processing ? 1 : 0))
-        precondition(model.syncCount == (!fails && !disabled && !model.holdBootstrap ? 1 : 0))
+        precondition(model.syncRequests == (!fails && !disabled && !model.holdBootstrap ? [processing] : []))
         precondition(model.finishedCanceledSync == model.holdSync)
-        precondition(task.completions == [!expires && !fails])
+        precondition(task.completions == [!expires && !fails && !failedSync])
+        precondition(scheduler.requests.filter { $0 is BGAppRefreshTaskRequest }.count == (processing ? 1 : 2))
         let requests = scheduler.requests.compactMap { $0 as? BGProcessingTaskRequest }
         precondition(requests.count == (!disabled && ((!processing && !fails && !expires) || model.holdSync) ? 1 : 0))
         precondition(requests.allSatisfy { $0.identifier == "com.neoanki2.ios.library-processing"
@@ -203,6 +258,18 @@ class BackgroundRefreshRegressionTests(unittest.TestCase):
 
     def test_expired_media_processing_requeues_the_background_task(self):
         self.run_scenario("processing", "expire")
+
+    def test_failed_background_sync_is_reported_to_ios(self):
+        self.run_scenario("fail-sync")
+
+    def test_leaving_the_app_keeps_sync_alive_until_it_finishes(self):
+        self.run_scenario("transition")
+
+    def test_leaving_the_app_with_sync_disabled_uses_no_background_time(self):
+        self.run_scenario("transition", "disabled")
+
+    def test_expired_transition_ends_background_time_once(self):
+        self.run_scenario("transition", "expire")
 
 
 if __name__ == "__main__":

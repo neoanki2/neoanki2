@@ -16,6 +16,21 @@ public struct SyncStatusView: View {
                 Button(action: openIssues) { label }
                     .buttonStyle(.plain)
                     .neoAnkiTouchTarget()
+            } else if case let .reconcilingCardUpdates(uploads, incoming, retryAt) = status {
+                VStack(alignment: .leading, spacing: 4) {
+                    label
+                    if uploads > 0 {
+                        Text("\(uploads.formatted()) card updates to upload")
+                    }
+                    if incoming > 0 {
+                        Text("\(incoming.formatted()) card updates to apply")
+                    }
+                    if let retryAt {
+                        Text("iCloud retries at \(retryAt.formatted(date: .omitted, time: .shortened))")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             } else {
                 label
             }
@@ -32,8 +47,10 @@ public struct SyncStatusView: View {
     private var title: String {
         switch status {
         case .offline: "Offline"
+        case .waitingForCloud: "Waiting for iCloud"
         case .syncing: "Syncing"
         case .current: "Current"
+        case .reconcilingCardUpdates: "Library and reviews up to date"
         case .accountUnavailable: "iCloud unavailable"
         case let .needsAttention(issueCount): "\(issueCount) sync issue\(issueCount == 1 ? "" : "s")"
         }
@@ -42,8 +59,9 @@ public struct SyncStatusView: View {
     private var symbol: String {
         switch status {
         case .offline: "icloud.slash"
+        case .waitingForCloud: "clock"
         case .syncing: "arrow.triangle.2.circlepath.icloud"
-        case .current: "checkmark.icloud"
+        case .current, .reconcilingCardUpdates: "checkmark.icloud"
         case .accountUnavailable: "person.crop.circle.badge.exclamationmark"
         case .needsAttention: "exclamationmark.icloud"
         }

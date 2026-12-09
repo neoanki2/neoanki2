@@ -55,7 +55,7 @@ struct NeoAnkiIOSApp: App {
             }
             UserDefaults.standard.removeObject(forKey: "mobile-conceals-answers")
             UserDefaults.standard.removeObject(forKey: "usesPassFailGrades")
-            UserDefaults.standard.removeObject(forKey: "cloud-sync-enabled-v1")
+            UserDefaults.standard.removeObject(forKey: IOSMobileSettingsStore.syncKey)
             UserDefaults.standard.removeObject(forKey: "reminder-settings-v1")
         }
         let repository = try! SQLiteLibraryRepository(databaseURL: paths.databaseURL)
@@ -63,7 +63,7 @@ struct NeoAnkiIOSApp: App {
             && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-sync-recovery"
         let usesPackFixture = ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
             && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-vocabulary-cloud"
-        if usesSyncFixture || usesPackFixture { UserDefaults.standard.set(true, forKey: "cloud-sync-enabled-v1") }
+        if usesSyncFixture || usesPackFixture { UserDefaults.standard.set(true, forKey: IOSMobileSettingsStore.syncKey) }
         let syncService: any SyncService
         if usesPackFixture { syncService = DisabledSyncService() }
         else if usesSyncFixture { syncService = MobileSyncRecoveryUITestService(repository: repository) }
@@ -91,8 +91,7 @@ struct NeoAnkiIOSApp: App {
         )
         _model = State(initialValue: model)
         fixtures = MobileUITestFixtures(library: repository)
-        IOSCloudSyncAppDelegate.model = model
-        IOSBackgroundRefresh.shared.register(model: model)
+        IOSBackgroundRefresh.shared.model = model
     }
 
     var body: some Scene {
@@ -130,13 +129,18 @@ struct NeoAnkiIOSApp: App {
                 model.dueCounts.setForeground(false)
                 if phase == .background {
                     IOSBackgroundRefresh.shared.schedule()
-                    if model.syncEnabled { IOSBackgroundRefresh.shared.scheduleLibraryProcessing() }
+                    if model.syncEnabled {
+                        IOSBackgroundRefresh.shared.scheduleLibraryProcessing()
+                        IOSBackgroundRefresh.shared.finishSyncOnBackgrounding()
+                    }
                 }
             }
         }
-        .onChange(of: model.syncEnabled, initial: true) { _, enabled in
-            if enabled, !ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") {
-                UIApplication.shared.registerForRemoteNotifications()
+        .onChange(of: model.syncEnabled) { _, enabled in
+            if enabled {
+                appDelegate.registerForCloudNotifications(UIApplication.shared)
+            } else {
+                IOSBackgroundRefresh.shared.cancelLibraryProcessing()
             }
         }
     }
@@ -144,15 +148,33 @@ struct NeoAnkiIOSApp: App {
 
 @MainActor
 final class IOSCloudSyncAppDelegate: NSObject, UIApplicationDelegate {
-    // Available before a scene appears, including a cold background push launch.
-    static weak var model: LibraryFeatureModel?
     private static let logger = Logger(subsystem: "com.neoanki2.ios", category: "CloudSyncPush")
+    private var requestedRemoteNotifications = false
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        IOSBackgroundRefresh.shared.register()
+        if UserDefaults.standard.bool(forKey: IOSMobileSettingsStore.syncKey) {
+            registerForCloudNotifications(application)
+        }
+        return true
+    }
+
+    func registerForCloudNotifications(_ application: UIApplication) {
+        guard !requestedRemoteNotifications,
+              !ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") else { return }
+        requestedRemoteNotifications = true
+        application.registerForRemoteNotifications()
+    }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Self.logger.notice("Registered for remote change notifications")
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        requestedRemoteNotifications = false
         Self.logger.error("Remote notification registration failed: \((error as NSError).code, privacy: .public)")
     }
 
@@ -161,19 +183,34 @@ final class IOSCloudSyncAppDelegate: NSObject, UIApplicationDelegate {
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
+        let background = IOSBackgroundRefresh.shared
         guard let scope = CKSyncEngineTransport.notificationScope(userInfo),
-              let model = Self.model else { completionHandler(.noData); return }
-        Self.logger.notice("Received library change notification")
-        Task {
+              let model = background.model else { completionHandler(.noData); return }
+        Self.logger.notice("Received CloudKit change notification")
+        var deadline: Task<Void, Never>?
+        let work = Task {
+            defer { deadline?.cancel() }
             if model.loadState != .ready { await model.bootstrap(startSync: false) }
+            guard !Task.isCancelled else { return }
             guard model.loadState == .ready else { completionHandler(.failed); return }
             guard model.syncEnabled else { completionHandler(.noData); return }
-            IOSBackgroundRefresh.shared.scheduleLibraryProcessing()
-            switch await model.receiveRemoteChanges(scope) {
+            background.schedule()
+            background.scheduleLibraryProcessing()
+            let result = await model.receiveRemoteChanges(scope)
+            guard !Task.isCancelled else { return }
+            switch result {
             case .changed: completionHandler(.newData)
             case .noData: completionHandler(.noData)
             case .failed: completionHandler(.failed)
             }
+        }
+        deadline = Task {
+            // Report completion before iOS's 30-second push deadline. The
+            // scheduled processing task can resume the durable queue later.
+            do { try await Task.sleep(for: .seconds(25)) }
+            catch { return }
+            work.cancel()
+            completionHandler(.failed)
         }
     }
 }

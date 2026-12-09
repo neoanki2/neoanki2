@@ -10,6 +10,8 @@ private enum StatisticsSyncFailure: Error { case offline }
 private actor StatisticsTransport: CloudSyncTransport {
     var incoming: [SyncRecordEnvelope] = [], sent: [SyncRecordEnvelope] = []
     var failing = false
+    var rateLimited = false
+    private(set) var fetchCount = 0
     func start() async throws {}
     func stop() async {}
     func enqueue(_ records: [SyncRecordEnvelope]) async throws {
@@ -17,13 +19,43 @@ private actor StatisticsTransport: CloudSyncTransport {
         sent += records
     }
     func fetchPendingChanges() async throws -> [SyncRecordEnvelope] {
+        fetchCount += 1
+        if rateLimited {
+            throw NSError(domain: CKErrorDomain, code: CKError.Code.serviceUnavailable.rawValue,
+                userInfo: [CKErrorRetryAfterKey: 60.0])
+        }
         let rows = incoming
         incoming = []
         return rows
     }
     func receive(_ rows: [SyncRecordEnvelope]) { incoming += rows }
     func setFailing(_ value: Bool) { failing = value }
+    func rateLimitFetches() { rateLimited = true }
     func sentRecords() -> [SyncRecordEnvelope] { sent }
+}
+
+@Test func throttledStatisticsAlsoDefersLibraryRequests() async throws {
+    let (library, folder) = try await statisticsSyncFixture()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let mainTransport = StatisticsTransport()
+    let statisticsTransport = StatisticsTransport()
+    await statisticsTransport.rateLimitFetches()
+    let service = OfflineFirstSyncService(repository: library, adapter: SQLiteLibrarySyncAdapter(repository: library),
+        transport: mainTransport, metadataStore: SyncMetadataStore(directory: folder.appendingPathComponent("main")),
+        statistics: StatisticsSyncService(repository: library, transport: statisticsTransport,
+            metadataStore: SyncMetadataStore(directory: folder.appendingPathComponent("statistics"))),
+        recoveryPollInterval: .seconds(3_600), backupURL: { folder.appendingPathComponent("backup.sqlite") })
+
+    _ = await service.receiveRemoteChanges(.statistics)
+    await service.synchronizeAndWait()
+    #expect(await statisticsTransport.fetchCount == 1)
+    #expect(await mainTransport.fetchCount == 0)
+    guard case .waitingForCloud = await service.status() else {
+        Issue.record("The shared CloudKit cooldown should apply across zones")
+        await service.stop()
+        return
+    }
+    await service.stop()
 }
 private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, URL) {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statistics-sync-\(UUID())")
@@ -32,6 +64,55 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     try await library.bootstrap()
     return (library, folder)
 }
+
+@Test func coldBackgroundSyncTransfersLibraryChangesAndReviews() async throws {
+    let (source, sourceFolder) = try await statisticsSyncFixture()
+    let (destination, destinationFolder) = try await statisticsSyncFixture()
+    defer {
+        try? FileManager.default.removeItem(at: sourceFolder)
+        try? FileManager.default.removeItem(at: destinationFolder)
+    }
+    let now = Date.now
+    let deck = try await source.createDeck(Deck(name: "Background study"))
+    let item = Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
+        .init(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Question")),
+        .init(fieldID: BuiltInItemTypes.backFieldID, value: .text("Answer")),
+    ], deckID: deck.id)
+    _ = try await source.createItem(item, asOf: now)
+    let card = try #require(try await source.cards().first { $0.itemID == item.id })
+    let review = try await source.submitReview(cardID: card.id, rating: .good, asOf: now, durationMilliseconds: 800)
+    let mainTransport = StatisticsTransport()
+    let statisticsTransport = StatisticsTransport()
+
+    func service(for library: SQLiteLibraryRepository, in folder: URL) -> OfflineFirstSyncService {
+        OfflineFirstSyncService(repository: library, adapter: SQLiteLibrarySyncAdapter(repository: library),
+            transport: mainTransport, metadataStore: SyncMetadataStore(directory: folder.appendingPathComponent("main")),
+            statistics: StatisticsSyncService(repository: library, transport: statisticsTransport,
+                metadataStore: SyncMetadataStore(directory: folder.appendingPathComponent("statistics"))),
+            backupURL: { folder.appendingPathComponent("backup.sqlite") })
+    }
+
+    let sender = service(for: source, in: sourceFolder)
+    await sender.setForeground(false)
+    #expect(await sender.synchronizeInBackground(includeMedia: false))
+    let reviewEventID = "review:" + review.reviewLogID.uuidString
+    let libraryRecords = await mainTransport.sentRecords()
+    let statisticsRecords = await statisticsTransport.sentRecords()
+    #expect(libraryRecords.contains { $0.resourceKind == "review" && $0.id == review.reviewLogID.uuidString })
+    #expect(statisticsRecords.contains { $0.id == reviewEventID })
+    await sender.stop()
+
+    await mainTransport.receive(libraryRecords)
+    await statisticsTransport.receive(statisticsRecords)
+    let receiver = service(for: destination, in: destinationFolder)
+    await receiver.setForeground(false)
+    #expect(await receiver.synchronizeInBackground(includeMedia: false))
+    #expect(try await destination.deck(id: deck.id).name == deck.name)
+    #expect(try await destination.reviewLog(id: review.reviewLogID).rating == .good)
+    #expect(try await destination.statisticsSource().events.contains { $0.id == reviewEventID })
+    await receiver.stop()
+}
+
 @Test func statisticsSyncSurvivesRestartAndDuplicateDelivery() async throws {
     let (library, folder) = try await statisticsSyncFixture()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -194,6 +275,8 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
             repository: library, transport: statisticsTransport,
             metadataStore: SyncMetadataStore(directory: folder.appendingPathComponent("stats-sync"))),
         backupURL: { folder.appendingPathComponent("backup.sqlite") })
-    await service.synchronize()
+    await service.setForeground(false)
+    #expect(await service.synchronizeInBackground(includeMedia: false) == false)
     #expect(await timeTransport.sentRecords().contains { $0.id == segment.id.uuidString })
+    await service.stop()
 }

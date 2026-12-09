@@ -155,9 +155,9 @@ With iCloud enabled, the local library opens while sync catches up. Opening or
 returning to the app starts an immediate check, and incoming changes update
 counts as they arrive. On Mac, the library also checks periodically while
 another app has focus so the Dock badge can reflect reviews from other devices.
-iPhone and iPad can also receive a silent
-sync notification before their first screen appears; startup and the screen
-share the same library initialization.
+iPhone and iPad can receive a silent sync notification before their first
+screen appears. A background sync can open the library and apply changes
+without showing a window.
 
 On Mac, double-click an authored `.neoanki` deck in Finder to open its import
 preview. Confirm the destination from the preview before adding it to the library.

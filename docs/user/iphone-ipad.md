@@ -263,10 +263,14 @@ Optional iCloud sync transfers library structure, items, scheduling state,
 review history, and shared media through the user's private CloudKit database.
 Local saves start syncing within a short upload window. With the app active,
 reviews and due counts can update while iCloud finishes downloading attachments.
-Silent iCloud notifications
-can fetch incoming changes in the foreground or during permitted background
-execution, and received reviews refresh Home counts and the app icon badge.
-iOS can delay background delivery; reopening the app performs a catch-up sync.
+After you leave the app, it requests time to finish pending saves and can catch
+up during silent iCloud notifications or scheduled background refresh. Received
+reviews update Home counts and the app icon badge. iOS controls when background
+work runs. Open the app for an immediate catch-up request.
+
+In **Settings → iCloud Sync**, **Library and reviews up to date** can appear
+while updates to existing cards are still transferring. The status shows the
+remaining uploads and incoming updates.
 When enabled, imported vocabulary packs upload automatically; on another device,
 choose when to download them from **Vocabulary Packs**. Downloaded packs work
 offline. Device consent, reminder settings, and saved Audio Submission

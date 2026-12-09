@@ -135,11 +135,11 @@ continue when iOS grants runtime after you leave the app. If iOS interrupts
 the transfer, the next sync continues from saved progress. A newly synced deck
 appears after its required files have finished installing.
 
-Updates can arrive within a few seconds while both apps are active, but there
-is no fixed delivery-time guarantee. iOS controls background execution and can
-delay or coalesce silent notifications; opening the app performs a catch-up
-sync. System-granted background refresh remains available as another recovery
-path.
+On iPhone and iPad, NeoAnki2 requests time to finish syncing library changes,
+reviews, and review undos when you leave the app. Silent iCloud notifications
+and scheduled background refresh can catch up while the app is suspended. iOS
+decides when to grant background time and may delay notifications. After a
+force quit, reopen NeoAnki2 to resume sync.
 
 Turning off **Sync this device** on iOS or **Sync this Mac** on macOS stops that
 device's sync and leaves its local library intact. It does not erase the private
@@ -252,10 +252,18 @@ in Vocabulary Packs, separately from the card library's sync status.
 ## Sync status and issues
 
 **Offline** means local work is available but CloudKit cannot currently
-transfer. **Syncing** means a batch is in progress. **Current** means the last
-attempt completed without a retained issue. **Account unavailable** means the
-iCloud account, entitlement, or container cannot be used. **Needs attention**
-means one or more recoverable batches or conflicts were preserved.
+transfer. **iCloud busy** shows when NeoAnki2 can retry a rate-limited request.
+Queued changes resume automatically, and **Sync Now** respects the retry time.
+**Syncing** means a batch is in progress. **Current** means the last attempt
+completed without a retained issue. **Account unavailable** means the iCloud
+account, entitlement, or container cannot be used. **Needs attention** means
+one or more recoverable batches or conflicts were preserved.
+
+**Library and reviews up to date** means the last iCloud check found only
+updates to cards already in the synced library. Settings shows the remaining
+uploads and incoming updates separately. NeoAnki2 replaces older unsent
+snapshots of the same card with its latest state and preserves review and undo
+records as separate events.
 
 Mutable conflicts resolve automatically. The synced version stays in place. If
 the preserved item, deck, or item type has different content, NeoAnki2 restores

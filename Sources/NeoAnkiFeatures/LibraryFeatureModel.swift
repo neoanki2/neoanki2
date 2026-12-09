@@ -379,6 +379,16 @@ public final class LibraryFeatureModel {
         await syncService.setForeground(foreground)
     }
 
+    public func synchronizeInBackground(includeMedia: Bool) async -> Bool {
+        guard loadState == .ready, !Task.isCancelled else { return false }
+        guard syncEnabled else { return true }
+        if syncChangesTask == nil { await observeSyncChanges() }
+        guard syncEnabled, !Task.isCancelled else { return false }
+        let success = await syncService.synchronizeInBackground(includeMedia: includeMedia)
+        if !Task.isCancelled { await refreshSyncStatus() }
+        return success
+    }
+
     public func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
         guard loadState == .ready, syncEnabled, !Task.isCancelled else { return .noData }
         if syncChangesTask == nil { await observeSyncChanges() }

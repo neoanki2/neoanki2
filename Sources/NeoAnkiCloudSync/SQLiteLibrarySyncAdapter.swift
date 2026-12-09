@@ -33,6 +33,13 @@ public enum SQLiteLibrarySyncError: Error, LocalizedError, Sendable {
     }
 }
 
+extension SQLiteLibrarySyncAdapter {
+    static func queuedCardItemID(_ record: SyncRecordEnvelope, decoder: JSONDecoder) -> String? {
+        guard case let .card(card)? = try? decoder.decode(SyncPayload.self, from: record.payload) else { return nil }
+        return card.itemID.uuidString.lowercased()
+    }
+}
+
 protocol MediaSyncAdapter: LibrarySyncAdapter {
     func prioritizeMedia(in scope: DeckScope?) async
     func encode(changes: [LibraryChange], deviceID: String,

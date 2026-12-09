@@ -33,6 +33,10 @@ Browse rows when the change arrives, even while attachments are still downloadin
 Offline edits remain queued locally. Browse refreshes saved items against your
 current search text and sort order.
 
+Moving an item also moves its generated cards on other devices once the item
+change arrives. Later scheduling updates preserve that deck assignment and the
+cards' review history.
+
 ## Known Words and vocabulary card sets
 
 Open **Library → Known Words**. The **Learning language** menu lists languages

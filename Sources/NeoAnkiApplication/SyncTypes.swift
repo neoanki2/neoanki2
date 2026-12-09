@@ -3,8 +3,10 @@ import NeoAnkiCore
 
 public enum SyncStatus: Sendable, Equatable {
     case offline
+    case waitingForCloud(retryAt: Date)
     case syncing
     case current(lastSync: Date?)
+    case reconcilingCardUpdates(pendingUploads: Int, pendingIncoming: Int, retryAt: Date?)
     case accountUnavailable
     case needsAttention(issueCount: Int)
 }
@@ -198,6 +200,7 @@ public protocol SyncService: Sendable {
     func start() async
     func synchronize() async
     func synchronizeAndWait() async
+    func synchronizeInBackground(includeMedia: Bool) async -> Bool
     func stop() async
     func status() async -> SyncStatus
     func issues() async -> [SyncIssue]
@@ -222,6 +225,10 @@ public extension SyncService {
     }
     func prioritizeMedia(in scope: DeckScope?) async {}
     func synchronizeAndWait() async { await synchronize() }
+    func synchronizeInBackground(includeMedia: Bool) async -> Bool {
+        await synchronizeAndWait()
+        return !Task.isCancelled
+    }
     func libraryChanges() async -> AsyncStream<Void> { AsyncStream { $0.finish() } }
     func retryIssue(id: UUID) async { _ = id; await synchronize() }
     func dismissIssue(id: UUID) async { _ = id }

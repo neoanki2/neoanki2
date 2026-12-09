@@ -880,6 +880,18 @@ actor SQLiteDatabase {
                     """)
             }
 
+            if current < 39, try tableExists("cards"), try tableExists("items"),
+               try columnExists("item_id", in: "cards"),
+               try columnExists("deck_id", in: "cards"), try columnExists("deck_id", in: "items") {
+                // Older clients could persist a card's stale deck after the
+                // item's assignment had already arrived in a separate batch.
+                try execute("""
+                    UPDATE cards SET deck_id = items.deck_id
+                    FROM items
+                    WHERE cards.item_id = items.id AND cards.deck_id IS NOT items.deck_id;
+                    """)
+            }
+
             try execute(
                 "UPDATE schema_version SET version = ?;",
                 bindings: [.int(Int64(Schema.version))]
@@ -2460,16 +2472,14 @@ actor SQLiteDatabase {
     }
 
     func updateCardsDeck(itemID: UUID, deckID: UUID?) throws {
+        let deckBinding = deckID.map { Binding.text($0.uuidString) } ?? .null
         try execute(
             """
             UPDATE cards
             SET deck_id = ?
-            WHERE item_id = ?;
+            WHERE item_id = ? AND deck_id IS NOT ?;
             """,
-            bindings: [
-                deckID.map { .text($0.uuidString) } ?? .null,
-                .text(itemID.uuidString),
-            ]
+            bindings: [deckBinding, .text(itemID.uuidString), deckBinding]
         )
     }
 
@@ -3249,7 +3259,12 @@ actor SQLiteDatabase {
     /// Applies card state received from another replica without regenerating
     /// its scheduling fields. Item/template foreign keys are still enforced by
     /// SQLite, so callers must dependency-order their batch.
-    func upsertSynchronizedCard(_ card: Card) throws {
+    func upsertSynchronizedCard(_ incoming: Card) throws {
+        // The item's assignment owns the deck. A card snapshot can be
+        // delivered before or after a move, including after a deck deletion.
+        var card = incoming
+        let item = try query("SELECT deck_id FROM items WHERE id = ?;", bindings: [.text(card.itemID.uuidString)])
+        card.deckID = (item.first?["deck_id"] as? String).flatMap(UUID.init(uuidString:))
         try execute(
             Self.cardInsertSQL + """
 
@@ -8161,6 +8176,7 @@ actor SQLiteDatabase {
                         """,
                         bindings: [.text(item.id.uuidString), .text(item.itemTypeID.uuidString), .blob(try encode(item.fields)), .blob(try encode(item.tags)), item.deckID.map { .text($0.uuidString) } ?? .null, .double(createdAt.timeIntervalSince1970), .double(updatedAt.timeIntervalSince1970)]
                     )
+                    try updateCardsDeck(itemID: item.id, deckID: item.deckID)
                     try upsertBrowseProjection(item, itemType: itemType, createdAt: createdAt)
                 case let .card(card):
                     try upsertSynchronizedCard(card)
