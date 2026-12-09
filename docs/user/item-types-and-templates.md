@@ -297,7 +297,9 @@ only when an Image field is present. With no rule, the setup normally generates
 for every valid item; Cloze still generates once per distinct blank group.
 Daily deck limits control when generated cards can enter regular study.
 An [extra study session](../studying/#study-extra-new-cards) can include cards
-held back by a daily limit once the deck is caught up.
+held back by a daily limit once the deck is caught up. Generated cards beyond
+the limit are not counted as arriving tomorrow; the scope home reports only the
+next study day's allowance.
 
 ### Learning route
 

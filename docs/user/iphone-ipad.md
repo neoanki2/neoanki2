@@ -117,8 +117,9 @@ Standalone audio clips use **Play Audio** and **Pause Audio**. Where a
 playback position slider appears, drag it to move within the clip.
 
 Before you start, a deck's home explains its due count: overdue reviews,
-reviews due today, learning steps, and admitted new cards, plus any new cards a
-daily limit holds for tomorrow. **Coming Up** shows the same seven-day chart as
+reviews due today, learning steps, and admitted new cards. Once the deck's
+daily limits have used up today's new cards, it adds **Up to N new cards
+tomorrow.**, the next study day's allowance rather than every card still waiting. **Coming Up** shows the same seven-day chart as
 the Mac, with a backlog line and **View Backlog**, which opens the Statistics
 tab at **Workload** for that deck. Course decks also show **Course progress**.
 In **Deck Settings**, **Projected Workload** previews reviews and minutes per

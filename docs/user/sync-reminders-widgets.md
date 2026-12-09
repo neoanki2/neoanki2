@@ -462,7 +462,8 @@ Add **NeoAnki2 — Due Cards** from the iOS widget gallery. Supported families
 include small, medium, inline, circular, and rectangular widgets.
 
 The widget shows only aggregate information: total due count, the next due time
-when nothing is due, and up to three deck summaries in the medium family. It
+when nothing is due (the next study day when a reached daily limit defers new
+cards to it), and up to three deck summaries in the medium family. It
 never exposes prompts, answers, or saved responses. Tapping the widget starts
 All Decks study; a deck row in the medium widget opens that deck's scope.
 
