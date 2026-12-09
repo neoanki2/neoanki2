@@ -333,8 +333,9 @@ Browse mode is a sortable table, one row per item:
 | --- | --- |
 | Prompt | Content from the item's first field |
 | Due | When the item's soonest card is due, or **Now** |
-| State | New, Learning, Relearning, or Review for that card |
+| State | New, Learning, Relearning, or Review for that card, or **Suspended** when every card is suspended |
 | Lapses | How many times the item's cards have been forgotten |
+| Tags | The item's tags |
 | Type | The item type name |
 | Cards | How many cards the item generated |
 | Answer | Hidden by default — see below |
@@ -364,7 +365,61 @@ Double-click a row to open the item. Select several rows to act on them
 together:
 
 - **Move to Deck** moves the whole selection, including to **No Deck**.
+- **Organize ▸ Add Tag…** and **Remove Tag…** add or remove one tag on every
+  selected item.
+- **Organize ▸ Suspend** and **Unsuspend** take every card of the selection
+  out of study, or return it.
+- **Organize ▸ Forget…** resets the selection's cards to New after a
+  confirmation.
 - **Delete** asks for confirmation and removes the items and their cards.
+
+To list only the items with one tag, Control-click an item and choose
+**Show Items Tagged**, or choose **Show Items** for that tag in the **Tags**
+window. **Show All Items** clears the filter.
+
+## Organize items in bulk
+
+Each bulk action applies to the whole selection in one step: if any selected
+item has been deleted or moved elsewhere meanwhile, nothing changes and you are
+asked to refresh. A bar above the table reports what changed, for example
+“Added “unit 1” to 12 items.” Items that already had the requested state are
+left alone and are not counted.
+
+Choose **Undo** in that bar to reverse the most recent move, tag change,
+suspension, or forget. Undo restores only what that action changed, and only
+where nothing has changed since: an item you edited, moved, or retagged
+afterward, or a card you studied after forgetting it, keeps its newer state, and
+the bar says how many changes were kept. A later bulk action replaces the undo
+offer. Deleting items is never undoable and always asks for confirmation.
+
+- **Suspend** keeps the item, its cards, and their scheduling, but leaves the
+  cards out of every study queue and due count until you unsuspend them.
+- **Forget** returns every studied card of the selection to New, in authored
+  order, so the cards are introduced again under the deck's daily new-card
+  limit. The confirmation states how many studied cards and reviews are
+  affected. Reviews are kept in your history and statistics but no longer
+  influence scheduling, exactly as after **Reset All Progress** for a deck.
+  Cards that are already new are left unchanged.
+
+Bulk changes synchronize like any other edit. Undo is available on the device
+that made the change, while its result bar is showing.
+
+## Manage tags
+
+Tags label items for your own organization; they never change cards or
+schedules. Add them while creating or editing an item (see
+[Authoring items](../authoring-items/#add-tags)), or to a selection in browse
+mode.
+
+Choose **Tags** in the browse toolbar on Mac, or **Library ▸ Tags** on iPhone
+and iPad, to see every tag with the number of items carrying it:
+
+- **Rename or Merge…** renames the tag on every item. Entering the name of an
+  existing tag merges the two; the dialog says how many items share the result.
+- **Remove…** removes the tag from every item after confirmation. Items and
+  cards are kept.
+
+The latest rename, merge, or removal can be undone from the same screen.
 
 ## Move an existing item
 
@@ -379,4 +434,5 @@ subdeck remains visible when the active scope includes that subdeck. Successful
 deletes remove their rows while summary counts refresh; deleting unassigned
 items leaves items assigned to decks intact.
 
-For several items at once, select them in browse mode and use **Move to Deck**.
+For several items at once, select them in browse mode and use **Move to Deck**;
+see [Organize items in bulk](#organize-items-in-bulk) for undo.

@@ -16,7 +16,12 @@ reading size. The setting syncs with the item type.
 
 Home loads deck totals and authoring choices before you open a scoped item
 browser. A multi-item move succeeds for the entire selection or asks you to
-refresh a changed selection. Typed answers keep your submitted text beside the
+refresh a changed selection. In **Library**, choose **Browse Options ▸ Select
+Items**, select rows, and open **Organize** to add or remove a tag, suspend,
+unsuspend, or forget them; the result appears above the list with **Undo**.
+**Browse Options ▸ Tag** shows only items with one tag, and **Library ▸ Tags**
+renames, merges, or removes tags. Item editors include a **Tags** section with
+suggestions from existing tags. Typed answers keep your submitted text beside the
 expected answer after checking; explanations remain under **Explanation**.
 
 The **Statistics** tab on iPhone and sidebar destination on iPad open the same
@@ -63,7 +68,7 @@ On iPhone, five labeled tabs stay available at the bottom:
 
 - **Home** shows All Decks, Unassigned, individual deck scopes, current due
   counts and the primary Study action.
-- **Library** browses, searches, selects, moves, edits, and deletes items.
+- **Library** browses, searches, selects, moves, tags, suspends, forgets, edits, and deletes items.
   Item details show populated fields followed by the maturity of each generated
   card. Open a synced course's lesson item here to read its text and play its audio.
 - **Create** adds items and decks, manages item types and Card setups, transfers

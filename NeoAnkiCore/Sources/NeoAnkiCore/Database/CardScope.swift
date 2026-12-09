@@ -18,13 +18,15 @@ struct ItemCardState: Sendable, Equatable {
     var phase: Phase?
     var lapses: Int = 0
     var needsAttention = false
+    var suspendedCardCount = 0
 
     var scheduleSummary: ItemScheduleSummary {
         ItemScheduleSummary(
             dueAt: dueAt,
             phase: phase,
             lapses: lapses,
-            needsAttention: needsAttention
+            needsAttention: needsAttention,
+            suspendedCardCount: suspendedCardCount
         )
     }
 }

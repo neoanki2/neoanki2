@@ -69,6 +69,8 @@ public struct SavedItemSummary: Sendable, Identifiable, Equatable {
     /// Rolled-up scheduling state. Optional so callers that only describe a
     /// freshly written item need not query for it.
     public let schedule: ItemScheduleSummary?
+    /// The item's normalized tags in their stored order.
+    public let tags: [String]
 
     public init(
         id: UUID,
@@ -79,8 +81,10 @@ public struct SavedItemSummary: Sendable, Identifiable, Equatable {
         cardCount: Int,
         deckID: UUID? = nil,
         createdAt: Date,
-        schedule: ItemScheduleSummary? = nil
+        schedule: ItemScheduleSummary? = nil,
+        tags: [String] = []
     ) {
+        self.tags = tags
         self.id = id
         self.itemTypeID = itemTypeID
         self.itemTypeName = itemTypeName
@@ -609,7 +613,8 @@ public actor ItemStore {
             cardCount: cards.count,
             deckID: item.deckID,
             createdAt: now,
-            schedule: try await database.fetchItemCardState(itemID: item.id).scheduleSummary
+            schedule: try await database.fetchItemCardState(itemID: item.id).scheduleSummary,
+            tags: item.tags
         )
     }
 
@@ -895,7 +900,8 @@ public actor ItemStore {
             createdAt: previous.createdAt,
             // Read back rather than derived from `desiredCards`: reconciliation
             // preserves the memory of cards that survived the edit.
-            schedule: try await database.fetchItemCardState(itemID: item.id).scheduleSummary
+            schedule: try await database.fetchItemCardState(itemID: item.id).scheduleSummary,
+            tags: item.tags
         )
     }
 
@@ -1492,8 +1498,10 @@ public actor ItemStore {
                             Date(timeIntervalSince1970: $0.memory.due.timeIntervalSince1970)
                         },
                         phase: next?.memory.phase,
-                        lapses: activeCards.map(\.memory.lapses).max() ?? 0
-                    )
+                        lapses: activeCards.map(\.memory.lapses).max() ?? 0,
+                        suspendedCardCount: entry.cards.count - activeCards.count
+                    ),
+                    tags: entry.item.tags
                 )
             }.sorted {
                 if $0.createdAt != $1.createdAt {
@@ -1762,7 +1770,8 @@ public actor ItemStore {
                     cardCount: cardState.cardCount,
                     deckID: entry.item.deckID,
                     createdAt: entry.createdAt,
-                    schedule: cardState.scheduleSummary
+                    schedule: cardState.scheduleSummary,
+                    tags: entry.item.tags
                 )
             )
         }

@@ -3618,6 +3618,7 @@ actor SQLiteDatabase {
             state.cardCount += 1
 
             let isSuspended = (row["is_suspended"] as? Int64 ?? 0) != 0
+            if isSuspended { state.suspendedCardCount += 1 }
             if !isSuspended {
                 let lapses = Int(row["lapses"] as? Int64 ?? 0)
                 let acknowledgedLapses = Int(row["acknowledged_lapses"] as? Int64 ?? -1)
@@ -5980,7 +5981,12 @@ actor SQLiteDatabase {
                              card_attention_acknowledgements.acknowledged_lapses,
                              -1
                          )
-                   ) AS needs_attention
+                   ) AS needs_attention,
+                   (
+                       SELECT COUNT(*) FROM cards
+                       WHERE cards.item_id = item_browse_rows.item_id AND cards.is_suspended = 1
+                   ) AS suspended_count,
+                   (SELECT items.tags FROM items WHERE items.id = item_browse_rows.item_id) AS tags
             FROM item_browse_rows
             WHERE \(clause.sql)
             ORDER BY created_at ASC, item_id ASC;
@@ -6046,12 +6052,22 @@ actor SQLiteDatabase {
                         dueAt: dueAt,
                         phase: phase,
                         lapses: Int(sqlite3_column_int64(statement, 10)),
-                        needsAttention: sqlite3_column_int64(statement, 11) != 0
-                    )
+                        needsAttention: sqlite3_column_int64(statement, 11) != 0,
+                        suspendedCardCount: Int(sqlite3_column_int64(statement, 12))
+                    ),
+                    tags: try browseTags(statement, column: 13)
                 )
             )
         }
         return rows
+    }
+
+    /// Most items have no tags; skip the decoder for the common `[]` payload.
+    private func browseTags(_ statement: OpaquePointer, column: Int32) throws -> [String] {
+        guard sqlite3_column_type(statement, column) != SQLITE_NULL else { return [] }
+        let count = Int(sqlite3_column_bytes(statement, column))
+        guard count > 2, let bytes = sqlite3_column_blob(statement, column) else { return [] }
+        return try decode([String].self, from: Data(bytes: bytes, count: count))
     }
 
     func fetchItems(itemTypeID: UUID) throws -> [PersistedItem] {
