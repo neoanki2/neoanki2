@@ -259,7 +259,7 @@ struct ScopeHomeView: View {
                 Text(nextDueSentence)
                     .font(DesignSystem.Typography.uiBody)
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("scopeHomeNextDue")
+                    .accessibilityIdentifier(ScopeHomeDueAction.nextDue.accessibilityIdentifier)
             }
 
             if case .deck = scope.filter {

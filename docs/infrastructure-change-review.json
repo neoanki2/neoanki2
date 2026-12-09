@@ -1,8 +1,12 @@
 {
   "schemaVersion": 1,
-  "diffSHA256": "4e6a3be76bc35acfe22a1a1a0e946937098a8db4b4a9202aec3cc2d49202e121",
+  "diffSHA256": "60d4233f940935d50a4a6852a3014d36852d6b15a004559536d2d41cabc083f8",
   "files": [
-    "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase.swift"
+    "Sources/NeoAnki2/ContentView.swift",
+    "Sources/NeoAnki2/ScopeHomeView.swift",
+    "Sources/NeoAnki2/StudyCommands.swift",
+    "Sources/NeoAnki2/StudySurfacePresentation.swift",
+    "Sources/NeoAnki2/StudyView.swift"
   ],
-  "reason": "This corrects internal transaction ownership for received item-type deletions. The existing atomic deletion, attachment cleanup, studying, and Learn in Context behavior is unchanged; no controls or layouts change. The sync troubleshooting guide is updated to explain per-device recovery queues."
+  "reason": "This moves existing study-surface, Study menu, study command, and scope-home due decisions out of SwiftUI views into presentation types so unit tests can drive the UI journeys headlessly. The views render the same controls, titles, identifiers, shortcuts, and enablement as before; no behavior, layout, or user-facing text changes."
 }

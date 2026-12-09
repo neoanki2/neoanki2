@@ -164,8 +164,8 @@ struct ScopeHomePresentation: Equatable {
     static let browseToolbarIdentifier = "browseToolbar"
     static let addItemToolbarIdentifier = "addItemToolbar"
     static let addItemEmptyStateIdentifier = "addItemEmptyState"
-    static let studyIdentifier = "studyButton"
-    static let nextDueIdentifier = "scopeHomeNextDue"
+    static let studyIdentifier = ScopeHomeDueAction.study.accessibilityIdentifier
+    static let nextDueIdentifier = ScopeHomeDueAction.nextDue.accessibilityIdentifier
     static let dueHeadlineIdentifier = "scopeHomeDueHeadline"
 
     enum Content: Equatable {
@@ -191,7 +191,11 @@ struct ScopeHomePresentation: Equatable {
 
     /// Study when there is something to study; otherwise the pane says when
     /// there will be, instead of showing a dead button.
-    var offersStudy: Bool { summary.hasDueCards || hasStandaloneLesson }
+    var offersStudy: Bool { dueAction == .study }
+
+    var dueAction: ScopeHomeDueAction {
+        ScopeHomeDueAction(summary: summary, hasStandaloneLesson: hasStandaloneLesson)
+    }
 
     var isBrowseEnabled: Bool { summary.itemCount > 0 }
 
@@ -215,7 +219,7 @@ struct ScopeHomePresentation: Equatable {
         case .empty:
             if let action = emptyStateActionIdentifier { identifiers.append(action) }
         case .home:
-            identifiers.append(offersStudy ? Self.studyIdentifier : Self.nextDueIdentifier)
+            identifiers.append(dueAction.accessibilityIdentifier)
         }
         return identifiers
     }

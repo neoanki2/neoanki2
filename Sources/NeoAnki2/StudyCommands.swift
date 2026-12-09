@@ -17,6 +17,146 @@ struct StudyCommandHandlers {
     var canUndoLastGrade = false
 }
 
+extension StudyCommandHandlers {
+    /// Handlers while the library is showing: only Start Study, and only when
+    /// something is due.
+    static func library(dueCount: Int, isStudying: Bool = false, startStudy: @escaping () -> Void) -> StudyCommandHandlers {
+        StudyCommandHandlers(
+            startStudy: startStudy,
+            endSession: nil,
+            editCurrentCard: nil,
+            grade: nil,
+            undoLastGrade: nil,
+            canStartStudy: dueCount > 0 && !isStudying,
+            canEndSession: false,
+            canEditCurrentCard: false,
+            canGrade: false,
+            canUndoLastGrade: false
+        )
+    }
+
+    /// Handlers during a session. Ending is immediate — there is no
+    /// confirmation step — and every command stands down while the card editor
+    /// is open.
+    @MainActor
+    static func studying(
+        _ studyModel: StudyModel,
+        isEditingCard: Bool,
+        endSession: @escaping () -> Void,
+        editCurrentCard: @escaping () -> Void
+    ) -> StudyCommandHandlers {
+        StudyCommandHandlers(
+            startStudy: nil,
+            endSession: endSession,
+            editCurrentCard: editCurrentCard,
+            grade: { rating in
+                Task { await studyModel.grade(rating) }
+            },
+            undoLastGrade: {
+                Task { await studyModel.undoLastGrade() }
+            },
+            changeLastGrade: { rating in
+                Task { await studyModel.changeLastGrade(to: rating) }
+            },
+            lastGradeRating: studyModel.pendingGradeUndo?.rating,
+            canStartStudy: false,
+            canEndSession: !isEditingCard,
+            canEditCurrentCard: studyModel.currentCard != nil
+                && !studyModel.isGrading
+                && !studyModel.isPreparingQueue
+                && !isEditingCard,
+            canGrade: canGrade(studyModel, isEditingCard: isEditingCard),
+            canUndoLastGrade: studyModel.canUndoLastGrade
+                && !studyModel.isGrading
+                && !isEditingCard
+        )
+    }
+
+    @MainActor
+    private static func canGrade(_ studyModel: StudyModel, isEditingCard: Bool) -> Bool {
+        guard let card = studyModel.currentCard else { return false }
+        return studyModel.isAnswerRevealed
+            && !studyModel.isGrading
+            && !studyModel.isPreparingQueue
+            && !isEditingCard
+            && StudySupport.isSupportedInteraction(card.template.interaction)
+    }
+}
+
+/// The Study menu's entries in order. Scheduling has one entry, its settings:
+/// fitting runs automatically after sessions, so there is nothing to optimize,
+/// restore, or roll back from here.
+enum StudyMenuItem: Equatable {
+    case startStudy(isEnabled: Bool)
+    case endSession(isEnabled: Bool)
+    case editCard(isEnabled: Bool)
+    case continueAction(isEnabled: Bool)
+    case grade(StudyGradeChoice, isEnabled: Bool)
+    case undoLastGrade(isEnabled: Bool)
+    case changeLastGrade([StudyGradeChoice], isEnabled: Bool)
+    case studyDaySettings(isEnabled: Bool)
+    case divider
+
+    static let menuTitle = "Study"
+
+    var title: String? {
+        switch self {
+        case .startStudy: "Start Study"
+        case .endSession: "End Session"
+        case .editCard: "Edit Card…"
+        case .continueAction: "Continue"
+        case let .grade(choice, _): "Grade: \(choice.title)"
+        case .undoLastGrade: "Undo Last Grade"
+        case .changeLastGrade: "Change Last Grade"
+        case .studyDaySettings: "Study Day Settings…"
+        case .divider: nil
+        }
+    }
+
+    var isEnabled: Bool {
+        switch self {
+        case let .startStudy(isEnabled), let .endSession(isEnabled), let .editCard(isEnabled),
+             let .continueAction(isEnabled), let .grade(_, isEnabled), let .undoLastGrade(isEnabled),
+             let .changeLastGrade(_, isEnabled), let .studyDaySettings(isEnabled):
+            isEnabled
+        case .divider:
+            false
+        }
+    }
+
+    static func items(
+        handlers: StudyCommandHandlers?,
+        primaryAction: StudyPrimaryActionHandler?,
+        gradingMode: StudyGradingMode,
+        hasScheduling: Bool
+    ) -> [StudyMenuItem] {
+        var items: [StudyMenuItem] = [
+            .startStudy(isEnabled: handlers?.canStartStudy ?? false),
+            .endSession(isEnabled: handlers?.canEndSession ?? false),
+            .divider,
+            .editCard(isEnabled: handlers?.canEditCurrentCard ?? false),
+            .divider,
+        ]
+        if handlers?.canGrade != true {
+            items += [.continueAction(isEnabled: primaryAction?.isEnabled == true), .divider]
+        }
+        items += gradingMode.choices.map { .grade($0, isEnabled: handlers?.canGrade ?? false) }
+        let canUndo = handlers?.canUndoLastGrade ?? false
+        items += [
+            .divider,
+            .undoLastGrade(isEnabled: canUndo),
+            .changeLastGrade(
+                gradingMode.choices.filter { $0.rating != handlers?.lastGradeRating },
+                isEnabled: canUndo && handlers?.changeLastGrade != nil
+            ),
+            .divider,
+            .studyDaySettings(isEnabled: hasScheduling),
+        ]
+        return items
+    }
+}
+
+
 struct StudyPrimaryActionHandler {
     var action: (() -> Void)?
     var isEnabled = false
@@ -56,64 +196,54 @@ struct StudyCommands: Commands {
     @AppStorage(StudyPreferences.usesPassFailGrades) private var usesPassFailGrades = false
 
     var body: some Commands {
-        CommandMenu("Study") {
-            Button("Start Study") {
-                handlers?.startStudy?()
+        CommandMenu(StudyMenuItem.menuTitle) {
+            ForEach(Array(menuItems.enumerated()), id: \.offset) { _, item in
+                menuEntry(item)
             }
-            .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(!(handlers?.canStartStudy ?? false))
+        }
+    }
 
-            Button("End Session") {
-                handlers?.endSession?()
-            }
-            .disabled(!(handlers?.canEndSession ?? false))
+    private var menuItems: [StudyMenuItem] {
+        StudyMenuItem.items(handlers: handlers, primaryAction: primaryAction, gradingMode: gradingMode,
+                            hasScheduling: schedulingModel != nil)
+    }
 
+    @ViewBuilder
+    private func menuEntry(_ item: StudyMenuItem) -> some View {
+        switch item {
+        case .divider:
             Divider()
-
-            Button("Edit Card…") {
-                handlers?.editCurrentCard?()
-            }
-            .disabled(!(handlers?.canEditCurrentCard ?? false))
-
-            Divider()
-
-            if handlers?.canGrade != true {
-                Button("Continue") {
-                    primaryAction?.invoke()
-                }
-                .disabled(primaryAction?.isEnabled != true)
-                Divider()
-            }
-
-            ForEach(gradingMode.choices, id: \.rating) { choice in
-                Button("Grade: \(choice.title)") {
-                    handlers?.grade?(choice.rating)
-                }
-                .disabled(!(handlers?.canGrade ?? false))
-            }
-
-            Divider()
-
-            Button("Undo Last Grade") {
-                handlers?.undoLastGrade?()
-            }
-            .disabled(!(handlers?.canUndoLastGrade ?? false))
-
-            Menu("Change Last Grade") {
-                ForEach(gradingMode.choices.filter { $0.rating != handlers?.lastGradeRating }, id: \.rating) { choice in
+        case .startStudy:
+            Button(item.title ?? "") { handlers?.startStudy?() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!item.isEnabled)
+        case .endSession:
+            Button(item.title ?? "") { handlers?.endSession?() }
+                .disabled(!item.isEnabled)
+        case .editCard:
+            Button(item.title ?? "") { handlers?.editCurrentCard?() }
+                .disabled(!item.isEnabled)
+        case .continueAction:
+            Button(item.title ?? "") { primaryAction?.invoke() }
+                .disabled(!item.isEnabled)
+        case let .grade(choice, _):
+            Button(item.title ?? "") { handlers?.grade?(choice.rating) }
+                .disabled(!item.isEnabled)
+        case .undoLastGrade:
+            Button(item.title ?? "") { handlers?.undoLastGrade?() }
+                .disabled(!item.isEnabled)
+        case let .changeLastGrade(choices, _):
+            Menu(item.title ?? "") {
+                ForEach(choices, id: \.rating) { choice in
                     Button(choice.title) {
                         handlers?.changeLastGrade?(choice.rating)
                     }
                 }
             }
-            .disabled(!(handlers?.canUndoLastGrade ?? false) || handlers?.changeLastGrade == nil)
-
-            Divider()
-
-            Button("Study Day Settings…") {
-                schedulingModel?.openSettings()
-            }
-            .disabled(schedulingModel == nil)
+            .disabled(!item.isEnabled)
+        case .studyDaySettings:
+            Button(item.title ?? "") { schedulingModel?.openSettings() }
+                .disabled(!item.isEnabled)
         }
     }
 
