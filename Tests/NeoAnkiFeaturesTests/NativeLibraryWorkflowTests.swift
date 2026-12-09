@@ -150,10 +150,10 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
         try await repository.bootstrap()
         let context = NativeCommandContext(operation: "portable-import", input: Data(package.path.utf8))
         let imported = try await NativeLibraryCommands.importDeck(on: repository, source: package,
-            authored: false, context: context)
+            context: context)
         let reopened = try SQLiteLibraryRepository(databaseURL: targetURL)
         let recovered = try await NativeLibraryCommands.importDeck(on: reopened, source: package,
-            authored: false, context: context)
+            context: context)
         #expect(recovered == imported)
         #expect(try await repository.items(scope: .allDecks, sort: .createdAscending, search: "").count == 1)
     }

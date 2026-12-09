@@ -145,7 +145,7 @@ struct NeoAnki2App: App {
                     : isFunctionalUITestRun ? functionalUITestContentHeight : nil
             )
             .textFieldStyle(.roundedBorder)
-            .environment(appDelegate.authoredDeckOpenRequests)
+            .environment(appDelegate.portableDeckOpenRequests)
             .task {
                 // The loading view disappears as models are assigned. Keep
                 // startup on the stable root so that it cannot cancel sync.
@@ -193,7 +193,7 @@ struct NeoAnki2App: App {
                 ? .contentSize
                 : .automatic
         )
-        .onChange(of: appDelegate.authoredDeckOpenRequests.next, initial: true) { _, source in
+        .onChange(of: appDelegate.portableDeckOpenRequests.next, initial: true) { _, source in
             guard source != nil, !NSApplication.shared.windows.contains(where: {
                 $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized)
             }) else { return }

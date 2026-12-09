@@ -36,6 +36,13 @@ public enum StatisticsEngine {
         var heatMinutes: [Date: Double] = [:]
         let prior = DateInterval(start: range.start.addingTimeInterval(-range.duration), end: range.start)
         let deckNames = Dictionary(uniqueKeysWithValues: source.decks.map { ($0.id, $0.name) })
+        let rootDecks = rootDeckIDs(source.decks)
+        func activityGroup(itemID: UUID?, deckID: UUID?) -> StatisticsDeckActivity.Group {
+            guard let itemID, source.liveItems.contains(itemID) else { return .unavailable }
+            guard let deckID else { return .unassigned }
+            guard let rootID = rootDecks[deckID] else { return .unavailable }
+            return .deck(rootID)
+        }
         let itemAliases = Dictionary(
             source.aliases.map { ($0.id, $0.resolvedItemID) }, uniquingKeysWith: { a, _ in a })
         let cardLookup = Dictionary(uniqueKeysWithValues: source.cards.map { ($0.card.id, $0) })
@@ -133,6 +140,8 @@ public enum StatisticsEngine {
         }
         .sorted { $0.occurredAt == $1.occurredAt ? $0.id < $1.id : $0.occurredAt < $1.occurredAt }
         var all: [StatisticsReview] = []
+        var selected: [StatisticsReview] = []
+        var reviewedCardGroups: [UUID: StatisticsDeckActivity.Group] = [:]
         for original in reviewEvents {
             var event = original
             if let sourceID = event.sourceLibraryID, let itemID = event.itemID {
@@ -160,29 +169,23 @@ public enum StatisticsEngine {
             } else {
                 name = "Unassigned"
             }
-            all.append(
-                StatisticsReview(
-                    log: log, itemID: event.itemID, deckName: name, skill: skill ?? "Unknown",
-                    interaction: interaction ?? "Unknown", sessionID: extra.sessionID,
-                    before: event.memoryBefore, after: event.memoryAfter,
-                    promptMilliseconds: extra.promptMilliseconds,
-                    answerMilliseconds: extra.answerMilliseconds, checkedCorrect: extra.checkedCorrect))
+            let review = StatisticsReview(
+                log: log, itemID: event.itemID, deckName: name, skill: skill ?? "Unknown",
+                interaction: interaction ?? "Unknown", sessionID: extra.sessionID,
+                before: event.memoryBefore, after: event.memoryAfter,
+                promptMilliseconds: extra.promptMilliseconds,
+                answerMilliseconds: extra.answerMilliseconds, checkedCorrect: extra.checkedCorrect)
+            all.append(review)
+            if log.reviewedAt >= range.start && log.reviewedAt <= range.end {
+                selected.append(review)
+                // Count a card in one slice, using its latest included review.
+                reviewedCardGroups[log.cardID] = query.studyTimeAttribution && !historicalKnown
+                    ? .unavailable : activityGroup(itemID: event.itemID, deckID: deck)
+            }
         }
-        let selected = all.filter { $0.log.reviewedAt >= range.start && $0.log.reviewedAt <= range.end }
         let previous = all.filter { $0.log.reviewedAt >= prior.start && $0.log.reviewedAt < prior.end }
-        let includesDeckActivity = query.period == .today && query.scope == .allDecks && !query.studyTimeAttribution
-        let rootDecks = includesDeckActivity ? rootDeckIDs(source.decks) : [:]
-        func activityGroup(for itemID: UUID?) -> StatisticsDeckActivity.Group {
-            guard let itemID, source.liveItems.contains(itemID) else { return .unavailable }
-            guard let deckID = source.itemDecks[itemID] else { return .unassigned }
-            guard let rootID = rootDecks[deckID] else { return .unavailable }
-            return .deck(rootID)
-        }
-        var distinctCardIDs: Set<UUID> = []
-        var cardsByDeck: [StatisticsDeckActivity.Group: Int] = [:]
-        // Use the latest review's attribution if a card has conflicting evidence.
-        for review in selected.reversed() where distinctCardIDs.insert(review.log.cardID).inserted {
-            if includesDeckActivity { cardsByDeck[activityGroup(for: review.itemID), default: 0] += 1 }
+        let cardsByDeck = reviewedCardGroups.values.reduce(into: [StatisticsDeckActivity.Group: Int]()) {
+            $0[$1, default: 0] += 1
         }
         // A UTC day overlaps at most three local study days. Resolve those
         // boundaries once, instead of invoking Calendar for every review.
@@ -242,11 +245,9 @@ public enum StatisticsEngine {
         var previousTime: Int64 = 0
         var pending: Int64 = 0
         var sessionTimes: [UUID: (Date, Int64, Set<UUID>, Set<UUID>)] = [:]
-        let aliases = Dictionary(
-            source.aliases.map { ($0.id, $0.resolvedItemID) }, uniquingKeysWith: { a, _ in a })
         for segment in source.segments {
             let itemID =
-                aliases[segment.sourceLibraryID.uuidString + ":" + segment.itemID.uuidString]
+                itemAliases[segment.sourceLibraryID.uuidString + ":" + segment.itemID.uuidString]
                 ?? segment.itemID
             let liveCard = cardLookup[segment.cardID]
             guard matchesScope(item: itemID, deck: nil, forceCurrent: true),
@@ -275,7 +276,8 @@ public enum StatisticsEngine {
             totalTime += amount
             previousTime += overlap(prior)
             if amount > 0 {
-                if includesDeckActivity { timeByDeck[activityGroup(for: itemID), default: 0] += amount }
+                let group = activityGroup(itemID: itemID, deckID: source.itemDecks[itemID])
+                timeByDeck[group, default: 0] += amount
                 var session = sessionTimes[segment.sessionID] ?? (segment.startedAt, 0, [], [])
                 session.0 = min(session.0, segment.startedAt)
                 session.1 += amount
@@ -542,14 +544,16 @@ public enum StatisticsEngine {
             default: return false
             }
         }
+        let isHomeActivity = query.period == .today && query.scope == .allDecks && !query.studyTimeAttribution
         return StatisticsSnapshot(
             todayIntroductions: source.introductions.filter {
                 $0.studyDay == StudyDay.key(for: now, rolloverMinutes: source.rollover, calendar: calendar)
             }, range: range, asOf: now, reviews: selected.reversed(), attentionReviews: Array(attention),
             reviewCount: selected.count,
-            distinctCards: distinctCardIDs.count,
+            distinctCards: reviewedCardGroups.count,
             distinctItems: Set(selected.compactMap(\.itemID)).count,
-            activeMilliseconds: totalTime, todayDeckActivity: deckActivity, previousReviews: previous.count,
+            activeMilliseconds: totalTime, deckActivity: deckActivity,
+            todayDeckActivity: isHomeActivity ? deckActivity : [], previousReviews: previous.count,
             previousMilliseconds: previousTime, currentStreak: current,
             longestStreak: longest, activeDays: Set(selected.map { day($0.log.reviewedAt) }).count,
             recallPassed: passed, recallTotal: eligible.count, recallLower: bounds.0, recallUpper: bounds.1,

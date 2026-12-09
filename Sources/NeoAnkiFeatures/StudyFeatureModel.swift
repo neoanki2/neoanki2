@@ -853,13 +853,13 @@ public final class StudyFeatureModel: Identifiable {
             arrangedItems = []
             return
         }
-        choiceOptions = card.response == .choose && card.studyExercise == nil
+        choiceOptions = card.response == .choose && card.standaloneStudyExercise == nil
             ? StudyResponseEvaluator.choiceOptions(for: card)
             : []
         arrangedItems = card.response == .arrange
             ? StudyResponseEvaluator.arrangement(for: card)?.initial ?? []
             : []
-        if card.response == .choose, card.studyExercise == nil, choiceOptions.isEmpty {
+        if card.response == .choose, card.standaloneStudyExercise == nil, choiceOptions.isEmpty {
             interactionMessage = "This card has no usable answer options. Reveal it to self-grade."
         } else if card.response == .arrange, arrangedItems.isEmpty {
             interactionMessage = "This card has nothing to arrange. Reveal it to self-grade."

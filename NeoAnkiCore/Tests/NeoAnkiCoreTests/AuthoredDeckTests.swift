@@ -74,10 +74,13 @@ private let authoredV3RootDeck =
         manifestRecords: [authoredManifest, authoredDeck, firstLesson, secondLesson, authoredType],
         itemRecords: rows
     )
+    let sourceDirectory = directory.appendingPathComponent("Course", isDirectory: true)
+    try FileManager.default.moveItem(at: bundle, to: sourceDirectory)
+    #expect(AuthoredDeck.validate(at: sourceDirectory).isEmpty)
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let source = try ItemStore(databaseURL: directory.appendingPathComponent("source.sqlite"))
     try await source.bootstrap()
-    let authored = try await AuthoredDeck.importDeck(from: bundle, into: source, now: now)
+    let authored = try await AuthoredDeck.importDeck(from: sourceDirectory, into: source, now: now)
     let importedTypes = try await source.listItemTypes()
     #expect(importedTypes.first(where: { $0.name == "Authored Study" })?.templates.first?.fitStudyArea == true)
     let sourceID = try #require(authored.deckIDs.first)

@@ -30,8 +30,9 @@ Today, 7/30/90 days, Year, All Time, or custom dates. More filters narrows revie
 by item type, card setup, skill, or answer method. Unknown means older evidence
 did not record that classification.
 
-- **Overview:** review and distinct-card totals, active learning time, observed
-  recall, streaks, annual review/time heatmap, trends, and upcoming scheduled cards.
+- **Overview:** review and distinct-card totals, active learning time, activity
+  by top-level deck, observed recall, streaks, the annual review and time
+  heatmap, trends, and upcoming scheduled cards.
 - **Activity:** review and time trends, cumulative activity, introductions,
   grades, weekday/hour activity, deck/skill/method comparisons, sessions, pace,
   and review history.
@@ -40,6 +41,13 @@ did not record that classification.
   and cards worth inspecting.
 - **Workload:** actual scheduled due dates and backlog, estimated minutes,
   and read-only scenarios.
+
+The **Activity by deck** charts in **Overview** follow the **Period** picker.
+They show study time and distinct cards reviewed. Subdeck activity rolls up
+to its top-level deck, and the list gives both values in order of study time.
+When you attribute reviews to the deck at the time of study,
+each card is counted under its latest review in the selected report. Study time
+follows the current deck assignment.
 
 Select a time bucket, calendar day, grade, or memory histogram category to
 inspect details. Hovering keeps following charts in place: the detail line has

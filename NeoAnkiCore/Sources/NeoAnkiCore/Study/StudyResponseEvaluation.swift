@@ -21,6 +21,9 @@ public struct Arrangement: Sendable, Equatable {
 /// Platform-neutral study rules shared by macOS, iPhone, and iPad.
 public enum StudyResponseEvaluator {
     public static func acceptedAnswers(for card: DueCard) -> [String] {
+        if let exercise = card.composedChoiceExercise {
+            return exercise.options.first { $0.id == exercise.correctOptionID }.map { [$0.label] } ?? []
+        }
         if card.template.responseOverride == .type {
             for component in card.studyComponents where component.purpose == .question {
                 switch component.value {
@@ -64,6 +67,9 @@ public enum StudyResponseEvaluator {
     }
 
     public static func choiceOptions(for card: DueCard, maximum: Int = 4) -> [String] {
+        if let exercise = card.composedChoiceExercise {
+            return unique(exercise.options.map { trimmed($0.label) })
+        }
         guard let correct = acceptedAnswers(for: card).first else { return [] }
         let available = card.studyItem.fields.flatMap { textRepresentations($0.value) }
             + SideContent.values(for: .question, in: card.template, from: card.studyItem)

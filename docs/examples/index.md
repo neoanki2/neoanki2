@@ -1,13 +1,13 @@
 ---
 title: Example authored deck
-description: Explore a valid Biology .neoanki bundle with a manifest and split JSON Lines item sources.
+description: Explore Biology deck source with a manifest and JSON Lines records.
 audience: reference
 parent: Reference
 ---
 
 # Biology authored deck example
 
-This valid `.neoanki` source bundle demonstrates a deck manifest and JSONL item
+This source directory demonstrates a deck manifest and JSONL item
 part. The fast test suite validates it with the same Swift validator used by the
 CLI.
 
@@ -18,5 +18,5 @@ Download the files while preserving the `Biology.neoanki/items/` directory
 structure, then run:
 
 ```bash
-swift run --package-path NeoAnkiCore neoanki-deck validate docs/examples/Biology.neoanki
+swift run --package-path NeoAnkiCore neoanki-deck build docs/examples/Biology.neoanki Biology.neodeck
 ```

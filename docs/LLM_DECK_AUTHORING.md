@@ -1,6 +1,6 @@
 ---
 title: Authoring decks with coding agents
-description: Generate reviewable .neoanki source bundles with deterministic records, validation, and safe media references.
+description: Generate reviewable deck source and build a portable NeoAnki deck.
 audience: reference
 parent: Reference
 ---
@@ -58,19 +58,21 @@ Give the agent a content goal and point it to:
 Ask it to complete this loop:
 
 ```text
-1. Create or update the .neoanki bundle.
-2. Keep deck/type declarations in deck.jsonl and declare the version-3 root
+1. Create or update the source directory.
+2. Keep deck/type declarations in deck.jsonl and declare the root
    itemTypes policy.
 3. Split items into coherent, bounded items/*.jsonl files.
 4. Run the validator.
 5. Fix every diagnostic and rerun until validation succeeds.
-6. Summarize item, type, deck, and media counts.
+6. Build a .neodeck file for import.
+7. Summarize item, type, deck, and media counts.
 ```
 
-Validation:
+Validate the source and build the deck.
 
 ```bash
-swift run --package-path NeoAnkiCore neoanki-deck validate path/to/Deck.neoanki
+swift run --package-path NeoAnkiCore neoanki-deck validate path/to/Deck
+swift run --package-path NeoAnkiCore neoanki-deck build path/to/Deck Deck.neodeck
 ```
 
 Do not ask the model to generate UUIDs, SHA-256 digests, cloze offsets,
@@ -81,7 +83,7 @@ timestamps, cards, or scheduling state. The importer owns those.
 This is context, not a fragile “magic prompt”:
 
 ```text
-Create <path>.neoanki as a NeoAnki Authored Deck Format v3 bundle.
+Create editable deck source at <source-directory> using manifest version 7.
 Read docs/AUTHORED_DECK_FORMAT.md and use docs/examples/Biology.neoanki as the
 structural example. Cover <learning goals>. Prefer atomic retrieval prompts,
 clear answers, and tags useful for filtering. Split item records into files of
@@ -90,7 +92,8 @@ the bundle's media/ directory. Give the root deck a non-empty ordered
 itemTypes list and set defaultType only when one type should be recommended.
 Run:
 
-swift run --package-path NeoAnkiCore neoanki-deck validate <path>.neoanki
+swift run --package-path NeoAnkiCore neoanki-deck validate <source-directory>
+swift run --package-path NeoAnkiCore neoanki-deck build <source-directory> <output.neodeck>
 
 Fix all diagnostics before finishing. Do not import the deck or modify a
 NeoAnki library.
@@ -146,8 +149,8 @@ Common categories:
 - `AD24x`–`AD26x`: content, media, and cloze validation; and
 - `AD30x`: destination type-resolution failure.
 
-Validation does not mutate a library. Import remains a deliberate action in
-NeoAnki.
+The commands leave your study library alone. Import the built `.neodeck` file
+in NeoAnki2 when you are ready.
 
 ## Why not YAML or a custom DSL
 

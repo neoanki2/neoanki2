@@ -645,7 +645,7 @@ public final class LibraryFeatureModel {
     }
 
     public func importPortableDeck(from url: URL, conflict: PortableDeckTypeConflictResolution) async throws -> PortableDeckImportResult {
-        let result = try await NativeLibraryCommands.importDeck(on: library, source: url, authored: false, conflict: conflict)
+        let result = try await NativeLibraryCommands.importDeck(on: library, source: url, conflict: conflict)
         didMutate()
         return result
     }
@@ -656,12 +656,6 @@ public final class LibraryFeatureModel {
         didMutate()
         if !outcome.warnings.isEmpty { recoveryMessage = outcome.warnings.joined(separator: " ") }
         return outcome.result
-    }
-
-    public func importAuthoredBundle(from url: URL) async throws -> PortableDeckImportResult {
-        let result = try await NativeLibraryCommands.importDeck(on: library, source: url, authored: true)
-        didMutate()
-        return result
     }
 
     public func exportDeck(id: UUID, to url: URL) async throws {

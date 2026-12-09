@@ -56,7 +56,6 @@ public enum AuthoredDeckError: Error, Sendable, Equatable, LocalizedError {
 }
 
 public enum AuthoredDeck {
-    public static let fileExtension = "neoanki"
     public static let manifestName = "deck.jsonl"
 
     public static func validate(
@@ -501,24 +500,23 @@ private struct AuthoredDeckLoader {
     }
 
     private func validatedBundleRoot() throws -> URL {
-        guard bundleURL.isFileURL,
-              bundleURL.pathExtension.lowercased() == AuthoredDeck.fileExtension else {
+        guard bundleURL.isFileURL else {
             throw AuthoredDeckDiagnostic(
                 file: AuthoredDeck.manifestName,
                 line: 1,
                 code: "AD001",
-                message: "Choose a .neoanki source bundle."
+                message: "Choose a local deck source directory."
             )
         }
         let values = try bundleURL.resourceValues(forKeys: [
-            .isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey,
+            .isDirectoryKey, .isSymbolicLinkKey,
         ])
         guard values.isDirectory == true, values.isSymbolicLink != true else {
             throw AuthoredDeckDiagnostic(
                 file: AuthoredDeck.manifestName,
                 line: 1,
                 code: "AD002",
-                message: "An authored deck must be a regular .neoanki directory."
+                message: "A deck source must be a regular directory, not a symbolic link."
             )
         }
         return bundleURL.standardizedFileURL.resolvingSymlinksInPath()

@@ -1193,9 +1193,9 @@ package enum APIOpenAPI {
                 "relativePath": ["type": "string"], "byteSize": nonnegative, "sha256": sha256,
             ]),
             "CreateImportInput": object(["format", "files"], [
-                "format": ["type": "string", "enum": ["json", "csv", "authoredDeck", "portableDeck"]],
+                "format": ["type": "string", "enum": APIImportFormat.allCases.map(\.rawValue)],
                 "itemTypeId": uuid, "csvItemTypeName": ["type": "string"],
-                "destinationDeckId": uuid, "files": array(reference("ImportFileDeclaration"), min: 1),
+                "files": array(reference("ImportFileDeclaration"), min: 1, max: 1),
             ]),
             "ImportFile": object(["id", "relativePath", "byteSize", "sha256", "uploaded"], [
                 "id": uuid, "relativePath": ["type": "string"], "byteSize": nonnegative,

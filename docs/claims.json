@@ -140,7 +140,9 @@
     {
       "article": "user/cli.md",
       "contains": [
-        "For a Study Exercise field, provide a `studyExercise` object."
+        "For a Study Exercise field, provide a `studyExercise` object.",
+        "The source directory must contain `deck.jsonl`.",
+        "A symbolic link to the source directory is rejected."
       ]
     },
     {

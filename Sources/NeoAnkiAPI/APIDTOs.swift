@@ -1352,8 +1352,8 @@ public struct APIStudyResponse: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-enum APIImportFormat: String, Codable, Sendable {
-    case json, csv, authoredDeck, portableDeck
+enum APIImportFormat: String, Decodable, CaseIterable, Sendable {
+    case json, csv, portableDeck
 }
 
 struct APIImportFileDeclarationInput: Decodable {
@@ -1366,7 +1366,6 @@ struct CreateImportJobInput: Decodable {
     let format: APIImportFormat
     let itemTypeId: String?
     let csvItemTypeName: String?
-    let destinationDeckId: String?
     let files: [APIImportFileDeclarationInput]
 }
 

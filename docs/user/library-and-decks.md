@@ -244,8 +244,10 @@ to study right now?
   in the selected scope. On **All Decks**, **Today by deck** breaks down both
   totals in two pie charts and lists decks from most to least study time. Each
   top-level deck includes its subdecks, using their current deck assignments.
-  **Coming up** shows current scheduled card
-  counts for today and the next six study days, including days with no scheduled cards.
+  For longer periods, open [Statistics](../statistics/) and look for
+  **Activity by deck** in **Overview**. **Coming up** shows scheduled card
+  counts for today and the next six study days, including days with no scheduled
+  cards.
   **Today** includes overdue cards and reviews scheduled for later in the study
   day. Unintroduced cards are excluded; counts change as you study. It is not a
   simulation of repeated reviews. Narrow windows stack today's activity below

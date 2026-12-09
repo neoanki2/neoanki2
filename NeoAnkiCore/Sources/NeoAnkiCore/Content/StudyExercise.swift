@@ -141,4 +141,19 @@ public extension DueCard {
         }
         return nil
     }
+
+    /// Keep a visual question in the ordinary card composition while using
+    /// the exact options and answer declared by its exercise.
+    var composedChoiceExercise: StudyExercise? {
+        guard response == .choose, let exercise = studyExercise, exercise.mode == .choose,
+              studyComponents.contains(where: {
+                  guard $0.purpose == .question, let kind = $0.value.mediaReference?.kind else { return false }
+                  return kind == .image || kind == .gif || kind == .video
+              }) else { return nil }
+        return exercise
+    }
+
+    var standaloneStudyExercise: StudyExercise? {
+        composedChoiceExercise == nil ? studyExercise : nil
+    }
 }

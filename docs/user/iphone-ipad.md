@@ -229,9 +229,8 @@ Install packs through **Settings → Vocabulary Packs**. See
 
 ## Import, export, and build decks
 
-Use **Settings → Import or Export** to choose JSON, CSV, portable `.neodeck`, or
-authored `.neoanki` content through the system document picker. Export prepares
-a portable `.neodeck` bundle for the selected deck and presents the system save
+Use **Settings → Import or Export** to choose a JSON, CSV, or `.neodeck` file
+through the system document picker. Export prepares a `.neodeck` file for the selected deck and presents the system save
 sheet. The same [format and conflict rules](../import-export/) apply on Mac and
 iOS.
 

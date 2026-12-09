@@ -1,6 +1,6 @@
 ---
 title: Deck authoring CLI
-description: Build and run neoanki-deck to validate editable authored deck bundles before import.
+description: Build and run neoanki-deck to build a portable deck from editable source files.
 audience: user
 nav_order: 11
 parent: User Guide
@@ -9,8 +9,19 @@ parent: User Guide
 # Deck authoring CLI
 
 `neoanki-deck` is a command-line tool in the `NeoAnkiCore` Swift package. Its
-user-facing command validates editable `.neoanki` authored deck bundles before
-you import them in the app.
+build command turns a directory of editable deck source files into a `.neodeck`
+file for import. It uses a temporary library and leaves your study library alone.
+
+## Build a deck file
+
+From the repository root, run:
+
+```bash
+swift run --package-path NeoAnkiCore neoanki-deck build docs/examples/Biology.neoanki Biology.neodeck
+```
+
+Open the resulting file in NeoAnki2. On Mac, double-click it in Finder or
+choose **File → Import Deck…**.
 
 ## Validate a bundle
 
@@ -20,7 +31,9 @@ From the repository root, run:
 swift run --package-path NeoAnkiCore neoanki-deck validate path/to/Biology.neoanki
 ```
 
-The path must identify a directory bundle whose name ends in `.neoanki`.
+The source directory must contain `deck.jsonl`. You can keep an existing
+`.neoanki` directory name or use a plain directory such as `Biology`.
+Pass the directory itself. A symbolic link to the source directory is rejected.
 Validation checks the complete bundle without importing it, including:
 
 - `deck.jsonl`, listed item parts, UTF-8 JSONL syntax, and exact allowed keys;
@@ -64,8 +77,7 @@ compiler-style diagnostics to standard error and exits nonzero:
 ```
 
 Each diagnostic includes the source file, line, stable `AD…` code, and
-description. Fix every diagnostic, rerun validation, and import only after the
-command succeeds. Validation does not modify the bundle or your NeoAnki2
+description. Fix the diagnostics before building the `.neodeck` file. Validation does not modify the bundle or your NeoAnki2
 library.
 
 Poem and prose builders share these semantic checks while creating content
@@ -133,20 +145,20 @@ contains no runtime decoder for the earlier definition format.
 If the invocation itself is wrong, the tool prints:
 
 ```text
-Usage: neoanki-deck validate <path.neoanki>
+Usage: neoanki-deck build <source-directory> <output.neodeck>
+       neoanki-deck validate <source-directory>
 ```
 
 ## What validation does not do
 
-The command validates authored `.neoanki` source only. It does not:
-
-- validate, create, import, or export `.neodeck` SQLite files;
+The `validate` command checks editable source directories. The deck-building
+commands do not:
 - import JSON or CSV row files used by **File → Import…**;
 - open or repair the local NeoAnki2 library;
 - preserve or transfer review history; or
 - support Anki `.apkg` or `.colpkg` packages.
 
-Use the app's **File → Import Deck…** after validation. Import remains
+Use the app's **File → Import Deck…** on the output of `build`. Import remains
 all-or-nothing and allocates fresh deck, item, and card identifiers.
 
 ## Internal fixture command
@@ -159,9 +171,7 @@ neoanki-deck generate-ui-fixtures <output-directory>
 
 This is an **internal development command** for generating UI-test fixture
 files such as sample portable decks. It creates and writes files in the output
-directory and is not part of the authored-deck validation or normal user
-workflow. Do not use it to convert personal decks, validate content, back up a
-library, or prepare a production import.
+directory and is not part of the authored-deck validation or normal deck-building workflow.
 
 For the authored source layout and all supported records, see the
 [Authored Deck Format]({{ site.baseurl }}/AUTHORED_DECK_FORMAT/).

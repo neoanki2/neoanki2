@@ -66,7 +66,7 @@ struct TransferToolsView: View {
         List {
             Section("Import") {
                 Button { isChoosingFile = true } label: { Label("Choose File", systemImage: "square.and.arrow.down") }
-                Text("JSON, CSV, .neodeck, and .neoanki").font(.footnote).foregroundStyle(.secondary)
+                Text("JSON, CSV, and .neodeck").font(.footnote).foregroundStyle(.secondary)
                 if isWorking { ProgressView("Preparing preview…") }
                 if let progressMessage { Label(progressMessage, systemImage: "checkmark.circle") }
             }
@@ -79,7 +79,7 @@ struct TransferToolsView: View {
         }
         .disabled(isWorking)
         .navigationTitle("Transfer")
-        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .commaSeparatedText, .neoDeck, .neoAnkiBundle]) { result in
+        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .commaSeparatedText, .neoDeck]) { result in
             Task { await preparePreview(result) }
         }
         .sheet(item: $pendingImport, onDismiss: cleanupPreview) { preview in
@@ -167,6 +167,11 @@ struct TransferToolsView: View {
             let source = try result.get()
             let accessed = source.startAccessingSecurityScopedResource()
             defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+            let fileExtension = source.pathExtension.lowercased()
+            guard ["json", "csv", PortableDeck.fileExtension].contains(fileExtension),
+                  try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw PortableDeckError.invalidPackage("Choose a .neodeck, .json, or .csv file.")
+            }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let staged = folder.appendingPathComponent(source.lastPathComponent)
@@ -199,8 +204,9 @@ struct TransferToolsView: View {
             case "csv":
                 guard let type = importTypes.first(where: { $0.id == importTypeID }) else { throw DatabaseError.invalidItemType("Choose an item type for this CSV file.") }
                 count = try await model.importCSV(Data(contentsOf: url), itemTypeID: type.id, itemTypeName: type.name, deckID: importDeckID)
-            case "neoanki": count = try await model.importAuthoredBundle(from: url).itemCount
-            default: count = try await model.importPortableDeck(from: url, conflict: .useMatchingSchema).itemCount
+            case PortableDeck.fileExtension:
+                count = try await model.importPortableDeck(from: url, conflict: .useMatchingSchema).itemCount
+            default: throw PortableDeckError.invalidPackage("Choose a .neodeck, .json, or .csv file.")
             }
             progressMessage = "Imported \(count) \(count == 1 ? "item" : "items")"
             cleanupPreview(); pendingImport = nil
@@ -227,7 +233,7 @@ private struct ExportDeckView: View {
             Section {
                 Button("Prepare Export", systemImage: "square.and.arrow.up") { Task { await prepare() } }.disabled(isPreparing)
                 if isPreparing { ProgressView("Preparing export…") }
-            } footer: { Text("A portable .neodeck file includes item types, scheduling history, and media. Personal recordings stay on this device.") }
+            } footer: { Text("A .neodeck file includes study content, item types, and media. Review history and personal recordings stay in your library.") }
         }
         .navigationTitle("Export Deck")
         .fileExporter(isPresented: $isExporting, document: document, contentType: .neoDeck, defaultFilename: "\(deck.name).neodeck") { result in
@@ -465,8 +471,7 @@ struct VocabularyToolsView: View {
 }
 
 private extension UTType {
-    static let neoDeck = UTType(exportedAs: "com.neoanki2.neodeck", conformingTo: .package)
-    static let neoAnkiBundle = UTType(exportedAs: "com.neoanki2.neoanki", conformingTo: .package)
+    static let neoDeck = UTType(exportedAs: "com.neoanki2.portable-deck", conformingTo: .data)
     static let neoVocabularyPack = UTType(exportedAs: "com.neoanki2.neovocab", conformingTo: .package)
 }
 #endif

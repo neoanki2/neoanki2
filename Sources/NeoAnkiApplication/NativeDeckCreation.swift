@@ -17,6 +17,12 @@ public struct NativeDeckCreation: Sendable {
         if let parentDeckID {
             return try await NativeLibraryCommands.createGeneratedDeck(on: library, source: source, parentDeckID: parentDeckID)
         }
-        return try await NativeLibraryCommands.importDeck(on: library, source: source, authored: true)
+        let context = NativeCommandContext(operation: "import-authored", input: Data(source.standardizedFileURL.path.utf8))
+        let outcome = try await NativeLibraryCommands.perform(on: library, context: context) {
+            try await library.importAuthoredDeck(from: source)
+        }
+        if let result = outcome.value { return result }
+        guard let data = outcome.receipt?.resultData else { throw DatabaseError.decodingFailed }
+        return try JSONDecoder().decode(PortableDeckImportResult.self, from: data)
     }
 }

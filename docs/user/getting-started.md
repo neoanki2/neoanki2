@@ -159,8 +159,8 @@ iPhone and iPad can receive a silent sync notification before their first
 screen appears. A background sync can open the library and apply changes
 without showing a window.
 
-On Mac, double-click an authored `.neoanki` deck in Finder to open its import
-preview. Confirm the destination from the preview before adding it to the library.
+On Mac, double-click a `.neodeck` file in Finder and confirm that you want to
+add it to your library.
 
 Do not stop at the empty screen: the [five-minute first study
 session](../first-study-session/) creates one Basic item, reviews its generated
@@ -274,7 +274,7 @@ NeoAnki2 is a rewrite, not an Anki-compatible client. It does not support:
 - HTML/CSS card templates
 - Changing an existing item's item type after creation
 
-Its own JSON, CSV, `.neoanki`, and `.neodeck` workflows are separate from
+Its JSON, CSV, and `.neodeck` workflows are separate from
 Anki's formats.
 
 ---

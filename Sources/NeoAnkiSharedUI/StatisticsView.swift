@@ -234,6 +234,8 @@ public struct StatisticsView: View {
                     Text("\(s.recallPassed)/\(s.recallTotal) spaced reviews").foregroundStyle(.secondary)
                 }
             }.font(.subheadline).accessibilityIdentifier("statisticsTotals")
+            StatisticsDeckActivityView("Activity by deck", activity: s.deckActivity)
+                .accessibilityIdentifier("statisticsDeckActivity")
             Text(
                 "\(s.currentStreak)-day current streak · \(s.longestStreak)-day longest · \(s.activeDays) active days in this period"
             ).font(.subheadline)

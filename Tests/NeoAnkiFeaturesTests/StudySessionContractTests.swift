@@ -87,13 +87,14 @@ private final class StudyStartClock: @unchecked Sendable {
 
 @MainActor
 private func makeStudyFeatureModel(
-    scheduler: (any Scheduler)? = nil
+    scheduler: (any Scheduler)? = nil, withMedia: Bool = false
 ) async throws -> (StudyFeatureModel, ItemStore) {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki2-study-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")
-    let store = try ItemStore(databaseURL: databaseURL, scheduler: scheduler)
+    let media = withMedia ? try MediaStore(rootDirectory: url) : nil
+    let store = try ItemStore(databaseURL: databaseURL, scheduler: scheduler, mediaStore: media)
     try await store.bootstrap()
     return (sessionModel(store: store), store)
 }
@@ -579,6 +580,45 @@ private actor FirstStudyQueueLoadGate {
     #expect(choiceModel.interactionMessage != nil)
     choiceModel.revealAnswer()
     #expect(choiceModel.isAnswerRevealed)
+}
+
+@Test @MainActor func visualChoiceExerciseKeepsItsImageAndChecksAllAuthoredOptions() async throws {
+    let (model, store) = try await makeStudyFeatureModel(withMedia: true)
+    let library = SQLiteLibraryRepository(store: store)
+    let exerciseField = FieldDef(name: "Exercise", type: .studyExercise, isRequired: true)
+    let imageField = FieldDef(name: "Staff", type: .image, isRequired: true)
+    let options = "ABCDEFG".map(String.init)
+    let imageBytes = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+    let media = try await library.reserveMedia(data: imageBytes, kind: .image, altText: "Staff", asOf: .now)
+    let type = ItemType(name: "Visual choice", fields: [exerciseField, imageField], templates: [
+        Template(name: "Identify the note", layout: .focus, components: [
+            .init(region: .primary, purpose: .question, source: .field(exerciseField.id)),
+            .init(region: .media, purpose: .question, source: .field(imageField.id)),
+            .init(region: .secondary, purpose: .expectedAnswer, source: .literal("F4"),
+                  presentation: .init(reveal: .hiddenUntilAnswer)),
+        ], interaction: .choose, skill: .init(input: .diagram, output: .selection, operation: .recognize)),
+    ])
+    _ = try await store.createItemType(type)
+    let exercise = StudyExercise(mode: .choose, prompt: "Which note is this?",
+                                 options: options.map { .init(id: $0, label: $0) }, correctOptionID: "F")
+    _ = try await store.createItem(Item(itemTypeID: type.id, fields: [
+        .init(fieldID: exerciseField.id, value: .studyExercise(exercise)),
+        .init(fieldID: imageField.id, value: .media(media.reference)),
+    ]))
+    await model.start()
+
+    let card = try #require(model.currentCard)
+    #expect(card.standaloneStudyExercise == nil)
+    #expect(card.studyComponents.contains { $0.purpose == .question && $0.value.mediaReference?.kind == .image })
+    #expect(model.choiceOptions == options)
+    #expect(StudyResponseEvaluator.evaluate("G", for: card) == .incorrect)
+    model.selectChoice("F")
+    #expect(!model.isAnswerRevealed)
+    model.performPrimaryAction()
+    #expect(model.answerEvaluation == .correct)
+    #expect(model.reviewResponse == "F")
+    await model.grade(.good)
+    #expect(model.isFinished)
 }
 
 @Test @MainActor func checkAnswerDistinguishesBlankExerciseFromExplicitOmission() async throws {

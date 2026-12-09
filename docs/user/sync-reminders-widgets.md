@@ -57,6 +57,12 @@ After the local save, the deck and its items join ordinary library sync; badges,
 reminders, and widgets refresh from committed library data. A dictionary pack's
 download status is separate from the sync status of saved study items.
 
+Importing a portable `.neodeck` file saves the deck and its study content to
+the local library. With iCloud enabled, the imported content syncs to your other
+devices, where due counts update as it arrives. Portable files carry no review
+history, so the imported cards start with fresh schedules. See
+[Import a portable deck](../import-export/#import-a-neodeck-file).
+
 This guide follows the current `main` source. Before relying on sync in an
 installed build, check that build's release notes and entitlements; an older
 public Mac release or unsigned contributor build can operate locally without a

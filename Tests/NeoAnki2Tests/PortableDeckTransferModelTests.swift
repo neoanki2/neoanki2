@@ -5,9 +5,8 @@ import UniformTypeIdentifiers
 
 @testable import NeoAnki2
 
-@Test func deckTransferTypesRecognizeFilenameExtensions() {
+@Test func deckTransferTypeRecognizesFilenameExtension() {
     #expect(UTType.neoDeck.preferredFilenameExtension == PortableDeck.fileExtension)
-    #expect(UTType.neoAnkiSource.preferredFilenameExtension == AuthoredDeck.fileExtension)
 }
 
 @MainActor
@@ -146,35 +145,4 @@ private actor PortableDeckExportGate {
     #expect(result?.deckIDs == [importedRoot])
     #expect(receivedResolutions == [.reject, .importAsDistinctRevision])
     #expect(model.conflictingSource == nil)
-}
-
-@Test @MainActor func authoredDeckImportDispatchesBySourceExtension() async {
-    var portableCalls = 0
-    var authoredCalls = 0
-    let root = UUID()
-    let model = PortableDeckTransferModel(
-        importOperation: { _, _ in
-            portableCalls += 1
-            throw PortableDeckError.invalidPackage("Wrong importer")
-        },
-        authoredImportOperation: { _ in
-            authoredCalls += 1
-            return PortableDeckImportResult(
-                deckIDs: [root],
-                itemCount: 2,
-                createdItemTypeCount: 1,
-                reusedItemTypeCount: 0
-            )
-        },
-        exportOperation: { _, _ in }
-    )
-
-    let result = await model.importDeck(
-        from: URL(fileURLWithPath: "/tmp/example.neoanki", isDirectory: true)
-    )
-
-    #expect(result?.deckIDs == [root])
-    #expect(portableCalls == 0)
-    #expect(authoredCalls == 1)
-    #expect(model.notice?.message == "2 items imported.")
 }

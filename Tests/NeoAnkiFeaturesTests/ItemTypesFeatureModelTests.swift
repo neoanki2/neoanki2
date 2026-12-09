@@ -409,9 +409,6 @@ private actor LegacyLibraryRepositoryConformer:
     func importAuthoredDeck(from source: URL) async throws -> PortableDeckImportResult {
         try await base.importAuthoredDeck(from: source)
     }
-    func importAuthoredItems(from source: URL, into deckID: UUID) async throws -> PortableDeckImportResult {
-        try await base.importAuthoredItems(from: source, into: deckID)
-    }
     func exportPortableDeck(id: UUID, to destination: URL) async throws {
         try await base.exportPortableDeck(id: id, to: destination)
     }
