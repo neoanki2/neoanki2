@@ -145,7 +145,7 @@ struct LibraryCommands: Commands {
             Button("Item Types…") {
                 handlers?.openTemplates?()
             }
-            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .keyboardShortcut(TemplatesNavigatorPolicy.openShortcut)
             .disabled(!(handlers?.canOpenTemplates ?? false))
         }
     }
