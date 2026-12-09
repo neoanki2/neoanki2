@@ -2,26 +2,32 @@ import Foundation
 
 /// A reading step that uses the course's existing item and deck identities.
 public struct StudyCourseLesson: Sendable, Identifiable, Equatable {
+    public struct Position: Hashable, Sendable {
+        let chapter: Int
+        let lesson: Int
+    }
+
     public let id: UUID
     public let deckID: UUID
     public let courseID: UUID
+    public let position: Position
     public var isRead: Bool
     public var unintroducedCards: Int
-    /// The lesson's ordered position, as authored: unit (chapter) then lesson.
-    public var unit: Int = 0
-    public var lesson: Int = 0
     /// Every unsuspended course card attached to this lesson, introduced or not.
     public var courseCards: Int = 0
+    /// The lesson's ordered position, as authored: unit (chapter) then lesson.
+    public var unit: Int { position.chapter }
+    public var lesson: Int { position.lesson }
 
     static let readTag = "neoanki:lesson-read"
 
-    static func position(in tags: [String], sourceTagPrefix: String) -> (Int, Int)? {
+    public static func position(in tags: [String], sourceTagPrefix: String) -> Position? {
         guard tags.contains(where: { $0.hasPrefix(sourceTagPrefix) }),
               let tag = tags.first(where: { $0.hasPrefix("lesson:") }) else { return nil }
-        let numbers = tag.dropFirst("lesson:".count).split(separator: ".")
+        let numbers = tag.dropFirst("lesson:".count).split(separator: ".", omittingEmptySubsequences: false)
         guard numbers.count == 2, let chapter = Int(numbers[0]), let lesson = Int(numbers[1]),
               chapter > 0, lesson > 0 else { return nil }
-        return (chapter, lesson)
+        return Position(chapter: chapter, lesson: lesson)
     }
 }
 
@@ -37,6 +43,16 @@ public extension ItemStore {
     }
 }
 
+private struct CardCounts {
+    var new = 0
+    var total = 0
+
+    mutating func add(isNew: Bool) {
+        total += 1
+        if isNew { new += 1 }
+    }
+}
+
 extension SQLiteDatabase {
     func studyCourseLessons(in scope: DeckScope, lessonType: String, vocabularyType: String,
                             sourceTagPrefix: String) throws -> [StudyCourseLesson] {
@@ -45,7 +61,7 @@ extension SQLiteDatabase {
         var bindings: [Binding] = []
         switch scope {
         case .allDecks:
-            scopeSQL = ""
+            scopeSQL = "WITH "
             filter = "AND \(scopeClause(try allDecksStudyScope(), column: "lesson.deck_id").sql)"
         case .unassigned:
             return []
@@ -55,62 +71,80 @@ extension SQLiteDatabase {
                     VALUES (?)
                     UNION
                     SELECT decks.id FROM decks JOIN scope_decks ON decks.parent_id = scope_decks.id WHERE ?
-                )
+                ),
                 """
             filter = "AND lesson.deck_id IN (SELECT id FROM scope_decks)"
             bindings = [.text(id.uuidString), .int(includeDescendants ? 1 : 0)]
         }
-        // The original export uses one deck per lesson below its chapter. Only
-        // read IDs, tags and counts here. A lesson's text and attachments load
-        // when it becomes the active step. Walk the deck index so counting
-        // new vocabulary never scans every new card once per lesson.
+        // A flat course shares one deck index scan across all its lessons.
+        // Read only identities and tags here. Lesson content loads on demand.
         let courseTemplate = try fetchItemType(id: VocabularySet.typeID)
             .flatMap(VocabularySet.courseRecognitionTemplate(in:))
         let rows = try query(scopeSQL + """
-            SELECT lesson.id, lesson.deck_id, lesson.tags, chapter.parent_id AS course_id,
-                   (SELECT COUNT(*) FROM cards INDEXED BY idx_cards_deck_due
-                    JOIN items AS vocabulary ON vocabulary.id = cards.item_id
-                    WHERE cards.deck_id = lesson.deck_id AND cards.phase = 'new' AND cards.is_suspended = 0
-                      AND (vocabulary.item_type_id IN (SELECT id FROM item_types WHERE name = ?)
-                           OR (vocabulary.item_type_id = ? AND cards.template_id = ?
-                               AND EXISTS (SELECT 1 FROM json_each(CAST(vocabulary.tags AS TEXT))
-                                           WHERE substr(value, 1, length(?)) = ?)))) AS new_count,
-                   (SELECT COUNT(*) FROM cards INDEXED BY idx_cards_deck_due
-                    JOIN items AS vocabulary ON vocabulary.id = cards.item_id
-                    WHERE cards.deck_id = lesson.deck_id AND cards.is_suspended = 0
-                      AND (vocabulary.item_type_id IN (SELECT id FROM item_types WHERE name = ?)
-                           OR (vocabulary.item_type_id = ? AND cards.template_id = ?
-                               AND EXISTS (SELECT 1 FROM json_each(CAST(vocabulary.tags AS TEXT))
-                                           WHERE substr(value, 1, length(?)) = ?)))) AS course_count
-            FROM items AS lesson
-            JOIN decks AS unit ON unit.id = lesson.deck_id
-            JOIN decks AS chapter ON chapter.id = unit.parent_id
-            WHERE lesson.item_type_id IN (SELECT id FROM item_types WHERE name = ?) \(filter)
+            scoped_lessons AS (
+                SELECT lesson.id, lesson.deck_id, lesson.tags, chapter.parent_id AS ancestor_course_id
+                FROM items AS lesson
+                JOIN decks AS unit ON unit.id = lesson.deck_id
+                LEFT JOIN decks AS chapter ON chapter.id = unit.parent_id
+                WHERE lesson.item_type_id IN (SELECT id FROM item_types WHERE name = ?) \(filter)
+            ),
+            lesson_decks AS (SELECT DISTINCT deck_id FROM scoped_lessons)
+            SELECT id, deck_id, tags, ancestor_course_id, NULL AS is_new FROM scoped_lessons
+            UNION ALL
+            SELECT NULL, cards.deck_id, vocabulary.tags, NULL, cards.phase = 'new'
+            FROM lesson_decks
+            JOIN cards INDEXED BY idx_cards_deck_due ON cards.deck_id = lesson_decks.deck_id
+            JOIN items AS vocabulary ON vocabulary.id = cards.item_id
+            WHERE cards.is_suspended = 0
+              AND (vocabulary.item_type_id IN (SELECT id FROM item_types WHERE name = ?)
+                   OR (vocabulary.item_type_id = ? AND cards.template_id = ?
+                       AND EXISTS (SELECT 1 FROM json_each(CAST(vocabulary.tags AS TEXT))
+                                   WHERE substr(value, 1, length(?)) = ?)))
             """, bindings: bindings + [
-                .text(vocabularyType), .text(VocabularySet.typeID.uuidString),
+                .text(lessonType), .text(vocabularyType), .text(VocabularySet.typeID.uuidString),
                 courseTemplate.map { .text($0.id.uuidString) } ?? .null,
-                .text(sourceTagPrefix), .text(sourceTagPrefix),
-                .text(vocabularyType), .text(VocabularySet.typeID.uuidString),
-                courseTemplate.map { .text($0.id.uuidString) } ?? .null,
-                .text(sourceTagPrefix), .text(sourceTagPrefix), .text(lessonType)
+                .text(sourceTagPrefix), .text(sourceTagPrefix)
             ])
         let decoder = JSONDecoder()
-        let parsed: [(lesson: StudyCourseLesson, chapter: Int, position: Int)] = try rows.compactMap { row in
-            guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)),
-                  let deck = (row["deck_id"] as? String).flatMap(UUID.init(uuidString:)),
-                  let course = (row["course_id"] as? String).flatMap(UUID.init(uuidString:)),
-                  let tagsData = row["tags"] as? Data,
-                  let newCount = row["new_count"] as? Int64 else { return nil }
+        var readingsByDeck: [UUID: [StudyCourseLesson]] = [:]
+        // Vocabulary card counts, indexed by deck and, when tagged, by lesson position.
+        var vocabularyByDeck: [UUID: CardCounts] = [:]
+        var vocabularyByPosition: [UUID: [StudyCourseLesson.Position: CardCounts]] = [:]
+        for row in rows {
+            guard let deck = (row["deck_id"] as? String).flatMap(UUID.init(uuidString:)),
+                  let tagsData = row["tags"] as? Data else { continue }
             let tags = try decoder.decode([String].self, from: tagsData)
-            guard let (chapter, order) = StudyCourseLesson.position(in: tags, sourceTagPrefix: sourceTagPrefix) else { return nil }
-            return (.init(id: id, deckID: deck, courseID: course, isRead: tags.contains(StudyCourseLesson.readTag),
-                          unintroducedCards: Int(newCount), unit: chapter, lesson: order,
-                          courseCards: Int(row["course_count"] as? Int64 ?? newCount)), chapter, order)
+            let position = StudyCourseLesson.position(in: tags, sourceTagPrefix: sourceTagPrefix)
+            guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)) else {
+                let isNew = (row["is_new"] as? Int64 ?? 0) != 0
+                vocabularyByDeck[deck, default: .init()].add(isNew: isNew)
+                if let position {
+                    vocabularyByPosition[deck, default: [:]][position, default: .init()].add(isNew: isNew)
+                }
+                continue
+            }
+            guard let position else { continue }
+            let ancestor = (row["ancestor_course_id"] as? String).flatMap(UUID.init(uuidString:))
+            readingsByDeck[deck, default: []].append(.init(id: id, deckID: deck, courseID: ancestor ?? deck,
+                position: position, isRead: tags.contains(StudyCourseLesson.readTag), unintroducedCards: 0))
         }
-        return parsed.sorted {
-            ($0.lesson.courseID.uuidString, $0.chapter, $0.position, $0.lesson.id.uuidString)
-                < ($1.lesson.courseID.uuidString, $1.chapter, $1.position, $1.lesson.id.uuidString)
-        }.map(\.lesson)
+        return readingsByDeck.flatMap { deck, readings in
+            readings.map { reading in
+                // Older imports used a dedicated deck for each lesson, and some vocabulary
+                // can be identified there by deck alone. A single course deck attributes
+                // vocabulary to its lesson through the shared `lesson:` tag.
+                let dedicatedLessonDeck = readings.count == 1 && reading.courseID != deck
+                let counts = dedicatedLessonDeck ? vocabularyByDeck[deck, default: .init()]
+                    : vocabularyByPosition[deck]?[reading.position] ?? .init()
+                return StudyCourseLesson(id: reading.id, deckID: deck,
+                    courseID: dedicatedLessonDeck ? reading.courseID : deck,
+                    position: reading.position, isRead: reading.isRead,
+                    unintroducedCards: counts.new, courseCards: counts.total)
+            }
+        }.sorted {
+            ($0.courseID.uuidString, $0.position.chapter, $0.position.lesson, $0.id.uuidString)
+                < ($1.courseID.uuidString, $1.position.chapter, $1.position.lesson, $1.id.uuidString)
+        }
     }
 
     func markStudyCourseLessonRead(_ id: UUID, lessonType: String, sourceTagPrefix: String, asOf now: Date) throws {

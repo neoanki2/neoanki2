@@ -101,11 +101,13 @@ of the session is preparing; grading waits until that preparation completes.
 
 ## Japanese Academy study path
 
-Open **Japanese Academy - Level 1** and choose **Study**. The study session
-opens each unread lesson in the supplied course order before introducing its
-vocabulary. Scroll through the lesson in its reading pane. **Continue** stays
-visible below the lesson and saves your place. Introductory and standalone
-lessons are included. You can also study just one chapter or lesson.
+Open your **Japanese Academy** deck and choose **Study**. The study session
+uses the course's chapter and lesson tags to open unread lessons in order
+before introducing their vocabulary. The path works in a single deck and with
+older imports that have chapter and lesson subdecks. Scroll through the lesson
+in its reading pane. **Continue** stays visible below the lesson and saves your
+place. Introductory and standalone lessons are included. If your import has
+subdecks, you can also study just one chapter or lesson.
 
 Previously introduced vocabulary is reviewed when due. New vocabulary still
 follows your daily limits, and reading a lesson doesn't use a new-card slot or
