@@ -238,7 +238,7 @@ public final class StudyFeatureModel: Identifiable {
                 await checkForMoreDueCards()
             }
         } else if didFailToLoad {
-            await start()
+            if isExtraStudy { await start() } else { await continueOrStart(scope: sessionScope, title: title) }
         }
     }
 
@@ -1113,15 +1113,17 @@ public final class StudyFeatureModel: Identifiable {
         snapshotStore = await (library as? any LibraryStudySessionRecovering)?.studySessionSnapshotStore()
     }
 
-    /// Reopens the session saved on this device. A missing, expired, other-day,
-    /// or other-library snapshot is discarded and a fresh session starts for
-    /// this model's scope instead.
-    public func resumeSavedSession() async {
+    /// What Study does: continue the progress saved on this device for `scope`
+    /// (queue position, pending repeats, undo history, unfinished answer), or
+    /// start normally when there is none. An expired, other-day, or
+    /// other-library snapshot is deleted; one saved for a different scope is
+    /// left alone and replaced once this study saves progress of its own.
+    public func continueOrStart(scope: DeckScope, title: String) async {
         guard !isGrading, !isCompletingSubmission, !isCompletingLesson else { return }
         let now = clock()
         await resolveSnapshotStore()
         guard let snapshotStore, let snapshot = snapshotStore.load() else {
-            await start()
+            await start(scope: scope, title: title)
             return
         }
         let libraryID = try? await library.libraryID()
@@ -1130,13 +1132,16 @@ public final class StudyFeatureModel: Identifiable {
         guard let libraryID,
               snapshot.validity(libraryID: libraryID, now: now, rolloverMinutes: rollover) == .valid else {
             snapshotStore.clear()
-            await start()
+            await start(scope: scope, title: title)
+            return
+        }
+        guard snapshot.scope.scope == scope else {
+            await start(scope: scope, title: title)
             return
         }
         startGeneration &+= 1
         let generation = startGeneration
-        resetForNewSession(scope: snapshot.scope.scope, title: snapshot.title, extraCardLimit: nil,
-                           startedAt: snapshot.startedAt)
+        resetForNewSession(scope: scope, title: title, extraCardLimit: nil, startedAt: snapshot.startedAt)
         snapshotLibraryID = libraryID
         hasSavedSnapshot = true
         do {

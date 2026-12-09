@@ -39,7 +39,6 @@ struct ContentView: View {
     @AppStorage(AppPreferences.browseShowsAnswerColumn) private var browseShowsAnswerColumn = false
     @State private var itemBrowserFilter: ItemBrowserFilter = .all
     @State private var studyModel: StudyModel?
-    @State private var sessionRecovery: StudySessionRecoveryModel
     @State private var studyScope: StudyScope = .allDecks
     @State private var templatesModel: ItemTypesFeatureModel?
     @State private var isEditingTemplate = false
@@ -188,7 +187,6 @@ struct ContentView: View {
         self.features = LibraryFeatureFactory(library: library)
         self.libraryDirectory = (library as? SQLiteLibraryRepository)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
-        _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
@@ -216,7 +214,6 @@ struct ContentView: View {
         self.features = LibraryFeatureFactory(library: library)
         self.libraryDirectory = (library as? SQLiteLibraryRepository)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
-        _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
@@ -799,8 +796,6 @@ struct ContentView: View {
             )
         } else {
             let scope = decksModel.studyScope
-            VStack(spacing: 0) {
-            StudyResumeCard(recovery: sessionRecovery, onResume: resumeStudy)
             ScopeHomeView(
                 itemsModel: itemsModel,
                 statistics: statisticsWorkspace.home(scope: scope.filter),
@@ -845,7 +840,6 @@ struct ContentView: View {
             .onChange(of: decksModel.summaries.map(\.id)) { _, ids in
                 guard !decksModel.needsInitialLoad else { return }
                 firstStudy.reconcile(deckIDs: Set(ids))
-            }
             }
         }
     }
@@ -1297,15 +1291,6 @@ struct ContentView: View {
     private func startStudy() {
         studyScope = decksModel.studyScope
         studyModel = makeStudyModel()
-        isStudying = true
-    }
-
-    private func resumeStudy(_ offer: StudySessionRecoveryModel.Offer) {
-        sessionRecovery.consume()
-        studyScope = StudyScope(filter: offer.scope, label: offer.title)
-        let model = makeStudyModel()
-        model.resumesSavedSession = true
-        studyModel = model
         isStudying = true
     }
 

@@ -60,9 +60,10 @@ appears. It reports one generated card. The starter Basic type has one Card setu
 so saving this item creates one study card; this exact one-item/one-card result
 is covered by the onboarding flow test.
 
-When this is the first item in an empty library, a short hint appears above
-the library home (on iPhone and iPad, on **Home**): **Your first card is
-ready**, with **Study Now** while the card is due. Choose **Not Now** to hide
+When this is the first item in an empty library, a one-line hint appears above
+the library home (on iPhone and iPad, on **Home**) reminding you to recall the
+answer, reveal it, then grade how it went, with **Study Now** while the card is
+due. Choose **Not Now** to hide
 it. It appears only once, for that first item.
 
 If **Save** is disabled, both Front and Back need nonblank text. If **Add Item**

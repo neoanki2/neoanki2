@@ -170,7 +170,8 @@ extension View {
 
 struct SidebarEmptyState: View {
     let title: String
-    let message: String
+    /// Only for guidance the title and action do not already give.
+    let message: String?
     let systemImage: String
     var actionTitle: String?
     var action: (() -> Void)?
@@ -199,13 +200,15 @@ struct SidebarEmptyState: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
 
-                Text(message)
-                    .font(DesignSystem.Typography.emptyMessage)
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
+                if let message {
+                    Text(message)
+                        .font(DesignSystem.Typography.emptyMessage)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(title). \(message)")
+            .accessibilityLabel(message.map { "\(title). \($0)" } ?? title)
             .modifier(OptionalAccessibilityIdentifier(identifier: contentIdentifier))
 
             // An empty surface has exactly one thing worth doing, so this is the

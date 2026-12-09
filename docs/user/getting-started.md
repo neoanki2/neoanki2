@@ -18,8 +18,8 @@ learning time, progress, streaks, and workload charts. Select a deck using the
 scope filter in that screen. Reports use one shared screen across all Apple platforms;
 Mac home pairs due counts and Study with today's distinct reviewed-card count,
 recorded study time, and scheduled cards for today and the next six study days.
-If you left a session early that study day, a **Resume** card above it continues
-where you stopped. Detailed
+If you stopped partway through that study day, choosing **Study** again picks up
+where you left off. Detailed
 reports remain in Statistics. On Mac, returning to either screen restores its
 loaded report and filters while changed data refreshes. On iPhone and iPad,
 returning to the app checks local due counts before reporting that nothing is due.

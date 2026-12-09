@@ -92,7 +92,7 @@ home, never on the study screen.
 - [Fix a card during a session](#fix-a-card-during-a-session)
 - [Keyboard and Study menu](#keyboard-and-study-menu)
 - [Undo and ending a session](#undo-and-ending-a-session)
-- [Resume an interrupted session](#resume-an-interrupted-session)
+- [Pick up where you left off](#pick-up-where-you-left-off)
 - [Motion and accessibility](#motion-and-accessibility)
 </nav>
 
@@ -520,28 +520,22 @@ undo history instead of overwriting the other device's work.
 Choose the visible **End Session** button or press Escape to leave immediately.
 Saved grades remain saved, and the current ungraded card stays due. If a Record
 or Audio Submission draft has not been saved, ending discards that draft.
-An ended session can still be resumed later the same study day.
+Choosing Study again later the same study day picks up where you left off.
 
-## Resume an interrupted session
+## Pick up where you left off
 
-NeoAnki2 saves where you are in a session on this device after every grade,
-skip, undo, and answer change. If you end a session early, quit, or the system
-closes the app, the scope home on Mac and **Home** on iPhone and iPad show
-**Resume *Scope* session** with how many cards you reviewed, about how many are
-left, and when it was saved.
-
-Choose **Resume** to continue with:
+If you leave in the middle of studying, choose **Study** again for the same
+deck or scope to pick up where you left off. This works after **End Session**,
+after quitting, and after the system closes the app. There is nothing to
+confirm: Study continues with
 
 - the remaining cards in the same order, including skipped cards;
-- failed cards still waiting for their repeat round;
-- the undo history, so Undo and Change Grade still work for earlier grades;
+- failed cards still waiting for their repeat;
+- your undo history, so Undo and Change Grade still work for earlier grades;
 - the answer you were typing, a selected choice or arrangement, a revealed
   answer, and an **I Was Right** correction on the current card.
 
-Choose **Discard** to forget the saved position. Discarding never removes
-reviews you already graded; they were saved when you graded them.
-
-Resuming re-reads every card from your library first:
+Before continuing, NeoAnki2 re-reads every card from your library:
 
 - Cards that were deleted, suspended, or reviewed on another device since are
   left out, and cards that became due since are added at the end.
@@ -549,19 +543,15 @@ Resuming re-reads every card from your library first:
 - Undo history stops at the newest grade whose card was reviewed, undone, or
   deleted elsewhere.
 
-A saved session is kept only for the current study day. After the study-day
-rollover, or after 24 hours, it is discarded and Study starts fresh. Completing
-a session clears it. Only one session is saved per library: starting another
-session and grading a card replaces it.
+Your place is kept only for the current study day. After the study-day
+rollover, or after 24 hours, Study starts fresh. Finishing all due cards also
+starts the next Study fresh. NeoAnki2 remembers one place per library: studying
+a different deck or scope and grading a card replaces it, while choosing Study
+for a different scope without grading anything keeps it.
 
-The saved position stays on this device and is not synchronized; your grades
+Your place stays on this device and is not synchronized; your grades
 synchronize as usual. Extra Study batches and unsaved audio recordings are not
-restored. Session Statistics for a resumed session cover the time after resuming.
-
-Restoring a [library backup](../troubleshooting/#back-up-and-restore-your-library)
-is unavailable until the session ends, so a restore never replaces cards you
-are studying. A session saved before a restore resumes only with cards
-that still exist in the restored library.
+kept. Session Statistics count the time after you return.
 
 ## Motion and accessibility
 

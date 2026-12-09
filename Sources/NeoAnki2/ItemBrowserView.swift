@@ -807,8 +807,7 @@ struct ItemBrowserView: View {
         case .allDecks:
             SidebarEmptyState(
                 title: "Nothing to Remember Yet",
-                message: "Add an item and NeoAnki2 turns it into cards, then brings each one back "
-                    + "just before you would forget it.",
+                message: nil,
                 systemImage: "rectangle.stack.badge.plus",
                 actionTitle: "Add Item",
                 action: onAddItem,
@@ -828,7 +827,7 @@ struct ItemBrowserView: View {
         case .deck:
             SidebarEmptyState(
                 title: "No Items in This Deck",
-                message: "Add an item here and its cards join this deck's reviews.",
+                message: nil,
                 systemImage: "folder.badge.plus",
                 actionTitle: "Add Item",
                 action: onAddItem,

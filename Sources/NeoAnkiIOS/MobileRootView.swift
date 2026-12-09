@@ -467,7 +467,6 @@ private struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                StudyResumeSection(model: model)
                 Section {
                     DueNowCard(
                         summary: model.allDecksSummary,
@@ -479,6 +478,8 @@ private struct HomeView: View {
                         isWorking: model.isStartingStudy,
                         action: { startStudy(.allDecks) }
                     )
+                    // Home has no navigation title; this names the screen for UI tests.
+                    .accessibilityIdentifier("mobileHome")
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     if model.allDecksSummary.itemCount == 0 {
@@ -500,7 +501,6 @@ private struct HomeView: View {
                     NavigationLink(value: MobileScope.allDecks) {
                         ScopeRow(
                             title: "All Decks",
-                            subtitle: "Everything in your library",
                             itemCount: model.allDecksSummary.itemCount,
                             dueCount: model.dueCounts.count(for: .allDecks), loadState: model.dueCounts.state
                         )
@@ -510,7 +510,6 @@ private struct HomeView: View {
                         NavigationLink(value: MobileScope.deck(deck.id)) {
                             ScopeRow(
                                 title: deck.name,
-                                subtitle: deck.parentID == nil ? "Deck" : "Nested deck",
                                 itemCount: deck.itemCount,
                                 dueCount: model.dueCounts.deckCount(deck.id), loadState: model.dueCounts.state
                             )
@@ -520,19 +519,15 @@ private struct HomeView: View {
                     NavigationLink(value: MobileScope.unassigned) {
                         ScopeRow(
                             title: "Unassigned",
-                            subtitle: "Cards without a deck",
                             itemCount: model.unassignedSummary.itemCount,
                             dueCount: model.dueCounts.count(for: .unassigned), loadState: model.dueCounts.state
                         )
                     }
-                } header: {
-                    Text("Decks")
-                        .font(.headline)
-                        .foregroundColor(.primary)
-                        .textCase(nil)
                 }
             }
-            .navigationTitle("Home")
+            // The tab bar or sidebar already says this is Home; a large title
+            // only pushed the due count down.
+            .toolbar(.hidden, for: .navigationBar)
             .modifier(MobileTabBarVisibility())
             .navigationDestination(for: MobileScope.self) { scope in
                 ScopeDetailView(model: model, scope: scope)
@@ -584,9 +579,7 @@ private struct FirstStudyGuideRows: View {
     var body: some View {
         if model.firstStudy.showsFirstItemHint, (model.dueCounts.count(for: .allDecks) ?? 0) > 0 {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Your first card is ready", systemImage: "checkmark.circle")
-                    .font(.headline)
-                Text("Study it now: try to recall the answer, reveal it, then grade how it went.")
+                Text("Try to recall the answer, reveal it, then grade how it went.")
                     .foregroundStyle(.secondary)
                 HStack {
                     Button("Study Now") { model.firstStudy.dismissFirstItemHint(); study() }
@@ -625,7 +618,8 @@ private struct DueNowCard: View {
                 Text("Lesson ready").font(.title2.weight(.semibold))
                 studyButton
             } else if let dueCount {
-                Text(dueCount > 0 ? "\(dueCount) \(dueCount == 1 ? "card" : "cards") due" : "You're caught up")
+                Text(dueCount > 0 ? "\(dueCount) \(dueCount == 1 ? "card" : "cards") due"
+                     : summary.itemCount == 0 ? "No cards yet" : "You're caught up")
                     .font(.title2.weight(.semibold))
                 if dueCount > 0 {
                     // The summary and the live count refresh separately; only
@@ -633,13 +627,11 @@ private struct DueNowCard: View {
                     if summary.dueNow == dueCount, ScopeDueBreakdown(summary: summary).line != nil
                         || ScopeDueBreakdown(summary: summary).heldBackLine != nil {
                         ScopeDueBreakdownView(summary: summary)
-                    } else {
-                        Text("A little practice goes a long way.").foregroundStyle(.secondary)
                     }
                     studyButton
-                } else {
-                    Text(summary.itemCount == 0 ? "Add your first item to begin." : "Come back when your next cards are due.")
-                        .foregroundStyle(.primary)
+                } else if let nextStudyAt = summary.nextStudyAt {
+                    Text("Next card due \(nextStudyAt.formatted(.relative(presentation: .named, unitsStyle: .wide)))")
+                        .foregroundStyle(.secondary)
                 }
             } else {
                 ProgressView("Checking due cards…")
@@ -662,7 +654,6 @@ private struct DueNowCard: View {
 
 private struct ScopeRow: View {
     let title: String
-    let subtitle: String
     let itemCount: Int
     let dueCount: Int?
     let loadState: DueCountLoadState
@@ -672,7 +663,7 @@ private struct ScopeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.headline)
-                Text("\(itemCount) \(itemCount == 1 ? "item" : "items") · \(subtitle)")
+                Text("\(itemCount) \(itemCount == 1 ? "item" : "items")")
                     .font(.subheadline)
                     .foregroundStyle(.primary)
             }
@@ -779,7 +770,7 @@ private struct ScopeDetailView: View {
                     Section("Decks") {
                         ForEach(model.decks.filter { $0.parentID == id }) { deck in
                             NavigationLink(value: MobileScope.deck(deck.id)) {
-                                ScopeRow(title: deck.name, subtitle: "Deck", itemCount: deck.itemCount,
+                                ScopeRow(title: deck.name, itemCount: deck.itemCount,
                                          dueCount: model.dueCounts.deckCount(deck.id), loadState: model.dueCounts.state)
                             }
                         }
@@ -851,7 +842,7 @@ private struct ScopeUpcomingSection: View {
             } else if statistics.error == nil {
                 ProgressView("Loading scheduled cards…").frame(maxWidth: .infinity, minHeight: 140)
             } else {
-                Text("Scheduled cards are unavailable. You can still study.")
+                Text("Scheduled cards are unavailable.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             ScopeBacklogLine(summary: summary, onOpenBacklog: onOpenBacklog)

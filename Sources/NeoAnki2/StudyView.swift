@@ -252,7 +252,6 @@ struct StudyView: View {
         ContentUnavailableView {
             Label(model.session.isExtraStudy ? "Extra Session Complete" : "Session Complete", systemImage: "checkmark.circle")
         } description: {
-            if !model.session.isExtraStudy { Text("No more due cards in this session.") }
             LearningTimeSaveStatusView()
         } actions: {
             VStack(spacing: DesignSystem.Spacing.md) {

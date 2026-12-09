@@ -282,13 +282,15 @@ to study right now?
   reading and introductions, not how well cards are remembered.
 - When nothing is due, the count is replaced by when the next card comes back —
   for example, "The next card is due in 3 hours." There is no disabled Study
-  button left sitting there without explanation.
+  button left sitting there without explanation. Home shows only counts,
+  next-due times, and actions; it has no motivational or restating captions, and
+  empty decks show just a title and **Add Item**.
 - **Statistics** opens the scoped reports. Card counts and Maintaining progress
   appear under Memory, and review/time history appears under Activity.
 - When a daily limit defers new cards, the next-study message reports when more
   become available. Workload scenarios explain the effect of introduction limits.
-- If cards in the scope have lapsed at least eight times, a note says how many
-  and offers **Review Affected Items**. This opens Browse filtered to the items
+- If cards in the scope have lapsed at least eight times, a one-line note says
+  how many and offers **Review Affected Items**. This opens Browse filtered to the items
   that generated those cards. Select one or more rows and choose
   **Mark Selected OK** if the content does not need editing; the warning stays
   dismissed until one of those cards lapses again. Open a row to edit unclear
