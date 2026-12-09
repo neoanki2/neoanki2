@@ -338,3 +338,41 @@ private func makeImportModel() async throws -> (ImportModel, ItemsModel, URL, It
     #expect(itemsModel.items.map(\.title) == ["Placed"])
     #expect(itemsModel.scopeSummary.itemCount == 1)
 }
+
+@Test @MainActor func importModelListsEveryProblemRowThenRetriesTheFixedFile() async throws {
+    let (model, itemsModel, directory, store) = try await makeImportModel()
+    let fileURL = directory.appendingPathComponent("rows.json")
+    try """
+    {
+      "itemType": "Basic",
+      "rows": [
+        { "Front": "One", "Back": "1" },
+        { "Front": "Two" },
+        { "Front": "Three", "Back": "3", "Notes": "Invalid" }
+      ]
+    }
+    """.write(to: fileURL, atomically: true, encoding: .utf8)
+
+    #expect(await model.selectFile(fileURL))
+    #expect(await model.importSelected(scope: .allDecks) == false)
+    let failure = try #require(model.rowFailure)
+    #expect(failure.issues.map(\.row) == [2, 3])
+    #expect(failure.issues.map(\.field) == ["Back", "Notes"])
+    #expect(model.errorMessage == failure.summary)
+    #expect(try await store.listItems().isEmpty)
+
+    try """
+    {
+      "itemType": "Basic",
+      "rows": [
+        { "Front": "One", "Back": "1" },
+        { "Front": "Two", "Back": "2" },
+        { "Front": "Three", "Back": "3" }
+      ]
+    }
+    """.write(to: fileURL, atomically: true, encoding: .utf8)
+    #expect(await model.importSelected(scope: .allDecks))
+    #expect(model.rowFailure == nil)
+    #expect(model.importedCount == 3)
+    #expect(Set(itemsModel.items.map(\.title)) == ["One", "Two", "Three"])
+}

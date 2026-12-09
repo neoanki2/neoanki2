@@ -15,7 +15,7 @@ private struct FSRSGradualTuningStep {
 
 extension ItemStore {
     public func requestAutomaticSchedulingMaintenance(after delay: TimeInterval = 30) {
-        guard !automaticMaintenanceIsRunning else { return }
+        guard !automaticMaintenanceIsRunning, !automaticMaintenanceSuspended else { return }
         automaticMaintenanceTask?.cancel()
         automaticMaintenanceTask = Task { [weak self] in
             if delay > 0 {
@@ -35,7 +35,7 @@ extension ItemStore {
     }
 
     private func performAutomaticSchedulingMaintenance(now: Date = .now) async {
-        guard !automaticMaintenanceIsRunning else { return }
+        guard !automaticMaintenanceIsRunning, !automaticMaintenanceSuspended else { return }
         automaticMaintenanceIsRunning = true
         automaticMaintenanceTask = nil
         guard let cohort = try? await database.nextDirtySchedulerCohort() else {

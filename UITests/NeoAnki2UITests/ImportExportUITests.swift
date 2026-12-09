@@ -223,6 +223,13 @@ extension FastFunctionalJourneyTests {
             XCTAssertTrue(conflict.waitUntilGone(timeout: 3))
             waitForLibraryReady(in: app)
         }
+
+        try runJourneyActivity("ImportExportUITests.testImportRowErrorsListedThenFixedFileImports") {
+            try checkImportExportUITestsImportRowErrorsListedThenFixedFileImports()
+        }
+        try runJourneyActivity("ImportExportUITests.testLibraryBackupRestoresEarlierLibrary") {
+            try checkImportExportUITestsLibraryBackupRestoresEarlierLibrary()
+        }
     }
 
     func checkImportExportUITestsImportWithMediaDirectory() throws {
@@ -309,5 +316,85 @@ extension FastFunctionalJourneyTests {
         app.buttons.identified("confirmImport").click()
         dismissImportComplete(in: app)
         waitForItem(named: "Alt Question", in: app, timeout: 10)
+    }
+
+    /// Import failure, fix, retry: every problem row is listed in one pass,
+    /// nothing is imported, and the corrected file then imports in full.
+    func checkImportExportUITestsImportRowErrorsListedThenFixedFileImports() throws {
+        let file = try makeImportFixture(
+            name: "rows.json",
+            contents: """
+            {
+              "itemType": "Basic",
+              "rows": [
+                { "Front": "Row one", "Back": "One" },
+                { "Front": "Row two" },
+                { "Front": "Row three", "Back": "Three", "Notes": "Not a field" }
+              ]
+            }
+            """
+        )
+        let app = launchAppForImport(file: file)
+        let confirm = app.buttons.identified("confirmImport")
+        XCTAssertTrue(confirm.waitUntilExists(timeout: 10))
+        confirm.click()
+
+        let summary = app.descendants(matching: .any)["importIssueSummary"]
+        XCTAssertTrue(summary.waitUntilExists(timeout: 10), "Row-level problems were not listed")
+        XCTAssertTrue(app.descendants(matching: .any)["importRowIssue-2"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["importRowIssue-3"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["importRowIssue-1"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["importSheet"].exists)
+
+        // The learner fixes the same file and retries without reselecting it.
+        try """
+        {
+          "itemType": "Basic",
+          "rows": [
+            { "Front": "Row one", "Back": "One" },
+            { "Front": "Row two", "Back": "Two" },
+            { "Front": "Row three", "Back": "Three" }
+          ]
+        }
+        """.write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertTrue(confirm.waitUntilHittable(timeout: 5))
+        confirm.click()
+        dismissImportComplete(in: app)
+        waitForItem(named: "Row two", in: app, timeout: 10)
+        waitForItem(named: "Row one", in: app, timeout: 5)
+    }
+
+    /// Back up, change the library, restore: the later change is gone and the
+    /// backed-up item is back. File choosers are replaced by a test folder.
+    func checkImportExportUITestsLibraryBackupRestoresEarlierLibrary() throws {
+        let app = launchApp(environment: ["NEOANKI_TEST_BACKUP_FIXTURE": "1"])
+        addBasicItem(front: "Kept by backup", back: "Restored", in: app)
+        waitForItem(named: "Kept by backup", in: app)
+
+        returnToLibrary(in: app)
+        dismissOpenMenus(in: app)
+        app.menuBarItems["File"].click()
+        selectMenuItem("Back Up Library…", in: app)
+        dismissAlert(titled: "Backup Saved", button: "OK", in: app)
+        app.buttons.identified("closeLibraryBackup").click()
+
+        addBasicItem(front: "Added after backup", back: "Removed", in: app)
+        waitForItem(named: "Added after backup", in: app)
+
+        returnToLibrary(in: app)
+        dismissOpenMenus(in: app)
+        app.menuBarItems["File"].click()
+        selectMenuItem("Restore from Backup…", in: app)
+        // macOS confirmation dialogs do not always surface SwiftUI identifiers.
+        let replace = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "confirmLibraryRestore", "Replace Library"
+        )).firstMatch
+        XCTAssertTrue(replace.waitUntilExists(timeout: 20), "Restore impact confirmation did not appear")
+        replace.click()
+        dismissAlert(titled: "Library Restored", button: "OK", in: app)
+        app.buttons.identified("closeLibraryBackup").click()
+
+        waitForItem(named: "Kept by backup", in: app)
+        assertNoItem(named: "Added after backup", in: app)
     }
 }

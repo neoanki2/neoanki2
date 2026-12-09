@@ -430,9 +430,16 @@
       "id": "import-json-csv",
       "name": "Import JSON and CSV items",
       "article": "user/import-export.md",
-      "sources": ["Sources/NeoAnki2/ImportView.swift", "Sources/NeoAnki2/ImportModel.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Import/ImportAdapter.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Import/ImportLimits.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemStore.swift"],
-      "tests": ["UITests/NeoAnki2UITests/ImportExportUITests.swift", "Tests/NeoAnki2Tests/ImportModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportAdapterTests.swift"],
+      "sources": ["Sources/NeoAnki2/ImportView.swift", "Sources/NeoAnki2/ImportModel.swift", "Sources/NeoAnkiSharedUI/ImportIssueList.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Import/ImportAdapter.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Import/ImportLimits.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemStore.swift"],
+      "tests": ["UITests/NeoAnki2UITests/ImportExportUITests.swift", "Tests/NeoAnki2Tests/ImportModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportAdapterTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportRowIssueTests.swift"],
       "screenshot": "assets/screenshots/import-sheet.png"
+    },
+    {
+      "id": "library-backup",
+      "name": "Back up, verify, and restore the whole library",
+      "article": "user/troubleshooting.md",
+      "sources": ["Sources/NeoAnkiSharedUI/LibraryBackupControls.swift", "Sources/NeoAnkiFeatures/LibraryBackupFeatureModel.swift", "Sources/NeoAnkiApplication/LibraryBackupManaging.swift", "Sources/NeoAnki2/LibraryBackupSheet.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Backup/LibraryBackup.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Backup/ItemStore+LibraryBackup.swift"],
+      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/LibraryBackupTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryBackupFeatureTests.swift", "UITests/NeoAnki2UITests/ImportExportUITests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift"]
     },
     {
       "id": "portable-deck",

@@ -118,6 +118,8 @@ final class ImportModel {
     private(set) var format: ImportFileFormat?
     private(set) var isImporting = false
     private(set) var errorMessage: String?
+    /// Every row-level problem from the last attempt; nothing was imported.
+    private(set) var rowFailure: ImportValidationFailure?
     private(set) var importedCount: Int?
     var destinationDeckID: UUID?
     private(set) var availableItemTypes: [ItemType] = []
@@ -176,6 +178,7 @@ final class ImportModel {
     @discardableResult
     func selectFile(_ url: URL) async -> Bool {
         errorMessage = nil
+        rowFailure = nil
         importedCount = nil
 
         let selectedFormat: ImportFileFormat
@@ -241,6 +244,7 @@ final class ImportModel {
         requiresMediaDirectory = false
         format = nil
         errorMessage = nil
+        rowFailure = nil
         importedCount = nil
     }
 
@@ -253,6 +257,7 @@ final class ImportModel {
 
         isImporting = true
         errorMessage = nil
+        rowFailure = nil
         importedCount = nil
         defer { isImporting = false }
 
@@ -297,6 +302,7 @@ final class ImportModel {
             await itemsModel.applyImportedItems(imported, scope: scope)
             return true
         } catch {
+            rowFailure = error as? ImportValidationFailure
             errorMessage = UserFacingError.importMessage(from: error)
             return false
         }

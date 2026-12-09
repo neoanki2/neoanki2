@@ -68,6 +68,8 @@ public final class LibraryFeatureModel {
     public var selectedItemIDs: Set<UUID> = []
     public var reminderSettings = ReminderSettings()
     public private(set) var syncEnabled = false
+    /// Device-local restore locations supplied by the composition root.
+    @ObservationIgnored public var libraryRestorePlan: LibraryRestorePlan?
 
     public private(set) var recoveryMessage: String?
     public private(set) var lastCommandReceipt: NativeCommandReceipt?

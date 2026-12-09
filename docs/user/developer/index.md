@@ -39,6 +39,7 @@ documentation, and releases.
 
 - [Device-local study session recovery and ordered undo ADR]({{ '/adr/0006-device-local-study-session-recovery/' | relative_url }})
 - [Shared native workflow and presentation boundary ADR]({{ '/adr/0005-shared-native-workflows/' | relative_url }})
+- [Whole-library backup, restore, and iCloud sync ADR]({{ '/adr/0006-library-backup-and-restore/' | relative_url }})
 
 - [Whole-system architecture audit and source atlas (November 17, 2026)]({{ '/audits/architecture-2026-11-17/' | relative_url }})
 

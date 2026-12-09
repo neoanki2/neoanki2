@@ -127,3 +127,71 @@ public enum StructuredFieldValue: Decodable, Sendable, Equatable {
         }
     }
 }
+
+extension ImportLimits {
+    /// Row-shape and textual-length problems for one decoded row, attributed
+    /// to the field that exceeds a limit. Mirrors `validateDecodedPayload`.
+    static func rowIssues(in row: ImportRow, rowNumber: Int) -> [ImportRowIssue] {
+        let (fieldCount, overflowed) = row.fieldValues.count.addingReportingOverflow(row.structuredFields.count)
+        guard !overflowed, fieldCount <= maxFieldsPerRow else {
+            return [ImportRowIssue(row: rowNumber, reason: "A row may contain at most \(maxFieldsPerRow) fields.")]
+        }
+        let tooLong = "This value is longer than \(maxFieldStringBytes.formatted()) bytes."
+        var issues: [ImportRowIssue] = []
+        func check(_ value: String?, field: String) {
+            if let value, value.utf8.count > maxFieldStringBytes {
+                issues.append(ImportRowIssue(row: rowNumber, field: field, reason: tooLong))
+            }
+        }
+        for (name, value) in row.fieldValues.sorted(by: { $0.key < $1.key }) { check(value, field: name) }
+        for (name, value) in row.structuredFields.sorted(by: { $0.key < $1.key }) {
+            switch value {
+            case let .text(text), let .cloze(text, _), let .mediaPath(text):
+                check(text, field: name)
+            case let .imageOcclusion(path, alt, _, masks, _):
+                check(path, field: name)
+                check(alt, field: name)
+                for mask in masks { check(mask.answerText, field: name) }
+            case let .mediaBase64(_, fileExtension, altText):
+                check(fileExtension, field: "\(name) file extension")
+                check(altText, field: "\(name) alt text")
+            }
+        }
+        return Array(Set(issues)).sorted { ($0.field ?? "") < ($1.field ?? "") }
+    }
+}
+
+/// Every field-level failure in one row. Internal to the import pass.
+struct ImportFieldFailures: Error {
+    private var entries: [(field: String?, reason: String)] = []
+
+    var isEmpty: Bool { entries.isEmpty }
+
+    mutating func append(_ error: any Error, field: String?, itemTypeName: String? = nil) {
+        entries.append((field, Self.reason(for: error, itemTypeName: itemTypeName)))
+    }
+
+    func issues(row: Int) -> [ImportRowIssue] {
+        entries.map { ImportRowIssue(row: row, field: $0.field, reason: $0.reason) }
+    }
+
+    static func issue(for error: any Error, field: String?, row: Int) -> ImportRowIssue {
+        if case let DatabaseError.requiredFieldEmpty(name)? = error as? DatabaseError {
+            return ImportRowIssue(row: row, field: name, reason: reason(for: error, itemTypeName: nil))
+        }
+        return ImportRowIssue(row: row, field: field, reason: reason(for: error, itemTypeName: nil))
+    }
+
+    static func reason(for error: any Error, itemTypeName: String?) -> String {
+        switch error {
+        case DatabaseError.requiredFieldEmpty:
+            return "A value is required."
+        case let ImportError.unknownField(name):
+            return itemTypeName.map { "“\(name)” is not a field of \($0)." } ?? "“\(name)” is not a field of this item type."
+        case let ImportError.invalidFormat(message):
+            return message
+        default:
+            return (error as? LocalizedError)?.errorDescription ?? "This value can’t be imported."
+        }
+    }
+}

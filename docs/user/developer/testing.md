@@ -155,7 +155,12 @@ thresholds in CI.
 
 `Scripts/run-performance-tests.sh` runs both packages serially at small scale,
 propagates failures through its optional timeout, and requires measurements from
-both layers. Use the slow runner for large/stress suites. For an isolated,
+both layers. Use the slow runner for large/stress suites.
+`NeoAnkiFeaturesTests/HotspotUserFlowPerformanceTests` gates the three audited
+hotspots (mobile Home readiness, post-grade read-model settle, and a 10,000-row
+JSON import). Its wall-clock budgets apply only at large/stress scale in the slow
+runner, because hosted-runner timings are not deterministic enough for the PR
+gate; the small-scale run records the same flows without budgets. For an isolated,
 optimized queue benchmark, run from `NeoAnkiCore`:
 
 ```bash

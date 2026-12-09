@@ -43,7 +43,8 @@
     "maximumRows": 10000,
     "maximumFieldsPerRow": 256,
     "maximumFieldBytes": 32768,
-    "csvEncoding": "UTF-8"
+    "csvEncoding": "UTF-8",
+    "maximumReportedRowIssues": 200
   },
   "portableDeck": {
     "article": "user/import-export.md",
@@ -224,6 +225,21 @@
         "Hovering keeps following charts in place",
         "Explicit undo removes the review contribution",
         "Scenarios never change actual cards, due dates, or settings"
+      ]
+    },
+    {
+      "article": "user/troubleshooting.md",
+      "contains": [
+        "`Restore Safety Copies` folder next to the library",
+        "A damaged or unreadable backup is rejected before your library is",
+        "Nothing in iCloud is deleted"
+      ]
+    },
+    {
+      "article": "user/import-export.md",
+      "contains": [
+        "lists every problem row with its row number, field, and reason",
+        "Up to 200 problems are listed"
       ]
     }
   ]

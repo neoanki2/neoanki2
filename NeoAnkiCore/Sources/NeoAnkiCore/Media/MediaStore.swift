@@ -422,6 +422,32 @@ public actor MediaStore {
         }
     }
 
+    /// Location of a cataloged asset for whole-library backup. The file may be
+    /// absent, for example while an iCloud attachment is still downloading.
+    func backupFileURL(hash: String, fileExtension: String, kind: MediaKind) throws -> URL {
+        try assetURL(hash: hash, fileExtension: fileExtension, kind: kind)
+    }
+
+    /// Installs one verified file from a restore staging directory. An existing
+    /// file is kept only when its bytes still match the content address.
+    func installRestoredFile(from staged: URL, hash: String, fileExtension: String, kind: MediaKind) throws {
+        let destination = try assetURL(hash: hash, fileExtension: fileExtension, kind: kind)
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: destination.path) {
+            let existing = try containedExistingURL(destination)
+            if (try? LibraryBackup.sha256Hex(ofFileAt: existing).hash) == hash {
+                try? fileManager.removeItem(at: staged)
+                return
+            }
+            _ = try fileManager.replaceItemAt(existing, withItemAt: staged)
+        } else {
+            try fileManager.moveItem(at: staged, to: destination)
+        }
+        if let observers = syncObservers[hash] {
+            for observer in observers.values { observer.yield(()) }
+        }
+    }
+
     /// Resolves a ref to a file URL inside the sandbox. Rejects paths outside mediaDirectory.
     public func resolve(_ ref: MediaRef) throws -> URL {
         guard ref.isValidStoredReference else {

@@ -171,7 +171,35 @@ public actor ItemStore {
     private var externalMutationInProgress = false
     private var externalMutationWaiters: [CheckedContinuation<Void, Never>] = []
     var automaticMaintenanceTask: Task<Void, Never>?
-    var automaticMaintenanceIsRunning = false
+    var automaticMaintenanceIsRunning = false {
+        didSet {
+            guard !automaticMaintenanceIsRunning, !automaticMaintenanceIdleWaiters.isEmpty else { return }
+            let waiters = automaticMaintenanceIdleWaiters
+            automaticMaintenanceIdleWaiters.removeAll()
+            for waiter in waiters { waiter.resume() }
+        }
+    }
+    /// Set while a whole-library restore replaces the database. Maintenance
+    /// must not start on, or finish into, contents it did not read.
+    var automaticMaintenanceSuspended = false
+    private var automaticMaintenanceIdleWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Waits for an in-flight maintenance pass without starting another one.
+    func waitForAutomaticMaintenanceIdle() async {
+        guard automaticMaintenanceIsRunning else { return }
+        await withCheckedContinuation { automaticMaintenanceIdleWaiters.append($0) }
+    }
+
+    /// Drops every value derived from the previous database contents after a
+    /// whole-library restore. Secondary reader connections reopen lazily.
+    func resetDerivedStateAfterLibraryReplacement() {
+        itemListCache.removeAll()
+        scopeSummaryCache.removeAll()
+        deckSummariesCache = nil
+        availabilityDatabaseTask = nil
+        statisticsReaderTask = nil
+        fsrsParameters = FSRSScheduler.Parameters()
+    }
 
     /// Serializes adapter-level read/check/write mutation sequences over this
     /// library. The database commands remain the source of validation and
@@ -1366,11 +1394,25 @@ public actor ItemStore {
         itemTypeID: UUID? = nil,
         context: ImportContext = ImportContext(),
         destinationDeckID: UUID? = nil,
+        collectingRowIssues: Bool = false,
         now: Date = .now
     ) async throws -> [SavedItemSummary] {
         try ImportLimits.validatePayloadSize(data)
-        let payload = try adapter.parse(data)
-        try ImportLimits.validateDecodedPayload(payload)
+        let payload = collectingRowIssues ? try adapter.parseCollectingRowIssues(data) : try adapter.parse(data)
+        // Row-level problems are gathered in one pass when requested; the
+        // import stays all-or-nothing either way.
+        var rowIssues = payload.rowIssues
+        var rejectedRows: Set<Int> = []
+        if collectingRowIssues {
+            try ImportLimits.validateRowCount(payload.rows.count + payload.rowIssues.count)
+            for (index, row) in payload.rows.enumerated() {
+                let issues = ImportLimits.rowIssues(in: row, rowNumber: row.sourceRow ?? index + 1)
+                rowIssues += issues
+                if !issues.isEmpty { rejectedRows.insert(index) }
+            }
+        } else {
+            try ImportLimits.validateDecodedPayload(payload)
+        }
         let resolvedType: ItemType
 
         if let itemTypeID {
@@ -1390,20 +1432,32 @@ public actor ItemStore {
         let importScope = UUID()
 
         do {
-            for row in payload.rows {
-                let fields = try await mapImportRow(
-                    row,
-                    to: resolvedType,
-                    context: context,
-                    supportsStructuredFields: adapter.supportsStructuredFields,
-                    mediaReservationScope: importScope
-                )
-                let item = Item(itemTypeID: resolvedType.id, fields: fields, tags: row.tags, deckID: destinationDeckID)
-                try validate(item, against: resolvedType)
-                entries.append((
-                    item: item,
-                    cards: CardGenerator.cards(for: item, type: resolvedType, now: now)
-                ))
+            for (index, row) in payload.rows.enumerated() where !rejectedRows.contains(index) {
+                let rowNumber = row.sourceRow ?? index + 1
+                do {
+                    let fields = try await mapImportRow(
+                        row,
+                        to: resolvedType,
+                        context: context,
+                        supportsStructuredFields: adapter.supportsStructuredFields,
+                        mediaReservationScope: importScope,
+                        collectsFieldFailures: collectingRowIssues
+                    )
+                    let item = Item(itemTypeID: resolvedType.id, fields: fields, tags: row.tags, deckID: destinationDeckID)
+                    try validate(item, against: resolvedType)
+                    entries.append((
+                        item: item,
+                        cards: CardGenerator.cards(for: item, type: resolvedType, now: now)
+                    ))
+                } catch let failures as ImportFieldFailures where collectingRowIssues {
+                    rowIssues += failures.issues(row: rowNumber)
+                } catch where collectingRowIssues {
+                    if error is CancellationError { throw error }
+                    rowIssues.append(ImportFieldFailures.issue(for: error, field: nil, row: rowNumber))
+                }
+            }
+            if !rowIssues.isEmpty {
+                throw ImportValidationFailure(issues: rowIssues, rowCount: payload.rows.count + payload.rowIssues.count)
             }
 
             try await database.insertItemsWithCards(entries, createdAt: now, updatedAt: now,
@@ -1507,49 +1561,59 @@ public actor ItemStore {
         to itemType: ItemType,
         context: ImportContext,
         supportsStructuredFields: Bool,
-        mediaReservationScope: UUID
+        mediaReservationScope: UUID,
+        collectsFieldFailures: Bool = false
     ) async throws -> [FieldValue] {
         var values: [FieldValue] = []
+        var failures = ImportFieldFailures()
 
         for field in itemType.fields {
-            if let structured = row.structuredFields[field.name] {
-                let value = try await contentValue(
-                    from: structured,
-                    field: field,
-                    context: context,
-                    mediaReservationScope: mediaReservationScope
-                )
-                if value.isEmpty, field.isRequired {
-                    throw DatabaseError.requiredFieldEmpty(field.name)
+            do {
+                if let structured = row.structuredFields[field.name] {
+                    let value = try await contentValue(
+                        from: structured,
+                        field: field,
+                        context: context,
+                        mediaReservationScope: mediaReservationScope
+                    )
+                    if value.isEmpty, field.isRequired {
+                        throw DatabaseError.requiredFieldEmpty(field.name)
+                    }
+                    if !value.isEmpty {
+                        values.append(FieldValue(fieldID: field.id, value: value))
+                    }
+                    continue
                 }
-                if !value.isEmpty {
-                    values.append(FieldValue(fieldID: field.id, value: value))
-                }
-                continue
-            }
 
-            guard let text = row.fieldValues[field.name] else {
-                if field.isRequired {
-                    throw DatabaseError.requiredFieldEmpty(field.name)
+                guard let text = row.fieldValues[field.name] else {
+                    if field.isRequired {
+                        throw DatabaseError.requiredFieldEmpty(field.name)
+                    }
+                    continue
                 }
-                continue
-            }
 
-            if !supportsStructuredFields, field.type.requiresStructuredImportValue {
-                throw ImportError.invalidFormat(
-                    "CSV cannot import the structured field \"\(field.name)\". Use JSON for cloze and media fields."
-                )
+                if !supportsStructuredFields, field.type.requiresStructuredImportValue {
+                    throw ImportError.invalidFormat(
+                        "CSV cannot import the structured field \"\(field.name)\". Use JSON for cloze and media fields."
+                    )
+                }
+                try ImportLimits.validateFieldString(text, fieldName: field.name)
+                values.append(FieldValue(fieldID: field.id, value: field.contentValue(from: text)))
+            } catch {
+                guard collectsFieldFailures, !(error is CancellationError) else { throw error }
+                failures.append(error, field: field.name)
             }
-            try ImportLimits.validateFieldString(text, fieldName: field.name)
-            values.append(FieldValue(fieldID: field.id, value: field.contentValue(from: text)))
         }
 
-        for key in row.fieldValues.keys where itemType.field(named: key) == nil {
-            throw ImportError.unknownField(key)
+        for key in row.fieldValues.keys.sorted() where itemType.field(named: key) == nil {
+            guard collectsFieldFailures else { throw ImportError.unknownField(key) }
+            failures.append(ImportError.unknownField(key), field: key, itemTypeName: itemType.name)
         }
-        for key in row.structuredFields.keys where itemType.field(named: key) == nil {
-            throw ImportError.unknownField(key)
+        for key in row.structuredFields.keys.sorted() where itemType.field(named: key) == nil {
+            guard collectsFieldFailures else { throw ImportError.unknownField(key) }
+            failures.append(ImportError.unknownField(key), field: key, itemTypeName: itemType.name)
         }
+        if !failures.isEmpty { throw failures }
 
         return values
     }

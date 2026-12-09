@@ -265,7 +265,9 @@
       "device": "iPhone 17 Pro Max",
       "workers": 1,
       "tests": [
-        "NeoAnki2MobileUITests/MobileRedesignParityUITests/testOversizedImageCanBePastedSavedAndReplaced"
+        "NeoAnki2MobileUITests/MobileRedesignParityUITests/testOversizedImageCanBePastedSavedAndReplaced",
+        "NeoAnki2MobileUITests/MobileRecoverabilityUITests/testLibraryBackupVerifyAndRestoreReplacesLaterChanges",
+        "NeoAnki2MobileUITests/MobileRecoverabilityUITests/testImportRowProblemsThenFixedFileImports"
       ]
     }
   ]

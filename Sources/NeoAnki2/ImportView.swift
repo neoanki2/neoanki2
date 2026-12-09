@@ -1,4 +1,5 @@
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -71,6 +72,7 @@ struct ImportView: View {
                     Section {
                         ErrorBanner(message: errorMessage)
                             .accessibilityIdentifier("importError")
+                        if let failure = model.rowFailure { ImportIssueList(failure: failure) }
                     }
                 }
             }

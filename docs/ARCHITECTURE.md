@@ -109,9 +109,16 @@ app update. Loading metadata also resolves legacy absolute queue paths against
 the current container; recovery never advances the cursor or discards records
 to work around a missing file.
 
+Whole-library backup writes one verified `.neobackup` archive (a SQLite snapshot
+taken through the backup API plus checksummed media). Restore verifies and stages
+the archive, saves a safety backup, and replaces the database contents in place
+through the single writer. It requires sync to be off and retires the device's
+sync state, so re-enabling sync performs a fresh first merge.
+
 See [ADR 0001]({{ '/adr/0001-shared-application-and-ui-layers/' | relative_url }}),
-[ADR 0002]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }}), and
-[ADR 0003]({{ '/adr/0003-application-library-boundary/' | relative_url }}).
+[ADR 0002]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }}),
+[ADR 0003]({{ '/adr/0003-application-library-boundary/' | relative_url }}), and
+[ADR 0006]({{ '/adr/0006-library-backup-and-restore/' | relative_url }}).
 
 ### iOS release gates
 

@@ -24,6 +24,7 @@ private struct DocumentationClaims: Decodable {
         let maximumFieldsPerRow: Int
         let maximumFieldBytes: Int
         let csvEncoding: String
+        let maximumReportedRowIssues: Int
     }
 
     struct PortableDeck: Decodable {
@@ -112,6 +113,7 @@ private func documentationClaims() throws -> DocumentationClaims {
     #expect(claims.itemImport.maximumFieldsPerRow == ImportLimits.maxFieldsPerRow)
     #expect(claims.itemImport.maximumFieldBytes == ImportLimits.maxFieldStringBytes)
     #expect(claims.itemImport.csvEncoding == "UTF-8")
+    #expect(claims.itemImport.maximumReportedRowIssues == ImportValidationFailure.reportedIssueLimit)
     #expect(throws: ImportError.self) {
         try CSVImportAdapter(itemTypeName: "Basic").parse(Data([0xFF, 0xFE]))
     }
