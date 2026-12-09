@@ -329,13 +329,15 @@
         "Sources/NeoAnkiSharedUI/ExtraStudyAction.swift",
         "Sources/NeoAnkiApplication/StudySessionState.swift",
         "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnki2/StudyModel.swift",
+        "Sources/NeoAnki2/StudySurfacePresentation.swift",
         "Sources/NeoAnkiFeatures/StudyFeatureModel.swift",
         "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase.swift",
         "Sources/NeoAnkiApplication/StudyItemSnapshot.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Models/ItemCardSnapshot.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemStore+ItemCardSnapshot.swift"
       ],
       "tests": [
         "Tests/NeoAnkiApplicationTests/StudySessionStateTests.swift",
-        "UITests/NeoAnki2UITests/StudyUITests.swift", "Tests/NeoAnki2Tests/StudyModelTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift", "Tests/NeoAnki2Tests/StudyStartPerformanceTests.swift", "Tests/NeoAnki2Tests/DockBadgeTests.swift",
+        "UITests/NeoAnki2UITests/StudyUITests.swift", "Tests/NeoAnki2Tests/StudyModelTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift",
+        "Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnki2Tests/StudyStartPerformanceTests.swift", "Tests/NeoAnki2Tests/DockBadgeTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyEligibilityQueryPlanTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemCardSnapshotTests.swift"
       ],
