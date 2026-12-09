@@ -36,8 +36,9 @@ run_swift() {
 }
 
 app() {
-  # Keep the focused sync regressions. The two generated campaigns run in extended validation.
-  run_swift app . . --parallel --skip 'generatedFaultCampaign|randomizedThreeDeviceConvergence'
+  # Keep the focused sync regressions. The generated campaigns and full-scale
+  # bulk CloudKit simulations run in extended validation (test-fast, test-sync).
+  run_swift app . . --parallel --skip 'generatedFaultCampaign|randomizedThreeDeviceConvergence|fullScaleBulk'
 }
 
 core() {

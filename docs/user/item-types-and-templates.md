@@ -58,7 +58,9 @@ path as items and reviews. A committed edit opens a short upload window; further
 edits can join it without restarting the wait. Offline edits remain queued until
 a connection is available.
 During a large sync, definitions and new items can upload ahead of older
-scheduling snapshots so another device can build its library sooner.
+scheduling snapshots so another device can build its library sooner. If a card
+is rescheduled several times before it uploads, only its latest schedule is
+sent.
 The picker refreshes when a definition or a deck's type assignments change.
 
 [![The Item Types manager]({{ site.baseurl }}/assets/screenshots/item-types.png)]({{ site.baseurl }}/assets/screenshots/item-types.png)

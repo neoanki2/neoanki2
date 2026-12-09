@@ -12,6 +12,8 @@ struct SyncTiming: Sendable {
         case recoveryPoll
         case activityPoll
         case retry
+        /// Bulk CloudKit work waits for the shared request budget.
+        case pacing
     }
 
     let now: @Sendable () -> Date
@@ -58,6 +60,7 @@ public actor OfflineFirstSyncService: SyncService {
     private var cloudRetryUntil: Date?
     private var cloudRetryTask: Task<Void, Never>?
     private var cloudProbe: Work?
+    private var nextCloudProbe = 0
     private var failures: [Work: SyncStatus] = [:]
     private var failedWork: Set<Work> = []
     private var appliedGenerations: [Work: Int] = [:]
@@ -78,6 +81,17 @@ public actor OfflineFirstSyncService: SyncService {
     private var libraryReady = false
     private var didFetchLibrary = false
     private var lifecycle = 0
+    // Shared CloudKit request budget and device-local transfer metrics.
+    private var pacer: CloudRequestPacer
+    private var metrics: SyncTransferMetrics
+    private var metricsLoaded = false
+    private var metricsDirty = false
+    private var metricsSave: Task<Void, Never>?
+    private var pacingWakes: [Work: (deadline: Date, task: Task<Void, Never>)] = [:]
+    private var admittedRequests: [Work: Int] = [:]
+    private var currentOperation: [Work: CloudOperationKind] = [:]
+    private var prefetchedMedia: Set<String> = []
+    private var commitTimes: [(cursor: Int64, at: Date)] = []
 
     public init(
         repository: any LibraryChangePersisting,
@@ -103,6 +117,8 @@ public actor OfflineFirstSyncService: SyncService {
         self.inactiveRecoveryPollInterval = inactiveRecoveryPollInterval
         self.timing = .continuous
         self.timingUsesSystemNetwork = true
+        self.pacer = CloudRequestPacer(policy: .standard)
+        self.metrics = SyncTransferMetrics(since: .now)
     }
 
     /// Internal scheduling seam; production callers retain the public initializer.
@@ -114,6 +130,7 @@ public actor OfflineFirstSyncService: SyncService {
         recoveryPollInterval: Duration = .seconds(3),
         inactiveRecoveryPollInterval: Duration? = nil,
         timing: SyncTiming,
+        pacing: CloudRequestPacingPolicy = .unlimited,
         backupURL: @escaping @Sendable () -> URL
     ) {
         self.repository = repository
@@ -128,6 +145,8 @@ public actor OfflineFirstSyncService: SyncService {
         self.inactiveRecoveryPollInterval = inactiveRecoveryPollInterval
         self.timing = timing
         self.timingUsesSystemNetwork = false
+        self.pacer = CloudRequestPacer(policy: pacing)
+        self.metrics = SyncTransferMetrics(since: timing.now())
     }
 
     public func start() async {
@@ -141,6 +160,8 @@ public actor OfflineFirstSyncService: SyncService {
         let generation = lifecycle
         if !isStarted {
             isStarted = true
+            await restoreTransferMetrics()
+            guard generation == lifecycle else { return }
             let stream = await repository.changeNotifications()
             guard generation == lifecycle else { return }
             localChangeMonitor = Task { [weak self] in
@@ -326,13 +347,21 @@ public actor OfflineFirstSyncService: SyncService {
     private func startRequestedWork() {
         let now = timing.now()
         let recovering = cloudRetryUntil != nil
+        let allWork = Work.allCases
         if recovering {
             guard cloudRetryUntil.map({ $0 <= now }) == true, workers.isEmpty else { return }
         }
-        for operation in Work.allCases where requested.contains(operation) && workers[operation] == nil {
+        let offset = recovering ? nextCloudProbe : 0
+        for step in allWork.indices {
+            let index = (step + offset) % allWork.count
+            let operation = allWork[index]
+            guard requested.contains(operation), workers[operation] == nil else { continue }
             if let deadline = retryUntil[operation], deadline > now { continue }
             let generation = lifecycle
-            if recovering { cloudProbe = operation }
+            if recovering {
+                cloudProbe = operation
+                nextCloudProbe = (index + 1) % allWork.count
+            }
             workers[operation] = Task { [weak self] in await self?.run(operation, generation: generation) }
             if recovering { break }
         }
@@ -344,6 +373,8 @@ public actor OfflineFirstSyncService: SyncService {
             if let deadline = cloudRetryUntil, deadline > timing.now() || cloudProbe != work { break }
             if let deadline = retryUntil[work], deadline > timing.now() { break }
             requested.remove(work)
+            admittedRequests[work] = nil
+            currentOperation[work] = nil
             do {
                 if work.usesLibraryTransport { try await prepareLibrary(generation: generation) }
                 try checkLifecycle(generation)
@@ -356,10 +387,13 @@ public actor OfflineFirstSyncService: SyncService {
                 case .download: try await downloadLibrary(generation: generation)
                 case .media: try await transferMedia(generation: generation)
                 case .statistics:
+                    _ = try admit(1, .priority, .statistics, for: work)
                     if try await statistics?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
                 case .knownWords:
+                    _ = try admit(1, .priority, .knownWords, for: work)
                     if try await knownWords?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
                 case .learningTime:
+                    _ = try admit(1, .priority, .learningTime, for: work)
                     if try await learningTime?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
                 }
                 try checkLifecycle(generation)
@@ -376,16 +410,26 @@ public actor OfflineFirstSyncService: SyncService {
                 }
                 try checkLifecycle(generation)
                 currentIssues = updatedIssues
-                if cloudProbe == work, cloudRetryUntil.map({ $0 <= timing.now() }) == true {
+                let madeRequests = admittedRequests[work, default: 0]
+                if madeRequests > 0 { pacer.recordSuccess(1) }
+                // A probe postponed by the bulk budget proved nothing about
+                // CloudKit. Keep the deadline until a request succeeds.
+                if cloudProbe == work, madeRequests > 0, cloudRetryUntil.map({ $0 <= timing.now() }) == true {
                     cloudProbe = nil
                     cloudRetryUntil = nil
                     cloudRetryTask?.cancel()
                     cloudRetryTask = nil
+                    checkpointPacing()
                     startRequestedWork()
                 }
             } catch is CancellationError {
                 guard generation == lifecycle else { return }
                 requested.remove(work)
+                break
+            } catch is CloudRetryPending {
+                // Resumes with the other queued work when the deadline passes.
+                guard generation == lifecycle else { return }
+                requested.insert(work)
                 break
             } catch {
                 guard generation == lifecycle else { return }
@@ -397,6 +441,7 @@ public actor OfflineFirstSyncService: SyncService {
         guard generation == lifecycle else { return }
         workers[work] = nil
         if cloudProbe == work { cloudProbe = nil }
+        persistTransferMetrics()
         startRequestedWork()
         refreshStatus()
         finishWaiters()
@@ -427,6 +472,8 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     private func prepareLibraryOnce(generation: Int) async throws {
+        await restoreTransferMetrics()
+        try checkLifecycle(generation)
         if !transportStarted {
             try await transport.start()
             try checkLifecycle(generation)
@@ -469,6 +516,8 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     private func scheduleLocalSync(after cursor: Int64) {
+        // Review delivery latency starts at the commit, not at staging.
+        if commitTimes.count < SyncTransferMetrics.pendingReviewLimit { commitTimes.append((cursor, timing.now())) }
         guard localSyncTask == nil else { return }
         let generation = lifecycle
         let scheduler = timing
@@ -520,11 +569,30 @@ public actor OfflineFirstSyncService: SyncService {
                 baseline: metadata.serverBaseline ?? [:])
             try checkLifecycle(generation)
             try await metadataStore.appendOutgoing(outbound, cursor: cursor)
+            recordQueuedReviews(outbound, changes: changes, through: cursor)
         } else {
             let outbound = try await encodeLegacyChanges(changes, metadata: metadata)
             try checkLifecycle(generation)
             try await metadataStore.appendOutgoing(outbound, cursor: cursor)
+            recordQueuedReviews(outbound, changes: changes, through: cursor)
         }
+    }
+
+    private func recordQueuedReviews(_ outbound: [SyncRecordEnvelope], changes: [LibraryChange], through cursor: Int64) {
+        let reviews = outbound.filter(\.isReviewHistory)
+        if !reviews.isEmpty {
+            let now = timing.now()
+            let cursors = Dictionary(changes.map { ("\($0.resourceType):\($0.resourceID)", $0.cursor) },
+                                     uniquingKeysWith: max)
+            for review in reviews {
+                let committed = cursors[review.syncKey].flatMap { changeCursor in
+                    commitTimes.first { $0.cursor >= changeCursor }?.at
+                }
+                metrics.queueReviews([review.syncKey], at: min(committed ?? now, now))
+            }
+            metricsDirty = true
+        }
+        commitTimes.removeAll { $0.cursor <= cursor }
     }
 
     private func encodeLegacyChanges(_ changes: [LibraryChange], metadata: SyncMetadata) async throws -> [SyncRecordEnvelope] {
@@ -545,13 +613,22 @@ public actor OfflineFirstSyncService: SyncService {
         try await withLocalWork(generation: generation) { try await self.stageLocalChanges(generation: generation) }
         let separatesMedia = transport is any IncrementalLibraryTransport
         let queued = try await metadataStore.compactPendingCardUpdates()
+        let superseded = await metadataStore.takeSupersededCardSnapshots()
+        if superseded > 0 {
+            metrics.supersededCardSnapshots += superseded
+            metricsDirty = true
+        }
         let candidates = queued.pendingOutbound ?? []
         let pending = candidates.filter { !separatesMedia || !$0.isMedia }
         if separatesMedia, candidates.contains(where: \.isMedia) { request(.media) }
         // Keep later versions of a resource queued until its in-flight
         // version has been acknowledged. CKSyncEngine keys writes by ID.
         let batch = Self.uploadBatch(pending, baseline: queued.serverBaseline ?? [:])
+        observeQueue(queued)
         guard !batch.isEmpty else { return }
+        // One lookup and one send. Reviews and undos never wait for bulk work.
+        let requestClass: CloudRequestClass = batch.contains(where: \.isReviewHistory) ? .priority : .bulk
+        guard try admit(2, requestClass, .upload, for: .upload) else { return }
         CKSyncEngineTransport.latencyLog.info("Library upload started records=\(batch.count)")
         if separatesMedia { try await metadataStore.beginUpload(batch) }
         do {
@@ -563,7 +640,10 @@ public actor OfflineFirstSyncService: SyncService {
             throw error
         }
         if separatesMedia { await metadataStore.endUpload(batch) }
+        metrics.deliverReviews(batch.filter(\.isReviewHistory).map(\.syncKey), at: timing.now())
+        metricsDirty = true
         let metadata = try await metadataStore.load()
+        observeQueue(metadata)
         if !metadata.stagedInbound.isEmpty { request(.download) }
         if pending.count > batch.count { request(.upload) }
     }
@@ -615,8 +695,11 @@ public actor OfflineFirstSyncService: SyncService {
         let incremental = transport as? any IncrementalLibraryTransport
         await metadataStore.beginZoneRead()
         do {
+            _ = try admit(1, .priority, .download, for: .download)
             if let incremental {
                 try await incremental.fetchLibraryChanges { [weak self] in
+                    // Each staged page may be followed by another page request.
+                    try await self?.chargeZonePage()
                     try await self?.processInbox(generation: generation, allowMissingDependencies: true)
                 }
             } else {
@@ -645,9 +728,23 @@ public actor OfflineFirstSyncService: SyncService {
                     && metadata.inboundNeedingConfirmation?.contains($0.syncKey) == true
             }
             if !confirmation.isEmpty {
-                let confirmed = try await incremental.confirmLibraryChanges(confirmation)
-                try checkLifecycle(generation)
-                try await metadataStore.confirmIncoming(confirmation, current: confirmed)
+                // Apply already-safe changes before a CloudKit read can delay them.
+                // A missing dependency may still be in the confirmation queue.
+                try await withLocalWork(generation: generation) {
+                    try await self.applyInbox(generation: generation, allowMissingDependencies: true)
+                }
+                let limit = CKSyncEngineTransport.confirmationBatchLimit
+                for offset in stride(from: 0, to: confirmation.count, by: limit) {
+                    try checkLifecycle(generation)
+                    let batch = Array(confirmation[offset..<min(offset + limit, confirmation.count)])
+                    // Unconfirmed bulk records wait; reviews already applied above.
+                    let requestClass: CloudRequestClass = batch.contains(where: \.isReviewHistory) ? .priority : .bulk
+                    guard try admit(1, requestClass, .confirmation, for: .download) else { break }
+                    let confirmed = try await incremental.confirmLibraryChanges(batch)
+                    try checkLifecycle(generation)
+                    // Keep successful confirmations when CloudKit throttles a later batch.
+                    try await metadataStore.confirmIncoming(batch, current: confirmed)
+                }
             }
         }
         try await withLocalWork(generation: generation) {
@@ -709,6 +806,7 @@ public actor OfflineFirstSyncService: SyncService {
         }
         try await resolveConflictsAutomatically(generation: generation)
         metadata = try await metadataStore.load()
+        observeQueue(metadata)
         currentIssues = metadata.issues
         if incremental != nil, metadata.stagedInbound.contains(where: \.isMedia) { request(.media) }
         if workers[.upload] == nil, !failedWork.contains(.upload),
@@ -746,6 +844,14 @@ public actor OfflineFirstSyncService: SyncService {
             if outgoing.dropFirst().contains(where: { $0.syncKey == uploaded.syncKey }) {
                 try await metadataStore.finishOutgoing([uploaded])
             } else {
+                if outgoing.count > 1, !prefetchedMedia.contains(uploaded.syncKey) {
+                    // One lookup covers the next attachments instead of one each.
+                    guard try admit(1, .bulk, .mediaLookup, for: .media) else { return }
+                    let lookahead = Array(outgoing.prefix(CKSyncEngineTransport.confirmationBatchLimit))
+                    let looked = try await incremental.prefetchMediaRecords(lookahead)
+                    try checkLifecycle(generation)
+                    prefetchedMedia.formUnion(lookahead.prefix(looked).map(\.syncKey))
+                }
                 let withFile = try await mediaAdapter.materializeUpload(uploaded)
                 defer {
                     if uploaded.stagedFileURL == nil, let url = withFile.stagedFileURL {
@@ -753,6 +859,9 @@ public actor OfflineFirstSyncService: SyncService {
                     }
                 }
                 try checkLifecycle(generation)
+                let cost = prefetchedMedia.contains(uploaded.syncKey) ? 1 : 2
+                guard try admit(cost, .bulk, .mediaUpload, for: .media) else { return }
+                prefetchedMedia.remove(uploaded.syncKey)
                 try await metadataStore.beginUpload([uploaded])
                 do {
                     try await incremental.enqueueMedia(withFile)
@@ -775,6 +884,7 @@ public actor OfflineFirstSyncService: SyncService {
                 let confirmed = await mediaAdapter.hasLocalMedia(record)
                 if !confirmed || baseline.map({ !SyncMetadataStore.sameContent($0, record) }) != false {
                     if record.stagedFileURL == nil {
+                        guard try admit(1, .bulk, .mediaDownload, for: .media) else { return }
                         guard let downloaded = try await incremental.fetchMediaAsset(record) else { return }
                         try checkLifecycle(generation)
                         guard let staged = try await metadataStore.stageDownloadedMedia(downloaded, replacing: record) else { return }
@@ -787,6 +897,7 @@ public actor OfflineFirstSyncService: SyncService {
             try checkLifecycle(generation)
             try await metadataStore.finishApplying([installed])
         }
+        observeQueue(metadata)
         if outgoing.count > 1 || ready.count > 1 { request(.media) }
     }
 
@@ -828,6 +939,12 @@ public actor OfflineFirstSyncService: SyncService {
     public func stop() async {
         lifecycle += 1
         isStarted = false
+        for wake in pacingWakes.values { wake.task.cancel() }
+        pacingWakes.removeAll()
+        admittedRequests.removeAll()
+        currentOperation.removeAll()
+        prefetchedMedia.removeAll()
+        commitTimes.removeAll()
         automaticSyncTask?.cancel()
         automaticSyncTask = nil
         activityPollTask?.cancel()
@@ -853,6 +970,7 @@ public actor OfflineFirstSyncService: SyncService {
         cloudRetryTask = nil
         cloudRetryUntil = nil
         cloudProbe = nil
+        nextCloudProbe = 0
         workers.removeAll()
         retryTasks.removeAll()
         retryUntil.removeAll()
@@ -866,6 +984,10 @@ public actor OfflineFirstSyncService: SyncService {
         libraryReady = false
         didFetchLibrary = false
         currentStatus = .offline
+        // Keep the pacing checkpoint and metrics; a restart restores them.
+        persistTransferMetrics()
+        await metricsSave?.value
+        metricsLoaded = false
         await transport.stop()
         await knownWords?.stop()
         await learningTime?.stop()
@@ -957,8 +1079,21 @@ public actor OfflineFirstSyncService: SyncService {
         let partial = cloud?.partialErrorsByItemID?.values.compactMap { ($0 as? CKError)?.retryAfterSeconds }.max()
         let serverDelay = max(cloud?.retryAfterSeconds ?? 0, partial ?? 0)
         if (serverDelay.isFinite && serverDelay > 0) || cloud?.code == .requestRateLimited {
+            let now = timing.now()
+            metrics.recordThrottle(for: currentOperation[work] ?? defaultOperation(for: work))
+            if cloudRetryUntil == nil, let index = Work.allCases.firstIndex(of: work) {
+                // A repeatedly throttled upload must leave the next recovery
+                // attempt available to downloads and other queued work.
+                nextCloudProbe = (index + 1) % Work.allCases.count
+            }
+            // Concurrent workers rejected together are one throttle episode.
+            let newEpisode = cloudRetryUntil.map { $0 <= now } ?? true
             requested.insert(work)
-            scheduleCloudRetry(after: serverDelay.isFinite ? max(serverDelay, 5) : 5, generation: generation)
+            let delay = serverDelay.isFinite && serverDelay > 0 ? max(serverDelay, 5)
+                : CloudRequestPacer.defaultRetryDelay(streak: pacer.throttleStreak + (newEpisode ? 1 : 0))
+            scheduleCloudRetry(after: delay, generation: generation)
+            if newEpisode { pacer.recordThrottle(at: now, serverDeadline: cloudRetryUntil ?? now.addingTimeInterval(delay)) }
+            checkpointPacing()
             return
         }
         if cloudProbe == work {
@@ -1122,8 +1257,12 @@ public actor OfflineFirstSyncService: SyncService {
         // Every worker uses the same CloudKit container. Honor the service's
         // deadline and stagger the next probe from other installations.
         let wait = delay + (timingUsesSystemNetwork ? Double.random(in: 1...4) : 1)
-        let deadline = timing.now().addingTimeInterval(wait)
+        armCloudRetry(until: timing.now().addingTimeInterval(wait), generation: generation)
+    }
+
+    private func armCloudRetry(until deadline: Date, generation: Int) {
         guard cloudRetryUntil.map({ $0 < deadline }) ?? true else { return }
+        let wait = max(0, deadline.timeIntervalSince(timing.now()))
         cloudRetryUntil = deadline
         cloudRetryTask?.cancel()
         let scheduler = timing
@@ -1138,6 +1277,128 @@ public actor OfflineFirstSyncService: SyncService {
         guard generation == lifecycle, cloudRetryUntil == deadline else { return }
         cloudRetryTask = nil
         if isStarted { startRequestedWork() }
+    }
+
+    // MARK: Shared request budget and transfer metrics
+
+    private struct CloudRetryPending: Error {}
+
+    /// Charges the shared CloudKit budget. A bulk request that does not fit is
+    /// postponed with one wake-up for its worker and returns `false`; any
+    /// later request (for example a new review) re-evaluates immediately.
+    private func admit(_ cost: Int, _ requestClass: CloudRequestClass, _ operation: CloudOperationKind,
+                       for work: Work) throws -> Bool {
+        let now = timing.now()
+        // Another worker may have been throttled while this one was preparing
+        // its request. No new CloudKit call may start before the deadline.
+        if let deadline = cloudRetryUntil, deadline > now { throw CloudRetryPending() }
+        if let wake = pacer.admit(cost, requestClass, at: now) {
+            metrics.recordDeferral(for: operation)
+            metricsDirty = true
+            schedulePacingWake(work, at: wake)
+            return false
+        }
+        metrics.recordRequests(cost, for: operation)
+        metricsDirty = true
+        currentOperation[work] = operation
+        admittedRequests[work, default: 0] += cost
+        return true
+    }
+
+    private func chargeZonePage() throws { _ = try admit(1, .priority, .download, for: .download) }
+
+    private func defaultOperation(for work: Work) -> CloudOperationKind {
+        switch work {
+        case .upload: .upload
+        case .download: .download
+        case .media: .mediaUpload
+        case .statistics: .statistics
+        case .learningTime: .learningTime
+        case .knownWords: .knownWords
+        }
+    }
+
+    private func schedulePacingWake(_ work: Work, at deadline: Date) {
+        if let existing = pacingWakes[work], existing.deadline <= deadline { return }
+        pacingWakes[work]?.task.cancel()
+        let generation = lifecycle
+        let scheduler = timing
+        let delay = max(0, deadline.timeIntervalSince(timing.now()))
+        let task = Task { [weak self] in
+            do { try await scheduler.sleep(.seconds(delay), .pacing) }
+            catch { return }
+            await self?.pacingWakeDue(work, deadline: deadline, generation: generation)
+        }
+        pacingWakes[work] = (deadline, task)
+    }
+
+    private func pacingWakeDue(_ work: Work, deadline: Date, generation: Int) {
+        guard generation == lifecycle, pacingWakes[work]?.deadline == deadline else { return }
+        pacingWakes[work] = nil
+        request(work)
+    }
+
+    private func observeQueue(_ metadata: SyncMetadata) {
+        metrics.observeQueueDepth(SyncQueueDepth(metadata).total, at: timing.now())
+        metricsDirty = true
+    }
+
+    private func checkpointPacing() {
+        metrics.cloudRetryUntil = cloudRetryUntil
+        metrics.bulkHoldUntil = pacer.bulkHoldUntil
+        metrics.throttleStreak = pacer.throttleStreak
+        metricsDirty = true
+    }
+
+    /// Restores saved metrics and the pacing checkpoint once per start, so an
+    /// interrupted app still honors CloudKit's retry deadline after relaunch.
+    private func restoreTransferMetrics() async {
+        guard !metricsLoaded else { return }
+        metricsLoaded = true
+        guard var saved = await metadataStore.loadTransferMetrics() else { return }
+        saved.absorb(metrics)
+        let now = timing.now()
+        pacer.restore(throttleStreak: max(saved.throttleStreak, pacer.throttleStreak),
+                      bulkHoldUntil: [saved.bulkHoldUntil, pacer.bulkHoldUntil].compactMap { $0 }.filter { $0 > now }.max())
+        metrics = saved
+        if let deadline = saved.cloudRetryUntil, deadline > now {
+            armCloudRetry(until: deadline, generation: lifecycle)
+            refreshStatus()
+        }
+        checkpointPacing()
+    }
+
+    private func persistTransferMetrics() {
+        guard metricsDirty else { return }
+        metricsDirty = false
+        let snapshot = metrics
+        let store = metadataStore
+        let previous = metricsSave
+        metricsSave = Task {
+            await previous?.value
+            try? await store.saveTransferMetrics(snapshot)
+        }
+    }
+
+    /// A privacy-preserving plain-text summary for troubleshooting.
+    public func diagnosticsReport() async -> String? {
+        await restoreTransferMetrics()
+        let metadata = (try? await metadataStore.load()) ?? SyncMetadata()
+        let current = await status()
+        return metrics.report(status: Self.describe(current), queue: SyncQueueDepth(metadata), now: timing.now())
+    }
+
+    static func describe(_ status: SyncStatus) -> String {
+        switch status {
+        case .offline: "Offline"
+        case let .waitingForCloud(retryAt): "Waiting for iCloud until \(retryAt.ISO8601Format())"
+        case .syncing: "Syncing"
+        case let .current(lastSync): lastSync.map { "Current (\($0.ISO8601Format()))" } ?? "Current"
+        case let .reconcilingCardUpdates(uploads, incoming, _):
+            "Library and reviews up to date; \(uploads) card updates to upload, \(incoming) to apply"
+        case .accountUnavailable: "iCloud unavailable"
+        case let .needsAttention(count): "\(count) sync issues"
+        }
     }
 
     private func failureID(for work: Work) -> String {

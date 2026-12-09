@@ -68,6 +68,11 @@ Mutable conflicts accept the server value and preserve the other side as a
 recoverable conflict copy. Media deduplicates by content hash. Initial setup makes
 a verified backup and unions both libraries; it never replaces either silently.
 
+Bulk traffic is paced by one request budget shared by every worker, with
+capacity reserved for reviews and undos. Superseded card snapshots are
+coalesced, and transfers are measured on the device; see
+[ADR 0008]({{ '/adr/0008-cloudkit-bulk-transfer-pacing/' | relative_url }}).
+
 ## Rejected alternatives
 
 - Share a SQLite file through iCloud Drive: SQLite locking and partial file

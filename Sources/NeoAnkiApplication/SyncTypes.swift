@@ -312,6 +312,10 @@ public protocol SyncService: Sendable {
     func mediaProgress() async -> SyncMediaProgress
     func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability]
     func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport
+    /// Aggregate, device-local transfer details for troubleshooting: queue
+    /// sizes, request and throttle counts, and delivery times. Contains no
+    /// library content or identifiers. `nil` when sync is not active.
+    func diagnosticsReport() async -> String?
 }
 
 public enum SyncRemoteScope: Sendable {
@@ -348,6 +352,7 @@ public extension SyncService {
     func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
         SyncMediaRequestReport(unavailable: hashes)
     }
+    func diagnosticsReport() async -> String? { nil }
 }
 
 /// Broadcasts committed inbound changes to each native presentation independently.

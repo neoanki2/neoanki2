@@ -76,6 +76,10 @@ requirement, or unavailable action.
 - **Sync Issues lists a problem:** each issue says what happened and what to do
   next; see [Sync status and issues](../sync-reminders-widgets/#sync-status-and-issues).
   Copy its **Technical Details** when you contact support.
+- **A large import or schedule update is still syncing hours later, or reviews
+  are slow to reach another device:** choose **Copy Sync Details** on each
+  device and include both in a support request. The details contain counts and
+  times only; see [Troubleshoot iCloud](../sync-reminders-widgets/#troubleshoot-icloud).
 - **A card says its image, audio, or video is downloading or missing:** see
   [Missing attachments](../sync-reminders-widgets/#missing-attachments).
 - **The app looks empty, loading, or caught up:** see [Empty and loading

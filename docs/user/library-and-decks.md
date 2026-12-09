@@ -68,6 +68,9 @@ card snapshots. Generated cards follow their saved item's deck, and the repair
 preserves review history. To find items whose images, audio, or video haven't
 reached this device, use [Check Missing Media](../sync-reminders-widgets/#missing-attachments);
 it re-requests files without changing items or schedules.
+While a large import is still uploading, the new deck can appear on your other
+devices in stages. Reviews you make in the meantime still reach your other
+devices promptly.
 
 Background count updates keep the **Study** action in sync with the current due
 count. The scope home says **You’re caught up** when no cards are due; it also

@@ -88,5 +88,5 @@ if [[ "$CONTRACTS_ONLY" == 1 ]]; then
 else
   # Existing codec/state-machine regressions remain alongside the stricter
   # automatic-delivery contracts. No test talks to live CloudKit.
-  swift test --filter 'SyncConvergenceContractTests|SyncStateMachineTests|SyncMetadataStoreTests|SyncMergePolicyTests|OfflineFirstSyncServiceTests|CKSyncEngineTransportTests|LibraryZoneChangeFetcherTests|sqliteSyncAdapter|syncAdapter|initialMerge|linkedLibraries|itemTypeSyncEnvelope|syncMetadataStages|synchronized'
+  swift test --filter 'SyncConvergenceContractTests|SyncStateMachineTests|SyncMetadataStoreTests|SyncMergePolicyTests|OfflineFirstSyncServiceTests|BulkSyncSimulationTests|CloudRequestPacerTests|CKSyncEngineTransportTests|LibraryZoneChangeFetcherTests|sqliteSyncAdapter|syncAdapter|initialMerge|linkedLibraries|itemTypeSyncEnvelope|syncMetadataStages|synchronized'
 fi

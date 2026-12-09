@@ -64,6 +64,8 @@ final class MacCloudSyncStatusModel {
         if mediaProgress != latestMedia { mediaProgress = latestMedia }
     }
 
+    func diagnosticsReport() async -> String? { await service?.diagnosticsReport() }
+
     func retryIssue(id: UUID) async {
         guard let service else { return }
         await service.retryIssue(id: id)

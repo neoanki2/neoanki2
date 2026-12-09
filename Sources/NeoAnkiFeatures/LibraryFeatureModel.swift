@@ -472,6 +472,12 @@ public final class LibraryFeatureModel {
         return report
     }
 
+    /// Aggregate sync transfer details for **Copy Sync Details**.
+    public func syncDiagnosticsReport() async -> String? {
+        guard syncEnabled else { return nil }
+        return await syncService.diagnosticsReport()
+    }
+
     public func makeMissingMediaCheck() -> MissingMediaCheckModel {
         MissingMediaCheckModel(library: library, availability: { [weak self] hashes in
             guard let self else { return [:] }

@@ -19,7 +19,9 @@ Grades and review undo outcomes remain effective across iCloud sync even when
 card snapshots arrive late. An older schedule cannot put a completed review
 back into the due queue.
 
-Reviews and undos can sync ahead of a backlog of card updates. If you move an
+Reviews and undos can sync ahead of a backlog of card updates. They also keep
+priority over a large import or schedule update, so study on one device keeps
+reaching your others while that transfer continues. If you move an
 item, its cards follow its new deck on other devices when the item change
 arrives, along with their existing review history.
 
