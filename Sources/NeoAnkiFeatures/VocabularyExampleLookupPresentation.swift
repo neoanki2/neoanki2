@@ -1,0 +1,48 @@
+import NeoAnkiApplication
+
+/// What the Add Word composer shows after Find Examples: dictionary meanings,
+/// a missing-example notice, and either Generate Example or the reason it is
+/// unavailable. The sentence field always remains for a manual example.
+public enum VocabularyExampleLookupPresentation {
+    public static let noDictionaryExample = "Your dictionaries have no example sentence for this meaning."
+    public static let noDictionaryMatch = "No dictionary match. You can enter a meaning and sentence."
+
+    public enum Generation: Equatable, Sendable {
+        case hidden
+        case offer
+        case unavailable(String)
+    }
+
+    public static func canFindExamples(word: String, language: String, meaningLanguage: String, isSearching: Bool) -> Bool {
+        !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !language.isEmpty
+            && !meaningLanguage.isEmpty && !isSearching
+    }
+
+    /// A single dictionary meaning is chosen for the learner.
+    public static func automaticMeaningID(in choices: [VocabularyExampleLookup.Meaning]) -> String? {
+        choices.count == 1 ? choices[0].id : nil
+    }
+
+    public static func message(for choices: [VocabularyExampleLookup.Meaning]) -> String? {
+        choices.isEmpty ? noDictionaryMatch : nil
+    }
+
+    public static func showsExamples(isSearching: Bool, message: String?, choiceCount: Int,
+                                     capability: ContextCapability?) -> Bool {
+        isSearching || message != nil || choiceCount > 0 || capability != nil
+    }
+
+    public static func showsMissingDictionaryExample(for meaning: VocabularyExampleLookup.Meaning?) -> Bool {
+        meaning?.examples.isEmpty == true
+    }
+
+    /// Generation is offered only when no usable dictionary example exists and
+    /// any dictionary meaning has been chosen.
+    public static func generation(hasUsableDictionaryExample: Bool, choiceCount: Int, hasSelectedMeaning: Bool,
+                                  capability: ContextCapability?) -> Generation {
+        guard !hasUsableDictionaryExample, choiceCount == 0 || hasSelectedMeaning else { return .hidden }
+        if capability == .available { return .offer }
+        if let reason = capability?.reason { return .unavailable("\(reason) Enter an example sentence below.") }
+        return .hidden
+    }
+}

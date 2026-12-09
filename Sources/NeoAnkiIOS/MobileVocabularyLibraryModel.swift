@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
@@ -15,15 +14,28 @@ final class MobileVocabularyLibraryModel {
     var errorMessage: String?
 
     init(rootURL: URL, cloudTransport: (any VocabularyPackCloudTransport)? = nil) {
+        #if os(iOS)
         sync = VocabularyPackSyncModel(rootURL: rootURL, transport: cloudTransport) { pack, onExpiration in
             MobileVocabularyDownloadActivity(pack: pack, onExpiration: onExpiration)
         }
+        #else
+        // Headless tests run the same model without iOS background tasks.
+        sync = VocabularyPackSyncModel(rootURL: rootURL, transport: cloudTransport)
+        #endif
     }
 
     func seedVisualFixtureIfRequested(library: (any LibraryRepository)? = nil) async throws {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              ["mobile-vocabulary", "mobile-item-lookup"].contains(process.environment["NEOANKI_TEST_SCENARIO"] ?? "") else { return }
+              let scenario = VisualFixture(rawValue: process.environment["NEOANKI_TEST_SCENARIO"] ?? "") else { return }
+        try await seedVisualFixture(scenario, library: library)
+    }
+
+    enum VisualFixture: String { case vocabulary = "mobile-vocabulary", itemLookup = "mobile-item-lookup" }
+
+    /// Installs the acceptance dictionary; the item-lookup scenario also adds
+    /// its photo, stress, and deck fixtures to `library`.
+    func seedVisualFixture(_ scenario: VisualFixture, library: (any LibraryRepository)? = nil) async throws {
         let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("vocabulary-visual-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workspace) }
@@ -31,7 +43,7 @@ final class MobileVocabularyLibraryModel {
         var entry = LexicalEntry(id: "en:swift", language: "en", canonicalForm: .init(text: .init("swift", language: "en")),
             senses: [.init(id: "quick", definitions: [.init(text: .init("Moving quickly and smoothly.", language: "en"))])])
         var fixtureEntries: [LexicalEntry] = []
-        if process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-item-lookup", let library {
+        if scenario == .itemLookup, let library {
             entry.pronunciations = [.init(scheme: "ipa", representations: [.text(.init("ˈswɪft"))])]
             let photo = FieldDef(name: "Photo", type: .image, isRequired: false)
             let name = FieldDef(name: "Name", type: .text, isRequired: true)
@@ -65,7 +77,7 @@ final class MobileVocabularyLibraryModel {
 #if DEBUG && targetEnvironment(simulator)
         // Optional real-pack regression coverage stays inside the disposable
         // Simulator fixture path and never applies to a physical installation.
-        if let path = process.environment["NEOANKI_TEST_LARGE_DICTIONARY"] {
+        if let path = ProcessInfo.processInfo.environment["NEOANKI_TEST_LARGE_DICTIONARY"] {
             _ = try await sync.installLocal(from: URL(fileURLWithPath: path))
         }
 #endif
@@ -98,4 +110,3 @@ final class MobileVocabularyLibraryModel {
     }
 
 }
-#endif

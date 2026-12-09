@@ -199,7 +199,7 @@ private struct MobileTabView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("top-level-\(section.title.lowercased())")
+                    .accessibilityIdentifier(section.sidebarIdentifier)
                     .listRowBackground(model.section == section ? Color.accentColor.opacity(0.14) : Color.clear)
                     .accessibilityAddTraits(model.section == section ? .isSelected : [])
                 }
@@ -260,15 +260,6 @@ struct MobileTabBarVisibility: ViewModifier {
     }
 }
 
-private extension AppSection {
-    var title: String {
-        switch self { case .home: "Home"; case .library: "Library"; case .create: "Create"; case .statistics: "Statistics"; case .settings: "Settings" }
-    }
-    var symbol: String {
-        switch self { case .home: "house"; case .library: "rectangle.stack"; case .create: "plus.square"; case .statistics: "chart.bar.xaxis"; case .settings: "gearshape" }
-    }
-}
-
 private struct CreateHubView: View {
     @Environment(\.openWordCapture) private var openWordCapture
     @Bindable var model: MobileAppModel
@@ -280,23 +271,29 @@ private struct CreateHubView: View {
         NavigationStack(path: $path) {
             List {
                 Section("Add") {
-                    Button("Add Word", systemImage: "character.book.closed") { openWordCapture(nil) }
-                        .accessibilityIdentifier("create-add-word")
-                    Button { isAddingItem = true } label: { Label("New Item", systemImage: "rectangle.stack.badge.plus") }
-                    Button { isAddingDeck = true } label: { Label("New Deck", systemImage: "folder.badge.plus") }
+                    Button(MobileCreateAction.addWord.title, systemImage: MobileCreateAction.addWord.symbol) { openWordCapture(nil) }
+                        .accessibilityIdentifier(MobileCreateAction.addWord.accessibilityIdentifier ?? "")
+                    Button { isAddingItem = true } label: { label(.newItem) }
+                    Button { isAddingDeck = true } label: { label(.newDeck) }
                     NavigationLink {
                         List {
-                            NavigationLink { PoemBuilderMobileHost(model: model) } label: { Label("Poem Deck", systemImage: "text.quote") }
-                            NavigationLink { ProseBuilderMobileHost(model: model) } label: { Label("Prose Deck", systemImage: "text.book.closed") }
+                            ForEach(MobileDeckBuilder.allCases, id: \.self) { builder in
+                                NavigationLink {
+                                    switch builder {
+                                    case .poem: PoemBuilderMobileHost(model: model)
+                                    case .prose: ProseBuilderMobileHost(model: model)
+                                    }
+                                } label: { Label(builder.title, systemImage: builder.symbol) }
+                            }
                         }
-                        .navigationTitle("Build Deck")
+                        .navigationTitle(MobileCreateAction.buildDeck.title)
                         .modifier(MobileTabBarVisibility())
                     } label: {
-                        Label("Build Deck", systemImage: "text.book.closed")
+                        label(.buildDeck)
                     }
                 }
                 Section("Design") {
-                    NavigationLink { ItemTypesMobileView(model: model) } label: { Label("Item Types & Card Setups", systemImage: "square.stack.3d.up") }
+                    NavigationLink { ItemTypesMobileView(model: model) } label: { label(.itemTypes) }
                 }
             }
             .navigationTitle("Create")
@@ -304,6 +301,10 @@ private struct CreateHubView: View {
             .sheet(isPresented: $isAddingItem) { AddItemView(model: model) }
             .sheet(isPresented: $isAddingDeck) { NewDeckView(model: model) }
         }
+    }
+
+    private func label(_ action: MobileCreateAction) -> some View {
+        Label(action.title, systemImage: action.symbol)
     }
 }
 
@@ -329,7 +330,7 @@ private struct SettingsView: View {
                             }
                         ))
                     } else {
-                        Button("Enable iCloud Sync…") { showsSyncConsent = true }
+                        Button(MobileSyncConsent.enableAction) { showsSyncConsent = true }
                     }
                     if SyncStatusView.hasDetail(status: model.syncStatus, media: model.syncMediaProgress) {
                         SyncStatusView(status: model.syncStatus, media: model.syncMediaProgress)
@@ -346,12 +347,10 @@ private struct SettingsView: View {
                     }
                 }
                 Section("Library") {
-                    NavigationLink { TransferToolsView(model: model) } label: { Label("Import or Export", systemImage: "arrow.up.arrow.down.square") }
-                    NavigationLink { MissingMediaMobileView(model: model) } label: {
-                        Label("Check Missing Media", systemImage: "photo.badge.exclamationmark")
-                    }
+                    NavigationLink { TransferToolsView(model: model) } label: { toolLabel(.importExport) }
+                    NavigationLink { MissingMediaMobileView(model: model) } label: { toolLabel(.missingMedia) }
                     .accessibilityIdentifier("mobile-missing-media")
-                    NavigationLink { VocabularyToolsView(model: vocabularyLibrary) } label: { Label("Vocabulary Packs", systemImage: "books.vertical") }
+                    NavigationLink { VocabularyToolsView(model: vocabularyLibrary) } label: { toolLabel(.vocabularyPacks) }
                 }
                 Section("Daily Reminder") {
                     Toggle("Remind me", isOn: reminderEnabled)
@@ -387,16 +386,20 @@ private struct SettingsView: View {
                 do { rolloverMinutes = try await model.studyDayRolloverMinutes() }
                 catch { errorMessage = MobileAppModel.message(for: error) }
             }
-            .alert("Enable iCloud Sync?", isPresented: $showsSyncConsent) {
-                Button("Create Backup & Enable") { Task { await model.setSyncEnabled(true) } }
-                Button("Not Now", role: .cancel) {}
+            .alert(MobileSyncConsent.title, isPresented: $showsSyncConsent) {
+                Button(MobileSyncConsent.confirm) { Task { await model.setSyncEnabled(true) } }
+                Button(MobileSyncConsent.decline, role: .cancel) {}
             } message: {
-                Text("NeoAnki2 will create a verified local backup, then merge this library with your private iCloud library. Imported dictionaries upload automatically; other devices download them when you choose. Existing content is never replaced wholesale.")
+                Text(MobileSyncConsent.message)
             }
             .alert("Could Not Update Settings", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(errorMessage ?? "Please try again.") }
         }
+    }
+
+    private func toolLabel(_ tool: MobileLibraryTool) -> some View {
+        Label(tool.title, systemImage: tool.symbol)
     }
 
     private var syncLabel: String {

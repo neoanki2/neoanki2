@@ -1781,11 +1781,11 @@ public struct CardSetupEditorView: View {
         let projection = CardSetupEditorProjection(setup: setup, fields: draft.sourceFields(for: setup))
         return VStack(alignment: .leading, spacing: 12) {
             if previewUsesVerticalHeader {
-                VStack(alignment: .leading, spacing: 8) { Text("Preview").font(.headline); answerVisibilityButton }
+                VStack(alignment: .leading, spacing: 8) { Text(CardSetupEditorAccessibilityLabel.preview).font(.headline); answerVisibilityButton }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack { Text("Preview").font(.headline); Spacer(); answerVisibilityButton }
-                    VStack(alignment: .leading, spacing: 8) { Text("Preview").font(.headline); answerVisibilityButton }
+                    HStack { Text(CardSetupEditorAccessibilityLabel.preview).font(.headline); Spacer(); answerVisibilityButton }
+                    VStack(alignment: .leading, spacing: 8) { Text(CardSetupEditorAccessibilityLabel.preview).font(.headline); answerVisibilityButton }
                 }
             }
 
@@ -2052,7 +2052,7 @@ public struct CardSetupEditorView: View {
                 }
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .accessibilityLabel("Edit source, \(sourceLabel(component.source))")
+                .accessibilityLabel(CardSetupEditorAccessibilityLabel.editSource(component.source, fields: currentSourceFields))
                 .accessibilityIdentifier(
                     ItemTypeStudioAccessibilityID.additionalSource(component.id)
                 )
@@ -2239,7 +2239,7 @@ public struct CardSetupEditorView: View {
                 showsAdvanced.toggle()
             } label: {
                 HStack {
-                    Text("Advanced").font(.headline)
+                    Text(CardSetupEditorAccessibilityLabel.advanced).font(.headline)
                     Spacer()
                     Image(systemName: showsAdvanced ? "chevron.down" : "chevron.right")
                         .foregroundStyle(.secondary)
@@ -2365,7 +2365,7 @@ public struct CardSetupEditorView: View {
 
     private func availabilityEditor(_ index: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Availability rule", isOn: availabilityEnabledBinding(index))
+            Toggle(CardSetupEditorAccessibilityLabel.availabilityRule, isOn: availabilityEnabledBinding(index))
                 .neoAnkiTouchTarget()
                 .focused($focusedTarget, equals: .availability(cardSetupID: cardSetupID))
                 .accessibilityIdentifier(ItemTypeStudioAccessibilityID.availability)
@@ -2388,12 +2388,12 @@ public struct CardSetupEditorView: View {
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text("Learning route").font(.subheadline.weight(.semibold))
+                    Text(CardSetupEditorAccessibilityLabel.learningRoute).font(.subheadline.weight(.semibold))
                     Spacer()
                     recommendationButton(setup)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Learning route").font(.subheadline.weight(.semibold))
+                    Text(CardSetupEditorAccessibilityLabel.learningRoute).font(.subheadline.weight(.semibold))
                     recommendationButton(setup)
                 }
             }
@@ -2660,13 +2660,7 @@ public struct CardSetupEditorView: View {
     }
 
     private func sourceLabel(_ source: CardSetupComponentSourceDraft) -> String {
-        switch source {
-        case let .field(id):
-            return id.flatMap { selected in currentSourceFields.first(where: { $0.id == selected })?.name }
-                ?? "Choose content"
-        case let .fixedText(text):
-            return text.isEmpty ? "Fixed text" : text
-        }
+        CardSetupEditorAccessibilityLabel.sourceName(source, fields: currentSourceFields)
     }
 
     private func sourceFields(for request: CardSetupSourceRequest) -> [ItemTypeFieldDraft] {

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import NeoAnkiVocabularyKit
 
@@ -8,6 +7,11 @@ public enum MobileVocabularyCloudUITestTransport {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains("-NeoAnkiUITestingReset"),
               process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-vocabulary-cloud" else { return nil }
+        return make()
+    }
+
+    /// The remote pack fixture itself, shared with headless tests.
+    static func make() -> (any VocabularyPackCloudTransport)? {
         do {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-vocabulary-fixture-\(UUID())")
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -49,4 +53,3 @@ public enum MobileVocabularyCloudUITestTransport {
         }
     }
 }
-#endif

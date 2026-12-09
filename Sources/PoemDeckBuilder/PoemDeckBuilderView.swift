@@ -199,19 +199,22 @@ public struct PoemDeckBuilderView: View {
         .onChange(of: input.title) { _, _ in refreshPlan() }
     }
 
-    private var lineSummary: String {
-        let count = parsedPoem.lines.count
-        let cards = plannedCards.count
-        let stanzaCount = parsedPoem.stanzas.count
-        return "\(count) lines · \(stanzaCount) \(stanzaCount == 1 ? "stanza" : "stanzas") · \(cards) cards"
+    private var lineSummary: String { Self.lineSummary(parsedPoem, cards: plannedCards) }
+
+    static func lineSummary(_ poem: ParsedPoem, cards: [PlannedPoemCard]) -> String {
+        let count = poem.lines.count
+        let stanzaCount = poem.stanzas.count
+        return "\(count) lines · \(stanzaCount) \(stanzaCount == 1 ? "stanza" : "stanzas") · \(cards.count) cards"
     }
 
     private func refreshPlan() {
         plannedCards = PoemCardPlanner.cards(for: parsedPoem, title: input.title)
     }
 
-    private var openingSummary: String {
-        plannedCards.first?.isOpening == true
+    private var openingSummary: String { Self.openingSummary(plannedCards) }
+
+    static func openingSummary(_ cards: [PlannedPoemCard]) -> String {
+        cards.first?.isOpening == true
             ? "Opening-line card included."
             : "Opening-line card omitted: the title already gives the first line."
     }
@@ -225,32 +228,28 @@ public struct PoemDeckBuilderView: View {
     }
 
     private func preview() {
-        guard input.destinationDeckID != nil else {
-            errorMessage = PoemDeckBuilderError.missingDestinationDeck.localizedDescription
-            focusedField = .destination
-            errorFocused = true
-            return
-        }
-        guard !input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = PoemDeckBuilderError.missingTitle.localizedDescription
-            focusedField = .title
-            errorFocused = true
-            return
-        }
-        guard !input.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = PoemDeckBuilderError.missingAuthor.localizedDescription
-            focusedField = .author
-            errorFocused = true
-            return
-        }
-        guard parsedPoem.lines.count >= 2 else {
-            errorMessage = PoemDeckBuilderError.tooFewLines.localizedDescription
-            textSession.focus()
+        if let error = Self.previewError(for: input, poem: parsedPoem) {
+            errorMessage = error.localizedDescription
+            switch error {
+            case .missingDestinationDeck: focusedField = .destination
+            case .missingTitle: focusedField = .title
+            case .missingAuthor: focusedField = .author
+            default: textSession.focus()
+            }
             errorFocused = true
             return
         }
         errorMessage = nil
         isPreviewing = true
+    }
+
+    /// The first problem Preview reports, in form order.
+    static func previewError(for input: PoemDeckInput, poem: ParsedPoem) -> PoemDeckBuilderError? {
+        if input.destinationDeckID == nil { return .missingDestinationDeck }
+        if input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .missingTitle }
+        if input.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .missingAuthor }
+        if poem.lines.count < 2 { return .tooFewLines }
+        return nil
     }
 
     private func generate() {
