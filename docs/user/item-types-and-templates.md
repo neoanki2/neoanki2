@@ -449,6 +449,8 @@ columns from selected lists into the prompt or answer. Use **Filters** to
 require checked columns, and use **Availability** to require other mapped
 content. The card changes preview shows what will be kept, added, or retired.
 **Start new cards suspended** applies to cards created after the setting changes.
+Unsuspend a batch from browse mode with **Organize ▸ Unsuspend**. Tags belong to
+the item, not its item type, so editing an item type never changes tags.
 
 ### Practice the 12 major scales
 

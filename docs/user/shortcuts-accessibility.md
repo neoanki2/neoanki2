@@ -210,6 +210,11 @@ iCloud, and its download action is a labeled button. In **Sync Issues**, each
 issue reads its title, explanation, and next step before its actions; technical
 details stay collapsed until you open them.
 
+In item editors, each tag token is a button labeled “Remove tag” with its name,
+and each suggestion is labeled “Add tag” with its name. The Mac browse table's
+Tags column reads “No tags” when an item has none. The bulk-action result and
+its **Undo** button appear above the item list as ordinary text and a button.
+
 On deck overviews, VoiceOver reads the total and the labeled card counts
 together. The breakdown reflows into a column when space is limited.
 On **All Decks** on Mac, the **Today by deck** list gives each deck's study time
