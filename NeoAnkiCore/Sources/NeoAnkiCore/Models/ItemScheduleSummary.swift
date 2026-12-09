@@ -16,17 +16,22 @@ public struct ItemScheduleSummary: Sendable, Equatable {
     /// Whether at least one repeatedly lapsing card has not been acknowledged
     /// at its current lapse count.
     public let needsAttention: Bool
+    /// Cards of this item excluded from study. Equal to the card count when
+    /// the whole item is suspended.
+    public let suspendedCardCount: Int
 
     public init(
         dueAt: Date?,
         phase: Phase?,
         lapses: Int,
-        needsAttention: Bool? = nil
+        needsAttention: Bool? = nil,
+        suspendedCardCount: Int = 0
     ) {
         self.dueAt = dueAt
         self.phase = phase
         self.lapses = lapses
         self.needsAttention = needsAttention ?? (lapses >= ScopeSummary.leechThreshold)
+        self.suspendedCardCount = suspendedCardCount
     }
 
     public func isDue(asOf now: Date = .now) -> Bool {

@@ -28,6 +28,7 @@ struct AddItemView: View {
     @State private var showDiscardConfirmation = false
     @State private var showTypeChangeConfirmation = false
     @State private var pendingItemTypeID: UUID?
+    @State private var tagUsage: [TagUsage] = []
     @FocusState private var focusedFieldID: UUID?
 
     init(
@@ -76,6 +77,9 @@ struct AddItemView: View {
                     }
                 }
                 listSections(itemType)
+                Section("Tags") {
+                    ItemTagsEditor(tags: $snapshot.tags, usage: tagUsage)
+                }
             }
 
             if let candidate = cardPreviewCandidate, let itemType {
@@ -126,6 +130,7 @@ struct AddItemView: View {
         .onAppear {
             initializeIfNeeded()
         }
+        .task { tagUsage = await model.tagUsage() }
         .task {
             guard !isEditing else { return }
             await model.configureAddItem(for: selectedDeckID)
@@ -373,7 +378,10 @@ struct AddItemView: View {
     }
 
     private func resetFields() {
-        apply(ItemEditorState.empty(for: itemType))
+        // Tags are independent of the item type, so they survive a type change.
+        var empty = ItemEditorState.empty(for: itemType)
+        empty.tags = snapshot.tags
+        apply(empty)
         focusFirstField()
     }
 
@@ -463,7 +471,8 @@ struct AddItemView: View {
                     fieldMediaAltText: snapshot.fieldMediaAltText,
                     fieldClozeBlanks: snapshot.fieldClozeBlanks,
                     fieldOcclusions: snapshot.fieldOcclusions,
-                    listRows: snapshot.listRows
+                    listRows: snapshot.listRows,
+                    tags: snapshot.tags
                 )
             } else {
                 result = await model.addItem(
@@ -474,7 +483,8 @@ struct AddItemView: View {
                     fieldClozeBlanks: snapshot.fieldClozeBlanks,
                     fieldOcclusions: snapshot.fieldOcclusions,
                     listRows: snapshot.listRows,
-                    deckID: selectedDeckID
+                    deckID: selectedDeckID,
+                    tags: snapshot.tags
                 )
             }
             guard result else { throw NeoAnkiApplication.UserFacingError(title: "Could Not Save", message: model.errorMessage ?? "Please try again.") }

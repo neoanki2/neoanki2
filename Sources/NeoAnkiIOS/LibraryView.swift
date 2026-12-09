@@ -36,6 +36,12 @@ struct LibraryView: View {
     @State private var affectedResponseCount = 0
     @State private var showDeleteConfirmation = false
     @State private var errorMessage: String?
+    @State private var tagFilter: String?
+    @State private var tagRequest: MobileBulkTagRequest?
+    @State private var tagUsage: [TagUsage] = []
+    @State private var pendingForget: Set<UUID> = []
+    @State private var forgetImpact: ItemForgetImpact?
+    @State private var showForgetConfirmation = false
 
     @State private var arrangedItems: [SavedItemSummary] = []
     @State private var itemsRevision = 0
@@ -45,14 +51,15 @@ struct LibraryView: View {
         let sort: ItemSortOrder
         let search: String
         let attentionOnly: Bool
+        var tag: String? = nil
 
-        var usesReadingOrder: Bool { sort == .createdAscending && search.isEmpty && !attentionOnly }
+        var usesReadingOrder: Bool { sort == .createdAscending && search.isEmpty && !attentionOnly && tag == nil }
     }
 
     private var arrangement: BrowseArrangement {
         BrowseArrangement(revision: itemsRevision, sort: sort,
                           search: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
-                          attentionOnly: attentionOnly)
+                          attentionOnly: attentionOnly, tag: tagFilter)
     }
     private var visibleItems: [SavedItemSummary] { arrangement.usesReadingOrder ? items : arrangedItems }
 
@@ -60,7 +67,8 @@ struct LibraryView: View {
         guard !request.usesReadingOrder else { return }
         let rows = items
         let worker = Task.detached(priority: .userInitiated) {
-            let input = request.attentionOnly ? rows.filter { $0.schedule?.needsAttention == true } : rows
+            var input = request.attentionOnly ? rows.filter { $0.schedule?.needsAttention == true } : rows
+            if let tag = request.tag { input = input.filter { $0.tags.contains(tag) } }
             return ItemBrowsing.arrange(input, sort: request.sort, search: request.search)
         }
         let arranged = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
@@ -104,6 +112,23 @@ struct LibraryView: View {
                  ? "This also permanently deletes \(affectedResponseCount) saved spoken responses."
                  : "This permanently deletes the selected items and their study cards.")
         }
+        .confirmationDialog(ItemBatchPresentation.forgetTitle(itemCount: pendingForget.count),
+                            isPresented: $showForgetConfirmation, titleVisibility: .visible) {
+            Button("Reset to New", role: .destructive) {
+                let ids = pendingForget
+                Task { await perform { try await model.forgetItems(ids) } }
+            }
+            .disabled((forgetImpact?.studiedCardCount ?? 0) == 0)
+            Button("Cancel", role: .cancel) { pendingForget = [] }
+        } message: {
+            if let forgetImpact { Text(ItemBatchPresentation.forgetMessage(forgetImpact)) }
+        }
+        .sheet(item: $tagRequest) { request in
+            BulkTagSheet(adding: request.adding, selectionCount: request.ids.count, usage: tagUsage,
+                         selectedTags: selectedTags(request.ids)) { tag in
+                await perform { try await model.changeTag(tag, adding: request.adding, itemIDs: request.ids) }
+            }
+        }
         .alert("Could Not Update Library", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(errorMessage ?? "Please try again.") }
@@ -124,6 +149,28 @@ struct LibraryView: View {
                     }
                     NavigationLink { SavedResponsesMobileView(model: model.features.makeSavedResponses()) } label: {
                         Label("Saved Responses", systemImage: "waveform")
+                    }
+                    if model.supportsItemOrganization {
+                        NavigationLink { MobileTagManagementView(model: model) } label: {
+                            Label("Tags", systemImage: "tag")
+                        }
+                        .accessibilityIdentifier("library-manage-tags")
+                    }
+                }
+            }
+            if let message = model.organizationMessage {
+                Section {
+                    HStack {
+                        Text(message).font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("library-organization-message")
+                        Spacer()
+                        if model.lastOrganizationBatch != nil {
+                            Button("Undo") { Task { await perform { try await model.undoLastOrganizationBatch() } } }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("library-undo-batch")
+                        }
+                        Button("Dismiss", systemImage: "xmark") { model.dismissOrganizationMessage() }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless)
                     }
                 }
             }
@@ -155,7 +202,7 @@ struct LibraryView: View {
                     .accessibilityIdentifier("emptyLibraryScroll")
                     .listRowBackground(Color.clear)
                 } else if visibleItems.isEmpty {
-                    ContentUnavailableView(attentionOnly ? "Nothing Needs Attention" : "No Matching Items",
+                    ContentUnavailableView(attentionOnly ? "Nothing Needs Attention" : tagFilter.map { "No Items Tagged “\($0)”" } ?? "No Matching Items",
                                            systemImage: attentionOnly ? "checkmark.circle" : "magnifyingglass")
                 } else {
                     ForEach(visibleItems) { item in
@@ -184,7 +231,7 @@ struct LibraryView: View {
                         }
                     }
                 }
-            } header: { Text(attentionOnly ? "Repeatedly Forgotten" : "Items") }
+            } header: { Text(attentionOnly ? "Repeatedly Forgotten" : tagFilter.map { "Tagged “\($0)”" } ?? "Items") }
         }
         .navigationTitle(embedsNavigation ? "Library" : "Browse Items")
         .navigationBarTitleDisplayMode(.inline)
@@ -204,6 +251,12 @@ struct LibraryView: View {
                         Text("Title").tag(ItemSortOrder.titleAscending)
                     }
                     Toggle("Repeatedly Forgotten", isOn: $attentionOnly)
+                    if !availableTags.isEmpty || tagFilter != nil {
+                        Picker("Tag", selection: $tagFilter) {
+                            Text("Any Tag").tag(String?.none)
+                            ForEach(availableTags, id: \.self) { Text($0).tag(Optional($0)) }
+                        }
+                    }
                     Toggle("Conceal Answers", isOn: $model.concealsAnswers)
                     Button(selecting ? "Done Selecting" : "Select Items") { selecting.toggle(); selection = [] }
                 }
@@ -235,8 +288,28 @@ struct LibraryView: View {
             ForEach(model.decks) { deck in Button(deck.name) { move(to: deck.id) } }
         } label: { Label("Move", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 44) }
             .disabled(selection.isEmpty).buttonStyle(.bordered)
-        Button { Task { await markOK(selection) } } label: { Text("Mark OK").frame(maxWidth: .infinity, minHeight: 44) }
-            .disabled(selection.isEmpty).buttonStyle(.bordered)
+        if model.supportsItemOrganization {
+            Menu {
+                Button("Add Tag…", systemImage: "tag") { requestTag(adding: true) }
+                Button("Remove Tag…", systemImage: "tag.slash") { requestTag(adding: false) }
+                    .disabled(selectedTags(selection).isEmpty)
+                Divider()
+                Button("Suspend", systemImage: "pause.circle") {
+                    Task { await perform { try await model.setItemsSuspended(selection, isSuspended: true) } }
+                }
+                Button("Unsuspend", systemImage: "play.circle") {
+                    Task { await perform { try await model.setItemsSuspended(selection, isSuspended: false) } }
+                }
+                Button("Forget…", systemImage: "arrow.counterclockwise") { requestForget(selection) }
+                Divider()
+                Button("Mark OK", systemImage: "checkmark.circle") { Task { await markOK(selection) } }
+            } label: { Label("Organize", systemImage: "square.stack.3d.up").frame(maxWidth: .infinity, minHeight: 44) }
+                .disabled(selection.isEmpty).buttonStyle(.bordered)
+                .accessibilityIdentifier("library-organize")
+        } else {
+            Button { Task { await markOK(selection) } } label: { Text("Mark OK").frame(maxWidth: .infinity, minHeight: 44) }
+                .disabled(selection.isEmpty).buttonStyle(.bordered)
+        }
         Button(role: .destructive) { requestDeletion(selection) } label: { Label("Delete", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 44) }
             .disabled(selection.isEmpty).buttonStyle(.bordered)
     }
@@ -247,9 +320,37 @@ struct LibraryView: View {
             if !model.concealsAnswers, !item.subtitle.isEmpty {
                 Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
-            Text(item.itemTypeName + (item.schedule?.needsAttention == true ? " · Needs attention" : ""))
+            Text(item.itemTypeName + (isSuspended(item) ? " · Suspended" : "")
+                 + (item.schedule?.needsAttention == true ? " · Needs attention" : ""))
                 .font(.caption).foregroundStyle(.secondary)
+            ItemTagsLine(tags: item.tags).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.vertical, 4)
+    }
+    private func isSuspended(_ item: SavedItemSummary) -> Bool {
+        guard let schedule = item.schedule, item.cardCount > 0 else { return false }
+        return schedule.suspendedCardCount >= item.cardCount
+    }
+    private var availableTags: [String] {
+        Array(Set(items.flatMap(\.tags))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+    private func selectedTags(_ ids: Set<UUID>) -> [String] {
+        Array(Set(items.filter { ids.contains($0.id) }.flatMap(\.tags)))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+    private func requestTag(adding: Bool) {
+        let ids = selection
+        Task {
+            do { tagUsage = try await model.tagUsage(); tagRequest = MobileBulkTagRequest(adding: adding, ids: ids) }
+            catch { errorMessage = MobileAppModel.message(for: error) }
+        }
+    }
+    private func requestForget(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        pendingForget = ids
+        Task {
+            do { forgetImpact = try await model.forgetImpact(ids); showForgetConfirmation = true }
+            catch { errorMessage = MobileAppModel.message(for: error) }
+        }
     }
     private func load() async {
         loadGeneration &+= 1
@@ -281,6 +382,34 @@ struct LibraryView: View {
             do { affectedResponseCount = try await model.studyResponseCount(itemIDs: ids); showDeleteConfirmation = true }
             catch { errorMessage = MobileAppModel.message(for: error) }
         }
+    }
+}
+
+private struct MobileBulkTagRequest: Identifiable {
+    let id = UUID()
+    let adding: Bool
+    let ids: Set<UUID>
+}
+
+private struct MobileTagManagementView: View {
+    @Bindable var model: MobileAppModel
+
+    var body: some View {
+        TagManagementView(
+            load: { try await model.tagUsage() },
+            rename: { source, destination in
+                try await model.renameTag(source, to: destination)
+                return model.organizationMessage ?? ""
+            },
+            remove: { tag in
+                try await model.removeTag(tag)
+                return model.organizationMessage ?? ""
+            },
+            undo: {
+                try await model.undoLastOrganizationBatch()
+                return model.organizationMessage ?? ""
+            }
+        )
     }
 }
 
@@ -326,6 +455,8 @@ struct AddItemView: View {
     }
 
     @State private var listRows: [UUID: [ItemListRow]] = [:]
+    @State private var tags: [String] = []
+    @State private var tagUsage: [TagUsage] = []
 
     private func completeDraft(for itemType: ItemType) throws -> [FieldValue] {
         var snapshot = ItemEditorState.empty(for: itemType)
@@ -353,7 +484,7 @@ struct AddItemView: View {
     }
 
     private var hasChanges: Bool {
-        listRows.values.contains { !$0.isEmpty } || !occlusions.isEmpty || values.values.contains { !$0.isEmpty } || !richValues.isEmpty || !mediaValues.isEmpty || !clozeBlanks.isEmpty || mediaDescriptions.values.contains { !$0.isEmpty }
+        !tags.isEmpty || listRows.values.contains { !$0.isEmpty } || !occlusions.isEmpty || values.values.contains { !$0.isEmpty } || !richValues.isEmpty || !mediaValues.isEmpty || !clozeBlanks.isEmpty || mediaDescriptions.values.contains { !$0.isEmpty }
     }
 
     private var selectedType: ItemType? {
@@ -412,6 +543,7 @@ struct AddItemView: View {
                                 ), richTextEditor: RichSpanTextEditor.listCell)
                             }
                         }
+                        Section("Tags") { ItemTagsEditor(tags: $tags, usage: tagUsage) }
                     }
                 }
             }
@@ -420,6 +552,7 @@ struct AddItemView: View {
             .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { processingAttachments = $0 }
             .onAppear { isEditorActive = true }
             .task { await loadChoices() }
+            .task { tagUsage = (try? await model.tagUsage()) ?? [] }
             .sheet(isPresented: $showTypeChooser) {
                 ItemTypeChooserView(model: model.features.makeTypeChooser(deckID: selectedDeckID)) { type in
                     await model.refresh()
@@ -694,7 +827,7 @@ struct AddItemView: View {
                 let fields = try completeDraft(for: selectedType)
                 let content = Dictionary(uniqueKeysWithValues: fields.map { ($0.fieldID, $0.value) })
                 let libraryID = try await model.libraryIdentity()
-                try await model.createItem(itemType: selectedType, deckID: selectedDeckID, values: content)
+                try await model.createItem(itemType: selectedType, deckID: selectedDeckID, values: content, tags: tags)
                 UserDefaults.standard.set(selectedType.id.uuidString, forKey: "authoring.type.\(libraryID).\(selectedDeckID?.uuidString ?? "unassigned")")
                 closeEditor()
             } catch {
@@ -995,6 +1128,7 @@ struct ItemEditMobileView: View {
     @State private var confirmsCardRetirement = false
     @State private var confirmsDiscard = false
     @State private var occlusionDraftReferences: [MediaRef] = []
+    @State private var tagUsage: [TagUsage] = []
 
     init(model: MobileAppModel, loaded: (item: Item, itemType: ItemType), onSaved: @escaping ((item: Item, itemType: ItemType)) -> Void) {
         self.model = model
@@ -1030,6 +1164,7 @@ struct ItemEditMobileView: View {
                         ), richTextEditor: RichSpanTextEditor.listCell)
                     }
                 }
+                Section("Tags") { ItemTagsEditor(tags: $draft.snapshot.tags, usage: tagUsage) }
                 if let cardPreview, let candidate = try? draft.item() {
                     Section("Card changes") {
                         CardCreationChangesView(preview: cardPreview)
@@ -1053,6 +1188,7 @@ struct ItemEditMobileView: View {
             .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { processingAttachments = $0 }
             .onAppear { isEditorActive = true }
             .onDisappear { isEditorActive = false; mediaImportTask?.cancel() }
+            .task { tagUsage = (try? await model.tagUsage()) ?? [] }
             .navigationTitle("Edit Item").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -167,6 +167,18 @@ Additional content rules are checked when needed:
 If saving fails, the form remains open and displays an error. Correct the
 field and save again.
 
+## Add tags
+
+Every item has an optional **Tags** section below its fields. Type a tag and
+press Return, or type several separated by commas. As you type, existing tags
+from your library are suggested; choose one to reuse its exact spelling. Click a
+tag token to remove it. Tags are kept when you change the item type of a new
+item, and editing an item never changes cards or scheduling because of its tags.
+
+To tag many items at once, or to rename, merge, or remove a tag everywhere, see
+[Organize items in bulk](../library-and-decks/#organize-items-in-bulk) and
+[Manage tags](../library-and-decks/#manage-tags).
+
 ## Use text and rich text
 
 Text-capable fields provide a native editor and formatting toolbar. Select

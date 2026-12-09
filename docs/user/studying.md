@@ -231,7 +231,8 @@ priority, and daily limits apply across each selected deck and its subdecks.
 
 **Poetry and prose builder cards keep their existing scheduling.** Only eligible
 cards enter the session: no future-due, suspended, or daily-limit-excluded parts
-are added. Included parts appear in source order even when their due times or
+are added. Suspend or unsuspend items from the library with
+**Organize ▸ Suspend** and **Unsuspend**. Included parts appear in source order even when their due times or
 New/Review phases differ. If only parts 2, 5, and 8 are eligible, they appear as
 2 → 5 → 8. Each work keeps its existing queue slots, so unrelated cards can still
 appear between its parts. Opening cards lead their poem when eligible.

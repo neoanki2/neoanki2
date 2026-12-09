@@ -83,7 +83,8 @@ the sidebar or tab bar to inspect upcoming work; select the deck there instead
 of using a duplicate statistics link on Home.
 
 List-generated cards use FSRS and the deck’s existing daily introduction limit.
-Choose **Start new cards suspended** in Card Setup to release them in batches.
+Choose **Start new cards suspended** in Card Setup to release them in batches;
+select released items in browse mode and choose **Organize ▸ Unsuspend**.
 A deck excluded from All Decks study still uses its own limit when you study
 that deck directly.
 
@@ -191,6 +192,12 @@ operation cannot be undone, so
 [back up the library](../troubleshooting/#back-up-and-restore-your-library)
 first when progress matters. Restoring that backup returns every card's
 schedule and review history to the moment the backup was made.
+
+To reset only some items, select them in browse mode and choose
+**Organize ▸ Forget…**. It applies the same rules to just those items' cards,
+including the new history origin and the daily new-card limit when they are
+reintroduced, and it can be undone until you study the cards again. See
+[Organize items in bulk](../library-and-decks/#organize-items-in-bulk).
 
 Learning and relearning use immediate **repair**. Every Again keeps the card in
 the current session and moves it behind cards already waiting. If the card

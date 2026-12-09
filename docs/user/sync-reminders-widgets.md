@@ -194,6 +194,10 @@ and when a library opens. A delayed card snapshot cannot replace a newer grade;
 previously affected libraries repair their due counts automatically. Review
 undo records remain effective even if the old reviewed card arrives later.
 
+Tags, bulk moves, suspensions, and **Forget** results sync as ordinary item
+and card edits. Undoing one of those batches is itself an edit that syncs; it
+never reverts a change another device made afterward.
+
 Explicit Known Words marks and removals sync through your private iCloud
 library. Words retain their learning-language scope across devices. Vocabulary
 sets sync as library items, and review-based entries are derived from the
@@ -412,7 +416,8 @@ undo in it synchronizes as usual.
 The Mac Dock icon and the iPhone/iPad Home Screen icon show the number of cards
 currently available to study across the whole library. Selecting one deck does
 not narrow this count. Suspended cards and new cards deferred by daily limits
-are excluded. The badge clears when no cards are due, even when a deck can
+are excluded, so suspending a selection in the library lowers the count once the
+change is saved. The badge clears when no cards are due, even when a deck can
 offer an extra study batch. The badge, reminders, and widget report only the
 total; open a scope home for its split into overdue, due today, learning, and
 new cards.

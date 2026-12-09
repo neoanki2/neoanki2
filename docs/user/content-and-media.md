@@ -103,7 +103,9 @@ not change numeric parsing, validation, storage, or display.
 Use a Text field instead when leading zeroes or exact source formatting are
 meaningful. The item type starters use Text, Rich Text, Checkbox, Cloze, Image
 Occlusion, and Audio fields; add a Number field to any starter copy in Item
-Type Studio when a value should be numeric.
+Type Studio when a value should be numeric. To group items by a value that is
+not studied, such as a chapter or source, use tags rather than an extra field;
+see [Add tags](../authoring-items/#add-tags).
 
 ## Cloze blanks
 

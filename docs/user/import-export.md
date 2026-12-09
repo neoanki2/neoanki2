@@ -281,9 +281,11 @@ cohort is eligible, 100 new usable targets or the 30-day maintenance interval
 can continue the bounded automatic tuning process. Because JSON and CSV imports
 create new cards, those cards begin with no repeated-lapse warning or
 acknowledgement.
-There is currently no bulk move, search, or duplicate-cleanup action; organize
-or remove imported items one at a time, and test large imports with a small
-sample first.
+To organize an import afterward, search for its items in browse mode, select
+them, and move, tag, suspend, or delete them together; see
+[Organize items in bulk](../library-and-decks/#organize-items-in-bulk). There is
+no duplicate-cleanup action yet, so test large imports with a small sample
+first.
 
 ## Export a portable deck
 

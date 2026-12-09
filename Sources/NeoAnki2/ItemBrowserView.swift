@@ -1,9 +1,12 @@
+import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import SwiftUI
 
 enum ItemBrowserFilter: Equatable {
     case all
     case needsAttention
+    case tagged(String)
 
     func apply(to items: [SavedItemSummary]) -> [SavedItemSummary] {
         switch self {
@@ -11,8 +14,17 @@ enum ItemBrowserFilter: Equatable {
             items
         case .needsAttention:
             items.filter { $0.schedule?.isLeech == true }
+        case let .tagged(tag):
+            items.filter { $0.tags.contains(tag) }
         }
     }
+}
+
+/// A pending bulk tag prompt.
+private struct BulkTagRequest: Identifiable {
+    let id = UUID()
+    let adding: Bool
+    let ids: Set<SavedItemSummary.ID>
 }
 
 /// Deliberate browse mode: find, inspect, and triage items by their scheduling
@@ -40,6 +52,11 @@ struct ItemBrowserView: View {
     @State private var affectedResponseCount = 0
     @State private var isMarkingOK = false
     @State private var pageIndex = 0
+    @State private var tagRequest: BulkTagRequest?
+    @State private var tagUsage: [TagUsage] = []
+    @State private var pendingForgetIDs: Set<SavedItemSummary.ID>?
+    @State private var forgetImpact: ItemForgetImpact?
+    @State private var showsTagManagement = false
 
     /// Reads the table's own state, so revealing the column through the header
     /// context menu and revealing it through the Library menu stay in agreement.
@@ -61,6 +78,9 @@ struct ItemBrowserView: View {
             if let errorMessage = itemsModel.errorMessage, !itemsModel.isLoading {
                 ErrorBanner(message: errorMessage)
             }
+            if let message = itemsModel.organizationMessage {
+                organizationBar(message)
+            }
 
             Group {
                 if itemsModel.isLoading {
@@ -71,6 +91,12 @@ struct ItemBrowserView: View {
                     emptyScope
                 } else if browserItems.isEmpty, filter == .needsAttention {
                     noItemsNeedingAttention
+                } else if browserItems.isEmpty, case let .tagged(tag) = filter {
+                    ContentUnavailableView {
+                        Label("No Items Tagged “\(tag)”", systemImage: "tag")
+                    } actions: {
+                        Button("Show All Items") { filter = .all }
+                    }
                 } else if browserItems.isEmpty {
                     ContentUnavailableView.search(text: itemsModel.searchText)
                         .accessibilityIdentifier("browseNoSearchResults")
@@ -118,6 +144,11 @@ struct ItemBrowserView: View {
                 ToolbarItem(placement: .automatic) {
                     moveMenu(for: selection)
                 }
+                if itemsModel.supportsItemOrganization {
+                    ToolbarItem(placement: .automatic) {
+                        organizeMenu(for: selection)
+                    }
+                }
                 ToolbarItem(placement: .automatic) {
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         let ids = selection
@@ -127,6 +158,13 @@ struct ItemBrowserView: View {
                         }
                     }
                     .accessibilityIdentifier("browseDeleteSelection")
+                }
+            }
+            if itemsModel.supportsItemOrganization {
+                ToolbarItem(placement: .automatic) {
+                    Button("Tags", systemImage: "tag") { showsTagManagement = true }
+                        .help("Rename, merge, or remove tags")
+                        .accessibilityIdentifier("browseManageTags")
                 }
             }
             ToolbarItem(placement: .automatic) {
@@ -183,6 +221,147 @@ struct ItemBrowserView: View {
                 Text("This also deletes the study cards these items generated. It can't be undone.")
             }
         }
+        .confirmationDialog(
+            ItemBatchPresentation.forgetTitle(itemCount: pendingForgetIDs?.count ?? 0),
+            isPresented: Binding(
+                get: { pendingForgetIDs != nil },
+                set: { if !$0 { pendingForgetIDs = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Reset to New", role: .destructive) {
+                guard let ids = pendingForgetIDs else { return }
+                pendingForgetIDs = nil
+                runBatch { await itemsModel.forgetItems(ids, asOf: $0) }
+            }
+            .disabled((forgetImpact?.studiedCardCount ?? 0) == 0)
+            .accessibilityIdentifier("browseConfirmForget")
+            Button("Cancel", role: .cancel) { pendingForgetIDs = nil }
+        } message: {
+            if let forgetImpact { Text(ItemBatchPresentation.forgetMessage(forgetImpact)) }
+        }
+        .sheet(item: $tagRequest) { request in
+            BulkTagSheet(
+                adding: request.adding,
+                selectionCount: request.ids.count,
+                usage: tagUsage,
+                selectedTags: tags(of: request.ids)
+            ) { tag in
+                let now = Date.now
+                await itemsModel.changeTag(tag, adding: request.adding, itemIDs: request.ids, asOf: now)
+            }
+        }
+        .sheet(isPresented: $showsTagManagement) {
+            NavigationStack {
+                TagManagementView(
+                    load: { await itemsModel.tagUsage() },
+                    rename: { source, destination in
+                        await itemsModel.renameTag(source, to: destination)
+                        return itemsModel.organizationMessage ?? itemsModel.errorMessage ?? ""
+                    },
+                    remove: { tag in
+                        await itemsModel.removeTag(tag)
+                        return itemsModel.organizationMessage ?? itemsModel.errorMessage ?? ""
+                    },
+                    undo: {
+                        await itemsModel.undoLastOrganizationBatch()
+                        return itemsModel.organizationMessage ?? itemsModel.errorMessage ?? ""
+                    },
+                    filterByTag: { tag in
+                        showsTagManagement = false
+                        filter = .tagged(tag)
+                    }
+                )
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showsTagManagement = false }
+                    }
+                }
+            }
+            .frame(minWidth: 420, minHeight: 420)
+        }
+    }
+
+    private func organizationBar(_ message: String) -> some View {
+        HStack(spacing: DesignSystem.Spacing.sm) {
+            Text(message)
+                .font(DesignSystem.Typography.uiSecondary)
+                .accessibilityIdentifier("browseOrganizationMessage")
+            Spacer()
+            if itemsModel.lastOrganizationBatch != nil {
+                Button("Undo") {
+                    Task {
+                        let now = Date.now
+                        await itemsModel.undoLastOrganizationBatch(asOf: now)
+                        await decksModel.refreshCounts(asOf: now)
+                    }
+                }
+                .accessibilityIdentifier("browseUndoBatch")
+            }
+            Button("Dismiss", systemImage: "xmark") { itemsModel.dismissOrganizationMessage() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, DesignSystem.Spacing.sm)
+        .frame(minHeight: 36)
+        .background(DesignSystem.sidebarBackground)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func organizeMenu(for ids: Set<SavedItemSummary.ID>) -> some View {
+        Menu("Organize", systemImage: "square.stack.3d.up") {
+            organizeActions(for: ids)
+        }
+        .accessibilityIdentifier("browseOrganize")
+    }
+
+    @ViewBuilder
+    private func organizeActions(for ids: Set<SavedItemSummary.ID>) -> some View {
+        Button("Add Tag…", systemImage: "tag") { requestTag(adding: true, ids: ids) }
+            .accessibilityIdentifier("browseAddTag")
+        Button("Remove Tag…", systemImage: "tag.slash") { requestTag(adding: false, ids: ids) }
+            .disabled(tags(of: ids).isEmpty)
+            .accessibilityIdentifier("browseRemoveTag")
+        Divider()
+        Button("Suspend", systemImage: "pause.circle") {
+            runBatch { await itemsModel.setItemsSuspended(ids, isSuspended: true, asOf: $0) }
+        }
+        .accessibilityIdentifier("browseSuspend")
+        Button("Unsuspend", systemImage: "play.circle") {
+            runBatch { await itemsModel.setItemsSuspended(ids, isSuspended: false, asOf: $0) }
+        }
+        .accessibilityIdentifier("browseUnsuspend")
+        Button("Forget…", systemImage: "arrow.counterclockwise") {
+            Task {
+                guard let impact = await itemsModel.forgetImpact(ids) else { return }
+                forgetImpact = impact
+                pendingForgetIDs = ids
+            }
+        }
+        .accessibilityIdentifier("browseForget")
+    }
+
+    private func tags(of ids: Set<SavedItemSummary.ID>) -> [String] {
+        var seen: Set<String> = []
+        return itemsModel.items.lazy.filter { ids.contains($0.id) }.flatMap(\.tags)
+            .filter { seen.insert($0).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func requestTag(adding: Bool, ids: Set<SavedItemSummary.ID>) {
+        Task {
+            tagUsage = await itemsModel.tagUsage()
+            tagRequest = BulkTagRequest(adding: adding, ids: ids)
+        }
+    }
+
+    private func runBatch(_ action: @escaping (Date) async -> Bool) {
+        Task {
+            let now = Date.now
+            if await action(now) { selection = [] }
+            await decksModel.refreshCounts(asOf: now)
+        }
     }
 
     private var subtitle: String {
@@ -192,6 +371,9 @@ struct ItemBrowserView: View {
         if filter == .needsAttention {
             let shownNoun = shown == 1 ? "item" : "items"
             return "\(shown) \(shownNoun) need attention"
+        }
+        if case let .tagged(tag) = filter {
+            return "\(ItemBatchPresentation.count(shown, "item")) tagged “\(tag)”"
         }
         if shown != total {
             return "\(shown) of \(total) \(noun)"
@@ -247,6 +429,9 @@ struct ItemBrowserView: View {
             if filter == .needsAttention {
                 attentionFilterBar
             }
+            if case let .tagged(tag) = filter {
+                tagFilterBar(tag)
+            }
             table
             if pagination.hasMultiplePages {
                 paginationBar
@@ -283,6 +468,21 @@ struct ItemBrowserView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("browseAttentionFilter")
+    }
+
+    private func tagFilterBar(_ tag: String) -> some View {
+        HStack(spacing: DesignSystem.Spacing.sm) {
+            Label("Tagged “\(tag)”", systemImage: "tag")
+                .font(DesignSystem.Typography.uiSecondary.weight(.medium))
+            Spacer()
+            Button("Show All Items") { filter = .all }
+                .accessibilityIdentifier("browseClearTagFilter")
+        }
+        .padding(.horizontal, DesignSystem.Spacing.sm)
+        .frame(minHeight: 44)
+        .background(DesignSystem.sidebarBackground)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityIdentifier("browseTagFilter")
     }
 
     private var table: some View {
@@ -323,6 +523,15 @@ struct ItemBrowserView: View {
                     .accessibilityLabel(lapseAccessibilityLabel(for: item))
             }
             .customizationID("lapses")
+
+            TableColumn("Tags", value: \.tagSortKey) { item in
+                Text(item.tags.joined(separator: ", "))
+                    .lineLimit(1)
+                    .help(item.tags.joined(separator: ", "))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(item.tags.isEmpty ? "No tags" : "Tags: \(item.tags.joined(separator: ", "))")
+            }
+            .customizationID("tags")
 
             TableColumn("Type", value: \.itemTypeName) { item in
                 Text(item.itemTypeName)
@@ -368,9 +577,21 @@ struct ItemBrowserView: View {
                     markOKButton(for: affectedIDs)
                 }
                 moveMenu(for: ids)
+                if itemsModel.supportsItemOrganization {
+                    Menu("Organize", systemImage: "square.stack.3d.up") { organizeActions(for: ids) }
+                }
+                if ids.count == 1, let tags = browserItems.first(where: { ids.contains($0.id) })?.tags, !tags.isEmpty {
+                    Menu("Show Items Tagged", systemImage: "line.3.horizontal.decrease") {
+                        ForEach(tags, id: \.self) { tag in Button(tag) { filter = .tagged(tag) } }
+                    }
+                }
                 Divider()
                 Button("Delete", systemImage: "trash", role: .destructive) {
-                    pendingDeleteIDs = ids
+                    let ids = ids
+                    Task {
+                        affectedResponseCount = await itemsModel.studyResponseCount(itemIDs: ids)
+                        pendingDeleteIDs = ids
+                    }
                 }
                 .accessibilityIdentifier("browseMenuDelete")
             }
@@ -529,6 +750,9 @@ struct ItemBrowserView: View {
     }
 
     private func phaseText(for item: SavedItemSummary) -> String {
+        if let schedule = item.schedule, item.cardCount > 0, schedule.suspendedCardCount >= item.cardCount {
+            return "Suspended"
+        }
         guard let phase = item.schedule?.phase else { return "—" }
         switch phase {
         case .new: return "New"
@@ -634,4 +858,6 @@ extension SavedItemSummary {
     }
 
     var lapseSortKey: Int { schedule?.lapses ?? 0 }
+
+    var tagSortKey: String { tags.joined(separator: ", ") }
 }

@@ -23,6 +23,8 @@ public struct ItemEditorSnapshot: Sendable, Equatable {
     public var fieldOcclusions: [UUID: ImageOcclusionContent]
     public var listRows: [UUID: [ItemListRow]]
     public var fieldClozeBlanks: [UUID: [ClozeSpan]]
+    /// Organizational labels. They never affect generated cards.
+    public var tags: [String]
 
     public init(
         fieldSpans: [UUID: [Span]],
@@ -31,8 +33,10 @@ public struct ItemEditorSnapshot: Sendable, Equatable {
         fieldMediaAltText: [UUID: String],
         fieldClozeBlanks: [UUID: [ClozeSpan]],
         fieldOcclusions: [UUID: ImageOcclusionContent] = [:],
-        listRows: [UUID: [ItemListRow]] = [:]
+        listRows: [UUID: [ItemListRow]] = [:],
+        tags: [String] = []
     ) {
+        self.tags = tags
         self.listRows = listRows
         self.fieldSpans = fieldSpans
         self.fieldText = fieldText
@@ -65,6 +69,7 @@ public enum ItemEditorState {
 
     public static func hydrated(from item: Item, itemType: ItemType) -> ItemEditorSnapshot {
         var snapshot = empty(for: itemType)
+        snapshot.tags = item.tags
         snapshot.listRows = Dictionary(uniqueKeysWithValues: itemType.lists.filter { $0.sharedRows == nil }.map { ($0.id, $0.rows(in: item)) })
         for field in itemType.fields {
             guard let value = item.value(for: field.id) else { continue }
@@ -232,6 +237,7 @@ public struct ItemEditorDraft: Sendable, Equatable {
     public func item() throws -> Item {
         var result = original
         result.deckID = deckID
+        result.tags = snapshot.tags
         result.fields = try ItemEditorState.fields(from: snapshot, itemType: itemType, preserving: original)
         return result
     }

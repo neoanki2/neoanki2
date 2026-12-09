@@ -226,6 +226,21 @@
       "screenshot": "assets/screenshots/library-populated.png"
     },
     {
+      "id": "library-bulk-organization",
+      "name": "Tags, tag management, and undoable bulk organization",
+      "article": "user/library-and-decks.md",
+      "sources": [
+        "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemBatchOrganization.swift",
+        "Sources/NeoAnkiApplication/LibraryItemOrganization.swift",
+        "Sources/NeoAnkiSharedUI/TagViews.swift"
+      ],
+      "tests": [
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemBatchOrganizationTests.swift",
+        "Tests/NeoAnkiFeaturesTests/LibraryOrganizationFeatureTests.swift",
+        "Tests/NeoAnki2Tests/ItemsModelOrganizationTests.swift"
+      ]
+    },
+    {
       "id": "item-create-edit",
       "name": "Create and edit items",
       "article": "user/authoring-items.md",
