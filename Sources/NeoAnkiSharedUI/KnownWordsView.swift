@@ -375,7 +375,7 @@ public struct KnownWordsView: View {
     private func filterPicker(counted: Bool) -> some View {
         Picker("Show", selection: $filter) {
             ForEach(Self.filters, id: \.self) { state in
-                Text(counted ? "\(Self.title(of: state)) (\((wordList?.counts[state] ?? 0).formatted()))" : Self.title(of: state))
+                Text(counted ? Self.filterLabel(state, in: wordList) : Self.title(of: state))
                     .tag(state)
             }
         }
@@ -383,7 +383,12 @@ public struct KnownWordsView: View {
         .accessibilityIdentifier("known-words-filter")
     }
 
-    private static func title(of state: VocabularyReadingState) -> String {
+    /// A filter choice with the number of words it shows, such as "Known (3)".
+    static func filterLabel(_ state: VocabularyReadingState, in list: WordList?) -> String {
+        "\(title(of: state)) (\((list?.counts[state] ?? 0).formatted()))"
+    }
+
+    static func title(of state: VocabularyReadingState) -> String {
         switch state {
         case .known: "Known"
         case .learning: "Learning"
@@ -394,6 +399,12 @@ public struct KnownWordsView: View {
     }
 
     private var emptyMessage: (title: LocalizedStringKey, image: String, detail: LocalizedStringKey) {
+        Self.emptyMessage(language: language, filter: filter)
+    }
+
+    /// What an empty list says for the opened language and filter.
+    static func emptyMessage(language: String, filter: VocabularyReadingState)
+        -> (title: LocalizedStringKey, image: String, detail: LocalizedStringKey) {
         if language.isEmpty {
             return ("No Vocabulary Words", "text.book.closed", "Add a word or import a word list to get started.")
         }
