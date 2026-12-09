@@ -12,12 +12,14 @@ private struct CourseFixture {
     let cards: [Item]
     let now: Date
 
-    static func make(limit: Int? = nil) async throws -> Self {
+    /// `positions` are the `lesson:chapter.lesson` tags of the six lessons, in creation order.
+    static func make(limit: Int? = nil, flat: Bool = false,
+                     positions: [(Int, Int)] = (1...6).map { (1, $0) }) async throws -> Self {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("study-course-\(UUID())")
         let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await library.bootstrap()
         let course = try await library.createDeck(Deck(name: "Japanese Academy - Level 1", newCardsPerDay: limit))
-        let chapter = try await library.createDeck(Deck(name: "Chapter", parentID: course.id))
+        let chapter = flat ? course : try await library.createDeck(Deck(name: "Chapter", parentID: course.id))
         let title = FieldDef(name: "Lesson", type: .text, isRequired: true)
         let reading = FieldDef(name: "Reading 01", type: .richText, isRequired: true)
         let lessonType = ItemType(name: "Japanese Academy Lesson", fields: [title, reading], templates: [
@@ -41,11 +43,12 @@ private struct CourseFixture {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var lessons: [Item] = [], cards: [Item] = []
         for index in 1...6 {
-            let deck = try await library.createDeck(Deck(name: "Lesson \(index)", parentID: chapter.id))
+            let deck = flat ? course : try await library.createDeck(Deck(name: "Lesson \(index)", parentID: chapter.id))
             let lesson = Item(itemTypeID: lessonType.id, fields: [
                 .init(fieldID: title.id, value: .text("Lesson \(index)")),
                 .init(fieldID: reading.id, value: .rich([Span("Reading \(index)")])),
-            ], tags: ["lesson:1.\(index)", "migaku:lesson-\(index)"], deckID: deck.id)
+            ], tags: ["lesson:\(positions[index - 1].0).\(positions[index - 1].1)", "migaku:lesson-\(index)"],
+               deckID: deck.id)
             _ = try await library.createItem(lesson, asOf: now.addingTimeInterval(Double(-100 - index)))
             lessons.append(lesson)
             if [3, 5, 6].contains(index) {
@@ -53,7 +56,8 @@ private struct CourseFixture {
                     .init(fieldID: word.id, value: .text("Word \(index)")),
                     .init(fieldID: sentence.id, value: .text("Sentence \(index)")),
                     .init(fieldID: answer.id, value: .text("Answer \(index)")),
-                ], tags: ["lesson:1.\(index)", "migaku:vocabulary-\(index)"], deckID: deck.id)
+                ], tags: ["lesson:\(positions[index - 1].0).\(positions[index - 1].1)", "migaku:vocabulary-\(index)"],
+                   deckID: deck.id)
                 _ = try await library.createItem(card, asOf: now.addingTimeInterval(Double(index - 100)))
                 cards.append(card)
             }
@@ -62,11 +66,15 @@ private struct CourseFixture {
     }
 }
 
-@Test @MainActor func japaneseAcademyStudyPathReadsLessonsInOrderAndResumesFromSavedProgress() async throws {
-    let fixture = try await CourseFixture.make(limit: 2)
+@Test(arguments: [false, true])
+@MainActor func japaneseAcademyStudyPathReadsLessonsInOrderAndResumesFromSavedProgress(flat: Bool) async throws {
+    let fixture = try await CourseFixture.make(limit: 2, flat: flat)
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let scope = DeckScope.deck(fixture.course.id)
     let library = fixture.library
+    let lessons = try await library.studyCourseLessons(in: scope)
+    #expect(lessons.map(\.unintroducedCards) == [0, 0, 1, 0, 1, 1])
+    #expect(Set(lessons.map(\.deckID)).count == (flat ? 1 : 6))
     let study = StudyFeatureModel(library: library, scope: scope, title: fixture.course.name, clock: { fixture.now })
     await study.start()
     #expect(study.currentLesson?.id == fixture.lessons[0].id)
@@ -135,8 +143,9 @@ private struct CourseFixture {
     #expect(try await !library.hasStandaloneCourseLesson(in: scope))
 }
 
-@Test @MainActor func extraStudyWaitsForStandaloneLessonsAndKeepsBatchPrerequisites() async throws {
-    let fixture = try await CourseFixture.make(limit: 0)
+@Test(arguments: [false, true])
+@MainActor func extraStudyWaitsForStandaloneLessonsAndKeepsBatchPrerequisites(flat: Bool) async throws {
+    let fixture = try await CourseFixture.make(limit: 0, flat: flat)
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let scope = DeckScope.deck(fixture.course.id)
     let library = fixture.library
@@ -157,8 +166,9 @@ private struct CourseFixture {
     #expect(try await library.studyCourseLessons(in: scope)[3].isRead == false)
 }
 
-@Test @MainActor func courseProgressReportsPositionAndIntroducedMaterialSeparately() async throws {
-    let fixture = try await CourseFixture.make(limit: 2)
+@Test(arguments: [false, true])
+@MainActor func courseProgressReportsPositionAndIntroducedMaterialSeparately(flat: Bool) async throws {
+    let fixture = try await CourseFixture.make(limit: 2, flat: flat)
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let scope = DeckScope.deck(fixture.course.id)
     let library = fixture.library
@@ -181,4 +191,34 @@ private struct CourseFixture {
     #expect(progressed.introducedCards == 1)
     #expect(progressed.courseCards == 3)
     #expect(try await library.courseProgress(in: .allDecks) == nil)
+}
+
+@Test @MainActor func singleDeckCourseOrdersLessonsByChapterAndLessonTags() async throws {
+    // Tags order numerically, not lexically or by creation: 1.10 follows 1.2,
+    // and every chapter 1 lesson precedes chapter 2.
+    let fixture = try await CourseFixture.make(limit: 2, flat: true,
+                                               positions: [(2, 1), (1, 10), (1, 2), (1, 1), (3, 1), (2, 2)])
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let scope = DeckScope.deck(fixture.course.id)
+    let library = fixture.library
+    let lessons = try await library.studyCourseLessons(in: scope)
+    #expect(lessons.map(\.id) == [3, 2, 1, 0, 5, 4].map { fixture.lessons[$0].id })
+    #expect(lessons.map(\.unit) == [1, 1, 1, 2, 2, 3])
+    #expect(lessons.map(\.lesson) == [1, 2, 10, 1, 2, 1])
+    // Vocabulary in the shared deck belongs to the lesson its tag names.
+    #expect(lessons.map(\.unintroducedCards) == [0, 1, 0, 0, 1, 1])
+    #expect(lessons.map(\.courseCards) == [0, 1, 0, 0, 1, 1])
+    let progress = try #require(try await library.courseProgress(in: scope))
+    #expect(progress.nextLesson == .init(unit: 1, lesson: 1))
+    #expect(progress.courseCards == 3)
+
+    let study = StudyFeatureModel(library: library, scope: scope, title: fixture.course.name, clock: { fixture.now })
+    await study.start()
+    #expect(study.currentLesson?.id == fixture.lessons[3].id)
+    await study.completeLesson(fixture.lessons[3].id)
+    #expect(study.currentLesson?.id == fixture.lessons[2].id)
+    await study.completeLesson(fixture.lessons[2].id)
+    // Lesson 1.2's word is introduced before the reading for 1.10 opens.
+    #expect(study.currentLesson == nil)
+    #expect(study.currentCard?.item.id == fixture.cards[0].id)
 }

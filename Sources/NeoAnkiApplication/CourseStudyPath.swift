@@ -77,12 +77,21 @@ extension SQLiteLibraryRepository: LibraryCourseStudying {
 /// reviews keep their existing schedule and lesson completion grants no grade.
 public struct CourseStudyPath: Sendable {
     private var lessons: [StudyCourseLesson]
-    private let unitIndexes: [UUID: Int]
+    private let positionIndexes: [UUID: [StudyCourseLesson.Position: Int]]
+    private let dedicatedDeckIndexes: [UUID: Int]
 
     public init(lessons: [StudyCourseLesson] = []) {
         self.lessons = lessons
-        unitIndexes = Dictionary(lessons.enumerated().map { ($0.element.deckID, $0.offset) },
-                                 uniquingKeysWith: { first, _ in first })
+        var positions: [UUID: [StudyCourseLesson.Position: Int]] = [:]
+        var dedicatedDecks: [UUID: Int] = [:]
+        for (index, lesson) in lessons.enumerated() {
+            positions[lesson.deckID, default: [:]][lesson.position] = index
+            if lesson.courseID != lesson.deckID {
+                dedicatedDecks[lesson.deckID] = index
+            }
+        }
+        positionIndexes = positions
+        dedicatedDeckIndexes = dedicatedDecks
     }
 
     public func nextLesson(before card: DueCard?, in scope: DeckScope) -> StudyCourseLesson? {
@@ -115,7 +124,11 @@ public struct CourseStudyPath: Sendable {
     private func unitIndex(for card: DueCard) -> Int? {
         guard card.card.memory.phase == .new, Self.isAcademyVocabulary(card),
               let deck = card.item.deckID else { return nil }
-        return unitIndexes[deck]
+        if let position = StudyCourseLesson.position(in: card.item.tags, sourceTagPrefix: AcademyStudyFormat.sourceTagPrefix),
+           let index = positionIndexes[deck]?[position] {
+            return index
+        }
+        return dedicatedDeckIndexes[deck]
     }
 }
 

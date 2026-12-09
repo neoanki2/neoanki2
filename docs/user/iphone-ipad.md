@@ -104,7 +104,7 @@ and background-refresh details.
 
 ## Study
 
-Open **Japanese Academy - Level 1** and tap **Study** to read lessons and
+Open your **Japanese Academy** deck and tap **Study** to read lessons and
 practice the vocabulary that follows each one. Lesson text, images, and audio
 scroll in the study area while **Continue** stays visible. An unread
 introductory lesson can be studied even when its deck has zero due cards.

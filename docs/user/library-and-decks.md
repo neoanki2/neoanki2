@@ -38,9 +38,11 @@ cards. Choose a destination deck in the composer.
 ## Choose a scope
 
 Choose the Japanese Academy course deck to follow its complete lesson
-sequence. Choosing a chapter or lesson starts Study within that part of the
-course. You can reopen any reading from the Library with the items in its
-lesson deck.
+sequence. Lesson order comes from the course's chapter and lesson tags, so a
+course kept in a single deck follows the same order. In an older import with
+chapter and lesson subdecks, choosing a chapter or lesson starts Study within
+that part of the course. You can reopen any reading from the Library with the
+course's items.
 
 Use one of the three kinds of sidebar row:
 
