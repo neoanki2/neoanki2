@@ -261,12 +261,8 @@ struct MobileTabBarVisibility: ViewModifier {
 }
 
 private extension AppSection {
-    var title: String {
-        switch self { case .home: "Home"; case .library: "Library"; case .create: "Create"; case .statistics: "Statistics"; case .settings: "Settings" }
-    }
-    var symbol: String {
-        switch self { case .home: "house"; case .library: "rectangle.stack"; case .create: "plus.square"; case .statistics: "chart.bar.xaxis"; case .settings: "gearshape" }
-    }
+    var title: String { mobileTitle }
+    var symbol: String { mobileSymbol }
 }
 
 private struct CreateHubView: View {
@@ -482,7 +478,8 @@ private struct HomeView: View {
                     .accessibilityIdentifier("mobileHome")
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
-                    if model.allDecksSummary.itemCount == 0 {
+                    if MobileLibraryPresentation(itemCount: model.allDecksSummary.itemCount,
+                                                 concealsAnswers: model.concealsAnswers).showsAddFirstItem {
                         Button("Add First Item", systemImage: "plus") { isAddingItem = true }
                         // Optional and explicit: nothing is created until asked.
                         Button("Try a Sample Deck", systemImage: "sparkles") { trySampleDeck() }
@@ -610,29 +607,27 @@ private struct DueNowCard: View {
     let action: () -> Void
 
     var body: some View {
+        let presentation = DueNowPresentation(itemCount: summary.itemCount, dueCount: dueCount,
+                                              loadState: loadState, hasStandaloneLesson: hasStandaloneLesson)
         VStack(alignment: .leading, spacing: 16) {
-            if case .failed = loadState {
-                Text("Could Not Check Due Cards").font(.headline)
+            if presentation.showsRetry, let headline = presentation.headline {
+                Text(headline).font(.headline)
                 Button("Try Again", action: retry).frame(minHeight: 44)
-            } else if hasStandaloneLesson, (dueCount ?? 0) == 0 {
-                Text("Lesson ready").font(.title2.weight(.semibold))
-                studyButton
-            } else if let dueCount {
-                Text(dueCount > 0 ? "\(dueCount) \(dueCount == 1 ? "card" : "cards") due"
-                     : summary.itemCount == 0 ? "No cards yet" : "You're caught up")
+            } else if let headline = presentation.headline {
+                Text(headline)
                     .font(.title2.weight(.semibold))
-                if dueCount > 0 {
+                if let dueCount, dueCount > 0 {
                     // The summary and the live count refresh separately; only
                     // break down a headline they agree on.
                     if summary.dueNow == dueCount, ScopeDueBreakdown(summary: summary).line != nil
                         || ScopeDueBreakdown(summary: summary).newCardsTomorrowLine != nil {
                         ScopeDueBreakdownView(summary: summary)
                     }
-                    studyButton
-                } else if let nextStudyAt = summary.nextStudyAt {
+                } else if !presentation.showsStudyButton, let nextStudyAt = summary.nextStudyAt {
                     Text("Next card due \(nextStudyAt.formatted(.relative(presentation: .named, unitsStyle: .wide)))")
                         .foregroundStyle(.secondary)
                 }
+                if presentation.showsStudyButton { studyButton }
             } else {
                 ProgressView("Checking due cards…")
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
@@ -729,7 +724,10 @@ private struct ScopeDetailView: View {
                         if case .deck = scope, model.activeStudy == nil {
                             ExtraStudyAction(
                                 revision: model.libraryRevision,
-                                regularStudyReady: (model.dueCounts.count(for: scope.filter) ?? 0) > 0 || hasStandaloneLesson,
+                                regularStudyReady: DueNowPresentation(
+                                    itemCount: summary.itemCount, dueCount: model.dueCounts.count(for: scope.filter),
+                                    loadState: model.dueCounts.state, hasStandaloneLesson: hasStandaloneLesson
+                                ).isRegularStudyReady,
                                 availability: { try await model.extraStudyAvailability(in: scope.filter) },
                                 prepare: { count in
                                     let study = try await model.prepareExtraStudy(

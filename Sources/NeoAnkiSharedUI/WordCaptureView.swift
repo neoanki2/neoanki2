@@ -124,9 +124,11 @@ public struct WordCaptureView: View {
     // remains reachable. Normal capture keeps the query and pair controls fixed.
     private var scrollsHeader: Bool {
 #if os(iOS)
-        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+        WordCaptureLayout.scrollsHeader(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                        isVerticallyCompact: verticalSizeClass == .compact)
 #else
-        dynamicTypeSize.isAccessibilitySize
+        WordCaptureLayout.scrollsHeader(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                        isVerticallyCompact: false)
 #endif
     }
 

@@ -15,13 +15,19 @@ public struct StudyAreaFittedPrompt<Content: View>: View {
     public var body: some View {
         GeometryReader { bounds in
             content
-                .font(.system(size: max(1, referencePointSize * min(bounds.size.width, bounds.size.height) * 0.78 / 100)))
+                .font(.system(size: Self.pointSize(referencePointSize: referencePointSize, bounds: bounds.size)))
                 .lineLimit(1)
                 .minimumScaleFactor(0.05)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .layoutPriority(1)
+    }
+
+    /// The prompt's starting size before single-line scaling: 78% of the
+    /// stage's shorter side, adjusted by the user's text size.
+    public static func pointSize(referencePointSize: CGFloat, bounds: CGSize) -> CGFloat {
+        max(1, referencePointSize * min(bounds.width, bounds.height) * 0.78 / 100)
     }
 }
 

@@ -143,8 +143,8 @@
       "id": "mobile-study",
       "name": "Complete native mobile study sessions",
       "article": "user/iphone-ipad.md",
-      "sources": ["Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift", "Sources/NeoAnkiIOS/StudySessionView.swift", "Sources/NeoAnkiIOS/MobileFitStudyAreaUITestFixture.swift"],
-      "tests": ["Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnkiFeaturesTests/AudioSubmissionFeatureTests.swift", "Tests/NeoAnkiFeaturesTests/StudySaveLatencyTests.swift"]
+      "sources": ["Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift", "Sources/NeoAnkiIOS/StudySessionView.swift", "Sources/NeoAnkiIOS/MobileFitStudyAreaUITestFixture.swift", "Sources/NeoAnkiSharedUI/MobileStudyPresentation.swift"],
+      "tests": ["Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnkiFeaturesTests/AudioSubmissionFeatureTests.swift", "Tests/NeoAnkiFeaturesTests/StudySaveLatencyTests.swift", "Tests/NeoAnki2Tests/IOSStudyPresentationJourneyTests.swift"]
     },
     {
       "id": "mobile-saved-responses",
@@ -524,7 +524,7 @@
       "name": "Accessibility behavior and documented limitations",
       "article": "user/shortcuts-accessibility.md",
       "sources": ["Sources/NeoAnki2/AccessibilityRouting.swift", "Sources/NeoAnki2/DesignSystem.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnki2/MediaViews.swift", "Sources/NeoAnki2/DeckSidebarView.swift", "Sources/NeoAnki2/ItemBrowserView.swift"],
-      "tests": ["Tests/NeoAnki2Tests/AccessibilityRoutingTests.swift", "Tests/NeoAnki2Tests/ContentRenderingTests.swift", "Tests/NeoAnki2Tests/MediaBehaviorTests.swift"]
+      "tests": ["Tests/NeoAnki2Tests/AccessibilityRoutingTests.swift", "Tests/NeoAnki2Tests/ContentRenderingTests.swift", "Tests/NeoAnki2Tests/MediaBehaviorTests.swift", "Tests/NeoAnki2Tests/IOSAccessibilityPresentationJourneyTests.swift"]
     },
     {
       "id": "errors-empty-states",
