@@ -742,7 +742,8 @@ public final class LibraryFeatureModel {
                           _ operation: (any LibraryItemOrganizing) async throws -> ItemBatchReceipt) async throws {
         let input = Data((ids.map(\.uuidString).sorted().joined(separator: ",") + "\u{0}" + extra).utf8)
         let context = NativeCommandContext(operation: name, input: input, expectedCount: max(ids.count, 1))
-        let (receipt, warnings) = try await NativeLibraryCommands.organize(on: library, context: context, operation)
+        let (receipt, command, warnings) = try await NativeLibraryCommands.organize(on: library, context: context, operation)
+        lastCommandReceipt = command
         if let warning = warnings.first { recoveryMessage = warning }
         lastOrganizationBatch = receipt.isEmpty ? nil : receipt
         organizationMessage = ItemBatchPresentation.message(for: receipt)

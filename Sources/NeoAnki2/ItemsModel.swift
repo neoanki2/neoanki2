@@ -667,8 +667,9 @@ final class ItemsModel {
         loadGeneration &+= 1
         defer { loadGeneration &+= 1 }
         let input = Data((ids.map(\.uuidString).sorted().joined(separator: ",") + "\u{0}" + extra).utf8)
-        let (receipt, warnings) = try await NativeLibraryCommands.organize(on: library,
+        let (receipt, command, warnings) = try await NativeLibraryCommands.organize(on: library,
             context: NativeCommandContext(operation: name, input: input, expectedCount: max(ids.count, 1)), operation)
+        lastCommandReceipt = command
         if let warning = warnings.first { errorMessage = warning }
         lastOrganizationBatch = receipt.isEmpty ? nil : receipt
         organizationMessage = ItemBatchPresentation.message(for: receipt)

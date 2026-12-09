@@ -139,12 +139,12 @@ public extension NativeLibraryCommands {
         on repository: any Sendable,
         context: NativeCommandContext,
         _ operation: (any LibraryItemOrganizing) async throws -> ItemBatchReceipt
-    ) async throws -> (receipt: ItemBatchReceipt, warnings: [String]) {
+    ) async throws -> (receipt: ItemBatchReceipt, command: NativeCommandReceipt?, warnings: [String]) {
         guard let organizer = repository as? any LibraryItemOrganizing else { throw LibraryOrganizationUnavailable() }
         let outcome = try await perform(on: repository, context: context) { try await operation(organizer) }
-        if let value = outcome.value { return (value, outcome.warnings) }
+        if let value = outcome.value { return (value, outcome.receipt, outcome.warnings) }
         guard let data = outcome.receipt?.resultData else { throw DatabaseError.decodingFailed }
-        return (try JSONDecoder().decode(ItemBatchReceipt.self, from: data), outcome.warnings)
+        return (try JSONDecoder().decode(ItemBatchReceipt.self, from: data), outcome.receipt, outcome.warnings)
     }
 
     static func organizer(_ repository: any Sendable) throws -> any LibraryItemOrganizing {
