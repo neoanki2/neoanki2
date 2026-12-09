@@ -1,10 +1,10 @@
 ---
-title: "ADR 0006: Whole-library backup, restore, and iCloud sync"
+title: "ADR 0007: Whole-library backup, restore, and iCloud sync"
 description: One verified archive format for the whole library, an in-place restore through the single SQLite writer, and a fresh first merge when a restored library rejoins iCloud.
 audience: developer
 ---
 
-# ADR 0006: Whole-library backup, restore, and iCloud sync
+# ADR 0007: Whole-library backup, restore, and iCloud sync
 
 - Status: Accepted
 - Date: 2026-12-09

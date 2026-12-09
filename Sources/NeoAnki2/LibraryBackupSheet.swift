@@ -10,7 +10,7 @@ struct LibraryBackupRequest: Identifiable, Equatable {
 
 enum MacLibraryBackup {
     /// Device-local sync state beside the Mac library. Restore retires these so
-    /// the next iCloud enable performs a fresh first merge (ADR 0006).
+    /// the next iCloud enable performs a fresh first merge (ADR 0007).
     static let syncStateNames = [
         "Cloud Sync", "Learning Time Sync", "Statistics Sync", "Known Words Sync", "pre-cloud-merge.sqlite",
     ]

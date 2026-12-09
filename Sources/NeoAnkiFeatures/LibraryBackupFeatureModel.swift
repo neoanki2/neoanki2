@@ -8,7 +8,7 @@ import Observation
 ///
 /// Restore is deliberately strict: it requires iCloud sync to be off, no
 /// active study session, and an explicit confirmation of the impact summary.
-/// See ADR 0006 for how a restored library rejoins iCloud.
+/// See ADR 0007 for how a restored library rejoins iCloud.
 @MainActor @Observable
 public final class LibraryBackupFeatureModel {
     public enum Activity: Equatable, Sendable {

@@ -118,7 +118,7 @@ sync state, so re-enabling sync performs a fresh first merge.
 See [ADR 0001]({{ '/adr/0001-shared-application-and-ui-layers/' | relative_url }}),
 [ADR 0002]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }}),
 [ADR 0003]({{ '/adr/0003-application-library-boundary/' | relative_url }}), and
-[ADR 0006]({{ '/adr/0006-library-backup-and-restore/' | relative_url }}).
+[ADR 0007]({{ '/adr/0007-library-backup-and-restore/' | relative_url }}).
 
 ### iOS release gates
 
