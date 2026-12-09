@@ -68,8 +68,11 @@ A scope home on Mac, iPhone, and iPad answers what the due count contains
 before you start. When the headline mixes kinds of work, a quiet line below it
 splits the count into **overdue** reviews (due before the current study day),
 reviews **due today**, **learning** steps, and **new** cards today's daily
-limits admit. If a limit holds back more new cards that are already available,
-the home says how many wait for the next study day. Reviews are never limited.
+limits admit. Once today's limits have used up the new-card allowance and more
+new cards remain, the home adds **Up to N new cards tomorrow.**, the number
+regular study would introduce at the next study day's start under the same
+limits. It is hidden while new cards remain available today. Reviews are never
+limited.
 
 Below the seven-day **Coming up** chart, a backlog line reports how many reviews
 are overdue and how many days the oldest has waited. **View Backlog** opens the

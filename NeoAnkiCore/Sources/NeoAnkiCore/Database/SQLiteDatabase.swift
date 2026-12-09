@@ -3668,8 +3668,6 @@ actor SQLiteDatabase {
             """
             SELECT
                 COUNT(*) AS card_count,
-                SUM(CASE WHEN is_suspended = 0 AND phase = 'new' AND due_at <= ?
-                    THEN 1 ELSE 0 END) AS due_new_count,
                 SUM(CASE WHEN is_suspended = 0 AND phase = 'new' THEN 1 ELSE 0 END) AS new_count,
                 SUM(CASE WHEN is_suspended = 0 AND phase = 'learning' THEN 1 ELSE 0 END)
                     AS learning_count,
@@ -3687,7 +3685,6 @@ actor SQLiteDatabase {
             WHERE \(scopeFilter.sql);
             """,
             bindings: [
-                .double(now.timeIntervalSince1970),
                 .int(Int64(leechThreshold)),
                 .double(now.timeIntervalSince1970),
             ] + scopeFilter.bindings
@@ -3729,13 +3726,15 @@ actor SQLiteDatabase {
         let availableNewCount = eligibleCount("available_new_count")
         let dueLearningCount = eligibleCount("due_learning_count")
         let overdueReviewCount = eligibleCount("overdue_review_count")
+        let newCardsTomorrowCount = availableNewCount == 0
+            ? try newCardsTomorrowWhenLimitReached(scope: cardScope, asOf: now) : 0
 
         return CardScheduleTotals(
             cardCount: count("card_count"),
             dueNow: eligibleCount("due_now"),
             newCount: count("new_count"),
             availableNewCount: availableNewCount,
-            hiddenNewCount: max(count("due_new_count") - availableNewCount, 0),
+            newCardsTomorrowCount: newCardsTomorrowCount,
             dueLearningCount: dueLearningCount,
             overdueReviewCount: overdueReviewCount,
             dueTodayReviewCount: max(
@@ -3754,6 +3753,106 @@ actor SQLiteDatabase {
         }
     }
 
+    /// New cards Study would introduce at the start of the next study day,
+    /// counted only while a daily limit is what stops more new cards today.
+    /// The next day's eligibility is the regular rule set evaluated at its
+    /// rollover: limits reset, so the result is the applicable limits capped
+    /// by the eligible pool. Zero when no limit is binding.
+    func newCardsTomorrowWhenLimitReached(scope: CardScope, asOf now: Date) throws -> Int {
+        let uncapped = try uncappedNewStudyCandidates(scope: scope, asOf: now)
+        guard try !query("SELECT 1 " + uncapped.sql + " LIMIT 1;", bindings: uncapped.bindings).isEmpty
+        else { return 0 }
+        return try countNewCardsAdmitted(
+            scope: scope,
+            atStudyDayStart: StudyDay.nextRollover(after: now, rolloverMinutes: try studyDayRollover())
+        )
+    }
+
+    /// New cards the regular eligibility rules admit at the start of a study
+    /// day. `pruned: false` is the unrestricted reference used by tests.
+    func countNewCardsAdmitted(scope: CardScope, atStudyDayStart start: Date, pruned: Bool = true) throws -> Int {
+        let eligible = try eligibleDueCardsCTE(
+            scope: scope,
+            asOf: start,
+            studyDay: StudyDay.key(for: start, rolloverMinutes: try studyDayRollover()),
+            countsOnly: true,
+            newCandidateFilter: pruned ? try limitedNewCandidatePrefixes(scope: scope, asOf: start) : nil
+        )
+        let rows = try query(
+            eligible.sql + "\nSELECT COUNT(*) AS count FROM eligible_due WHERE phase = 'new';",
+            bindings: eligible.bindings
+        )
+        return Int(rows.first?["count"] as? Int64 ?? 0)
+    }
+
+    /// Restricts each limited deck's new cards to the earliest ones that can
+    /// still be admitted, so a large unintroduced pool is not ranked in full.
+    ///
+    /// Admission keeps, within every limiter, the earliest surviving cards.
+    /// A deck's survivors are therefore always a prefix of its eligible cards
+    /// no longer than the smallest limit on its ancestry, and later cards can
+    /// neither be admitted nor change another card's rank. Passing just those
+    /// prefixes to the regular eligibility query yields the same admissions.
+    /// Nil keeps the unrestricted query when there is nothing to prune or the
+    /// prefixes would be too large to inline.
+    private func limitedNewCandidatePrefixes(scope: CardScope, asOf now: Date) throws -> String? {
+        let scopedDeckIDs: [String]
+        switch scope {
+        case .unassigned:
+            return nil
+        case .all, .allDecksStudy:
+            let excluded = scope == .allDecksStudy
+                ? Set(try query(Self.excludedStudyDecksSQL).compactMap { $0["id"] as? String }) : []
+            scopedDeckIDs = try query("SELECT id FROM decks;").compactMap { $0["id"] as? String }
+                .filter { !excluded.contains($0) }
+        case let .decks(ids):
+            scopedDeckIDs = ids.map(\.uuidString)
+        }
+        var parentByDeck: [String: String] = [:]
+        var limitByDeck: [String: Int] = [:]
+        for row in try query("SELECT id, parent_id, new_cards_per_day FROM decks;") {
+            guard let id = row["id"] as? String else { continue }
+            parentByDeck[id] = row["parent_id"] as? String
+            if let limit = row["new_cards_per_day"] as? Int64 { limitByDeck[id] = max(Int(limit), 0) }
+        }
+        var prefixLengths: [(deckID: String, length: Int)] = []
+        for deckID in scopedDeckIDs {
+            var current: String? = deckID
+            var visited: Set<String> = []
+            var smallest: Int?
+            while let id = current, visited.insert(id).inserted {
+                if let limit = limitByDeck[id] { smallest = min(smallest ?? limit, limit) }
+                current = parentByDeck[id]
+            }
+            if let smallest { prefixLengths.append((deckID, smallest)) }
+        }
+        // Identifiers are inlined below, so accept only UUID text (hex and hyphens).
+        guard !prefixLengths.isEmpty,
+              prefixLengths.count + prefixLengths.reduce(0, { $0 + $1.length }) <= 2_000,
+              prefixLengths.allSatisfy({ UUID(uuidString: $0.deckID) != nil })
+        else { return nil }
+
+        let family = try newFamilyEligibilitySQL(scope: scope, asOf: now, compact: true)
+        var cardIDs: [String] = []
+        for (deckID, length) in prefixLengths where length > 0 {
+            let rows = try query(
+                """
+                SELECT cards.id FROM cards INDEXED BY idx_cards_deck_due
+                WHERE cards.deck_id = ? AND cards.phase = 'new' AND cards.is_suspended = 0
+                  AND cards.due_at <= ? AND \(usableStudyCardSQL()) AND (\(family))
+                ORDER BY cards.due_at ASC, cards.id ASC
+                LIMIT ?;
+                """,
+                bindings: [.text(deckID), .double(now.timeIntervalSince1970), .int(Int64(length))]
+            )
+            cardIDs += rows.compactMap { $0["id"] as? String }
+        }
+        guard cardIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else { return nil }
+        func list(_ values: [String]) -> String { values.map { "'" + $0 + "'" }.joined(separator: ",") }
+        let limitedDecks = "cards.deck_id IS NULL OR cards.deck_id NOT IN (\(list(prefixLengths.map(\.deckID))))"
+        return cardIDs.isEmpty ? limitedDecks : "\(limitedDecks) OR cards.id IN (\(list(cardIDs)))"
+    }
+
     func countItems(scope: CardScope) throws -> Int {
         let scope = scopeClause(scope, column: "deck_id")
         let rows = try query(
@@ -3768,10 +3867,13 @@ actor SQLiteDatabase {
         scope: CardScope,
         asOf now: Date,
         studyDay: String,
-        countsOnly: Bool = false
+        countsOnly: Bool = false,
+        newCandidateFilter: String? = nil
     ) throws -> (sql: String, bindings: [Binding]) {
         let columns = countsOnly ? "cards.id, cards.deck_id, cards.due_at, cards.phase" : "cards.*"
-        let familyEligibility = try newFamilyEligibilitySQL(scope: scope, asOf: now, compact: countsOnly)
+        let family = try newFamilyEligibilitySQL(scope: scope, asOf: now, compact: countsOnly)
+        // An optional pre-filter runs before the costlier family checks.
+        let familyEligibility = newCandidateFilter.map { "(\($0)) AND (\(family))" } ?? family
         let scopeFilter = scopeClause(scope, column: "cards.deck_id")
         switch try newCardLimitShape(scope: scope, studyDay: studyDay) {
         case .none:

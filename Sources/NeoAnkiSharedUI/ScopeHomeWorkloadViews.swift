@@ -4,7 +4,8 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import SwiftUI
 
-/// The parts of the due headline, plus new cards a daily limit holds back.
+/// The parts of the due headline, plus the new cards tomorrow brings once a
+/// daily limit has used up today's allowance.
 /// Scope home only: the study stage never shows scheduling numbers.
 package struct ScopeDueBreakdownView: View {
     private let breakdown: ScopeDueBreakdown
@@ -14,17 +15,17 @@ package struct ScopeDueBreakdownView: View {
     }
 
     package var body: some View {
-        if breakdown.line != nil || breakdown.heldBackLine != nil {
+        if breakdown.line != nil || breakdown.newCardsTomorrowLine != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let line = breakdown.line {
                     Text(line)
                         .monospacedDigit()
                         .accessibilityIdentifier("scopeHomeDueBreakdown")
                 }
-                if let held = breakdown.heldBackLine {
-                    Text(held)
+                if let tomorrow = breakdown.newCardsTomorrowLine {
+                    Text(tomorrow)
                         .monospacedDigit()
-                        .accessibilityIdentifier("scopeHomeHeldBackNew")
+                        .accessibilityIdentifier("scopeHomeNewCardsTomorrow")
                 }
             }
             .font(.subheadline)

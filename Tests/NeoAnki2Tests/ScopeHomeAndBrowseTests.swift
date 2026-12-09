@@ -72,7 +72,7 @@ private func addItem(
     #expect(model.scopeSummary.dueNow == 2)
 }
 
-@Test @MainActor func scopeHomeSummaryReportsNewCardsDeferredByLimit() async throws {
+@Test @MainActor func scopeHomeSummaryPromisesNoNewCardsTomorrowForAPausedDeck() async throws {
     let (model, _, store) = try await makeModels()
     let deck = Deck(name: "Paused", newCardsPerDay: 0)
     _ = try await store.createDeck(deck)
@@ -83,8 +83,9 @@ private func addItem(
     #expect(model.scopeSummary.dueNow == 0)
     #expect(model.scopeSummary.newCount == 1)
     #expect(model.scopeSummary.availableNewCount == 0)
-    #expect(model.scopeSummary.hiddenNewCount == 1)
-    #expect(model.scopeSummary.nextNewCardsAt != nil)
+    // A zero limit admits nothing tomorrow either.
+    #expect(model.scopeSummary.newCardsTomorrowCount == 0)
+    #expect(model.scopeSummary.nextNewCardsAt == nil)
 }
 
 /// The bug this closes: adding an item inside a deck used to refresh the summary

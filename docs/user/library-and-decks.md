@@ -259,8 +259,8 @@ to study right now?
 - The **due count** leads, with **Study** beside it. Studying is one click from
   the moment you pick a scope. When the count mixes kinds of work, a line below
   it splits it into overdue reviews, reviews due today, learning steps, and new
-  cards today's limits admit, and says how many more new cards wait for the
-  next study day.
+  cards today's limits admit. When those limits have used up today's new
+  cards, it says how many new cards, at most, the next study day brings.
 - Below the study controls, the overview shows total cards and the counts
   for **New**, **Learning**, and **Mature**. A parent deck includes its
   subdecks. Suspended cards appear separately and count toward the total.

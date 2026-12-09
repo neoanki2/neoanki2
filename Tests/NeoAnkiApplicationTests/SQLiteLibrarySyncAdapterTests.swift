@@ -660,7 +660,7 @@ func synchronizedFirstReviewsConsumeDailyAllowance(legacyPayload: Bool) async th
     let summary = try await destination.repository.scopeSummary(scope: .allDecks, asOf: now)
     #expect(summary.dueNow == 0)
     #expect(summary.newCount == 1)
-    #expect(summary.hiddenNewCount == 1)
+    #expect(summary.newCardsTomorrowCount == 1)
     #expect(summary == (try await source.repository.scopeSummary(scope: .allDecks, asOf: now)))
     // Undo on the source restores the same capacity on the other device.
     let review = try #require(records.first { $0.resourceKind == "review" })
