@@ -349,7 +349,7 @@ struct StudyView: View {
 
             Spacer(minLength: DesignSystem.Spacing.md)
 
-            if let undo = model.pendingGradeUndo {
+            if model.showsUndoBanner, let undo = model.pendingGradeUndo {
                 gradeUndoFeedback(for: undo)
             }
 
@@ -668,7 +668,10 @@ struct StudyView: View {
             if card.response == .audioSubmission {
                 audioSubmissionFooter(for: card)
             } else if model.isAnswerRevealed {
-                gradeButtons
+                VStack(spacing: DesignSystem.Spacing.sm) {
+                    evaluationOverride
+                    gradeButtons
+                }
             } else if card.response == .record {
                 recordingStudyFooter
             } else if card.standaloneStudyExercise == nil {
@@ -869,7 +872,23 @@ struct StudyView: View {
                 Task { await model.undoLastGrade() }
             }
             .buttonStyle(.borderless)
+            .disabled(!model.canUndoLastGrade || isEditingCard)
+            .help(undoHelp)
             .accessibilityIdentifier("undoLastGrade")
+
+            Menu("Change") {
+                ForEach(gradingMode.choices.filter { $0.rating != undo.rating }, id: \.rating) { choice in
+                    Button(choice.title) {
+                        Task { await model.changeLastGrade(to: choice.rating) }
+                    }
+                    .accessibilityIdentifier("changeGrade-\(choice.rating.gradeAccessibilityIdentifier)")
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(!model.canUndoLastGrade || isEditingCard)
+            .help("Replace the last grade with a different one")
+            .accessibilityIdentifier("changeLastGrade")
 
             Button {
                 model.dismissGradeUndo()
@@ -885,6 +904,39 @@ struct StudyView: View {
         .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Graded as \(gradingMode.title(for: undo.rating)). Undo available")
+    }
+
+    private var undoHelp: String {
+        let count = model.undoableGradeCount
+        return count > 1
+            ? "Undo the last grade (Command-Z). \(count) grades in this session can be undone in order."
+            : "Undo the last grade (Command-Z)"
+    }
+
+    /// Lets the learner accept a response the automatic check marked wrong.
+    @ViewBuilder
+    private var evaluationOverride: some View {
+        if model.canOverrideEvaluation {
+            Button("I Was Right", systemImage: "checkmark.circle") {
+                model.acceptResponseAsCorrect()
+            }
+            .buttonStyle(.borderless)
+            .disabled(isEditingCard)
+            .help("Accept this response for this attempt only. You still choose the grade.")
+            .accessibilityIdentifier("acceptResponseAsCorrect")
+        } else if model.isEvaluationOverridden {
+            HStack(spacing: DesignSystem.Spacing.sm) {
+                Label("Accepted by you", systemImage: "person.crop.circle.badge.checkmark")
+                    .font(DesignSystem.Typography.uiSecondary)
+                    .foregroundStyle(.secondary)
+                Button("Use Automatic Check") {
+                    model.restoreAutomaticEvaluation()
+                }
+                .buttonStyle(.borderless)
+                .disabled(model.isGrading || isEditingCard)
+                .accessibilityIdentifier("restoreAutomaticEvaluation")
+            }
+        }
     }
 
     private var gradingMode: StudyGradingMode {

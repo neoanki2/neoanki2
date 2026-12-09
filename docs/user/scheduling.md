@@ -148,6 +148,9 @@ never count toward this limit.
 Choose **Study → Study Day Settings…** to set when a new study day begins
 in local time. The default is **4:00 AM**. The app follows the Mac's current
 time zone, and deferred new cards become available at the next rollover.
+A [saved study session]({{ '/user/studying/' | relative_url }}#resume-an-interrupted-session)
+is also discarded at rollover, so a resumed session never carries yesterday's
+queue or new-card allowance into the new day.
 
 ## Reset a deck's progress
 

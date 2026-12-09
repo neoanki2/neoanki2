@@ -98,7 +98,8 @@ with the controls in the sidebar.
 - **Grade: Hard** — **2**
 - **Grade: Good** — **3** or **Space** after reveal
 - **Grade: Easy** — **4**
-- **Undo Last Grade** — **Command-Z**
+- **Undo Last Grade** — **Command-Z**; repeat for earlier grades
+- **Change Last Grade** replaces the newest grade with another rating.
 - **Study Day Settings…** sets when a new study day begins.
 
 Commands become available only in the relevant state. Grades are disabled until
@@ -110,7 +111,7 @@ labeled **Split here** and **Join with next unit** buttons for boundary edits.
 
 Inside a session, the header keeps **Skip** and **End Session** visible beside a
 labeled **More** menu for **Edit Card** and **Grade Help**. A saved grade and its
-**Undo** action appear in that same header row. The primary action or
+**Undo** and **Change** actions appear in that same header row. The primary action or
 grading footer remains fixed with bottom clearance, and the Mac window stays
 within the visible screen so its controls are not clipped on short displays.
 On Record and Audio Submission cards, that footer also owns the recording
@@ -157,7 +158,8 @@ the lesson is ready.
   is present.
 - **Command-E:** edit the item behind the current card, then **Return** to save
   or **Escape** to cancel.
-- **Command-Z:** undo the most recent grade when undo is available.
+- **Command-Z:** undo the most recent grade when undo is available. Repeat to
+  undo earlier grades of the session in order.
 - **Return** on the Mac completion screen activates **Done**.
 - **Escape:** end the session immediately.
 - **Command-R:** start, stop, or redo a recording on Record and Audio

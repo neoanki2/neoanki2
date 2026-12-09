@@ -25,7 +25,8 @@ private func sessionCard(_ question: String) -> DueCard {
         state.skip()
         #expect(state.queue.map(\.id) == [first.id, first.id, second.id])
         #expect(state.currentCard?.card.memory.phase == .learning)
-        #expect(state.pendingGradeUndo == nil)
+        // Skip reorders only unreviewed positions, so the earlier grade stays undoable.
+        #expect(state.pendingGradeUndo?.reviewedCardID == first.id)
         let repeatCard = try #require(state.currentCard)
         state.recordGrade(.init(memory: .init(phase: .relearning), reviewLogID: UUID()), for: repeatCard, rating: .again)
         let undo = try #require(state.pendingGradeUndo)
@@ -36,6 +37,12 @@ private func sessionCard(_ question: String) -> DueCard {
         #expect(state.reviewedCount == 1)
         #expect(state.reviewedCardIDs == [first.id])
         #expect(state.queue.map(\.id) == [first.id, first.id, second.id])
+        // The first grade is still next in the ordered history.
+        let original = try #require(state.pendingGradeUndo)
+        state.undoGrade(original)
+        #expect(state.index == 0 && state.reviewedCount == 0 && state.reviewedCardIDs.isEmpty)
+        #expect(state.queue.map(\.id) == [first.id, second.id])
+        #expect(state.remainingCount == 2)
     }
 
     @Test func repairsUseEditedContentWhileRetainingPersistedMemory() throws {

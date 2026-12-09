@@ -160,7 +160,9 @@ cards retain their existing eligibility.
 
 Daily limits are local study preferences. They are not included in portable or
 authored deck files. See [Scheduling](../scheduling/) for first-grade accounting,
-undo behavior, and the configurable study-day rollover.
+undo behavior, and the configurable study-day rollover. Undoing a new card's
+first grade, including several grades in a row, returns each slot to that
+deck's allowance.
 Poem and Prose Deck builders create child decks with no separate limit, so
 their new cards use the selected parent's allowance unless you later set a
 stricter limit on the child.

@@ -376,9 +376,16 @@
       "id": "study-undo-end",
       "name": "Undo, immediate session ending, and session completion",
       "article": "user/studying.md",
-      "sources": ["Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnki2/StudyCommands.swift"],
-      "tests": ["UITests/NeoAnki2UITests/StudyExtendedUITests.swift"],
+      "sources": ["Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnki2/StudyCommands.swift", "Sources/NeoAnki2/StudyModel.swift", "Sources/NeoAnkiApplication/StudySessionState.swift", "Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiIOS/StudySessionView.swift"],
+      "tests": ["UITests/NeoAnki2UITests/StudyExtendedUITests.swift", "Tests/NeoAnkiApplicationTests/StudySessionRecoveryStateTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionRecoveryFeatureTests.swift"],
       "screenshot": "assets/screenshots/study-complete.png"
+    },
+    {
+      "id": "study-resume",
+      "name": "Resume an interrupted study session on the same device",
+      "article": "user/studying.md",
+      "sources": ["Sources/NeoAnkiApplication/StudySessionSnapshot.swift", "Sources/NeoAnkiApplication/StudySessionState.swift", "Sources/NeoAnkiFeatures/StudySessionRecoveryModel.swift", "Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiFeatures/LibraryFeatureModel.swift", "Sources/NeoAnki2/StudyResumeCard.swift", "Sources/NeoAnki2/ContentView.swift", "Sources/NeoAnkiIOS/StudyResumeSection.swift", "Sources/NeoAnkiIOS/MobileRootView.swift"],
+      "tests": ["Tests/NeoAnkiApplicationTests/StudySessionRecoveryStateTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionRecoveryFeatureTests.swift"]
     },
     {
       "id": "item-types",
