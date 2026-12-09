@@ -54,11 +54,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Ensure the architecture scanner is available
-        run: |
-          if ! command -v rg >/dev/null 2>&1; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep
-          fi
-          rg --version
+        run: ./Scripts/install-ci-ripgrep.sh
       - name: Run every SwiftPM test gate with shared build products
         run: |
           failures=0
