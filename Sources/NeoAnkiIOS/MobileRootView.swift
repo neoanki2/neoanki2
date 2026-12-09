@@ -341,6 +341,9 @@ private struct SettingsView: View {
                     }
                     Button("Sync Now") { Task { await model.synchronize(); await vocabularyLibrary.sync.refresh() } }
                         .disabled(!model.syncEnabled)
+                    if model.syncEnabled {
+                        SyncDetailsCopyButton { await model.syncDiagnosticsReport() }
+                    }
                 }
                 Section("Library") {
                     NavigationLink { TransferToolsView(model: model) } label: { Label("Import or Export", systemImage: "arrow.up.arrow.down.square") }

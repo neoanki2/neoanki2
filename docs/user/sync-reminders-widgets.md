@@ -284,6 +284,15 @@ completed without a retained issue. **Account unavailable** means the iCloud
 account, entitlement, or container cannot be used. **Needs attention** means
 one or more recoverable batches or conflicts were preserved.
 
+Large imports and bulk schedule changes upload at a steady pace, so they don't
+compete with your study. Reviews and review undos go first and keep reaching
+your other devices while the rest of an import is still uploading. When iCloud
+asks NeoAnki2 to slow down, every request waits until the time iCloud
+gives. If iCloud keeps asking, bulk uploads and attachment transfers wait
+longer each time, while reviews resume at iCloud's retry time. Quitting the
+app doesn't skip that wait. After a relaunch, the transfer continues from its
+saved progress.
+
 **Library and reviews up to date** means the last iCloud check found only
 updates to cards already in the synced library. Settings shows the remaining
 uploads and incoming updates separately. NeoAnki2 replaces older unsent
@@ -391,6 +400,15 @@ create the pre-merge backup until sync can actually start.
 If Status is **Offline**, keep studying locally, check the network and iCloud
 service, then retry. Rate limits, a busy zone, and temporary CloudKit failures
 also use the non-blocking Offline state.
+
+If a large import or a schedule update seems stuck, choose **Copy Sync Details**
+on each device. On Mac it's in **NeoAnki2 → Settings → iCloud** under
+**Troubleshooting**; on iPhone and iPad it's in **Settings → iCloud Sync**.
+The copied text lists queued uploads and downloads, iCloud requests and
+rate limits by type, any iCloud retry time, how long recent reviews took to
+reach iCloud, and how long the last large transfer took. It is kept on this
+device only and contains counts and times, never deck names, card text, or
+record identifiers. Paste it into a support request.
 
 If another device's edit seems missing, open both devices in turn, choose
 **Sync Now**, and verify each says **Current**. Do not delete either local app

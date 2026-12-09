@@ -52,6 +52,11 @@ struct MacCloudSyncSettings: View {
                     }
                     .accessibilityIdentifier("mac-missing-media-open")
                 }
+                if isAvailable, isEnabled {
+                    LabeledContent("Sync Details") {
+                        SyncDetailsCopyButton { await syncModel.diagnosticsReport() }
+                    }
+                }
             }
             Text(helperText)
                 .font(.footnote).foregroundStyle(.secondary)

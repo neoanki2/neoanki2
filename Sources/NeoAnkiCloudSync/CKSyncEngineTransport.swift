@@ -25,6 +25,35 @@ protocol IncrementalLibraryTransport: CloudSyncTransport {
     func confirmLibraryChanges(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope]
     func fetchMediaAsset(_ record: SyncRecordEnvelope) async throws -> SyncRecordEnvelope?
     func enqueueMedia(_ record: SyncRecordEnvelope) async throws
+    /// Looks up the current server state of several queued attachments in
+    /// one request, so each following `enqueueMedia` can skip its own lookup.
+    /// Returns the number of records looked up (zero when unsupported).
+    func prefetchMediaRecords(_ records: [SyncRecordEnvelope]) async throws -> Int
+}
+
+extension IncrementalLibraryTransport {
+    func prefetchMediaRecords(_ records: [SyncRecordEnvelope]) async throws -> Int { 0 }
+}
+
+/// Server lookups made ahead of sequential attachment uploads. Each entry is
+/// used at most once and expires quickly. A stale entry is still safe: the
+/// conditional save then reports a server change, which is handled exactly
+/// like a concurrent upload from another device.
+struct MediaLookupCache {
+    enum Entry { case found(CKRecord), absent }
+    static let lifetime: TimeInterval = 300
+    private var entries: [CKRecord.ID: (entry: Entry, fetchedAt: Date)] = [:]
+
+    mutating func store(_ entry: Entry, for id: CKRecord.ID, at now: Date) { entries[id] = (entry, now) }
+
+    mutating func take(_ id: CKRecord.ID, at now: Date) -> Entry? {
+        guard let cached = entries.removeValue(forKey: id),
+              now.timeIntervalSince(cached.fetchedAt) <= Self.lifetime, now >= cached.fetchedAt else { return nil }
+        return cached.entry
+    }
+
+    mutating func removeAll() { entries.removeAll() }
+    var count: Int { entries.count }
 }
 
 actor TransportBuffers {
@@ -167,6 +196,7 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
     private var initialState: CKSyncEngine.State.Serialization?
     private var activeContainer: CKContainer?
     private var activeEngine: CKSyncEngine?
+    private var mediaLookups = MediaLookupCache()
 
     private var container: CKContainer {
         if let activeContainer { return activeContainer }
@@ -251,6 +281,7 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
         // next start builds a new client from the durable checkpoint.
         activeEngine = nil
         activeContainer = nil
+        mediaLookups.removeAll()
         await previous?.cancelOperations()
         _ = await buffers.takeDeliveryFailure()
     }
@@ -373,17 +404,38 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
 
     /// File uploads use independent CloudKit operations so an in-flight asset
     /// cannot occupy CKSyncEngine's single library send operation.
+    func prefetchMediaRecords(_ records: [SyncRecordEnvelope]) async throws -> Int {
+        let ids = Array(records.prefix(Self.confirmationBatchLimit).map { Self.recordID(for: $0, in: zoneID) })
+        guard !ids.isEmpty else { return 0 }
+        let found = try await container.privateCloudDatabase.records(for: ids, desiredKeys: Self.libraryMetadataKeys)
+        let now = Date()
+        for id in ids {
+            switch found[id] {
+            case let .success(server)?: mediaLookups.store(.found(server), for: id, at: now)
+            case let .failure(error)? where (error as? CKError)?.code == .unknownItem:
+                mediaLookups.store(.absent, for: id, at: now)
+            default: break // Looked up again by the upload itself.
+            }
+        }
+        return ids.count
+    }
+
     func enqueueMedia(_ record: SyncRecordEnvelope) async throws {
         let database = container.privateCloudDatabase
         let id = Self.recordID(for: record, in: zoneID)
         let media = TransportBuffers()
-        let found = try await database.records(for: [id], desiredKeys: Self.libraryMetadataKeys)
-        guard let result = found[id] else { throw CKSyncEngineTransportError.unacknowledgedUpload }
-        switch result {
-        case let .success(server): await media.remember([server])
-        case let .failure(error):
-            guard (error as? CKError)?.code == .unknownItem else { throw error }
-            await media.forget([id])
+        switch mediaLookups.take(id, at: Date()) {
+        case let .found(server)?: await media.remember([server])
+        case .absent?: await media.forget([id])
+        case nil:
+            let found = try await database.records(for: [id], desiredKeys: Self.libraryMetadataKeys)
+            guard let result = found[id] else { throw CKSyncEngineTransportError.unacknowledgedUpload }
+            switch result {
+            case let .success(server): await media.remember([server])
+            case let .failure(error):
+                guard (error as? CKError)?.code == .unknownItem else { throw error }
+                await media.forget([id])
+            }
         }
         let (pending, _) = try await Self.prepareOutgoing([record], in: zoneID, buffers: media, metadataStore: metadataStore)
         if !pending.isEmpty {

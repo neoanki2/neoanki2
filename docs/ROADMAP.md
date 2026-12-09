@@ -69,6 +69,8 @@ The local retry fix let queued downloads proceed after a throttled upload and pr
 - **Keep progress durable and measurable.** Resume from saved checkpoints after interruption. Record aggregate request counts and throttles by operation, queue depth, review delivery latency, and time for bulk transfers to finish.
 - **Verify on live CloudKit.** Use a Mac and an iPhone signed into the same test account. Import a 20,000-card deck with media on one device while studying on both. Reviews and undos must continue to reach both devices. Interrupt and resume the import, then verify both libraries contain the expected items, media, review history, and card schedules. Exercise a bulk scheduler migration separately.
 
+Pacing, coalescing, batched attachment lookups, durable pacing checkpoints, and local metrics (**Copy Sync Details**) are implemented; see [ADR 0008]({{ '/adr/0008-cloudkit-bulk-transfer-pacing/' | relative_url }}). Deterministic two-device simulations cover the import and migration scenarios. Live CloudKit verification on a Mac and an iPhone remains.
+
 Keep CloudKit while validating these changes. Revisit the backend if realistic imports still repeatedly delay reviews or fail to finish after batching and pacing changes.
 
 #### Study, authoring, and recovery

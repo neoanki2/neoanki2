@@ -280,6 +280,16 @@ actor MobileSyncCoordinator: SyncService {
     func libraryChanges() async -> AsyncStream<Void> { await libraryChangeEvents.stream() }
     func status() async -> SyncStatus { if let service { return await service.status() }; return fallbackStatus }
     func issues() async -> [SyncIssue] { await service?.issues() ?? [] }
+    func mediaProgress() async -> SyncMediaProgress { await service?.mediaProgress() ?? .none }
+    func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
+        guard let service else { return Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) }) }
+        return await service.mediaAvailability(hashes: hashes)
+    }
+    func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
+        guard let service = await prepareService() else { return SyncMediaRequestReport(unavailable: hashes) }
+        return await service.requestMedia(hashes: hashes)
+    }
+    func diagnosticsReport() async -> String? { await service?.diagnosticsReport() }
     func retryIssue(id: UUID) async { await service?.retryIssue(id: id) }
     func dismissIssue(id: UUID) async { await service?.dismissIssue(id: id) }
     func restoreConflictCopy(forIssueID id: UUID) async throws {

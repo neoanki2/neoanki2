@@ -261,6 +261,32 @@ private struct SyncIssueRow: View {
     }
 }
 
+/// Copies the device-local sync transfer summary for a support request.
+/// Shared by Mac and iOS settings; the report never contains library content.
+public struct SyncDetailsCopyButton: View {
+    private let report: @MainActor () async -> String?
+    @State private var isCopying = false
+    @State private var didCopy = false
+
+    public init(report: @escaping @MainActor () async -> String?) {
+        self.report = report
+    }
+
+    public var body: some View {
+        Button(didCopy ? "Copied" : "Copy Sync Details", systemImage: didCopy ? "checkmark" : "doc.on.clipboard") {
+            isCopying = true
+            Task { @MainActor in
+                defer { isCopying = false }
+                guard let text = await report() else { return }
+                SyncIssueClipboard.copy(text)
+                didCopy = true
+            }
+        }
+        .disabled(isCopying)
+        .accessibilityIdentifier("sync-copy-details")
+    }
+}
+
 enum SyncIssueClipboard {
     static func copy(_ text: String) {
         #if os(macOS)

@@ -68,6 +68,7 @@ public actor SyncMetadataStore {
     private var activeUploads: Set<String> = []
     private var uploadsDuringRead: Set<String> = []
     private var readingZone = false
+    private var supersededCardSnapshots = 0
 
     public init(directory: URL) {
         self.init(directory: directory, writeMetadata: { data, url in
@@ -212,15 +213,47 @@ public actor SyncMetadataStore {
         var metadata = try load()
         guard cursor > metadata.outboundCursor else { return }
         let staged = try stageOutbound(records)
-        metadata.pendingOutbound = (metadata.pendingOutbound ?? []) + staged
+        // Coalesce while appending so a bulk schedule migration cannot grow
+        // the durable queue with snapshots that will never be sent.
+        let combined = (metadata.pendingOutbound ?? []) + staged
+        let compacted = compactingCardUpdates(combined)
+        metadata.pendingOutbound = compacted
         metadata.outboundCursor = cursor
         do { try persist(metadata) }
         catch { removeStagedAssets(in: staged); throw error }
+        supersededCardSnapshots += combined.count - compacted.count
     }
 
     func compactPendingCardUpdates() throws -> SyncMetadata {
         var metadata = try load()
         guard let pending = metadata.pendingOutbound, pending.count > 1 else { return metadata }
+        let latest = compactingCardUpdates(pending)
+        guard latest.count < pending.count else { return metadata }
+        metadata.pendingOutbound = latest
+        try persist(metadata)
+        supersededCardSnapshots += pending.count - latest.count
+        return metadata
+    }
+
+    /// Superseded card snapshots dropped since the last call.
+    func takeSupersededCardSnapshots() -> Int {
+        defer { supersededCardSnapshots = 0 }
+        return supersededCardSnapshots
+    }
+
+    /// Keeps only the newest unsent snapshot of each card.
+    ///
+    /// A card record is a complete, mutable state snapshot, so sending only
+    /// the newest one yields the same server state as sending every version.
+    /// Conflict detection compares the server against `serverBaseline`, which
+    /// an unsent snapshot never changes, so the newest snapshot is checked
+    /// against the same server version and becomes the preserved copy.
+    /// Reviews and undos are separate immutable records and are never
+    /// removed. Deletions, attachments, and the exact in-flight version of a
+    /// card (whose acknowledgement and confirmation are keyed by its content)
+    /// are kept, and no snapshot is coalesced across a deletion.
+    private func compactingCardUpdates(_ pending: [SyncRecordEnvelope]) -> [SyncRecordEnvelope] {
+        guard pending.count > 1 else { return pending }
         var seen = Set<String>()
         let latest = pending.reversed().filter { record in
             guard record.resourceKind == LibraryResourceKind.card.rawValue,
@@ -232,11 +265,27 @@ public actor SyncMetadataStore {
                 return true
             }
             return seen.insert(record.syncKey).inserted
-        }.reversed()
-        guard latest.count < pending.count else { return metadata }
-        metadata.pendingOutbound = Array(latest)
-        try persist(metadata)
-        return metadata
+        }
+        return latest.count < pending.count ? Array(latest.reversed()) : pending
+    }
+
+    // MARK: Device-local transfer diagnostics
+
+    private var diagnosticsURL: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("cloud-sync-diagnostics.plist", isDirectory: false)
+    }
+
+    /// Aggregate metrics and the pacing checkpoint. Missing or unreadable
+    /// diagnostics never block sync; they restart from an empty summary.
+    func loadTransferMetrics() -> SyncTransferMetrics? {
+        guard let data = try? Data(contentsOf: diagnosticsURL) else { return nil }
+        return try? decoder.decode(SyncTransferMetrics.self, from: data)
+    }
+
+    func saveTransferMetrics(_ metrics: SyncTransferMetrics) throws {
+        try FileManager.default.createDirectory(at: diagnosticsURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try encoder.encode(metrics).write(to: diagnosticsURL, options: .atomic)
     }
 
     func finishOutgoing(_ records: [SyncRecordEnvelope]) throws {
