@@ -60,7 +60,7 @@ struct ItemBrowserView: View {
     /// Reads the table's own state, so revealing the column through the header
     /// context menu and revealing it through the Library menu stay in agreement.
     private var answerColumnIsVisible: Bool {
-        columnCustomization[visibility: "answer"] != .hidden
+        columnCustomization[visibility: ItemBrowserColumns.answerID] != .hidden
     }
 
     var body: some View {
@@ -89,18 +89,19 @@ struct ItemBrowserView: View {
             }
 
             Group {
-                if itemsModel.isLoading {
+                switch content {
+                case .loading:
                     ProgressView("Loading items…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityIdentifier("itemBrowserLoading")
-                } else if itemsModel.items.isEmpty {
+                        .accessibilityIdentifier(content.accessibilityIdentifier ?? "")
+                case .emptyScope:
                     emptyScope
-                } else if browserItems.isEmpty, filter == .needsAttention {
+                case .noItemsNeedingAttention:
                     noItemsNeedingAttention
-                } else if browserItems.isEmpty {
+                case .noSearchResults:
                     ContentUnavailableView.search(text: itemsModel.searchText)
-                        .accessibilityIdentifier("browseNoSearchResults")
-                } else {
+                        .accessibilityIdentifier(content.accessibilityIdentifier ?? "")
+                case .table:
                     paginatedTable
                 }
             }
@@ -112,11 +113,14 @@ struct ItemBrowserView: View {
         .searchable(text: $itemsModel.searchText, placement: .toolbar, prompt: "Search items")
         .help("Search every field. Filters: tag:name type:\"Item Type\" deck:\"Deck\" is:due|new|learning|suspended; prefix - to exclude.")
         .onExitCommand {
-            if !itemsModel.searchText.isEmpty { itemsModel.searchText = "" }
-            else { onDone() }
+            switch BrowseModeNavigation.exitAction(searchText: itemsModel.searchText) {
+            case .clearSearch: itemsModel.searchText = ""
+            case .done: onDone()
+            }
         }
         .onChange(of: showsAnswerColumn, initial: true) { _, shows in
-            columnCustomization[visibility: "answer"] = shows ? .visible : .hidden
+            columnCustomization[visibility: ItemBrowserColumns.answerID] =
+                ItemBrowserColumns.answerVisibility(showsAnswerColumn: shows)
         }
         .onChange(of: answerColumnIsVisible) { _, visible in
             showsAnswerColumn = visible
@@ -414,6 +418,11 @@ struct ItemBrowserView: View {
         filter.apply(to: itemsModel.visibleItems)
     }
 
+    private var content: ItemBrowserContent {
+        ItemBrowserContent(isLoading: itemsModel.isLoading, itemCount: itemsModel.items.count,
+                           browserItemCount: browserItems.count, filter: filter)
+    }
+
     private var selectedAffectedItemIDs: Set<SavedItemSummary.ID> {
         Set(browserItems.lazy.filter { $0.schedule?.isLeech == true }.map(\.id))
             .intersection(selection)
@@ -495,7 +504,7 @@ struct ItemBrowserView: View {
                     .lineLimit(textLineLimit)
                     .help(item.title)
                     .accessibilityLabel(accessibilityLabel(for: item))
-                    .accessibilityIdentifier("itemRow-\(item.title)")
+                    .accessibilityIdentifier(ItemBrowserColumns.rowIdentifier(for: item))
             }
             .width(min: promptMinWidth, ideal: promptIdealWidth)
             .customizationID("prompt")
@@ -546,12 +555,12 @@ struct ItemBrowserView: View {
             .customizationID("cards")
 
             TableColumn("Answer", value: \.subtitle) { item in
-                Text(item.subtitle)
+                Text(ItemBrowserColumns.answerText(for: item))
                     .lineLimit(textLineLimit)
-                    .help(item.subtitle)
+                    .help(ItemBrowserColumns.answerText(for: item))
                     .foregroundStyle(.secondary)
             }
-            .customizationID("answer")
+            .customizationID(ItemBrowserColumns.answerID)
         } rows: {
             ForEach(pageItems) { item in
                 TableRow(item)

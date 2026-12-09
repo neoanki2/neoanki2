@@ -431,10 +431,9 @@ struct AddItemView: View {
 
     private func requestDismissal() {
         guard !isSaving else { return }
-        if initialSnapshot != currentSnapshot {
-            showDiscardConfirmation = true
-        } else {
-            closeEditor()
+        switch EditorDecisionState.dismissalDecision(initial: initialSnapshot, current: currentSnapshot) {
+        case .confirmDiscard: showDiscardConfirmation = true
+        case .dismiss: closeEditor()
         }
     }
 

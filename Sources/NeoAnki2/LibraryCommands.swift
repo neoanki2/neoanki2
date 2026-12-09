@@ -49,10 +49,10 @@ struct LibraryCommands: Commands {
         // menu navigation can find. The standard New group is replaced rather
         // than extended because documents, windows, and tabs mean nothing here.
         CommandGroup(replacing: .newItem) {
-            Button("New Item") {
+            Button(LibraryCommandAvailability.newItemTitle) {
                 handlers?.openAddItem?()
             }
-            .keyboardShortcut("n", modifiers: .command)
+            .keyboardShortcut(LibraryCommandShortcut.newItem)
             .disabled(!(handlers?.canAddItem ?? false))
 
             Button("Add Word…") {
@@ -117,20 +117,20 @@ struct LibraryCommands: Commands {
                 Divider()
             }
 #endif
-            Button("Browse Items") {
+            Button(LibraryCommandAvailability.browseItemsTitle) {
                 handlers?.openBrowse?()
             }
-            .keyboardShortcut("b", modifiers: [.command, .option])
+            .keyboardShortcut(LibraryCommandShortcut.browseItems)
             .disabled(!(handlers?.canBrowse ?? false))
 
             Button(
-                handlers?.isAnswerColumnVisible == true
-                    ? "Hide Answer Column"
-                    : "Show Answer Column"
+                LibraryCommandAvailability.answerColumnTitle(
+                    isVisible: handlers?.isAnswerColumnVisible == true
+                )
             ) {
                 handlers?.toggleAnswerColumn?()
             }
-            .keyboardShortcut("a", modifiers: [.command, .option])
+            .keyboardShortcut(LibraryCommandShortcut.toggleAnswerColumn)
             .disabled(!(handlers?.canToggleAnswerColumn ?? false))
 
             Divider()

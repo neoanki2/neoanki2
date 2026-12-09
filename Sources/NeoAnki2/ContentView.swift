@@ -36,7 +36,8 @@ struct ContentView: View {
     @State private var appSession = AppSession()
     /// Persisted per user, not per browse session: whether you want to see
     /// answers is a standing preference, not something to rediscover.
-    @AppStorage(AppPreferences.browseShowsAnswerColumn) private var browseShowsAnswerColumn = false
+    @AppStorage(AppPreferences.browseShowsAnswerColumn)
+    private var browseShowsAnswerColumn = AppPreferences.browseShowsAnswerColumnDefault
     @State private var itemBrowserFilter: ItemBrowserFilter = .all
     @State private var studyModel: StudyModel?
     @State private var studyScope: StudyScope = .allDecks
@@ -545,8 +546,18 @@ struct ContentView: View {
         }
     }
 
+    private var libraryCommandAvailability: LibraryCommandAvailability {
+        LibraryCommandAvailability(
+            route: appSession.route,
+            presentation: appSession.presentation,
+            hasItemTypes: !itemsModel.itemTypes.isEmpty,
+            scopeItemCount: itemsModel.scopeSummary.itemCount
+        )
+    }
+
     private var libraryCommandHandlers: LibraryCommandHandlers {
-        LibraryCommandHandlers(
+        let availability = libraryCommandAvailability
+        return LibraryCommandHandlers(
             openAddItem: { openAddItem() },
             openImport: { openImport() },
             openPortableDeckImport: openPortableDeckImport,
@@ -560,15 +571,8 @@ struct ContentView: View {
             toggleAnswerColumn: { browseShowsAnswerColumn.toggle() },
             showSidebar: { columnVisibility = .all },
             isAnswerColumnVisible: browseShowsAnswerColumn,
-            canToggleAnswerColumn: isBrowsing,
-            canAddItem: !itemsModel.itemTypes.isEmpty
-                && !isStudying
-                && !isManagingTemplates
-                && !isAddingItem
-                && !isShowingImport
-                && !isShowingDeckBuilder
-                && !isShowingVocabularyPacks
-                && !isAddingFromVocabulary,
+            canToggleAnswerColumn: availability.canToggleAnswerColumn,
+            canAddItem: availability.canAddItem,
             canImport: !itemsModel.isLoading
                 && !itemsModel.itemTypes.isEmpty
                 && !isStudying
@@ -586,11 +590,7 @@ struct ContentView: View {
             canAddFromVocabulary: canUseVocabularyUI,
             canOpenDeckBuilder: canTransferPortableDeck && !deckBuilderRegistry.features.isEmpty,
             canOpenTemplates: !isStudying && !isManagingTemplates && !isAddingItem,
-            canBrowse: !isBrowsing
-                && !isStudying
-                && !isManagingTemplates
-                && !isAddingItem
-                && itemsModel.scopeSummary.itemCount > 0
+            canBrowse: availability.canBrowse
         )
     }
 
@@ -849,21 +849,15 @@ struct ContentView: View {
         // Clear browse-only state while the table is not mounted. Doing this
         // from Done made SwiftUI rebuild the full table before dismissing it.
         itemBrowserFilter = filter
-        itemsModel.searchText = ""
         let scope = decksModel.studyScope
-        guard itemsModel.needsBrowseLoad else {
-            isBrowsing = true
-            return
-        }
-        itemsModel.beginBrowseLoad()
-        isBrowsing = true
+        guard BrowseModeNavigation.open(appSession, itemsModel: itemsModel) else { return }
         Task {
             await itemsModel.load(scope: scope)
         }
     }
 
     private func closeBrowse() {
-        isBrowsing = false
+        BrowseModeNavigation.close(appSession)
     }
 
     /// Creates the sample deck only on request, then opens its first session.

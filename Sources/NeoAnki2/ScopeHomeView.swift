@@ -27,6 +27,11 @@ struct ScopeHomeView: View {
 
     private var summary: ScopeSummary { itemsModel.scopeSummary }
 
+    private var presentation: ScopeHomePresentation {
+        ScopeHomePresentation(summary: summary, scope: scope.filter, isLoading: itemsModel.isLoading,
+                              hasStandaloneLesson: hasStandaloneLesson)
+    }
+
     init(
         itemsModel: ItemsModel, statistics: StatisticsFeatureModel, scope: StudyScope,
         onStudy: @escaping () -> Void,
@@ -67,11 +72,12 @@ struct ScopeHomeView: View {
             }
 
             Group {
-                if itemsModel.isLoading {
+                switch presentation.content {
+                case .loading:
                     ProgressView("Loading library…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityIdentifier("scopeHomeLoading")
-                } else if summary.itemCount == 0 {
+                case .empty:
                     VStack(alignment: .leading, spacing: 0) {
                         cardCounts
                             .frame(maxWidth: DesignSystem.readingColumnMaxWidth, alignment: .leading)
@@ -80,7 +86,7 @@ struct ScopeHomeView: View {
                             .padding(.top, DesignSystem.Spacing.xl * 2)
                         emptyState
                     }
-                } else {
+                case .home:
                     home
                 }
             }
@@ -104,16 +110,16 @@ struct ScopeHomeView: View {
                 Button("Browse", systemImage: "list.bullet") {
                     onBrowse()
                 }
-                .disabled(summary.itemCount == 0)
+                .disabled(!presentation.isBrowseEnabled)
                 .help("Browse and search every item in this scope")
-                .accessibilityIdentifier("browseToolbar")
+                .accessibilityIdentifier(ScopeHomePresentation.browseToolbarIdentifier)
             }
-            if !itemsModel.isLoading && (summary.itemCount > 0 || scope.filter == .unassigned) {
+            if presentation.showsAddItemToolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Item", systemImage: "plus") {
                         onAddItem()
                     }
-                    .accessibilityIdentifier("addItemToolbar")
+                    .accessibilityIdentifier(ScopeHomePresentation.addItemToolbarIdentifier)
                 }
             }
         }
@@ -236,19 +242,19 @@ struct ScopeHomeView: View {
                 .foregroundStyle(.primary)
                 .monospacedDigit()
                 .accessibilityLabel("\(dueHeadline) in \(scope.label)")
-                .accessibilityIdentifier("scopeHomeDueHeadline")
+                .accessibilityIdentifier(ScopeHomePresentation.dueHeadlineIdentifier)
 
-            if summary.hasDueCards {
+            if presentation.showsDueBreakdown {
                 ScopeDueBreakdownView(summary: summary)
             }
 
-            if summary.hasDueCards || hasStandaloneLesson {
+            if presentation.offersStudy {
                 Button("Study", systemImage: "play.fill") {
                     onStudy()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .accessibilityIdentifier("studyButton")
+                .accessibilityIdentifier(ScopeHomePresentation.studyIdentifier)
             } else {
                 Text(nextDueSentence)
                     .font(DesignSystem.Typography.uiBody)
@@ -264,11 +270,7 @@ struct ScopeHomeView: View {
         }
     }
 
-    private var dueHeadline: String {
-        guard summary.hasDueCards else { return hasStandaloneLesson ? "Lesson ready" : "You're caught up" }
-        let noun = summary.dueNow == 1 ? "card" : "cards"
-        return "\(summary.dueNow) \(noun) due"
-    }
+    private var dueHeadline: String { presentation.dueHeadline }
 
     /// Replaces the disabled Study button that used to sit here explaining
     /// nothing. Cards become due on a schedule; saying when is the answer.
