@@ -2,6 +2,7 @@ import CloudKit
 import Foundation
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
+import NeoAnkiCore
 import os
 import Testing
 
@@ -50,7 +51,7 @@ struct CloudRequestPacerTests {
         #expect(pacer.admit(2, .bulk, at: start) == start.addingTimeInterval(2))
         for _ in 0..<10 { #expect(pacer.admit(2, .priority, at: start) == nil) }
         // Priority overdraw delays bulk work instead of the next review.
-        let wake = try? #require(pacer.admit(2, .bulk, at: start))
+        let wake = pacer.admit(2, .bulk, at: start)
         #expect(wake.map { $0 > start.addingTimeInterval(2) } == true)
         #expect(pacer.admit(1, .priority, at: start) == nil)
     }
