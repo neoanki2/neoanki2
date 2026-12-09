@@ -46,20 +46,14 @@ struct ItemTypeStudioCatalogMobileView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu("New Item Type", systemImage: "plus") {
-                    Button("Image Occlusion") {
-                        model.selectItemType(id: nil)
-                        model.beginCreatingItemType(imageOcclusion: true)
-                        presentsStudio = true
-                    }
-                    Button("Basic") {
                     // A deck-provided selection belongs to the catalog, not to
                     // the new draft. Clear it before authoring so read-only
                     // actions can never target or replace the new identity.
-                    model.selectItemType(id: nil)
-                    model.beginCreatingItemType()
-                    presentsStudio = true
+                    ItemTypeStarterMenuItems { starter in
+                        model.selectItemType(id: nil)
+                        model.beginCreatingItemType(starter: starter)
+                        presentsStudio = true
                     }
-                    .accessibilityIdentifier("item-types.new-basic")
                 }
                 .neoAnkiTouchTarget()
                 .accessibilityIdentifier("item-types.new")

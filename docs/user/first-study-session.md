@@ -26,11 +26,26 @@ cd neoanki2
 
 Expected result: the build ends with **App bundle ready at
 .../.build/NeoAnki2.app** and **Launching NeoAnki2...**, then the app opens at
-**All Decks**. A fresh library has no sample items.
+**All Decks**. A fresh library has no sample items: NeoAnki2 never adds
+practice content on its own.
 
 Start the timer once that window is open. This path deliberately skips deck
 setup and advanced card design: one Basic item is enough to complete a real
 review.
+
+## Or try a sample deck first
+
+The empty library also offers **Try a Sample Deck** (on iPhone and iPad, on
+**Home** below **Add First Item**). Choosing it creates a deck named **Sample
+Deck** with five short Basic cards about how studying works, then opens its
+first session right away. The cards are domain-neutral, so they fit any subject.
+
+The sample deck is created only when you choose it. After that it is ordinary
+content: it syncs like any deck and you can edit it. To remove it in one step,
+select **Sample Deck** on Mac and choose **Remove Sample Deck…**, or choose
+**Remove Sample Deck** on **Home** on iPhone and iPad. Removal deletes the deck
+with its items and cards. Once your library has any items, the offer no longer
+appears.
 
 ## 1. Add one thing to remember
 
@@ -44,6 +59,11 @@ Expected result: the form closes and an item row titled **Capital of France**
 appears. It reports one generated card. The starter Basic type has one Card setup,
 so saving this item creates one study card; this exact one-item/one-card result
 is covered by the onboarding flow test.
+
+When this is the first item in an empty library, a short hint appears above
+the library home (on iPhone and iPad, on **Home**): **Your first card is
+ready**, with **Study Now** while the card is due. Choose **Not Now** to hide
+it. It appears only once, for that first item.
 
 If **Save** is disabled, both Front and Back need nonblank text. If **Add Item**
 or Basic is missing, go to [Troubleshooting](../troubleshooting/).

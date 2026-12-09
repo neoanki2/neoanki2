@@ -80,8 +80,13 @@ struct AddItemView: View {
 
             if let candidate = cardPreviewCandidate, let itemType {
                 Section("Card changes") {
-                    Text(CardCreationSummary.message(for: CardCreationSummary.preview(candidate, type: itemType, original: editingItem)))
+                    CardCreationChangesView(preview: CardCreationSummary.preview(candidate, type: itemType, original: editingItem))
                     ItemGeneratedCardPreview(item: candidate, type: itemType, mediaStore: model.mediaStore)
+                }
+            } else if let editCardChanges {
+                // Ordinary edits explain each card they add or retire before Save.
+                Section("Card changes") {
+                    CardCreationChangesView(preview: editCardChanges)
                 }
             }
 
@@ -425,6 +430,17 @@ struct AddItemView: View {
     private var cardPreview: CardCreationPreview? {
         guard let itemType, let candidate = cardPreviewCandidate else { return nil }
         return CardCreationSummary.preview(candidate, type: itemType, original: editingItem)
+    }
+
+    /// Cards an ordinary edit would add or retire. Types with explicit card
+    /// creation settings use the fuller `cardPreview` section instead.
+    private var editCardChanges: CardCreationPreview? {
+        guard let itemType, let editingItem,
+              let fields = try? ItemEditorState.fields(from: snapshot, itemType: itemType, preserving: editingItem)
+        else { return nil }
+        let candidate = Item(id: editingItem.id, itemTypeID: itemType.id, fields: fields, deckID: selectedDeckID)
+        let preview = CardCreationSummary.preview(candidate, type: itemType, original: editingItem)
+        return CardCreationSummary.changesCards(preview) ? preview : nil
     }
 
     private var cardPreviewCandidate: Item? {

@@ -89,10 +89,33 @@ navigation links. Statistics filters can narrow reviews to a type or card setup.
 
 ## Start with a complete item type
 
-Choose **New Item Type**. A new type already contains required Text fields
-named **Front** and **Back** and a valid Reveal Card setup that asks with Front
-and answers with Back. Name the type, adjust the fields and setup if needed,
-then choose **Save** once for the whole definition.
+Choose **New Item Type** (on Mac, **Add** in the Item Types list) and pick a
+starting point. **Basic** contains required Text fields named **Front** and
+**Back** and a valid Reveal Card setup that asks with Front and answers with
+Back. **Image Occlusion** starts from an Image Occlusion field. Name the type,
+adjust the fields and setup if needed, then choose **Save** once for the whole
+definition.
+
+The **Starters** group offers complete, domain-neutral recipes:
+
+| Starter | Fields | Card setups |
+| --- | --- | --- |
+| **Definition** | Term, Definition, Example, Also Ask in Reverse | Term to Definition; Definition to Term only for items with **Also Ask in Reverse** checked |
+| **Worked Example** | Problem, Answer, Steps | Solve: recall the answer, then see the steps |
+| **Diagram** | Diagram (Image Occlusion), Labels | Name the Part: one card per hidden region |
+| **Procedure** | Procedure, Steps (one per line), Notes | Put the Steps in Order: arrange the lines |
+| **Quotation** | Quote (Cloze), Author, Source | Complete the Quote: one card per blank group |
+| **Listening** | Audio, Transcript, Meaning | Listen and Recall: hear the audio, then reveal the transcript |
+
+A starter opens an unsaved draft; nothing is added to your library until you
+choose **Save**. The saved type is an independent, fully editable copy: it is
+not a hidden built-in, and later changes to NeoAnki2's starters never alter it.
+Starters are never added to existing libraries automatically.
+
+Each starter is a fixed recipe. Portable decks match item types by their
+schema rather than by identifiers, so an unedited copy made from the same
+starter in another library is reused when you import a deck that uses it. An
+edited copy is treated as its own version.
 
 NeoAnki2 also creates ordinary Basic and Cloze starter types on first run.
 Basic uses Front → Back Reveal. Cloze stores marked blanks in a Cloze field and
@@ -295,6 +318,12 @@ changing the library:
   from surviving setup identities keep their scheduling and review history.
 - Removing an Audio Submission setup reports the persistent spoken responses
   that will be deleted and requires confirmation.
+
+For an item type that creates cards from lists or checked fields, the
+confirmation also names each card a change adds or retires and why,
+for example **Cloze: cloze Group 3 removed — its schedule is deleted; recorded
+reviews are kept** or **new Examples row 4 — starts as a new card**. The same
+change on many items is listed once with its card count.
 
 These checks are performed again during the single save transaction. If the
 library changed since confirmation, the save stops instead of applying a stale

@@ -36,6 +36,8 @@ final class DecksModel {
     }
     private(set) var unassignedDueCount = 0
     private(set) var unassignedItemCount = 0
+    /// Items in the whole library; zero means the library is empty.
+    private(set) var libraryItemCount = 0
     /// True only until the sidebar first has something to show. Later reloads
     /// revise the counts in place, because replacing the tree the learner is
     /// pointing at with a progress view loses their place to say nothing new.
@@ -118,6 +120,7 @@ final class DecksModel {
         allDecksDueCount = snapshot.allDecksSummary.dueNow
         unassignedDueCount = snapshot.unassignedSummary.dueNow
         unassignedItemCount = snapshot.unassignedSummary.itemCount
+        libraryItemCount = snapshot.allDecksSummary.itemCount
         resetHiddenSelectionIfNeeded()
         if case let .deck(id) = selectedScope,
            !summaries.contains(where: { $0.id == id }) {
@@ -134,6 +137,7 @@ final class DecksModel {
         allDecksDueCount = snapshot.allDecksSummary.dueNow
         unassignedDueCount = snapshot.unassignedSummary.dueNow
         unassignedItemCount = snapshot.unassignedSummary.itemCount
+        libraryItemCount = snapshot.allDecksSummary.itemCount
         resetHiddenSelectionIfNeeded()
         if case let .deck(id) = selectedScope,
            !summaries.contains(where: { $0.id == id }) {
@@ -191,6 +195,9 @@ final class DecksModel {
         }
         if unassignedItemCount != unassignedItems {
             unassignedItemCount = unassignedItems
+        }
+        if libraryItemCount != allDecksSummary.itemCount {
+            libraryItemCount = allDecksSummary.itemCount
         }
         resetHiddenSelectionIfNeeded()
 

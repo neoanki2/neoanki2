@@ -21,6 +21,9 @@ struct ScopeHomeView: View {
     let onBrowseItemsNeedingAttention: () -> Void
     let onAddItem: () -> Void
     let onOpenBacklog: () -> Void
+    /// Offered only from an empty library; nil hides the sample deck choice.
+    var onTrySampleDeck: (() -> Void)?
+    var isPreparingSampleDeck = false
 
     private var summary: ScopeSummary { itemsModel.scopeSummary }
 
@@ -31,8 +34,11 @@ struct ScopeHomeView: View {
         prepareExtraStudy: @escaping (Int) async throws -> (@MainActor () -> Void),
         onBrowse: @escaping () -> Void,
         onBrowseItemsNeedingAttention: @escaping () -> Void, onAddItem: @escaping () -> Void,
-        onOpenBacklog: @escaping () -> Void = {}
+        onOpenBacklog: @escaping () -> Void = {},
+        onTrySampleDeck: (() -> Void)? = nil, isPreparingSampleDeck: Bool = false
     ) {
+        self.onTrySampleDeck = onTrySampleDeck
+        self.isPreparingSampleDeck = isPreparingSampleDeck
         self.itemsModel = itemsModel
         self.scope = scope
         self.onStudy = onStudy
@@ -353,7 +359,12 @@ struct ScopeHomeView: View {
                 actionTitle: "Add Item",
                 action: onAddItem,
                 actionIdentifier: "addItemEmptyState",
-                contentIdentifier: "emptyLibraryState"
+                contentIdentifier: "emptyLibraryState",
+                secondaryActionTitle: onTrySampleDeck == nil ? nil : "Try a Sample Deck",
+                secondaryAction: onTrySampleDeck,
+                secondaryActionIdentifier: "trySampleDeck",
+                secondaryActionHint: "Creates a five-card practice deck you can remove in one step, then starts studying it.",
+                secondaryActionDisabled: isPreparingSampleDeck
             )
         case .unassigned:
             SidebarEmptyState(

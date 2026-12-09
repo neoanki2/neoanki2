@@ -567,6 +567,9 @@
         "Tests/NeoAnki2Tests/StatisticsCalendarRenderingTests.swift",
         "Platforms/iOSUITests/NeoAnki2MobileUITests.swift"
       ]
-    }
+    },
+    {"id": "item-type-starters", "name": "Start a new item type from an editable starter gallery", "article": "user/item-types-and-templates.md", "sources": ["Sources/NeoAnkiApplication/ItemTypeStarter.swift", "Sources/NeoAnkiSharedUI/ItemTypeStarterMenu.swift"], "tests": ["Tests/NeoAnkiApplicationTests/ItemTypeStarterTests.swift"]},
+    {"id": "card-change-explanations", "name": "Name each card an edit adds or retires and why", "article": "user/authoring-items.md", "sources": ["Sources/NeoAnkiApplication/CardCreationExplanation.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/CardCreation.swift"], "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/CardCreationChangeReasonTests.swift"]},
+    {"id": "sample-deck", "name": "Try an optional sample deck and get a first-item study hint", "article": "user/first-study-session.md", "sources": ["Sources/NeoAnkiApplication/SampleDeck.swift", "Sources/NeoAnkiFeatures/FirstStudyGuide.swift", "Sources/NeoAnki2/FirstStudyBanner.swift"], "tests": ["Tests/NeoAnkiFeaturesTests/FirstStudyGuideTests.swift"]}
   ]
 }
