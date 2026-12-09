@@ -196,7 +196,11 @@ between variants and **Show Answer** to inspect the answer.
 Rows combine their important text into one useful VoiceOver label: deck rows
 include counts, item rows include title, summary, card count, and item type, and
 study progress is labeled as progress. Choice and arrange controls announce
-their position and selected state.
+their position and selected state. **Try a Sample Deck** carries a hint that it
+creates a removable practice deck and starts studying it. Each item type
+starter in the **New Item Type** menu exposes its summary as a hint. Each
+**Card changes** line names the card, the reason, and what happens to its
+schedule.
 
 A missing attachment is announced with its status, such as downloading from
 iCloud, and its download action is a labeled button. In **Sync Issues**, each

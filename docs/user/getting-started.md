@@ -141,6 +141,9 @@ The global Item Types screen contains **Available Everywhere** and a secondary
 
 The starter types define how items generate cards. They do not add sample
 items or decks, so a new library opens to **All Decks** with an empty state.
+Beside **Add Item**, the empty state offers **Try a Sample Deck**, which creates
+a five-card practice deck only when you choose it and opens its first session.
+See [First study session](../first-study-session/#or-try-a-sample-deck-first).
 
 [![An empty library with the Add Item action]({{ site.baseurl }}/assets/screenshots/library-empty.png)]({{ site.baseurl }}/assets/screenshots/library-empty.png)
 
