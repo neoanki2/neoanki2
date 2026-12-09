@@ -1403,6 +1403,23 @@ public actor ItemStore {
         collectingRowIssues: Bool = false,
         now: Date = .now
     ) async throws -> [SavedItemSummary] {
+        try await importItemOutcome(from: data, adapter: adapter, itemTypeID: itemTypeID, context: context,
+                              destinationDeckID: destinationDeckID, collectingRowIssues: collectingRowIssues,
+                              now: now).imported
+    }
+
+    /// Imports every valid row in one transaction. With
+    /// `context.skipsExistingItems`, rows whose content fingerprint matches an
+    /// existing item of the same type are left out and reported instead.
+    public func importItemOutcome(
+        from data: Data,
+        adapter: some ImportAdapter,
+        itemTypeID: UUID? = nil,
+        context: ImportContext = ImportContext(),
+        destinationDeckID: UUID? = nil,
+        collectingRowIssues: Bool = false,
+        now: Date = .now
+    ) async throws -> ItemImportOutcome {
         try ImportLimits.validatePayloadSize(data)
         let payload = collectingRowIssues ? try adapter.parseCollectingRowIssues(data) : try adapter.parse(data)
         // Row-level problems are gathered in one pass when requested; the
@@ -1434,6 +1451,7 @@ public actor ItemStore {
         }
 
         var entries: [(item: Item, cards: [Card])] = []
+        var entryRows: [Int] = []
         entries.reserveCapacity(payload.rows.count)
         let importScope = UUID()
 
@@ -1455,6 +1473,7 @@ public actor ItemStore {
                         item: item,
                         cards: CardGenerator.cards(for: item, type: resolvedType, now: now)
                     ))
+                    entryRows.append(rowNumber)
                 } catch let failures as ImportFieldFailures where collectingRowIssues {
                     rowIssues += failures.issues(row: rowNumber)
                 } catch where collectingRowIssues {
@@ -1464,6 +1483,25 @@ public actor ItemStore {
             }
             if !rowIssues.isEmpty {
                 throw ImportValidationFailure(issues: rowIssues, rowCount: payload.rows.count + payload.rowIssues.count)
+            }
+
+            var skippedRows: [ImportSkippedRow] = []
+            if context.skipsExistingItems {
+                let fingerprints = entries.map { ItemSearchIndexEntry.fingerprint(of: $0.item) }
+                let existing = try await database.itemIDs(
+                    withFingerprints: Set(fingerprints.compactMap { $0 }),
+                    itemTypeID: resolvedType.id
+                )
+                var kept: [(item: Item, cards: [Card])] = []
+                for (index, entry) in entries.enumerated() {
+                    if let fingerprint = fingerprints[index],
+                       let match = existing[fingerprint]?.min(by: { $0.uuidString < $1.uuidString }) {
+                        skippedRows.append(ImportSkippedRow(row: entryRows[index], existingItemID: match))
+                    } else {
+                        kept.append(entry)
+                    }
+                }
+                entries = kept
             }
 
             try await database.insertItemsWithCards(entries, createdAt: now, updatedAt: now,
@@ -1476,7 +1514,7 @@ public actor ItemStore {
             // summaries through the same Double representation so an
             // incremental row is identical to a later database reload.
             let persistedCreatedAt = Date(timeIntervalSince1970: now.timeIntervalSince1970)
-            return entries.map { entry in
+            let imported = entries.map { entry in
                 let activeCards = entry.cards.filter { !$0.isSuspended }
                 let next = activeCards.min {
                     if $0.memory.due != $1.memory.due {
@@ -1509,6 +1547,7 @@ public actor ItemStore {
                 }
                 return $0.id.uuidString < $1.id.uuidString
             }
+            return ItemImportOutcome(imported: imported, skippedRows: skippedRows)
         } catch {
             try? await mediaStore?.rollbackReservations(scopeID: importScope)
             throw error
