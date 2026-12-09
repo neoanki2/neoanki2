@@ -16,8 +16,10 @@ public struct ScopeSummary: Sendable, Equatable {
     public let newCount: Int
     /// Due new cards that remain inside today's per-deck budgets.
     public let availableNewCount: Int
-    /// Due new cards deferred until the next study day.
-    public let hiddenNewCount: Int
+    /// New cards Study would introduce on the next study day under its daily
+    /// limits. Nonzero only while those limits have used up today's allowance
+    /// and eligible new cards remain; otherwise zero.
+    public let newCardsTomorrowCount: Int
     /// Learning and relearning cards inside `dueNow`.
     public let dueLearningCount: Int
     /// Review cards inside `dueNow` whose due date precedes the current study
@@ -38,6 +40,8 @@ public struct ScopeSummary: Sendable, Equatable {
     /// Nil means nothing is scheduled ahead: either the scope is empty or every
     /// card is already due.
     public let nextDueAt: Date?
+    /// The next rollover, when a reached daily limit is what defers
+    /// `newCardsTomorrowCount` new cards to it.
     public let nextNewCardsAt: Date?
 
     /// Lapse count at which a card is reported as a leech.
@@ -49,7 +53,7 @@ public struct ScopeSummary: Sendable, Equatable {
         dueNow: Int,
         newCount: Int,
         availableNewCount: Int = 0,
-        hiddenNewCount: Int = 0,
+        newCardsTomorrowCount: Int = 0,
         dueLearningCount: Int = 0,
         overdueReviewCount: Int = 0,
         dueTodayReviewCount: Int = 0,
@@ -67,7 +71,7 @@ public struct ScopeSummary: Sendable, Equatable {
         self.dueNow = dueNow
         self.newCount = newCount
         self.availableNewCount = availableNewCount
-        self.hiddenNewCount = hiddenNewCount
+        self.newCardsTomorrowCount = newCardsTomorrowCount
         self.dueLearningCount = dueLearningCount
         self.overdueReviewCount = overdueReviewCount
         self.dueTodayReviewCount = dueTodayReviewCount

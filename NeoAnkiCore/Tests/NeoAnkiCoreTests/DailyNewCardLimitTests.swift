@@ -51,8 +51,9 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(summary.dueNow == 2)
     #expect(summary.newCount == 3)
     #expect(summary.availableNewCount == 2)
-    #expect(summary.hiddenNewCount == 1)
-    #expect(summary.nextNewCardsAt != nil)
+    // Today's allowance is not used up, so nothing is promised for tomorrow.
+    #expect(summary.newCardsTomorrowCount == 0)
+    #expect(summary.nextNewCardsAt == nil)
 }
 
 @Test func gradingConsumesCapacityAndUndoRestoresIt() async throws {
@@ -188,7 +189,7 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(due.map(\.card.deckID) == [limitedChild.id, unlimitedChild.id])
     #expect(summary.dueNow == 2)
     #expect(summary.availableNewCount == 2)
-    #expect(summary.hiddenNewCount == 1)
+    #expect(summary.newCardsTomorrowCount == 0)
 }
 
 @Test func zeroLimitDoesNotRestrictUnassignedCardsOrReviews() async throws {
@@ -316,6 +317,6 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(summary.dueTodayReviewCount == 1)
     #expect(summary.dueLearningCount == 1)
     #expect(summary.availableNewCount == 1)
-    #expect(summary.hiddenNewCount == 1)
+    #expect(summary.newCardsTomorrowCount == 0)
     #expect(summary.hasBacklog)
 }

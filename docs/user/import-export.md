@@ -162,6 +162,8 @@ Newly imported JSON and CSV cards show **Not started** maturity until they have
 review history; the import itself does not count as a recall. If the destination
 deck is caught up and its daily limit is holding new cards back, use
 [Study Extra Cards](../studying/#study-extra-new-cards) to introduce a batch.
+A large import does not change how many new cards the scope home expects
+tomorrow beyond the deck's daily allowance.
 If import reports
 success while a badge or summary is still updating, refresh the library to
 inspect the imported items instead of importing the file again.

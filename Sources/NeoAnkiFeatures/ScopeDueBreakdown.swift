@@ -23,8 +23,9 @@ public struct ScopeDueBreakdown: Sendable, Equatable {
     /// Nonzero partitions of the due headline, in the order they are studied
     /// against: missed work, today's reviews, learning steps, then new material.
     public let parts: [Part]
-    /// New cards already due that today's limits hold back.
-    public let heldBackNewCount: Int
+    /// New cards the next study day would introduce, reported only once
+    /// today's daily limits have used up the new-card allowance.
+    public let newCardsTomorrowCount: Int
     public let overdueReviewCount: Int
     /// Whole days the oldest overdue review has waited past its due date.
     public let oldestOverdueDays: Int?
@@ -36,7 +37,7 @@ public struct ScopeDueBreakdown: Sendable, Equatable {
             Part(kind: .learning, count: summary.dueLearningCount),
             Part(kind: .new, count: summary.availableNewCount),
         ].filter { $0.count > 0 }
-        heldBackNewCount = summary.hiddenNewCount
+        newCardsTomorrowCount = summary.newCardsTomorrowCount
         overdueReviewCount = summary.overdueReviewCount
         oldestOverdueDays = summary.oldestOverdueAt.map { max(1, Int(now.timeIntervalSince($0) / 86_400)) }
     }
@@ -46,10 +47,12 @@ public struct ScopeDueBreakdown: Sendable, Equatable {
         parts.count > 1 ? parts.map(\.text).joined(separator: " · ") : nil
     }
 
-    public var heldBackLine: String? {
-        guard heldBackNewCount > 0 else { return nil }
-        let noun = heldBackNewCount == 1 ? "new card waits" : "new cards wait"
-        return "\(heldBackNewCount) more \(noun) for tomorrow's daily limit."
+    /// "Up to": edits and the rest of today's study can still change what the
+    /// next day admits.
+    public var newCardsTomorrowLine: String? {
+        guard newCardsTomorrowCount > 0 else { return nil }
+        let noun = newCardsTomorrowCount == 1 ? "new card" : "new cards"
+        return "Up to \(newCardsTomorrowCount) \(noun) tomorrow."
     }
 
     public var backlogLine: String? {

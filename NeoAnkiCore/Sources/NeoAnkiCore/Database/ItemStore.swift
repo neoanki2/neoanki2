@@ -1029,7 +1029,7 @@ public actor ItemStore {
             dueNow: totals.dueNow,
             newCount: totals.newCount,
             availableNewCount: totals.availableNewCount,
-            hiddenNewCount: totals.hiddenNewCount,
+            newCardsTomorrowCount: totals.newCardsTomorrowCount,
             dueLearningCount: totals.dueLearningCount,
             overdueReviewCount: totals.overdueReviewCount,
             dueTodayReviewCount: totals.dueTodayReviewCount,
@@ -1039,7 +1039,7 @@ public actor ItemStore {
             reviewCount: totals.reviewCount,
             leechCount: totals.leechCount,
             nextDueAt: totals.nextDueAt,
-            nextNewCardsAt: totals.hiddenNewCount > 0
+            nextNewCardsAt: totals.newCardsTomorrowCount > 0
                 ? StudyDay.nextRollover(after: now, rolloverMinutes: rollover)
                 : nil,
             maturity: maturity
@@ -1049,9 +1049,10 @@ public actor ItemStore {
             token: finalToken,
             summary: summary,
             calculatedAt: now,
-            // Today's reviews become overdue at the next rollover, so the
-            // due breakdown expires then even when nothing new becomes due.
-            validUntil: [summary.nextStudyAt, summary.dueTodayReviewCount > 0
+            // Today's reviews become overdue and partly used new-card limits
+            // reset at the next rollover, so the due breakdown expires then
+            // even when nothing new becomes due.
+            validUntil: [summary.nextStudyAt, summary.dueTodayReviewCount > 0 || summary.availableNewCount > 0
                 ? StudyDay.nextRollover(after: now, rolloverMinutes: rollover) : nil].compactMap { $0 }.min()
         ) }
         return summary

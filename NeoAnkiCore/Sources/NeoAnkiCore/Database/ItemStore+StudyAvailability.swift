@@ -15,7 +15,7 @@ public extension ItemStore {
         }
         let totals = try await database.cardScheduleTotals(scope: resolved, asOf: now,
             studyDay: studyDayKey(asOf: now), leechThreshold: ScopeSummary.leechThreshold)
-        let nextNewCardsAt = totals.hiddenNewCount > 0
+        let nextNewCardsAt = totals.newCardsTomorrowCount > 0
             ? StudyDay.nextRollover(after: now, rolloverMinutes: try await studyDayRolloverMinutes()) : nil
         return StudyAvailability(dueNow: totals.dueNow,
             nextStudyAt: [totals.nextDueAt, nextNewCardsAt].compactMap { $0 }.min())

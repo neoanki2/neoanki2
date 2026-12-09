@@ -215,7 +215,7 @@
       "name": "Due breakdown, backlog, course progress, and workload preview",
       "article": "user/studying.md",
       "sources": ["Sources/NeoAnkiFeatures/ScopeDueBreakdown.swift", "Sources/NeoAnkiFeatures/ScopeHomeUpcoming.swift", "Sources/NeoAnkiFeatures/DeckWorkloadPreviewModel.swift", "Sources/NeoAnkiSharedUI/ScopeHomeWorkloadViews.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Statistics/DeckWorkloadProjection.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Models/ScopeSummary.swift", "Sources/NeoAnkiApplication/CourseStudyPath.swift", "Sources/NeoAnki2/ScopeHomeView.swift", "Sources/NeoAnki2/DeckSettingsView.swift", "Sources/NeoAnkiIOS/MobileRootView.swift"],
-      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/DailyNewCardLimitTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/DeckWorkloadProjectionTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeWorkloadTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift", "Tests/NeoAnki2Tests/ScopeHomeUpcomingTests.swift"]
+      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/DailyNewCardLimitTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/NewCardsTomorrowTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/DeckWorkloadProjectionTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeWorkloadTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift", "Tests/NeoAnki2Tests/ScopeHomeUpcomingTests.swift"]
     },
     {
       "id": "library-items",

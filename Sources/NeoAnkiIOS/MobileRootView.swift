@@ -625,7 +625,7 @@ private struct DueNowCard: View {
                     // The summary and the live count refresh separately; only
                     // break down a headline they agree on.
                     if summary.dueNow == dueCount, ScopeDueBreakdown(summary: summary).line != nil
-                        || ScopeDueBreakdown(summary: summary).heldBackLine != nil {
+                        || ScopeDueBreakdown(summary: summary).newCardsTomorrowLine != nil {
                         ScopeDueBreakdownView(summary: summary)
                     }
                     studyButton

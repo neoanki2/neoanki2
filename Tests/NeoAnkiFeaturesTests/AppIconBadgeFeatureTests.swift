@@ -154,7 +154,7 @@ private actor BadgeOnlyNotificationScheduler: NotificationSchedulingService {
     await model.awaitDevicePublication()
     #expect(model.items.count == 1)
     #expect(model.allDecksSummary.cardCount == 2)
-    #expect(model.allDecksSummary.hiddenNewCount == 1)
+    #expect(model.allDecksSummary.newCardsTomorrowCount == 0)
     #expect(await publisher.badges.last?.label == "1")
     try await model.updateDeck(id: deck.id, name: deck.name, parentID: nil, newCardsPerDay: 1)
     await model.awaitDevicePublication()
