@@ -60,7 +60,9 @@ Selecting a scope opens its **scope home**, described below.
 With iCloud sync, due counts use the latest saved review outcomes. Opening a
 library also repairs schedules and deck assignments left behind by older synced
 card snapshots. Generated cards follow their saved item's deck, and the repair
-preserves review history.
+preserves review history. To find items whose images, audio, or video haven't
+reached this device, use [Check Missing Media](../sync-reminders-widgets/#missing-attachments);
+it re-requests files without changing items or schedules.
 
 Background count updates keep the **Study** action in sync with the current due
 count. The scope home says **You’re caught up** when no cards are due; it also

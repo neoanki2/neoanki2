@@ -147,7 +147,9 @@ normally follows your current macOS appearance setting.
 
 App-level preferences are under **NeoAnki2 → Settings**. The **Study** tab
 includes the device-local Fail / Pass grading option; Local API and iCloud tabs
-appear after the library finishes opening. An unprovisioned build clears a
+appear after the library finishes opening. The iCloud tab also lists attachments
+still transferring, opens **Sync Issues** with **Review…**, and checks the library
+for missing attachments with **Check Library…**. An unprovisioned build clears a
 previously saved iCloud opt-in instead of attempting to initialize a container
 that its signature cannot access.
 

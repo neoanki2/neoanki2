@@ -160,7 +160,9 @@ ungrouping creates new cards.
 
 During study, the numbered outline identifies the group to recall. **Show
 Answer** reveals it, then grade your recall normally. Overlapping masks reveal
-the tested group's full area. An unavailable image shows a repair message.
+the tested group's full area. If the image file isn't on this device, the card
+says whether it is downloading from iCloud or missing and offers a download
+action when sync can fetch it. An image that can't be read shows a repair message.
 Image occlusion supports still images and rectangular masks.
 
 ## Attach media
@@ -202,8 +204,12 @@ extension and file-signature checks.
 
 M4A recordings remain audio when their container also lists generic MP4
 compatibility. The same validation applies when downloading them from iCloud.
-A synced item can appear before its attachment. An open media preview or image
-occlusion card refreshes automatically when the verified file arrives.
+A synced item can appear before its attachment. Study cards, editor previews,
+and image occlusion cards then say whether the file is downloading, not
+downloaded yet, or not in iCloud, and offer **Download from iCloud** or **Retry
+Download** where sync can fetch it. The view refreshes automatically when the
+verified file arrives. To find every affected item, use **Check Missing Media**;
+see [Missing attachments](../sync-reminders-widgets/#missing-attachments).
 
 Stored attachment size limits are:
 

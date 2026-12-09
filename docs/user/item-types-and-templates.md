@@ -282,7 +282,8 @@ you do.
 
 Image occlusion fields retain their underlying image through sync and media
 cleanup. Multiple items can share that file; removing one reference leaves
-the others available.
+the others available. If that file hasn't reached a device, the occlusion card
+offers to download it from iCloud instead of showing a blank image.
 
 Save validates the complete candidate and summarizes consequences before
 changing the library:

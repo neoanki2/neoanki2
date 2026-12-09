@@ -70,7 +70,9 @@ On iPhone, five labeled tabs stay available at the bottom:
   files, opens deck builders, and manages offline vocabulary packs.
 - **Statistics** explores activity, memory, sessions, and read-only workload scenarios.
 - **Settings** contains iCloud sync, reminders, browsing privacy, grading, and
-  scheduling controls.
+  scheduling controls. It also lists attachments still transferring, opens
+  **Sync Issues** with Retry, Dismiss, and Restore as New Copy, and offers
+  **Check Missing Media** under **Library**.
 
 On iPad and other regular-width layouts, the same five destinations appear in
 a persistent sidebar with the selected destination in the detail area. Rotate
