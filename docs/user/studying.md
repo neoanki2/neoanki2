@@ -552,6 +552,11 @@ The saved position stays on this device and is not synchronized; your grades
 synchronize as usual. Extra Study batches and unsaved audio recordings are not
 restored. Session Statistics for a resumed session cover the time after resuming.
 
+Restoring a [library backup](../troubleshooting/#back-up-and-restore-your-library)
+is unavailable until the session ends, so a restore never replaces cards you
+are studying. A session saved before a restore resumes only with cards
+that still exist in the restored library.
+
 ## Motion and accessibility
 
 NeoAnki2 respects macOS **Reduce Motion**. With it enabled, answer reveals and study-layout changes occur without the normal transition animation.

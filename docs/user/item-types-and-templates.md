@@ -329,7 +329,9 @@ These checks are performed again during the single save transaction. If the
 library changed since confirmation, the save stops instead of applying a stale
 authorization. Existing Card setup and content identities, order, conditions,
 layout, Answer method, and Learning route remain unchanged when you open and
-save without editing them.
+save without editing them. For a large redesign, a
+[library backup](../troubleshooting/#back-up-and-restore-your-library) keeps
+every item type, Card setup, and generated card's history in one restorable file.
 
 Item types and Card setups define both how knowledge is presented and the
 stable content cohort used by automatic scheduling. Each generated card keeps

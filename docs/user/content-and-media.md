@@ -256,8 +256,12 @@ When an attachment is accepted, NeoAnki2 stores its prepared bytes in:
 
 Files are stored under content-derived names and referenced by the library
 database. The original Finder file can be moved or removed after attachment.
-Do not rename or edit files inside the app-managed media directory. Back up
-that directory together with `neoanki2.sqlite`.
+Do not rename or edit files inside the app-managed media directory.
+**Back Up Library…** includes every media file stored on this device in the same
+verified file as the database. A file that is cataloged but not on the device,
+such as an attachment iCloud has not downloaded yet, is listed as missing when
+you verify the backup. See
+[Back up and restore your library](../troubleshooting/#back-up-and-restore-your-library).
 
 Identical bytes can share one stored asset. When an item is deleted or an
 attachment is replaced, an asset is removed only after nothing in the library

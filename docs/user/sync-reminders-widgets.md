@@ -152,6 +152,11 @@ Turning off **Sync this device** on iOS or **Sync this Mac** on macOS stops that
 device's sync and leaves its local library intact. It does not erase the private
 CloudKit library or change other devices.
 
+Restoring a library backup requires sync to be off on that device. When you turn
+sync back on afterwards, the restored library is merged with iCloud like a new
+device: nothing in iCloud is deleted, and records from your other devices return.
+See [Back up and restore your library](../troubleshooting/#back-up-and-restore-your-library).
+
 After enabling sync or receiving library changes, Home refreshes its deck and
 due-card counts. Edits made while a sync batch is uploading remain pending for
 a later batch, so you can keep authoring offline. Interrupted transfers retain

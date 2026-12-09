@@ -187,7 +187,10 @@ append-only statistical evidence, but the reset origin excludes them from the
 card's replay and future schedule. The
 reset also clears any repeated-lapse acknowledgements because those lapse
 counts no longer apply. The
-operation cannot be undone, so back up the library first when progress matters.
+operation cannot be undone, so
+[back up the library](../troubleshooting/#back-up-and-restore-your-library)
+first when progress matters. Restoring that backup returns every card's
+schedule and review history to the moment the backup was made.
 
 Learning and relearning use immediate **repair**. Every Again keeps the card in
 the current session and moves it behind cards already waiting. If the card

@@ -257,7 +257,15 @@ Install packs through **Settings → Vocabulary Packs**. See
 Use **Settings → Import or Export** to choose a JSON, CSV, or `.neodeck` file
 through the system document picker. Export prepares a `.neodeck` file for the selected deck and presents the system save
 sheet. The same [format and conflict rules](../import-export/) apply on Mac and
-iOS.
+iOS. When rows in a JSON or CSV file are invalid, the import review lists each
+problem row with its field and reason, and **Import** stays unavailable until you
+choose a corrected file.
+
+The **Library Backup** section on the same screen offers **Back Up Library…**,
+**Verify Backup…**, and **Restore from Backup…**. A backup is one verified file
+with every deck, item, review, schedule, and media file; save it to Files or
+another location off the device. See
+[Back up and restore your library](../troubleshooting/#back-up-and-restore-your-library).
 
 **Create → Build Deck** offers guided **Poem Deck** and **Prose Deck** builders.
 Created poems and prose passages are placed in their selected parent
@@ -281,7 +289,8 @@ and deletion remain in Saved Responses on the device where you recorded them.
 
 The SQLite library, media, sync metadata, pre-sync backup, settings, saved
 spoken responses, and vocabulary packs live in the app's private container.
-Use portable export rather than trying to edit those files directly.
+Use **Back Up Library…** for a complete copy and portable export to share
+decks, rather than trying to copy or edit those files directly.
 
 Optional iCloud sync transfers library structure, items, scheduling state,
 review history, and shared media through the user's private CloudKit database.
