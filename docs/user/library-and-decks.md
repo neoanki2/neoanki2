@@ -143,6 +143,11 @@ that requires an instrument or other equipment.
 2. Choose **Deck Settings…**.
 3. Turn on **Limit new cards per day**, choose the allowance, and save.
 
+While you adjust the allowance, **Projected Workload** previews the next four
+weeks of reviews and minutes per day, and **Suggest a Limit** finds a pace that
+fits a daily time budget. See
+[Preview the workload before saving](../scheduling/#preview-the-workload-before-saving).
+
 The setting is one shared allowance for the deck and all of its subdecks. A new
 card graded anywhere in that subtree consumes one of the parent's slots. A
 subdeck can add a stricter limit of its own; cards there must fit both limits.
@@ -240,7 +245,10 @@ Choosing a scope opens its home, which answers one question: is there anything
 to study right now?
 
 - The **due count** leads, with **Study** beside it. Studying is one click from
-  the moment you pick a scope.
+  the moment you pick a scope. When the count mixes kinds of work, a line below
+  it splits it into overdue reviews, reviews due today, learning steps, and new
+  cards today's limits admit, and says how many more new cards wait for the
+  next study day.
 - Below the study controls, the overview shows total cards and the counts
   for **New**, **Learning**, and **Mature**. A parent deck includes its
   subdecks. Suspended cards appear separately and count toward the total.
@@ -255,7 +263,11 @@ to study right now?
   **Today** includes overdue cards and reviews scheduled for later in the study
   day. Unintroduced cards are excluded; counts change as you study. It is not a
   simulation of repeated reviews. Narrow windows stack today's activity below
-  the Study action.
+  the Study action. Below the chart, the backlog line counts overdue reviews
+  and the oldest one's age; **View Backlog** opens **Statistics → Workload**.
+- An ordered course such as Japanese Academy adds **Course progress**: the next
+  unit and lesson, lessons read, and course cards introduced. These describe
+  reading and introductions, not how well cards are remembered.
 - When nothing is due, the count is replaced by when the next card comes back —
   for example, "The next card is due in 3 hours." There is no disabled Study
   button left sitting there without explanation.

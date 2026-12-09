@@ -325,6 +325,11 @@ Version 10 preserves furigana and language tags on rich text, including in
 shared rows and item rows. Decks without these features continue to export
 as version 9. Importing version 10 requires a NeoAnki2 build with furigana support.
 
+Imported cards start as new, so the destination deck's home counts them as new
+cards rather than overdue reviews. Daily new-card limits are local and are not
+part of the file; set one in Deck Settings, where **Projected Workload**
+previews the pace before you save.
+
 Template display preferences, including the opt-in **Fit study area** setting,
 are preserved with each item type. Older portable files that omit this setting retain the default.
 
