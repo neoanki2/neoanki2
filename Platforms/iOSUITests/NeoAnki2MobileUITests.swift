@@ -2744,8 +2744,10 @@ final class MobileRecoverabilityUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(app.navigationBars["Review Import"].waitUntilExists(timeout: 10))
         let importButton = app.buttons["confirmMobileImport"]
         XCTAssertTrue(importButton.waitUntilExists(timeout: 5))
+        // Field problems need the item type, so they are found when Import
+        // validates the whole file. Nothing is saved and the review stays open.
+        importButton.tap()
 
-        // Every problem row is listed in one pass, before anything is imported.
         let rowTwo = app.descendants(matching: .any)["importRowIssue-2"]
         XCTAssertTrue(rowTwo.waitUntilExists(timeout: 10), "Row-level problems were not listed")
         XCTAssertTrue(app.descendants(matching: .any)["importRowIssue-3"].exists)

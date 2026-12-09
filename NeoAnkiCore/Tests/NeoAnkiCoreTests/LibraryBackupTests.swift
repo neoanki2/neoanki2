@@ -119,7 +119,10 @@ private struct LibraryObservation: Equatable {
     #expect(regraded)
     try FileManager.default.removeItem(at: try await fixture.media.resolve(fixture.mediaRef))
     let damaged = try await LibraryObservation.capture(fixture)
+    let damagedCounts = try await fixture.store.libraryBackupCounts()
     #expect(damaged != original)
+    // Review rows outlive deleted items, so the table holds the regrade too.
+    #expect(damagedCounts.reviews == manifest.counts.reviews + 1)
     #expect(damaged.mediaDigest == nil)
 
     let syncState = fixture.libraryRoot.appendingPathComponent("Cloud Sync", isDirectory: true)
@@ -131,8 +134,7 @@ private struct LibraryObservation: Equatable {
         retiringSyncState: [syncState], retiredStateDirectory: retired)
 
     #expect(result.restored == manifest)
-    #expect(result.previousCounts.items == 5)
-    #expect(result.previousCounts.reviews == damaged.reviewCounts.values.reduce(0, +))
+    #expect(result.previousCounts == damagedCounts)
     let restored = try await LibraryObservation.capture(fixture)
     #expect(restored == original)
     #expect(try await fixture.store.libraryBackupCounts() == manifest.counts)

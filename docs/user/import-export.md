@@ -263,9 +263,12 @@ unchanged. When rows are invalid, NeoAnki2 checks the whole file in one pass and
 lists every problem row with its row number, field, and reason, for example
 "Row 3 · Notes: “Notes” is not a field of Basic." Fix the listed rows and import
 the same file again. JSON rows are numbered from 1 in the order of `rows`; CSV
-counts the header as row 1. On iPhone and iPad the problems appear in the import
-review before **Import** is enabled. On Mac they appear in the import sheet after
-**Import**. Up to 200 problems are listed with a count of the rest. Every successful row is always added as a new item. NeoAnki2 does
+counts the header as row 1. The problems appear in the import sheet on Mac and
+in the import review on iPhone and iPad, which stays open; on iPhone and iPad
+**Import** stays unavailable until you choose a corrected file.
+Up to 200 problems are listed with a count of the rest.
+
+Every successful row is always added as a new item. NeoAnki2 does
 not search for matching content, so importing the same file twice creates
 duplicates and new due cards. JSON and CSV rows are placed in **Unassigned**.
 They do not create decks or change the saved order and hierarchy of existing
