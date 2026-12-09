@@ -47,6 +47,7 @@ documentation, and releases.
 - [Fresh simplification and performance investigation]({{ '/audits/comprehensive-codebase-review-2026-11-16/' | relative_url }})
 
 - [Product model]({{ '/PRODUCT/' | relative_url }})
+- [Feature roadmap]({{ '/roadmap/' | relative_url }})
 - [Design system]({{ '/DESIGN/' | relative_url }})
 - [Shared application and UI layers ADR]({{ '/adr/0001-shared-application-and-ui-layers/' | relative_url }})
 - [CloudKit offline-first sync ADR]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }})

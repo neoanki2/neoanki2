@@ -122,8 +122,15 @@ def save_json(path: Path, value: object) -> None:
     temporary.replace(path)
 
 
+# Hooks export repository-locating variables. In a linked worktree GIT_DIR is an
+# absolute path, so inheriting it would redirect `git -C` to the pushing checkout.
+GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
 def git(*arguments: str, cwd: Path | None = None, data: bytes | None = None) -> bytes:
-    result = subprocess.run(["git", "-C", str(cwd or ROOT), *arguments], input=data,
+    environment = {key: value for key, value in os.environ.items() if key not in GIT_LOCATION_VARIABLES}
+    result = subprocess.run(["git", "-C", str(cwd or ROOT), *arguments], input=data, env=environment,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if result.returncode:
         raise RuntimeError("git " + " ".join(arguments[:3]) + ": "

@@ -33,6 +33,11 @@ git merge-base --is-ancestor "$base" "$head" \
   || fail "Integrate GitHub main ($base) into the branch before validating. The PR merge would test a different tree."
 
 cd "$(git rev-parse --show-toplevel)"
+# Git exports repository-locating variables to hooks; from a linked worktree GIT_DIR
+# is absolute. Validation runs from the checkout root, and tooling tests create
+# fixture repositories, so inheriting these would redirect fixture commands into
+# this repository (for example setting core.bare or user.email in the shared config).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX
 export DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 unset TOOLCHAINS
 expected_build=$(cat Config/app-unit-xcode-build.txt)
