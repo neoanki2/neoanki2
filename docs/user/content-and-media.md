@@ -101,7 +101,9 @@ an imported deck. Selecting a deck can recommend its included type, but it does
 not change numeric parsing, validation, storage, or display.
 
 Use a Text field instead when leading zeroes or exact source formatting are
-meaningful.
+meaningful. The item type starters use Text, Rich Text, Checkbox, Cloze, Image
+Occlusion, and Audio fields; add a Number field to any starter copy in Item
+Type Studio when a value should be numeric.
 
 ## Cloze blanks
 

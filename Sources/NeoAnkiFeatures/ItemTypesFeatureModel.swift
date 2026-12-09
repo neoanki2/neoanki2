@@ -258,9 +258,15 @@ public final class ItemTypesFeatureModel {
     }
 
     public func beginCreatingItemType(id: UUID = UUID(), imageOcclusion: Bool = false) {
+        beginCreatingItemType(id: id, starter: imageOcclusion ? .imageOcclusion : .basic)
+    }
+
+    /// Opens an unsaved draft copied from a gallery starter. Nothing is
+    /// persisted until Save, and the saved type is ordinary and editable.
+    public func beginCreatingItemType(id: UUID = UUID(), starter: ItemTypeStarter) {
         if let destinationDeckID { creationDeckID = destinationDeckID }
         selectedItemTypeID = nil
-        studioDraft = imageOcclusion ? .newImageOcclusion(id: id) : .new(id: id)
+        studioDraft = starter.makeDraft(id: id)
     }
 
     @discardableResult

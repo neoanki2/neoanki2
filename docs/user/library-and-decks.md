@@ -205,6 +205,10 @@ empty deck.
 Cancel the confirmation or press Escape to keep the deck unchanged. If the
 deleted deck was selected, NeoAnki2 returns to **All Decks**.
 
+A deck created with **Try a Sample Deck** shows a **Sample Deck** strip on its
+scope home. Choose **Remove Sample Deck…** and confirm to delete it with its
+items and cards in one step. Ordinary deck deletion works for it too.
+
 ## Put new items in a deck
 
 When a named deck is selected, **Add Item** preselects that deck. From **All

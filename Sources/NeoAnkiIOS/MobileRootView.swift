@@ -458,6 +458,8 @@ private struct HomeView: View {
     @Bindable var model: MobileAppModel
     @Binding var path: NavigationPath
     @State private var isAddingItem = false
+    @State private var confirmsSampleRemoval = false
+    @State private var firstStudyError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -478,7 +480,17 @@ private struct HomeView: View {
                     .listRowBackground(Color.clear)
                     if model.allDecksSummary.itemCount == 0 {
                         Button("Add First Item", systemImage: "plus") { isAddingItem = true }
+                        // Optional and explicit: nothing is created until asked.
+                        Button("Try a Sample Deck", systemImage: "sparkles") { trySampleDeck() }
+                            .disabled(model.firstStudy.isWorking || model.isStartingStudy)
+                            .accessibilityHint("Creates a five-card practice deck you can remove in one step, then starts studying it.")
+                            .accessibilityIdentifier("trySampleDeck")
                     }
+                    FirstStudyGuideRows(
+                        model: model,
+                        study: { startStudy(.allDecks) },
+                        remove: { confirmsSampleRemoval = true }
+                    )
                 }
 
                 Section {
@@ -524,6 +536,19 @@ private struct HomeView: View {
             }
             .refreshable { await model.refresh() }
             .sheet(isPresented: $isAddingItem) { AddItemView(model: model) }
+            .confirmationDialog("Remove the sample deck?", isPresented: $confirmsSampleRemoval, titleVisibility: .visible) {
+                Button("Remove Sample Deck", role: .destructive) {
+                    Task {
+                        do { try await model.removeSampleDeck() } catch { firstStudyError = MobileAppModel.message(for: error) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This deletes Sample Deck with its items, cards, and review history.")
+            }
+            .alert("Sample Deck", isPresented: Binding(get: { firstStudyError != nil }, set: { if !$0 { firstStudyError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(firstStudyError ?? "") }
             .onChange(of: model.route) { _, route in
                 if case let .scope(scope) = route { path = NavigationPath([MobileScope(scope)]) }
             }
@@ -537,6 +562,44 @@ private struct HomeView: View {
     private func startStudy(_ scope: MobileScope) {
         Task {
             await model.beginStudy(scope: scope)
+        }
+    }
+
+    private func trySampleDeck() {
+        Task {
+            do { try await model.trySampleDeck() } catch { firstStudyError = MobileAppModel.message(for: error) }
+        }
+    }
+}
+
+/// The first-item "Study now" hint and the sample deck's one-step removal.
+private struct FirstStudyGuideRows: View {
+    let model: MobileAppModel
+    let study: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        if model.firstStudy.showsFirstItemHint, (model.dueCounts.count(for: .allDecks) ?? 0) > 0 {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Your first card is ready", systemImage: "checkmark.circle")
+                    .font(.headline)
+                Text("Study it now: try to recall the answer, reveal it, then grade how it went.")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("Study Now") { model.firstStudy.dismissFirstItemHint(); study() }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("firstItemStudyNow")
+                    Button("Not Now") { model.firstStudy.dismissFirstItemHint() }
+                        .buttonStyle(.borderless)
+                }
+                .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("firstItemStudyHint")
+        }
+        if let id = model.firstStudy.sampleDeckID, model.decks.contains(where: { $0.id == id }) {
+            Button("Remove Sample Deck", systemImage: "trash", role: .destructive, action: remove)
+                .disabled(model.firstStudy.isWorking)
+                .accessibilityIdentifier("removeSampleDeck")
         }
     }
 }

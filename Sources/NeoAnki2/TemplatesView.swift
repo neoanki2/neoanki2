@@ -192,8 +192,7 @@ struct TemplatesView: View {
                     .accessibilityIdentifier("templatesItemTypesHeader")
                 Spacer()
                 Menu("Add", systemImage: "plus") {
-                    Button("Basic") { model.beginCreatingItemType() }
-                    Button("Image Occlusion") { model.beginCreatingItemType(imageOcclusion: true) }
+                    ItemTypeStarterMenuItems { model.beginCreatingItemType(starter: $0) }
                 }
                     .disabled(model.studioDraft != nil)
                     .accessibilityIdentifier("addItemTypeToolbar")

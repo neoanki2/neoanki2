@@ -176,6 +176,11 @@ Incoming media is stored before its accompanying items are committed. If an
 image arrives in a later sync batch, it is associated with the items already
 referencing it and retained during cleanup.
 
+A sample deck created from an empty library syncs like any other deck; it is
+never created automatically. Only the device that created it remembers it as
+the sample deck and offers **Remove Sample Deck**. On other devices, delete it
+like any other deck.
+
 A deck imported on Mac can appear on iPhone and iPad through iCloud. Large
 courses may spend time downloading and verifying media before the deck appears.
 

@@ -841,7 +841,7 @@ public struct ItemTypeStudioDraft: Identifiable, Equatable, Sendable {
         initialCardSetups = cardSetups
     }
 
-    private init(id: UUID, name: String, fields: [ItemTypeFieldDraft], setups: [CardSetupDraft]) {
+    init(id: UUID, name: String, fields: [ItemTypeFieldDraft], setups: [CardSetupDraft]) {
         self.id = id
         originalSnapshot = nil
         self.name = name

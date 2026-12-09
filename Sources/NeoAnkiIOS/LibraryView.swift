@@ -24,6 +24,7 @@ struct LibraryView: View {
     var navigationPath: Binding<NavigationPath>? = nil
     @State private var searchText = ""
     @State private var isAddingItem = false
+    @State private var sampleDeckError: String?
     @State private var path = NavigationPath()
     @State private var items: [SavedItemSummary] = []
     @State private var loadGeneration: UInt64 = 0
@@ -134,6 +135,20 @@ struct LibraryView: View {
                         Text("Add something you want to remember.")
                         Button { isAddingItem = true } label: { Text("Add First Item").frame(minHeight: 44) }
                             .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
+                        if FirstStudyGuide.offersSampleDeck(libraryItemCount: model.allDecksSummary.itemCount) {
+                            Button {
+                                Task {
+                                    do { try await model.trySampleDeck() } catch { sampleDeckError = MobileAppModel.message(for: error) }
+                                }
+                            } label: { Text("Try a Sample Deck").frame(minHeight: 44) }
+                                .buttonStyle(.bordered)
+                                .disabled(model.firstStudy.isWorking || model.isStartingStudy)
+                                .accessibilityHint("Creates a five-card practice deck you can remove in one step, then starts studying it.")
+                                .accessibilityIdentifier("trySampleDeckLibrary")
+                            if let sampleDeckError {
+                                Label(sampleDeckError, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red)
+                            }
+                        }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 24)
@@ -385,7 +400,7 @@ struct AddItemView: View {
                            let fields = try? completeDraft(for: selectedType) {
                             Section("Card changes") {
                                 let candidate = Item(id: selectedType.id, itemTypeID: selectedType.id, fields: fields, deckID: selectedDeckID)
-                                Text(CardCreationSummary.message(for: CardCreationSummary.preview(candidate, type: selectedType)))
+                                CardCreationChangesView(preview: CardCreationSummary.preview(candidate, type: selectedType))
                                 ItemGeneratedCardPreview(item: candidate, type: selectedType, mediaStore: model.mediaStore)
                             }
                         }
@@ -1017,9 +1032,12 @@ struct ItemEditMobileView: View {
                 }
                 if let cardPreview, let candidate = try? draft.item() {
                     Section("Card changes") {
-                        Text(CardCreationSummary.message(for: cardPreview))
+                        CardCreationChangesView(preview: cardPreview)
                         ItemGeneratedCardPreview(item: candidate, type: itemType, mediaStore: model.mediaStore)
                     }
+                } else if let editCardChanges {
+                    // Ordinary edits explain each card they add or retire before Save.
+                    Section("Card changes") { CardCreationChangesView(preview: editCardChanges) }
                 }
                 VocabularyAuthoringEntry(features: model.features, deckID: draft.deckID, fields: ContextExamplePreset.authoringFields(in: itemType),
                     text: { id in
@@ -1259,6 +1277,12 @@ struct ItemEditMobileView: View {
         reference.altText = description.isEmpty ? nil : description
         set(.media(reference), field.id)
     }
+    private var editCardChanges: CardCreationPreview? {
+        guard let candidate = try? draft.item() else { return nil }
+        let preview = CardCreationSummary.preview(candidate, type: itemType, original: draft.original)
+        return CardCreationSummary.changesCards(preview) ? preview : nil
+    }
+
     private var cardPreview: CardCreationPreview? {
         guard itemType.templates.contains(where: { $0.cardCreation != nil }),
               let candidate = try? draft.item() else { return nil }

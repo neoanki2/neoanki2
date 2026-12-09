@@ -176,6 +176,12 @@ struct SidebarEmptyState: View {
     var action: (() -> Void)?
     var actionIdentifier: String?
     var contentIdentifier: String?
+    /// An optional, quieter alternative to the primary action.
+    var secondaryActionTitle: String? = nil
+    var secondaryAction: (() -> Void)? = nil
+    var secondaryActionIdentifier: String? = nil
+    var secondaryActionHint: String? = nil
+    var secondaryActionDisabled = false
 
     var body: some View {
         VStack(spacing: DesignSystem.Spacing.sm) {
@@ -210,6 +216,13 @@ struct SidebarEmptyState: View {
                     .controlSize(.large)
                     .padding(.top, DesignSystem.Spacing.xs)
                     .accessibilityIdentifier(actionIdentifier ?? actionTitle)
+            }
+            if let secondaryActionTitle, let secondaryAction {
+                Button(secondaryActionTitle, action: secondaryAction)
+                    .buttonStyle(.bordered)
+                    .disabled(secondaryActionDisabled)
+                    .accessibilityHint(secondaryActionHint ?? "")
+                    .accessibilityIdentifier(secondaryActionIdentifier ?? secondaryActionTitle)
             }
 
             Spacer(minLength: DesignSystem.Spacing.xl)

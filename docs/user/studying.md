@@ -129,6 +129,10 @@ count as completed sessions or erase saved reviews. Choose **Try Again** to
 reload a failed session. To leave it, choose **Back to Library** on Mac or
 **End** on iPhone and iPad.
 
+The first session can come from **Try a Sample Deck** in an empty library,
+which opens the sample deck's session directly, or from **Study Now** in the
+one-time hint shown after the first item of an empty library.
+
 The Home count can stay visible while iCloud finishes saving a change. When
 you start Study, the session checks current eligibility for the selected scope.
 

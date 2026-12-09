@@ -1,3 +1,4 @@
+import NeoAnkiApplication
 import NeoAnkiCore
 import SwiftUI
 
@@ -200,15 +201,49 @@ private extension ContentValue {
 
 public enum CardCreationSummary {
     public static func message(for preview: CardCreationPreview) -> String {
-        let counts = "Keep \(preview.kept), add \(preview.added), and retire \(preview.retired) cards."
-        return preview.addedSuspended == 0 ? counts : counts + " \(preview.addedSuspended) new cards start suspended."
+        CardCreationExplanation.message(for: preview)
     }
 
     public static func preview(_ item: Item, type: ItemType, original: Item? = nil) -> CardCreationPreview {
         CardCreationPreview(
             existing: original.map { CardGenerator.cards(for: $0, type: type) } ?? [],
-            desired: CardGenerator.cards(for: item, type: type)
+            desired: CardGenerator.cards(for: item, type: type),
+            context: CardCreationContext(previousType: type, updatedType: type, original: original, updated: item)
         )
+    }
+
+    /// Whether an edit changes which cards exist, so the editor should explain it.
+    public static func changesCards(_ preview: CardCreationPreview) -> Bool {
+        preview.added > 0 || preview.retired > 0
+    }
+}
+
+/// Names each card an edit adds or retires, and why. Added-only edits get the
+/// same lightweight explanation as edits that retire cards.
+public struct CardCreationChangesView: View {
+    private let preview: CardCreationPreview
+
+    public init(preview: CardCreationPreview) { self.preview = preview }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(CardCreationExplanation.summary(for: preview))
+            ForEach(CardCreationExplanation.entries(for: preview), id: \.self) { line in
+                Label(line.text, systemImage: Self.symbol(for: line.kind))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("cardCreationChanges")
+    }
+
+    private static func symbol(for kind: CardCreationChange.Kind?) -> String {
+        switch kind {
+        case .added: "plus.circle"
+        case .retired: "minus.circle"
+        case nil: "ellipsis.circle"
+        }
     }
 }
 

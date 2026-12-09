@@ -6669,7 +6669,10 @@ actor SQLiteDatabase {
             if hasCreationSettings {
                 preview = preview + CardCreationPreview(
                     existing: existing.filter { previousTemplateIDs.contains($0.templateID) || updatedTemplates[$0.templateID] != nil },
-                    desired: generated
+                    desired: generated,
+                    context: CardCreationContext(
+                        previousType: previous, updatedType: updated, original: item, updated: adjusted
+                    )
                 )
             }
             for card in existing {

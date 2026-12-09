@@ -204,7 +204,13 @@ decks with entered content asks before attaching the type or clearing the draft.
 Visual descriptions are optional. The
 Library supports item detail, editing, multi-selection, bulk move, and bulk
 delete. In an empty library, **Add First Item** has a 44-point touch target even
-at the largest accessibility text size in landscape. After you add an item,
+at the largest accessibility text size in landscape. **Home** also offers
+**Try a Sample Deck** while the library is empty; it creates a five-card
+practice deck, starts studying it, and leaves a **Remove Sample Deck** action
+on Home that deletes the deck with its items in one step. After the first item
+of an empty library, Home shows **Your first card is ready** with **Study Now**
+until you study or choose **Not Now**. When an edit adds or retires cards, the
+editor's **Card changes** section names each card and why. After you add an item,
 the toolbar offers **Add Item**. The Saved Responses shortcut keeps the
 local-only status readable with increased contrast and accessibility text
 sizes. Deleting items or changing

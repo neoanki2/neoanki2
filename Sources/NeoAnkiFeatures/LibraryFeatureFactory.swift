@@ -44,6 +44,10 @@ public struct LibraryFeatureFactory {
     public var personalVocabulary: (any PersonalVocabulary)? { library as? any PersonalVocabulary }
     public var vocabularyDecks: any LibraryDeckManaging { library }
 
+    public func makeFirstStudyGuide(markers: (any SampleDeckMarkerStoring)? = nil) -> FirstStudyGuide {
+        FirstStudyGuide(library: library, markers: markers ?? UserDefaultsSampleDeckMarkerStore())
+    }
+
     public func makeSavedResponses() -> SavedResponsesFeatureModel { .init(library: library) }
     public func makeStatistics(
         scope: DeckScope = .allDecks, sessionID: UUID? = nil, section: StatisticsSection? = nil

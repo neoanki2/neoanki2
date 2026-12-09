@@ -302,6 +302,19 @@ preserve their identity and history, while cards that no longer generate are
 deleted. Recreating removed content later creates a new, never-reviewed card.
 After saving, the detail preview and library row update.
 
+Before you save, **Card changes** names every card the edit adds or retires and
+why. Edits that only add cards show the same short notice. For example:
+
+- **Cloze: new cloze Group 3 — starts as a new card.**
+- **Cloze: cloze Group 2 removed — its schedule is deleted; recorded reviews are kept.**
+- **Card: new Examples row 4 — starts as a new card.**
+- **Definition to Term: its creation condition is now met — starts as a new card.**
+
+Edits that keep every card, such as fixing a typo in an answer, show nothing
+here and keep each card's schedule. Item types with list-based card creation
+also preview the generated cards, and still ask you to confirm before retiring
+any card.
+
 Save shows progress while storing the change and prevents a second submission.
 A successful save can finish before counts, badges, reminders, or widgets
 refresh. A refresh warning does not mean the stored edit failed; reopen the

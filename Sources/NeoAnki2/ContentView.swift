@@ -57,6 +57,10 @@ struct ContentView: View {
     @State private var isCreatingGeneratedDeck = false
     @State private var portableDeckTransfer: PortableDeckTransferModel
     @State private var finderDeckSource: URL?
+    @State private var firstStudy: FirstStudyGuide
+    @State private var libraryWasEmptyAtAdd = false
+    @State private var confirmsSampleDeckRemoval = false
+    @State private var firstStudyError: String?
     private let features: LibraryFeatureFactory
     private let makeStudyModel: () -> StudyModel
     private let makeImportModel: () -> ImportModel
@@ -181,6 +185,7 @@ struct ContentView: View {
         self.features = LibraryFeatureFactory(library: library)
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
+        _firstStudy = State(initialValue: features.makeFirstStudyGuide())
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
@@ -207,6 +212,7 @@ struct ContentView: View {
         self.features = LibraryFeatureFactory(library: library)
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
+        _firstStudy = State(initialValue: features.makeFirstStudyGuide())
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
@@ -793,9 +799,37 @@ struct ContentView: View {
                     statisticsSessionID = nil
                     statisticsWorkspace.report(scope: scope.filter).section = .workload
                     appSession.route = .statistics(scope.filter)
-                }
+                },
+                onTrySampleDeck: { trySampleDeck() },
+                isPreparingSampleDeck: firstStudy.isWorking
             )
             .id(decksModel.studyScope.filter)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                FirstStudyBanner(
+                    guide: firstStudy,
+                    dueCount: decksModel.allDecksDueCount,
+                    isViewingSampleDeck: firstStudy.sampleDeckID.map { decksModel.selectedScope == .deck($0) } ?? false,
+                    onStudyNow: {
+                        decksModel.selectedScope = .allDecks
+                        startStudy()
+                    },
+                    onRemoveSampleDeck: { confirmsSampleDeckRemoval = true }
+                )
+            }
+            .confirmationDialog("Remove the sample deck?", isPresented: $confirmsSampleDeckRemoval, titleVisibility: .visible) {
+                Button("Remove Sample Deck", role: .destructive) { removeSampleDeck() }
+                    .accessibilityIdentifier("confirmRemoveSampleDeck")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This deletes Sample Deck with its items, cards, and review history.")
+            }
+            .alert("Sample Deck", isPresented: Binding(get: { firstStudyError != nil }, set: { if !$0 { firstStudyError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(firstStudyError ?? "") }
+            .onChange(of: decksModel.summaries.map(\.id)) { _, ids in
+                guard !decksModel.needsInitialLoad else { return }
+                firstStudy.reconcile(deckIDs: Set(ids))
+            }
             }
         }
     }
@@ -822,7 +856,35 @@ struct ContentView: View {
         isBrowsing = false
     }
 
+    /// Creates the sample deck only on request, then opens its first session.
+    private func trySampleDeck() {
+        Task {
+            do {
+                let id = try await firstStudy.createSampleDeck()
+                await decksModel.load()
+                decksModel.selectedScope = .deck(id)
+                await reloadScope()
+                startStudy()
+            } catch {
+                firstStudyError = UserFacingError.message(from: error)
+            }
+        }
+    }
+
+    private func removeSampleDeck() {
+        Task {
+            do {
+                try await firstStudy.removeSampleDeck()
+                decksModel.selectedScope = .allDecks
+                await refreshLibrary()
+            } catch {
+                firstStudyError = UserFacingError.message(from: error)
+            }
+        }
+    }
+
     private func openAddItem() {
+        libraryWasEmptyAtAdd = decksModel.libraryItemCount == 0
         selectedItemID = nil
         itemsModel.addItemDeckID = decksModel.defaultDeckIDForNewItem
         isAddingItem = true
@@ -1079,7 +1141,13 @@ struct ContentView: View {
         isAddingItem = false
         columnVisibility = .all
         // A new item changes deck counts too, so the sidebar reloads with it.
-        Task { await decksModel.refreshCounts() }
+        let wasEmpty = libraryWasEmptyAtAdd
+        libraryWasEmptyAtAdd = false
+        Task {
+            await decksModel.refreshCounts()
+            // Offer "Study now" once, after the first item of an empty library.
+            firstStudy.itemCreated(libraryWasEmpty: wasEmpty && decksModel.libraryItemCount > 0)
+        }
     }
 
     private func updateForScenePhase(_ phase: ScenePhase) {

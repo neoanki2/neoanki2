@@ -86,6 +86,8 @@ public final class LibraryFeatureModel {
     /// Shares statistics evidence between scope homes so each deck's
     /// "Coming up" chart does not reload the library.
     @ObservationIgnored public private(set) lazy var statisticsWorkspace = features.makeStatisticsWorkspace()
+    /// Optional sample deck and first-item study hint.
+    public let firstStudy: FirstStudyGuide
     private let syncService: any SyncService
     private let notifier: (any NotificationSchedulingService)?
     private let widgetPublisher: (any WidgetSnapshotPublishing)?
@@ -132,9 +134,11 @@ public final class LibraryFeatureModel {
         badgePublisher: (any AppIconBadgePublishing)? = nil,
         settingsStore: (any MobileSettingsStoring)? = nil,
         errorMapper: any UserFacingErrorMapping = DefaultUserFacingErrorMapper(),
-        reads: NativeLibraryReadCoordinator? = nil
+        reads: NativeLibraryReadCoordinator? = nil,
+        sampleDeckMarkers: (any SampleDeckMarkerStoring)? = nil
     ) {
         self.library = library
+        self.firstStudy = FirstStudyGuide(library: library, markers: sampleDeckMarkers ?? UserDefaultsSampleDeckMarkerStore())
         self.dueCounts = LibraryDueCountsModel(library: library)
         self.features = LibraryFeatureFactory(library: library)
         self.reads = reads ?? NativeLibraryReadCoordinator(library: library)
@@ -294,6 +298,7 @@ public final class LibraryFeatureModel {
                 unassignedSummary = snapshot.unassignedSummary
                 decks = snapshot.deckSummaries
                 itemTypes = snapshot.itemTypes.itemTypes
+                firstStudy.reconcile(deckIDs: Set(snapshot.deckSummaries.map(\.id)))
             }
             if let rows = data.items, browseScope == nil || browseScope == scope {
                 browseScope = scope
@@ -617,7 +622,22 @@ public final class LibraryFeatureModel {
                 + itemType.lists.compactMap { list in values[list.id].map { FieldValue(fieldID: list.id, value: $0) } },
             deckID: deckID
         )
+        let libraryWasEmpty = loadState == .ready && allDecksSummary.itemCount == 0
         _ = try await command("create-item", input: try JSONEncoder().encode(item)) { try await library.createItem(item, asOf: .now) }
+        firstStudy.itemCreated(libraryWasEmpty: libraryWasEmpty)
+        didMutate()
+    }
+
+    /// Creates the sample deck on request and opens its first study session.
+    public func trySampleDeck() async throws {
+        let id = try await firstStudy.createSampleDeck()
+        didMutate()
+        await refresh(refreshBrowse: false)
+        await beginStudy(scope: .deck(id), title: SampleDeck.name)
+    }
+
+    public func removeSampleDeck() async throws {
+        try await firstStudy.removeSampleDeck()
         didMutate()
     }
 
