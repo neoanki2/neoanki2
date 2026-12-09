@@ -714,18 +714,21 @@ extension SyncRecordEnvelope {
 
 extension SyncMetadata {
     var cardUpdateBacklog: (uploads: Int, incoming: Int)? {
-        let outgoing = pendingOutbound ?? []
+        // Attachments have their own transfer queue and progress, so waiting
+        // files do not turn a card reconciliation into "sync issues".
+        let outgoing = (pendingOutbound ?? []).filter { !$0.isMedia }
+        let incoming = stagedInbound.filter { !$0.isMedia }
         func isExistingCardUpdate(_ record: SyncRecordEnvelope) -> Bool {
             record.isCardUpdate && serverBaseline?[record.syncKey]?.isCardUpdate == true
         }
-        guard !outgoing.isEmpty || !stagedInbound.isEmpty,
+        guard !outgoing.isEmpty || !incoming.isEmpty,
               outgoing.allSatisfy(isExistingCardUpdate),
-              stagedInbound.allSatisfy(isExistingCardUpdate),
+              incoming.allSatisfy(isExistingCardUpdate),
               issues.allSatisfy({ issue in
                   guard let copy = issue.conflictCopy else { return false }
                   return copy.resourceKind == LibraryResourceKind.card.rawValue
                       && !copy.wasTombstone && !copy.acceptedWasTombstone
               }) else { return nil }
-        return (outgoing.count, stagedInbound.count)
+        return (outgoing.count, incoming.count)
     }
 }

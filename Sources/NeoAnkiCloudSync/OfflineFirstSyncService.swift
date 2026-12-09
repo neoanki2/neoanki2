@@ -543,6 +543,24 @@ public actor OfflineFirstSyncService: SyncService {
             }
         }
         libraryReady = true
+        // Changes staged before the last quit apply before any CloudKit read.
+        await applyReadyInbound(generation: generation)
+        try checkLifecycle(generation)
+    }
+
+    /// Applies remote changes already staged on this device. This is local
+    /// work: conflict replacements staged by an upload and pages left from an
+    /// earlier launch must not wait for a CloudKit-throttled zone read.
+    /// Records still awaiting a confirmation read stay staged. A failure here
+    /// is left for the zone read to report, so it never fails the caller.
+    private func applyReadyInbound(generation: Int) async {
+        guard transport is any IncrementalLibraryTransport,
+              let metadata = try? await metadataStore.load() else { return }
+        let confirming = metadata.inboundNeedingConfirmation ?? []
+        guard metadata.stagedInbound.contains(where: { !$0.isMedia && !confirming.contains($0.syncKey) }) else { return }
+        try? await withLocalWork(generation: generation) {
+            try await self.applyInbox(generation: generation, allowMissingDependencies: true)
+        }
     }
 
     public func libraryChanges() async -> AsyncStream<Void> { await libraryChangeEvents.stream() }
@@ -701,6 +719,9 @@ public actor OfflineFirstSyncService: SyncService {
             try await metadataStore.finishOutgoing(batch)
         } catch {
             if separatesMedia { await metadataStore.endUpload(batch) }
+            // Conflicts are staged before the send, so a throttled send can
+            // still leave newer server versions ready to apply.
+            if !(error is CancellationError) { await applyReadyInbound(generation: generation) }
             throw error
         }
         if separatesMedia { await metadataStore.endUpload(batch) }
@@ -708,7 +729,11 @@ public actor OfflineFirstSyncService: SyncService {
         metricsDirty = true
         let metadata = try await metadataStore.load()
         observeQueue(metadata)
-        if !metadata.stagedInbound.isEmpty { request(.download) }
+        if !metadata.stagedInbound.isEmpty {
+            await applyReadyInbound(generation: generation)
+            try checkLifecycle(generation)
+            request(.download)
+        }
         if pending.count > batch.count { request(.upload) }
     }
 

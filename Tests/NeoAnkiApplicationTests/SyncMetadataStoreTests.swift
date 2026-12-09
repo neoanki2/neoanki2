@@ -63,6 +63,18 @@ struct SyncMetadataStoreTests {
         }
     }
 
+    @Test func waitingAttachmentsDoNotHideACardReconciliation() throws {
+        let existing = record("card", order: 1)
+        let update = record("card", order: 2)
+        let incoming = record("card", order: 3)
+        let attachment = record("media", order: 4, id: "hash")
+        let metadata = SyncMetadata(stagedInbound: [incoming, attachment], pendingOutbound: [update, attachment],
+                                    serverBaseline: [existing.syncKey: existing])
+        let backlog = try #require(metadata.cardUpdateBacklog)
+        #expect(backlog.uploads == 1)
+        #expect(backlog.incoming == 1)
+    }
+
     @Test func echoesHeldByAQueuedSnapshotAreRetiredWithoutAConfirmationRead() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

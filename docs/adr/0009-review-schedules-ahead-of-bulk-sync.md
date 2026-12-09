@@ -6,7 +6,7 @@ audience: developer
 
 # ADR 0009: Graded card schedules ahead of bulk sync, and isolated activity zones
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR 0010]({{ '/adr/0010-apply-staged-sync-changes-locally/' | relative_url }})
 - Date: 2026-12-09
 - Amends: [ADR 0008]({{ '/adr/0008-cloudkit-bulk-transfer-pacing/' | relative_url }})
 

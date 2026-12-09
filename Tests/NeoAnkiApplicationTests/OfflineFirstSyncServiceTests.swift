@@ -233,6 +233,48 @@ private actor ThrottledConfirmationTransport: IncrementalLibraryTransport {
     }
 }
 
+/// Records a newer server card as a conflict before the send, as
+/// `CKSyncEngineTransport.prepareOutgoing` does, then throttles the send. The
+/// zone read waits for that upload and is throttled too.
+private actor ConflictThenThrottleTransport: IncrementalLibraryTransport {
+    private let metadata: SyncMetadataStore
+    private let server: SyncRecordEnvelope
+    private var uploaded = false
+    private var readers: [CheckedContinuation<Void, Never>] = []
+    private(set) var fetches = 0
+
+    init(metadata: SyncMetadataStore, server: SyncRecordEnvelope) {
+        self.metadata = metadata
+        self.server = server
+    }
+
+    private static var throttle: NSError {
+        NSError(domain: CKErrorDomain, code: CKError.Code.serviceUnavailable.rawValue,
+                userInfo: [CKErrorRetryAfterKey: 30.0])
+    }
+
+    func start() async throws {}
+    func stop() async {}
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] { [] }
+    func enqueueMedia(_ record: SyncRecordEnvelope) async throws {}
+    func fetchMediaAsset(_ record: SyncRecordEnvelope) async throws -> SyncRecordEnvelope? { nil }
+    func confirmLibraryChanges(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope] { records }
+
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws {
+        try await metadata.receiveConflicts(records.map { (local: $0, server: server) })
+        uploaded = true
+        for reader in readers { reader.resume() }
+        readers.removeAll()
+        throw Self.throttle
+    }
+
+    func fetchLibraryChanges(didStagePage: @escaping @Sendable () async throws -> Void) async throws {
+        fetches += 1
+        if !uploaded { await withCheckedContinuation { readers.append($0) } }
+        throw Self.throttle
+    }
+}
+
 struct OfflineFirstSyncServiceTests {
     @Test func aThrottledUploadLetsQueuedDownloadsProbeCloudKitAfterTheDeadline() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -267,6 +309,38 @@ struct OfflineFirstSyncServiceTests {
         let recovered = try await metadata.load()
         #expect(recovered.serverBaseline?[review.syncKey] == review)
         #expect(recovered.pendingOutbound == [outgoing])
+        await service.stop()
+    }
+
+    @Test func conflictReplacementsStagedByAThrottledUploadApplyWithoutAZoneRead() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let synced = SyncRecordEnvelope(id: "card", resourceKind: "card", revision: 1,
+            deviceID: "mac", order: 1, isTombstone: false, payload: Data([1]))
+        let newer = SyncRecordEnvelope(id: "card", resourceKind: "card", revision: 3,
+            deviceID: "mac", order: 3, isTombstone: false, payload: Data([3]))
+        let metadata = SyncMetadataStore(directory: directory)
+        var saved = SyncMetadata(serverBaseline: [synced.syncKey: synced], didCreateInitialBackup: true,
+            didCompleteInitialMerge: true)
+        saved.pendingOutbound = [SyncRecordEnvelope(id: "card", resourceKind: "card", revision: 2,
+            deviceID: saved.deviceID, order: 2, isTombstone: false, payload: Data([2]))]
+        try await metadata.save(saved)
+        let transport = ConflictThenThrottleTransport(metadata: metadata, server: newer)
+        let adapter = SyncAdapterStub()
+        let service = OfflineFirstSyncService(repository: ChangeRepositoryStub(values: []),
+            adapter: adapter, transport: transport, metadataStore: metadata,
+            backupURL: { directory.appendingPathComponent("backup.sqlite") })
+
+        await service.synchronizeAndWait()
+        let settled = try await metadata.load()
+        #expect(await transport.fetches == 1)
+        #expect(settled.stagedInbound.isEmpty)
+        #expect(settled.serverBaseline?[newer.syncKey] == newer)
+        #expect(await adapter.counts().apply == 1)
+        guard case .waitingForCloud = await service.status() else {
+            Issue.record("Both CloudKit requests were throttled")
+            return
+        }
         await service.stop()
     }
 

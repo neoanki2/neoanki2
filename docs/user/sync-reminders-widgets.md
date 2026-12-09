@@ -302,9 +302,14 @@ saved progress.
 
 **Library and reviews up to date** means the last iCloud check found only
 updates to cards already in the synced library. Settings shows the remaining
-uploads and incoming updates separately. NeoAnki2 replaces older unsent
-snapshots of the same card with its latest state and preserves review and undo
-records as separate events.
+uploads and incoming updates separately. Attachments that are still
+downloading don't change this status; they have their own count. NeoAnki2
+replaces older unsent snapshots of the same card with its latest state and
+preserves review and undo records as separate events.
+
+Changes that have already reached your device apply right away, even while
+iCloud asks NeoAnki2 to wait. They apply when the app opens and after each
+upload attempt, without another iCloud check.
 
 Mutable conflicts resolve automatically. The synced version stays in place. If
 the preserved item, deck, or item type has different content, NeoAnki2 restores
