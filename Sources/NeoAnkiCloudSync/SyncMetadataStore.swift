@@ -218,6 +218,27 @@ public actor SyncMetadataStore {
         catch { removeStagedAssets(in: staged); throw error }
     }
 
+    func compactPendingCardUpdates() throws -> SyncMetadata {
+        var metadata = try load()
+        guard let pending = metadata.pendingOutbound, pending.count > 1 else { return metadata }
+        var seen = Set<String>()
+        let latest = pending.reversed().filter { record in
+            guard record.resourceKind == LibraryResourceKind.card.rawValue,
+                  !activeUploads.contains(record.syncKey) else { return true }
+            if !record.isCardUpdate {
+                // Preserve both sides of a deletion or any other record the
+                // snapshot replacement rule does not cover.
+                seen.remove(record.syncKey)
+                return true
+            }
+            return seen.insert(record.syncKey).inserted
+        }.reversed()
+        guard latest.count < pending.count else { return metadata }
+        metadata.pendingOutbound = Array(latest)
+        try persist(metadata)
+        return metadata
+    }
+
     func finishOutgoing(_ records: [SyncRecordEnvelope]) throws {
         guard !records.isEmpty else { return }
         var metadata = try load()
@@ -505,9 +526,30 @@ public actor SyncMetadataStore {
 extension SyncRecordEnvelope {
     var syncKey: String { "\(resourceKind):\(id)" }
     var isMedia: Bool { resourceKind == LibraryResourceKind.media.rawValue }
+    var isCardUpdate: Bool {
+        resourceKind == LibraryResourceKind.card.rawValue && !isTombstone && asset == nil && stagedFileURL == nil
+    }
 
     func isSameVersion(as other: Self) -> Bool {
         revision == other.revision && deviceID == other.deviceID && order == other.order
             && SyncMetadataStore.sameContent(self, other)
+    }
+}
+
+extension SyncMetadata {
+    var cardUpdateBacklog: (uploads: Int, incoming: Int)? {
+        let outgoing = pendingOutbound ?? []
+        func isExistingCardUpdate(_ record: SyncRecordEnvelope) -> Bool {
+            record.isCardUpdate && serverBaseline?[record.syncKey]?.isCardUpdate == true
+        }
+        guard !outgoing.isEmpty || !stagedInbound.isEmpty,
+              outgoing.allSatisfy(isExistingCardUpdate),
+              stagedInbound.allSatisfy(isExistingCardUpdate),
+              issues.allSatisfy({ issue in
+                  guard let copy = issue.conflictCopy else { return false }
+                  return copy.resourceKind == LibraryResourceKind.card.rawValue
+                      && !copy.wasTombstone && !copy.acceptedWasTombstone
+              }) else { return nil }
+        return (outgoing.count, stagedInbound.count)
     }
 }

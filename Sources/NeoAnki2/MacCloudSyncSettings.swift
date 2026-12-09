@@ -1,4 +1,5 @@
 import NeoAnkiApplication
+import NeoAnkiSharedUI
 import SwiftUI
 
 struct MacCloudSyncSettings: View {
@@ -20,7 +21,11 @@ struct MacCloudSyncSettings: View {
                     }
                 ))
                 .disabled(!isAvailable)
-                LabeledContent("Status", value: isAvailable ? label : "Unavailable in this build")
+                if isAvailable, case .reconcilingCardUpdates = status {
+                    SyncStatusView(status: status)
+                } else {
+                    LabeledContent("Status", value: isAvailable ? label : "Unavailable in this build")
+                }
                 Button("Sync Now") { Task { await synchronize() } }
                     .disabled(!isAvailable || !isEnabled)
             }
@@ -41,8 +46,9 @@ struct MacCloudSyncSettings: View {
     private var label: String {
         switch status {
         case .offline: "Offline"
+        case let .waitingForCloud(date): "iCloud busy · retries at \(date.formatted(date: .omitted, time: .shortened))"
         case .syncing: "Syncing"
-        case .current: "Current"
+        case .current, .reconcilingCardUpdates: "Current"
         case .accountUnavailable: "Account unavailable"
         case let .needsAttention(count): count == 1 ? "1 issue" : "\(count) issues"
         }

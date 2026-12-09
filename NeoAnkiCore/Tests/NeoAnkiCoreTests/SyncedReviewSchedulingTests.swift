@@ -32,6 +32,50 @@ private struct SchedulingSyncFixture {
 }
 
 struct SyncedReviewSchedulingTests {
+    @Test func synchronizedDeckAssignmentFollowsTheItemAcrossBatches() async throws {
+        let f = try await SchedulingSyncFixture.make()
+        defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
+        let deck = try await f.store.createDeck(Deck(name: "Destination"))
+        let original = try await f.store.synchronizedItemRecord(id: f.original.itemID)
+        var moved = original.item
+        moved.deckID = deck.id
+
+        try await f.store.applySynchronizedBatch([
+            .item(moved, createdAt: original.createdAt, updatedAt: original.updatedAt),
+        ])
+        #expect(try await f.store.card(id: f.original.id).deckID == deck.id)
+
+        try await f.store.applySynchronizedBatch([.card(f.reviewed)])
+        let afterStaleCard = try await f.store.card(id: f.original.id)
+        #expect(afterStaleCard.deckID == deck.id)
+        #expect(afterStaleCard.memory == f.reviewed.memory)
+
+        try await f.store.applySynchronizedBatch([
+            .item(original.item, createdAt: original.createdAt, updatedAt: original.updatedAt),
+            .tombstone(kind: .deck, id: deck.id.uuidString),
+            .card(afterStaleCard),
+        ])
+        #expect(try await f.store.card(id: f.original.id) == f.reviewed)
+        #expect(try await f.store.reviewLog(id: f.review.log.id) == f.review.log)
+    }
+
+    @Test func migrationRepairsAlreadySynchronizedDeckAssignments() async throws {
+        let f = try await SchedulingSyncFixture.make()
+        defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
+        let deck = try await f.store.createDeck(Deck(name: "Destination"))
+        _ = try await f.store.updateItemDeck(itemID: f.original.itemID, deckID: deck.id)
+        try await f.database.execute("UPDATE cards SET deck_id = NULL;")
+        try await f.database.execute("UPDATE schema_version SET version = 38;")
+        #expect(try await f.store.card(id: f.original.id).deckID == nil)
+
+        let reopened = try ItemStore(databaseURL: f.url)
+        try await reopened.bootstrap()
+        let repaired = try await reopened.card(id: f.original.id)
+        #expect(repaired.deckID == deck.id)
+        #expect(repaired.memory == f.reviewed.memory)
+        #expect(try await reopened.reviewLog(id: f.review.log.id) == f.review.log)
+    }
+
     @Test func staleCardCannotReplaceNewerReviewRegardlessOfBatchOrder() async throws {
         let f = try await SchedulingSyncFixture.make()
         defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }

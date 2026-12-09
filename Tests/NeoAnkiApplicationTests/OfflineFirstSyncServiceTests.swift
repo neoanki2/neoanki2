@@ -1,7 +1,7 @@
 import CloudKit
 import Foundation
 import NeoAnkiApplication
-import NeoAnkiCloudSync
+@testable import NeoAnkiCloudSync
 import NeoAnkiCore
 import Testing
 
@@ -205,10 +205,53 @@ struct OfflineFirstSyncServiceTests {
         let service = OfflineFirstSyncService(repository: ChangeRepositoryStub(values: []),
             adapter: SyncAdapterStub(), transport: transport, metadataStore: metadata,
             backupURL: { directory.appendingPathComponent("backup.sqlite") })
+        let startedAt = Date.now
         await service.synchronize()
         for _ in 0..<10 { await service.synchronize() }
         #expect(await transport.fetches == 1)
-        #expect(await service.status() == .offline)
+        guard case let .waitingForCloud(retryAt) = await service.status() else {
+            Issue.record("CloudKit backoff should have its own status")
+            return
+        }
+        #expect(retryAt >= startedAt.addingTimeInterval(60))
+        await service.stop()
+    }
+
+    @Test func reviewsAndNewDeckRecordsCanAdvanceAheadOfOldCardSnapshots() {
+        func envelope(_ id: String, kind: String, version: Int = 1) -> SyncRecordEnvelope {
+            SyncRecordEnvelope(id: id, resourceKind: kind, revision: version,
+                deviceID: "mac", order: Int64(version), isTombstone: false, payload: Data())
+        }
+        let oldCards = (0..<250).map { envelope("existing-\($0)", kind: "card") }
+        let newer = envelope("existing-0", kind: "card", version: 2)
+        let review = envelope("review", kind: "review")
+        let item = envelope("new-item", kind: "item")
+        let card = envelope("new-card", kind: "card")
+        let baseline = Dictionary(uniqueKeysWithValues: oldCards.map { ("card:\($0.id)", $0) })
+
+        let batch = OfflineFirstSyncService.uploadBatch(oldCards + [newer, item, card, review], baseline: baseline)
+        #expect(batch.count == 200)
+        #expect(Array(batch.prefix(4)) == [review, item, card, oldCards[0]])
+        #expect(!batch.contains(newer))
+    }
+
+    @Test func cardsForUnpublishedItemsAdvanceAheadOfOtherUnknownCards() throws {
+        enum WirePayload: Encodable { case card(Card) }
+        let item = SyncRecordEnvelope(id: UUID().uuidString, resourceKind: "item", revision: 1,
+            deviceID: "mac", order: 1, isTombstone: false, payload: Data())
+        let card = Card(itemID: try #require(UUID(uuidString: item.id)), templateID: UUID(),
+            skill: Skill(input: .text, output: .freeResponse, operation: .recall))
+        let dependent = SyncRecordEnvelope(id: card.id.uuidString, resourceKind: "card", revision: 1,
+            deviceID: "mac", order: 2, isTombstone: false,
+            payload: try JSONEncoder().encode(WirePayload.card(card)))
+        let backlog = (0..<200).map { index in
+            SyncRecordEnvelope(id: "card-\(index)", resourceKind: "card", revision: 1,
+                deviceID: "mac", order: 0, isTombstone: false, payload: Data())
+        }
+
+        let batch = OfflineFirstSyncService.uploadBatch(backlog + [item, dependent], baseline: [:])
+        #expect(Array(batch.prefix(2)) == [item, dependent])
+        #expect(batch.count == 200)
     }
 
     @Test func cancelingABackgroundPushWaitDoesNotCancelTheActiveSync() async throws {

@@ -4,6 +4,70 @@ import NeoAnkiApplication
 import Testing
 
 struct SyncMetadataStoreTests {
+    @Test func compactsSavedCardSnapshotsWithoutCrossingDeletesOrDroppingReviews() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let card = record("card", order: 1)
+        let edited = record("card", order: 2)
+        let review = record("review", order: 3)
+        let deletion = record("card", order: 4, tombstone: true)
+        let recreated = record("card", order: 5)
+        let latest = record("card", order: 6)
+        let undo = record("reviewRevert", order: 7)
+        let store = SyncMetadataStore(directory: root)
+        try await store.appendOutgoing([card, edited, review, deletion, recreated, latest, undo], cursor: 7)
+
+        let reopened = SyncMetadataStore(directory: root)
+        _ = try await reopened.compactPendingCardUpdates()
+        let durable = try await SyncMetadataStore(directory: root).load()
+        #expect(durable.outboundCursor == 7)
+        #expect(durable.pendingOutbound == [edited, review, deletion, latest, undo])
+    }
+
+    @Test func compactionKeepsTheExactInFlightCardUntilAcknowledged() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SyncMetadataStore(directory: root)
+        let sending = record("card", order: 1)
+        let newer = record("card", order: 2)
+        let latest = record("card", order: 3)
+        try await store.appendOutgoing([sending], cursor: 1)
+        try await store.beginUpload([sending])
+        try await store.appendOutgoing([newer, latest], cursor: 3)
+        #expect(try await store.compactPendingCardUpdates().pendingOutbound == [sending, newer, latest])
+        try await store.acknowledge([sending], outgoing: [sending])
+        await store.endUpload([sending])
+        #expect(try await store.compactPendingCardUpdates().pendingOutbound == [latest])
+    }
+
+    @Test func onlyUpdatesOfAlreadySyncedCardsAllowTheLibraryCurrentLabel() throws {
+        let existing = record("card", order: 1)
+        let update = record("card", order: 2)
+        let incoming = record("card", order: 3)
+        var metadata = SyncMetadata(stagedInbound: [incoming], pendingOutbound: [update],
+                                    serverBaseline: [existing.syncKey: existing])
+        let backlog = try #require(metadata.cardUpdateBacklog)
+        #expect(backlog.uploads == 1)
+        #expect(backlog.incoming == 1)
+
+        for record in [record("review", order: 4), record("reviewRevert", order: 4),
+                       record("item", order: 4), record("card", order: 4, id: "new-card"),
+                       record("card", order: 4, tombstone: true)] {
+            metadata.pendingOutbound = [record]
+            #expect(metadata.cardUpdateBacklog == nil)
+            metadata.pendingOutbound = [update]
+            metadata.stagedInbound = [record]
+            #expect(metadata.cardUpdateBacklog == nil)
+            metadata.stagedInbound = [incoming]
+        }
+    }
+
+    private func record(_ kind: String, order: Int64, id: String = "fixture",
+                        tombstone: Bool = false) -> SyncRecordEnvelope {
+        .init(id: id, resourceKind: kind, revision: Int(order), deviceID: "mac", order: order,
+              isTombstone: tombstone, payload: tombstone ? Data() : Data([UInt8(order)]))
+    }
+
     @Test func exactUploadReceiptKeepsAnEditQueuedDuringTheSend() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

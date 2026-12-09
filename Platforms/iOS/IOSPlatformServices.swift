@@ -4,18 +4,20 @@ import NeoAnkiApplication
 import NeoAnkiCloudSync
 import NeoAnkiCore
 import NeoAnkiFeatures
+import OSLog
+import UIKit
 import UserNotifications
 import WidgetKit
 
 actor IOSMobileSettingsStore: MobileSettingsStoring {
+    static let syncKey = "cloud-sync-enabled-v1"
     private let defaults: UserDefaults
-    private let syncKey = "cloud-sync-enabled-v1"
     private let reminderKey = "reminder-settings-v1"
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    func loadSyncEnabled() async -> Bool { defaults.bool(forKey: syncKey) }
-    func saveSyncEnabled(_ enabled: Bool) async { defaults.set(enabled, forKey: syncKey) }
+    func loadSyncEnabled() async -> Bool { defaults.bool(forKey: Self.syncKey) }
+    func saveSyncEnabled(_ enabled: Bool) async { defaults.set(enabled, forKey: Self.syncKey) }
     func loadReminderSettings() async -> ReminderSettings {
         guard let data = defaults.data(forKey: reminderKey),
               let settings = try? JSONDecoder().decode(ReminderSettings.self, from: data)
@@ -158,7 +160,8 @@ actor AppGroupWidgetPublisher: WidgetSnapshotPublishing {
 actor MobileSyncCoordinator: SyncService {
     private let repository: SQLiteLibraryRepository
     private let paths: MobilePaths
-    private var service: (any SyncService)?
+    private var service: OfflineFirstSyncService?
+    private var preparation: Task<OfflineFirstSyncService?, Never>?
     private var fallbackStatus: SyncStatus = .offline
     private let libraryChangeEvents = SyncLibraryChanges()
     private var changesMonitor: Task<Void, Never>?
@@ -175,9 +178,26 @@ actor MobileSyncCoordinator: SyncService {
         await prepareService()?.start()
     }
 
-    private func prepareService() async -> (any SyncService)? {
-        if let service { return service }
+    private func prepareService() async -> OfflineFirstSyncService? {
         let generation = lifecycle
+        let task: Task<OfflineFirstSyncService?, Never>
+        if let preparation {
+            task = preparation
+        } else if let service {
+            return service
+        } else {
+            task = Task {
+                let prepared = await makeService(generation: generation)
+                if generation == lifecycle { preparation = nil }
+                return prepared
+            }
+            preparation = task
+        }
+        let prepared = await task.value
+        return generation == lifecycle && !Task.isCancelled ? prepared : nil
+    }
+
+    private func makeService(generation: Int) async -> OfflineFirstSyncService? {
         do {
             let metadata = SyncMetadataStore(directory: paths.syncMetadataDirectory)
             let transport = try await CKSyncEngineTransport.make(metadataStore: metadata)
@@ -198,8 +218,7 @@ actor MobileSyncCoordinator: SyncService {
             guard generation == lifecycle, !Task.isCancelled else { return nil }
             await service.prioritizeMedia(in: mediaPriority)
             let changes = await service.libraryChanges()
-            guard generation == lifecycle else { return nil }
-            if let existing = self.service { return existing }
+            guard generation == lifecycle, !Task.isCancelled else { return nil }
             self.service = service
             changesMonitor = Task { [libraryChangeEvents] in
                 for await _ in changes {
@@ -216,15 +235,32 @@ actor MobileSyncCoordinator: SyncService {
     }
     func synchronize() async { await service?.synchronize() }
     func synchronizeAndWait() async {
-        if let service { await service.synchronizeAndWait() }
-        else { await start() }
+        _ = await synchronizeInBackground(includeMedia: true)
+    }
+    func synchronizeInBackground(includeMedia: Bool) async -> Bool {
+        guard !Task.isCancelled, let service = await prepareService() else { return false }
+        return await service.synchronizeInBackground(includeMedia: includeMedia)
     }
     func setForeground(_ foreground: Bool) async {
         self.foreground = foreground
         await service?.setForeground(foreground)
     }
     func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
-        await prepareService()?.receiveRemoteChanges(scope) ?? .failed
+        guard let service = await prepareService() else { return .failed }
+        switch scope {
+        case .library, .statistics:
+            // iOS can coalesce pushes from the two zones. A review changes
+            // scheduling in the library and activity in the statistics zone.
+            async let library = service.receiveRemoteChanges(.library)
+            async let statistics = service.receiveRemoteChanges(.statistics)
+            switch await (library, statistics) {
+            case (.changed, _), (_, .changed): return .changed
+            case (.failed, _), (_, .failed): return .failed
+            default: return .noData
+            }
+        case .learningTime, .knownWords:
+            return await service.receiveRemoteChanges(scope)
+        }
     }
     func prioritizeMedia(in scope: DeckScope?) async {
         mediaPriority = scope
@@ -232,6 +268,8 @@ actor MobileSyncCoordinator: SyncService {
     }
     func stop() async {
         lifecycle += 1
+        preparation?.cancel()
+        preparation = nil
         let previous = service
         changesMonitor?.cancel()
         changesMonitor = nil
@@ -319,48 +357,97 @@ actor MobileSyncRecoveryUITestService: SyncService {
     static let shared = IOSBackgroundRefresh()
     private let identifier = "com.neoanki2.ios.refresh"
     private let processingIdentifier = "com.neoanki2.ios.library-processing"
-    private weak var model: LibraryFeatureModel?
-    func register(model: LibraryFeatureModel) {
-        self.model = model
+    private let logger = Logger(subsystem: "com.neoanki2.ios", category: "BackgroundSync")
+    weak var model: LibraryFeatureModel?
+    private var hasScheduledRefresh = false
+    private var transitionTask: UIBackgroundTaskIdentifier = .invalid
+    private var transitionWork: Task<Void, Never>?
+
+    func register() {
         // Swift inherits this callback's MainActor isolation. A nil queue makes
         // BGTaskScheduler invoke it off-main and traps before the handler runs.
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { [weak self] task in
+        let registeredRefresh = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { [weak self] task in
             guard let self else { task.setTaskCompleted(success: false); return }
             self.handle(task, processing: false)
         }
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: processingIdentifier, using: .main) { [weak self] task in
+        let registeredProcessing = BGTaskScheduler.shared.register(forTaskWithIdentifier: processingIdentifier, using: .main) { [weak self] task in
             guard let self else { task.setTaskCompleted(success: false); return }
             self.handle(task, processing: true)
         }
+        if !registeredRefresh || !registeredProcessing { logger.error("Background sync task registration failed") }
     }
+
     func schedule() {
+        // A submission replaces the pending request. Repeated trips to the
+        // background should leave its existing earliest start date in place.
+        guard !hasScheduledRefresh else { return }
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = .now.addingTimeInterval(60 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            hasScheduledRefresh = true
+        } catch {
+            logger.debug("App refresh request unavailable: \((error as NSError).code, privacy: .public)")
+        }
     }
+
     func scheduleLibraryProcessing() {
         let request = BGProcessingTaskRequest(identifier: processingIdentifier)
         request.requiresNetworkConnectivity = true
-        try? BGTaskScheduler.shared.submit(request)
+        do { try BGTaskScheduler.shared.submit(request) }
+        catch { logger.debug("Library processing request unavailable: \((error as NSError).code, privacy: .public)") }
+    }
+
+    func cancelLibraryProcessing() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingIdentifier)
+        finishTransition()
+    }
+
+    func finishSyncOnBackgrounding() {
+        guard let model, model.syncEnabled, transitionTask == .invalid else { return }
+        // Request runtime synchronously so iOS can keep the process alive
+        // through a review or edit's pending CloudKit round trip.
+        transitionTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud sync") { [weak self] in
+            self?.finishTransition()
+        }
+        guard transitionTask != .invalid else { return }
+        transitionWork = Task { [weak self] in
+            _ = await model.synchronizeInBackground(includeMedia: false)
+            if !Task.isCancelled { self?.finishTransition() }
+        }
+    }
+
+    private func finishTransition() {
+        transitionWork?.cancel()
+        transitionWork = nil
+        guard transitionTask != .invalid else { return }
+        let task = transitionTask
+        transitionTask = .invalid
+        UIApplication.shared.endBackgroundTask(task)
     }
 
     private func handle(_ task: BGTask, processing: Bool) {
-        if !processing { schedule() }
+        if !processing {
+            hasScheduledRefresh = false
+            schedule()
+        }
         let completion = Completion(task)
         let work = Task { [weak self] in
             guard let model = self?.model, !Task.isCancelled else { completion.finish(success: false); return }
-            await model.bootstrap(startSync: false)
+            if model.loadState != .ready { await model.bootstrap(startSync: false) }
             guard model.loadState == .ready, !Task.isCancelled else {
                 completion.finish(success: false); return
             }
             if model.syncEnabled {
                 if !processing { self?.scheduleLibraryProcessing() }
-                await model.synchronize()
-                if model.syncStatus == .syncing { self?.scheduleLibraryProcessing() }
+                let success = await model.synchronizeInBackground(includeMedia: processing)
+                completion.finish(success: success && !Task.isCancelled)
             } else if !processing {
                 await model.refresh()
+                completion.finish(success: !Task.isCancelled)
+            } else {
+                completion.finish(success: true)
             }
-            completion.finish(success: !Task.isCancelled)
         }
         task.expirationHandler = { @Sendable [weak self] in
             work.cancel()

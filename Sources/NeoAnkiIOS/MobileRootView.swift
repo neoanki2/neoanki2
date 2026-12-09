@@ -326,7 +326,11 @@ private struct SettingsView: View {
                     } else {
                         Button("Enable iCloud Sync…") { showsSyncConsent = true }
                     }
-                    LabeledContent("Status", value: syncLabel)
+                    if case .reconcilingCardUpdates = model.syncStatus {
+                        SyncStatusView(status: model.syncStatus)
+                    } else {
+                        LabeledContent("Status", value: syncLabel)
+                    }
                     if !model.syncIssues.isEmpty {
                         NavigationLink("Sync Issues (\(model.syncIssues.count))") { SyncIssuesMobileView(model: model) }
                     }
@@ -386,8 +390,9 @@ private struct SettingsView: View {
     private var syncLabel: String {
         switch model.syncStatus {
         case .offline: "Offline"
+        case let .waitingForCloud(date): "iCloud busy · retries at \(date.formatted(date: .omitted, time: .shortened))"
         case .syncing: "Syncing"
-        case .current: "Current"
+        case .current, .reconcilingCardUpdates: "Current"
         case .accountUnavailable: "Account unavailable"
         case .needsAttention: "Needs attention"
         }
