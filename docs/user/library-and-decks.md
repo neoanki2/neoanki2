@@ -358,8 +358,44 @@ Control-clicking the table header works too.
 Search still matches answer text whether or not the column is visible, so you
 can find an item by a half-remembered answer without being shown it.
 
-Use the search field to filter by prompt, answer, or item type. The window
-subtitle reports how many of the scope's items are showing.
+Use the search field to find items by the content of any field, not only the
+prompt and answer: list rows, cloze text, media descriptions, and the item type
+name are searched too. Matching ignores case, accents, and extra spaces. The
+window subtitle reports how many of the scope's items are showing.
+
+### Search syntax
+
+Words combine, so every term must match. Add filters to the same search:
+
+| Write | Finds |
+| --- | --- |
+| `paris` or `"capital of france"` | Items containing the word or exact phrase in any field |
+| `tag:verbs` | Items tagged `verbs`, or any tag beneath it such as `verbs::irregular` |
+| `type:"Basic (reversed)"` | Items of that item type |
+| `deck:Spanish` | Items in that deck or any of its subdecks; use `deck:"Languages::Spanish"` for one nested deck |
+| `is:due` | Items with a studied card due now |
+| `is:new`, `is:learning`, `is:suspended` | Items with a new, learning, or suspended card |
+| `-tag:hard`, `-"false friend"` | A leading minus excludes matches for any term |
+
+An unrecognized `word:value`, such as a time like `10:30`, is searched as
+ordinary text. Tags use `::` as the hierarchy separator.
+
+### Filter chips and saved filters
+
+Choose **Filter** in the browse toolbar to add a tag, item type, deck, or state
+without typing. Each choice writes the matching search term, and every filter in
+the search appears as a chip above the table. Click a chip's label to switch
+between including and excluding it, its remove button to drop it, or
+**Clear Filters** to keep only the words you typed.
+
+**Filter ▸ Save Current Search…** names the current search so you can apply it
+again from the same menu; **Delete Saved Filter** removes one. Saved filters
+are stored on this device and are not synchronized, because they are a viewing
+preference rather than library content.
+
+Filtering by source or provenance is not available yet: items do not record
+where they came from. Source details arrive with the capture inbox planned in
+[Milestone 1 of the roadmap]({{ '/roadmap/' | relative_url }}).
 
 Double-click a row to open the item. Select several rows to act on them
 together:
@@ -375,7 +411,15 @@ together:
 
 To list only the items with one tag, Control-click an item and choose
 **Show Items Tagged**, or choose **Show Items** for that tag in the **Tags**
-window. **Show All Items** clears the filter.
+window. Both add a `tag:` filter chip; remove the chip to show every item again.
+
+### Possible duplicates
+
+While you add an item on Mac, iPhone, or iPad, NeoAnki2 compares its first field
+with existing items of the same item type, ignoring case, accents, and spacing.
+A **Possible duplicate** notice lists up to three matches, and says when an item
+with the same content in every field exists. Select a match to open it without
+losing your draft. The notice never blocks saving.
 
 ## Organize items in bulk
 

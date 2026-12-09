@@ -28,6 +28,9 @@ public protocol LocalAPILibrary: LibraryRepository {
     func makeValidationLibrary() async throws -> TemporaryLocalAPILibrary
 
     func listDecks() async throws -> [Deck]
+    /// Other items whose normalized content matches the item, answered from
+    /// the indexed content fingerprint.
+    func duplicateItemIDs(of id: UUID) async throws -> [UUID]
     func deckDeletionImpact(id: UUID, policy: DeckDeletionPolicy) async throws -> DeckDeletionImpact
     func commitDeckDeletion(
         id: UUID,

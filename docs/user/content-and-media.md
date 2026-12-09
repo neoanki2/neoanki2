@@ -96,6 +96,10 @@ for the current locale when displaying it. Non-numeric text cannot satisfy a
 required Number field. Populated Number fields must be finite: values such
 as infinity and NaN cannot be saved, even in an optional field.
 
+Library search matches a stored number in a region-independent form such as
+`3.5`, whichever decimal separator your locale displays. Media is searchable by
+its description; duplicate checks compare media by file content instead.
+
 Number fields behave identically in ordinary Item Types and types included with
 an imported deck. Selecting a deck can recommend its included type, but it does
 not change numeric parsing, validation, storage, or display.

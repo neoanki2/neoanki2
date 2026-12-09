@@ -103,6 +103,7 @@
     "article": "user/authoring-items.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/Database/Schema.swift",
     "reviewLogRetention": "survives-item-and-card-deletion",
+    "derivedSearchIndex": "device-local-rebuilt-from-items",
     "cardDeckAssignmentRepairPreservesReviewHistory": true
   },
   "compatibility": {
@@ -113,6 +114,12 @@
     "swiftToolsVersion": "6.0"
   },
   "articleAssertions": [
+    {
+      "article": "user/authoring-items.md",
+      "contains": [
+        "Search and duplicate checks read a rebuildable index on this device that is never synchronized."
+      ]
+    },
     {
       "article": "user/import-export.md",
       "contains": [

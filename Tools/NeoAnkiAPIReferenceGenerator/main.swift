@@ -77,6 +77,10 @@ private func indexPage() -> String {
     for pairing and token safety. Internal rationale and release criteria remain
     in the [API design requirements]({{ '/LOCAL_API/' | relative_url }}).
 
+    Behavior that a schema cannot express, such as how
+    `POST /v1/items/{id}/duplicate-checks` normalizes content before comparing
+    indexed fingerprints, is specified in those requirements.
+
     ## Operations
 
     \(groups)

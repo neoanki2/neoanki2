@@ -72,7 +72,8 @@ the home says how many wait for the next study day. Reviews are never limited.
 Below the seven-day **Coming up** chart, a backlog line reports how many reviews
 are overdue and how many days the oldest has waited. **View Backlog** opens the
 overdue backlog chart under **Statistics → Workload** for the same scope. When
-nothing is overdue, the line says so. These numbers appear only on the scope
+nothing is overdue, the line says so. To list the items behind a count, search
+Browse or Library with `is:due`, `is:learning`, or `is:new`. These numbers appear only on the scope
 home, never on the study screen.
 
 [![A card prompt before reveal]({{ site.baseurl }}/assets/screenshots/study-prompt.png)]({{ site.baseurl }}/assets/screenshots/study-prompt.png)

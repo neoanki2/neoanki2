@@ -198,6 +198,10 @@ Tags, bulk moves, suspensions, and **Forget** results sync as ordinary item
 and card edits. Undoing one of those batches is itself an edit that syncs; it
 never reverts a change another device made afterward.
 
+Saved library filters stay on the device that saved them. Search and duplicate
+checks read an index each device rebuilds from its own items, so a synced edit
+becomes searchable as soon as it is applied, with nothing extra to download.
+
 Explicit Known Words marks and removals sync through your private iCloud
 library. Words retain their learning-language scope across devices. Vocabulary
 sets sync as library items, and review-based entries are derived from the

@@ -36,7 +36,7 @@ struct LibraryView: View {
     @State private var affectedResponseCount = 0
     @State private var showDeleteConfirmation = false
     @State private var errorMessage: String?
-    @State private var tagFilter: String?
+    @State private var savedFilters = SavedLibraryFiltersModel()
     @State private var tagRequest: MobileBulkTagRequest?
     @State private var tagUsage: [TagUsage] = []
     @State private var pendingForget: Set<UUID> = []
@@ -51,25 +51,25 @@ struct LibraryView: View {
         let sort: ItemSortOrder
         let search: String
         let attentionOnly: Bool
-        var tag: String? = nil
 
-        var usesReadingOrder: Bool { sort == .createdAscending && search.isEmpty && !attentionOnly && tag == nil }
+        var usesReadingOrder: Bool { sort == .createdAscending && search.isEmpty && !attentionOnly }
     }
 
     private var arrangement: BrowseArrangement {
         BrowseArrangement(revision: itemsRevision, sort: sort,
                           search: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
-                          attentionOnly: attentionOnly, tag: tagFilter)
+                          attentionOnly: attentionOnly)
     }
     private var visibleItems: [SavedItemSummary] { arrangement.usesReadingOrder ? items : arrangedItems }
 
     private func arrangeRows(_ request: BrowseArrangement) async {
         guard !request.usesReadingOrder else { return }
-        let rows = items
+        let rows = request.attentionOnly ? items.filter { $0.schedule?.needsAttention == true } : items
+        // Field-aware search resolves through the library, off the main actor.
+        guard let matched = await model.search(rows, query: LibrarySearchQuery(parsing: request.search)),
+              !Task.isCancelled else { return }
         let worker = Task.detached(priority: .userInitiated) {
-            var input = request.attentionOnly ? rows.filter { $0.schedule?.needsAttention == true } : rows
-            if let tag = request.tag { input = input.filter { $0.tags.contains(tag) } }
-            return ItemBrowsing.arrange(input, sort: request.sort, search: request.search)
+            ItemBrowsing.arrange(matched, sort: request.sort)
         }
         let arranged = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
         guard !Task.isCancelled, request == arrangement else { return }
@@ -174,6 +174,20 @@ struct LibraryView: View {
                     }
                 }
             }
+            if !items.isEmpty {
+                Section {
+                    HStack(spacing: 12) {
+                        LibraryFilterMenu(query: $searchText, options: filterOptions, savedFilters: savedFilters)
+                            .frame(minHeight: 44)
+                        if LibraryFilterChips.hasChips(searchText) {
+                            LibraryFilterChips(query: $searchText)
+                        } else {
+                            Text("Filter by tag, type, deck, or state")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section {
                 if items.isEmpty {
                     VStack(alignment: .leading, spacing: 16) {
@@ -202,7 +216,7 @@ struct LibraryView: View {
                     .accessibilityIdentifier("emptyLibraryScroll")
                     .listRowBackground(Color.clear)
                 } else if visibleItems.isEmpty {
-                    ContentUnavailableView(attentionOnly ? "Nothing Needs Attention" : tagFilter.map { "No Items Tagged “\($0)”" } ?? "No Matching Items",
+                    ContentUnavailableView(attentionOnly ? "Nothing Needs Attention" : "No Matching Items",
                                            systemImage: attentionOnly ? "checkmark.circle" : "magnifyingglass")
                 } else {
                     ForEach(visibleItems) { item in
@@ -231,7 +245,7 @@ struct LibraryView: View {
                         }
                     }
                 }
-            } header: { Text(attentionOnly ? "Repeatedly Forgotten" : tagFilter.map { "Tagged “\($0)”" } ?? "Items") }
+            } header: { Text(attentionOnly ? "Repeatedly Forgotten" : "Items") }
         }
         .navigationTitle(embedsNavigation ? "Library" : "Browse Items")
         .navigationBarTitleDisplayMode(.inline)
@@ -251,12 +265,6 @@ struct LibraryView: View {
                         Text("Title").tag(ItemSortOrder.titleAscending)
                     }
                     Toggle("Repeatedly Forgotten", isOn: $attentionOnly)
-                    if !availableTags.isEmpty || tagFilter != nil {
-                        Picker("Tag", selection: $tagFilter) {
-                            Text("Any Tag").tag(String?.none)
-                            ForEach(availableTags, id: \.self) { Text($0).tag(Optional($0)) }
-                        }
-                    }
                     Toggle("Conceal Answers", isOn: $model.concealsAnswers)
                     Button(selecting ? "Done Selecting" : "Select Items") { selecting.toggle(); selection = [] }
                 }
@@ -330,8 +338,8 @@ struct LibraryView: View {
         guard let schedule = item.schedule, item.cardCount > 0 else { return false }
         return schedule.suspendedCardCount >= item.cardCount
     }
-    private var availableTags: [String] {
-        Array(Set(items.flatMap(\.tags))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    private var filterOptions: LibraryFilterOptions {
+        LibraryFilterOptions(rows: items, itemTypes: model.itemTypes, decks: model.decks)
     }
     private func selectedTags(_ ids: Set<UUID>) -> [String] {
         Array(Set(items.filter { ids.contains($0.id) }.flatMap(\.tags)))
@@ -457,6 +465,7 @@ struct AddItemView: View {
     @State private var listRows: [UUID: [ItemListRow]] = [:]
     @State private var tags: [String] = []
     @State private var tagUsage: [TagUsage] = []
+    @State private var duplicates: [ItemDuplicateMatch] = []
 
     private func completeDraft(for itemType: ItemType) throws -> [FieldValue] {
         var snapshot = ItemEditorState.empty(for: itemType)
@@ -481,6 +490,13 @@ struct AddItemView: View {
             }
         }
         return try ItemEditorState.fields(from: snapshot, itemType: itemType)
+    }
+
+    /// The draft this item would save, used only to look for duplicates.
+    private var duplicateDraft: Item? {
+        guard let selectedType, let fields = try? completeDraft(for: selectedType) else { return nil }
+        let item = Item(id: selectedType.id, itemTypeID: selectedType.id, fields: fields)
+        return ItemSearchIndexEntry.firstFieldKey(of: item, in: selectedType) == nil ? nil : item
     }
 
     private var hasChanges: Bool {
@@ -543,6 +559,13 @@ struct AddItemView: View {
                                 ), richTextEditor: RichSpanTextEditor.listCell)
                             }
                         }
+                        if !duplicates.isEmpty {
+                            Section {
+                                PossibleDuplicateNotice(matches: duplicates) { match in
+                                    ItemDetailView(model: model, itemID: match.id)
+                                }
+                            }
+                        }
                         Section("Tags") { ItemTagsEditor(tags: $tags, usage: tagUsage) }
                     }
                 }
@@ -553,6 +576,12 @@ struct AddItemView: View {
             .onAppear { isEditorActive = true }
             .task { await loadChoices() }
             .task { tagUsage = (try? await model.tagUsage()) ?? [] }
+            .task(id: duplicateDraft) {
+                // One indexed lookup; a newer keystroke cancels it.
+                guard let draft = duplicateDraft else { duplicates = []; return }
+                let found = await model.possibleDuplicates(of: draft)
+                if !Task.isCancelled { duplicates = found }
+            }
             .sheet(isPresented: $showTypeChooser) {
                 ItemTypeChooserView(model: model.features.makeTypeChooser(deckID: selectedDeckID)) { type in
                     await model.refresh()

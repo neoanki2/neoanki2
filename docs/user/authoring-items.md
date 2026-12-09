@@ -27,6 +27,12 @@ editing is excluded. See [Learning time](../learning-time/).
 An item stores one structured fact or prompt. Its item type determines the
 fields you fill in and the Card setups that generate study cards.
 
+While you add an item, a **Possible duplicate** notice appears when an item of
+the same type already has the same first field, ignoring case, accents, and
+spacing. Open the listed item to compare, or save anyway; see
+[Possible duplicates](../library-and-decks/#possible-duplicates).
+Search and duplicate checks read a rebuildable index on this device that is never synchronized.
+
 With [iCloud sync](../sync-reminders-widgets/) enabled, a committed save starts
 syncing within a short upload window. Another active device refreshes its loaded
 Browse rows when the change arrives, even while attachments are still downloading.

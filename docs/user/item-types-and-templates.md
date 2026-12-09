@@ -89,6 +89,10 @@ navigation links. Statistics filters can narrow reviews to a type or card setup.
 
 ## Start with a complete item type
 
+To find every item of one type, search Browse or Library with
+`type:"Type Name"`, or choose it under **Filter ▸ Item Type**. Possible-duplicate
+notices compare items only within the same item type.
+
 Choose **New Item Type** (on Mac, **Add** in the Item Types list) and pick a
 starting point. **Basic** contains required Text fields named **Front** and
 **Back** and a valid Reveal Card setup that asks with Front and answers with

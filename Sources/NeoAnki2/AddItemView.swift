@@ -29,6 +29,7 @@ struct AddItemView: View {
     @State private var showTypeChangeConfirmation = false
     @State private var pendingItemTypeID: UUID?
     @State private var tagUsage: [TagUsage] = []
+    @State private var duplicates: [ItemDuplicateMatch] = []
     @FocusState private var focusedFieldID: UUID?
 
     init(
@@ -77,6 +78,13 @@ struct AddItemView: View {
                     }
                 }
                 listSections(itemType)
+                if !isEditing, !duplicates.isEmpty {
+                    Section {
+                        PossibleDuplicateNotice(matches: duplicates) { match in
+                            ExistingItemPreview(model: model, itemID: match.id)
+                        }
+                    }
+                }
                 Section("Tags") {
                     ItemTagsEditor(tags: $snapshot.tags, usage: tagUsage)
                 }
@@ -131,6 +139,12 @@ struct AddItemView: View {
             initializeIfNeeded()
         }
         .task { tagUsage = await model.tagUsage() }
+        .task(id: duplicateDraft) {
+            // The lookup is one indexed query; a newer keystroke cancels it.
+            guard let draft = duplicateDraft else { duplicates = []; return }
+            let found = await model.possibleDuplicates(of: draft)
+            if !Task.isCancelled { duplicates = found }
+        }
         .task {
             guard !isEditing else { return }
             await model.configureAddItem(for: selectedDeckID)
@@ -458,6 +472,15 @@ struct AddItemView: View {
         return Item(id: editingItem?.id ?? itemType.id, itemTypeID: itemType.id, fields: fields, deckID: selectedDeckID)
     }
 
+    /// The draft a new item would save, used only to look for duplicates.
+    private var duplicateDraft: Item? {
+        guard !isEditing, let itemType,
+              let fields = try? ItemEditorState.fields(from: snapshot, itemType: itemType, preserving: nil)
+        else { return nil }
+        let item = Item(id: itemType.id, itemTypeID: itemType.id, fields: fields)
+        return ItemSearchIndexEntry.firstFieldKey(of: item, in: itemType) == nil ? nil : item
+    }
+
     private func save() async {
         guard !isSaving, processingAttachments == 0 else { return }
         let didSave: Bool? = await saveOperation.perform {
@@ -491,5 +514,35 @@ struct AddItemView: View {
             return true
         }
         if didSave == true { closeEditor() }
+    }
+}
+
+
+/// Read-only view of an existing item, opened from a duplicate notice
+/// without leaving the draft.
+private struct ExistingItemPreview: View {
+    let model: ItemsModel
+    let itemID: UUID
+    @State private var loaded: (item: Item, itemType: ItemType)?
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView {
+            if let loaded {
+                ItemReadingPreview(item: loaded.item, itemType: loaded.itemType, mediaStore: model.mediaStore)
+                    .frame(maxWidth: DesignSystem.readingColumnMaxWidth)
+                    .padding(DesignSystem.Spacing.lg)
+                    .frame(maxWidth: .infinity)
+            } else if failed {
+                ContentUnavailableView("Item Unavailable", systemImage: "questionmark.square.dashed")
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle("Existing Item")
+        .task {
+            loaded = try? await model.item(id: itemID)
+            failed = loaded == nil
+        }
     }
 }

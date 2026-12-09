@@ -1,7 +1,7 @@
 import Foundation
 
 enum Schema {
-    static let version = 39
+    static let version = 40
 
     static let allDecksStudyExclusionIndex = """
         CREATE INDEX IF NOT EXISTS idx_decks_excluded_from_all_study
@@ -401,7 +401,33 @@ enum Schema {
         WHERE is_default = 1;
         """,
     ] + studyRelationStatements + schedulerPersistenceStatements + browseProjectionStatements
-        + apiStateStatements + apiChangeTrackingStatements
+        + itemSearchIndexStatements + apiStateStatements + apiChangeTrackingStatements
+
+    /// A derived, device-local projection of normalized item content. It is
+    /// rebuilt from `items` and never synchronized: search reads one compact
+    /// pre-folded column instead of decoding every item's field payload, and
+    /// duplicate checks are indexed fingerprint lookups. See `ItemSearchIndex`.
+    static let itemSearchIndexStatements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS item_search_index (
+            item_id TEXT PRIMARY KEY NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+            item_type_id TEXT NOT NULL,
+            search_text TEXT NOT NULL,
+            content_fingerprint TEXT,
+            first_field_key TEXT
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS idx_item_search_content
+        ON item_search_index(item_type_id, content_fingerprint)
+        WHERE content_fingerprint IS NOT NULL;
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS idx_item_search_first_field
+        ON item_search_index(item_type_id, first_field_key)
+        WHERE first_field_key IS NOT NULL;
+        """,
+    ]
 
     /// Versioned scheduler records are deliberately separate from the legacy
     /// mutable `scheduler_params` row. Parameter sets and completed optimizer

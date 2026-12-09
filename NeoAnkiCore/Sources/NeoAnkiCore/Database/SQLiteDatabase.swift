@@ -191,6 +191,10 @@ actor SQLiteDatabase {
     // Set only after migration: legacy fixture databases may not yet contain
     // the tables consumed by the derived projection.
     private var studyRelationsReady = false
+    /// Set once migration guarantees `item_search_index` exists. Legacy
+    /// upgrade steps rebuild the browse projection before the index table is
+    /// created; those writes skip the index, which version 40 backfills.
+    var itemSearchIndexReady = false
     private var availabilityReader = false
 
     /// A secondary availability connection opens only after the owner migrated
@@ -614,6 +618,7 @@ actor SQLiteDatabase {
             }
             changeTrackingReady = true
             studyRelationsReady = true
+            itemSearchIndexReady = true
             return
         }
 
@@ -621,6 +626,7 @@ actor SQLiteDatabase {
             _ = try getOrCreateLibraryID()
             changeTrackingReady = try tableExists("api_transaction_context")
             studyRelationsReady = try tableExists("study_relation_state")
+            itemSearchIndexReady = try tableExists("item_search_index")
             return
         }
 
@@ -937,6 +943,12 @@ actor SQLiteDatabase {
                     """)
             }
 
+            if current < 40, try tableExists("items"), try tableExists("item_types") {
+                for sql in Schema.itemSearchIndexStatements { try execute(sql) }
+                itemSearchIndexReady = true
+                try backfillItemSearchIndex()
+            }
+
             try execute(
                 "UPDATE schema_version SET version = ?;",
                 bindings: [.int(Int64(Schema.version))]
@@ -944,6 +956,7 @@ actor SQLiteDatabase {
         }
         changeTrackingReady = true
         studyRelationsReady = try tableExists("study_relation_state")
+        itemSearchIndexReady = try tableExists("item_search_index")
     }
 
     private func migrateSchedulerCohortsV28(now: Date) throws {
@@ -2895,6 +2908,7 @@ actor SQLiteDatabase {
                         .int(Int64(maximumActiveLapses)),
                     ]
                 )
+                try upsertItemSearchIndex(entry.item, itemType: itemType)
                 try consumeMediaReservations(ids: mediaReservationIDs(in: entry.item))
             }
         }
@@ -7947,6 +7961,7 @@ actor SQLiteDatabase {
 
     private func backfillBrowseProjection() throws {
         try execute("DELETE FROM item_browse_rows;")
+        if try tableExists("item_search_index") { try execute("DELETE FROM item_search_index;") }
         let itemTypes = try fetchItemTypesWithCorruption().itemTypes
         let itemTypesByID = Dictionary(uniqueKeysWithValues: itemTypes.map { ($0.id, $0) })
         // Libraries old enough to predate the card scheduling columns still get
@@ -7978,6 +7993,7 @@ actor SQLiteDatabase {
                 "DELETE FROM item_browse_rows WHERE item_type_id = ?;",
                 bindings: [.text(itemTypeID.uuidString)]
             )
+            try deleteItemSearchIndex(itemTypeID: itemTypeID)
             return
         }
         for entry in try fetchItems(itemTypeID: itemTypeID) {
@@ -7995,6 +8011,7 @@ actor SQLiteDatabase {
         createdAt: Date,
         includeCardAggregates: Bool = true
     ) throws {
+        try upsertItemSearchIndex(item, itemType: itemType)
         guard includeCardAggregates else {
             try upsertBrowseProjectionWithoutCards(
                 item,

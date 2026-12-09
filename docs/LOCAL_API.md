@@ -433,6 +433,13 @@ tag is 1 to 1,024 UTF-8 bytes, and an item has at most 256 tags. Field values
 use an explicit tagged union: `empty`, `text`, `rich`, `media`, `cloze`, or
 `number`. They MUST NOT contain HTML or an arbitrary URL for local media.
 
+`POST /v1/items/{id}/duplicate-checks` returns other items of the same item
+type whose content matches after normalization, sorted by identifier, each with
+reason code `same_normalized_content`. Normalization ignores case, diacritics,
+character width, surrounding and repeated whitespace, empty fields, and field
+order; media and image-occlusion fields compare by stored asset hash. The check
+reads an indexed content fingerprint rather than scanning every item.
+
 `GET /v1/items` supports only documented filters: `deckId`,
 `includeDescendants`, `itemTypeId`, `tag`, `text`, `schedulePhase`, `dueBefore`,
 `createdAfter`, and `updatedAfter`. Text search uses the same

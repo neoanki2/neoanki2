@@ -313,6 +313,23 @@ with edits.
   reference deltas in the same SQLite transaction as the item write; zero-reference
   assets are removed by sandbox-checked orphan collection.
 
+### Search index and duplicate fingerprints
+
+Schema v40 adds `item_search_index`, a derived, device-local projection kept
+beside `item_browse_rows` in the same transactions and rebuilt from `items` on
+upgrade. It is never synchronized. Each row stores the item type name and every
+field's readable content as one pre-folded (case, diacritic, and width
+insensitive, locale-independent) text column; a SHA-256 content fingerprint of
+the item type and each non-empty field's normalized content ordered by field
+identifier (media by asset hash); and the normalized first field. Library
+search parses its query in `LibrarySearchQuery`, answers free text with one
+scan of the folded column (no field payloads are decoded), resolves decks with
+subdecks and card states in SQL, and filters tags and item types on the loaded
+browse rows off the main actor. Duplicate checks, the editor notice, and import
+skipping use indexed `(item_type_id, content_fingerprint)` and
+`(item_type_id, first_field_key)` lookups. Saved filters are device-local
+preferences in `UserDefaults`.
+
 ### Import (JSON / CSV)
 
 Bulk import stats the file and enforces the **5 MB payload-byte limit before any

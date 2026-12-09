@@ -106,9 +106,14 @@ public enum ImportError: Error, Sendable, Equatable, LocalizedError {
 
 public struct ImportContext: Sendable {
     public var baseDirectory: URL?
+    /// Leaves out rows whose normalized content already exists as an item of
+    /// the same type, and reports them. Off by default: an import adds every
+    /// row unless the learner asks otherwise.
+    public var skipsExistingItems: Bool
 
-    public init(baseDirectory: URL? = nil) {
+    public init(baseDirectory: URL? = nil, skipsExistingItems: Bool = false) {
         self.baseDirectory = baseDirectory
+        self.skipsExistingItems = skipsExistingItems
     }
 }
 

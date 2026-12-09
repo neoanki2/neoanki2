@@ -219,7 +219,9 @@ set of practice cards from an example sentence.
 Selecting a scope opens its home: what is due, what to study, and a link into
 browse mode. Switching scopes keeps the requested destination while counts
 refresh. Browse mode is where you search items and open one for editing;
-open it with **Command-Option-B** and leave it with **Escape**. The sidebar can
+open it with **Command-Option-B** and leave it with **Escape**. Search looks in
+every field, and its **Filter** menu narrows results by tag, item type, deck,
+or state; see [Search syntax](../library-and-decks/#search-syntax). The sidebar can
 also be shown or hidden with the standard macOS split-view controls.
 
 After you've studied, choose **All Decks** on Mac to see today's study time

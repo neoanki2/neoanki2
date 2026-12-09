@@ -241,6 +241,25 @@
       ]
     },
     {
+      "id": "library-search-and-duplicates",
+      "name": "Field-aware search, filter chips, saved filters, and duplicate handling",
+      "article": "user/library-and-decks.md",
+      "sources": [
+        "NeoAnkiCore/Sources/NeoAnkiCore/Models/LibrarySearch.swift",
+        "NeoAnkiCore/Sources/NeoAnkiCore/Models/ItemSearchIndexEntry.swift",
+        "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemSearchIndex.swift",
+        "Sources/NeoAnkiApplication/LibrarySearch.swift",
+        "Sources/NeoAnkiFeatures/LibrarySearchFeatures.swift",
+        "Sources/NeoAnkiSharedUI/LibrarySearchViews.swift"
+      ],
+      "tests": [
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/LibrarySearchTests.swift",
+        "Tests/NeoAnkiFeaturesTests/LibrarySearchFeatureTests.swift",
+        "Tests/NeoAnki2Tests/LibrarySearchModelTests.swift",
+        "Tests/NeoAnkiAPITests/APIDuplicateCheckTests.swift"
+      ]
+    },
+    {
       "id": "item-create-edit",
       "name": "Create and edit items",
       "article": "user/authoring-items.md",
