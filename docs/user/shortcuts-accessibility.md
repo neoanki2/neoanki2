@@ -265,7 +265,9 @@ and a compact shortcut reminder.
 The interface uses semantic macOS text styles and preferred AppKit fonts, so it
 responds to the user's text-size and Dynamic Type settings. Study prompts,
 answers, editor text, captions, and empty states preserve their hierarchy as
-the preferred size changes.
+the preferred size changes. An empty state without a message reads only its
+title to VoiceOver. On iPhone and iPad, Home has no navigation title; VoiceOver
+users reach it through the selected **Home** tab or sidebar item.
 
 Colors come from system window, control, accent, highlight, and status colors,
 including Light, Dark, and Increased Contrast variants. Errors use an icon,
