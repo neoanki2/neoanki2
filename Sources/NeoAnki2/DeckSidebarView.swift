@@ -29,15 +29,9 @@ struct DeckSidebarView: View {
     var onDeleteAllUnassigned: () -> Void = {}
     var onDeckSettingsSaved: () async -> Void = {}
     var onDeckProgressReset: () async -> Void = {}
-    @State private var deckToRename: DeckSummary?
+    @State private var prompts = DeckSidebarPrompts()
     @State private var deckToConfigure: DeckSummary?
-    @State private var renameText = ""
-    @State private var deckToDelete: DeckSummary?
-    @State private var affectedResponseCount = 0
     @State private var showDeleteAllUnassignedConfirm = false
-    @State private var showNewDeckPrompt = false
-    @State private var newDeckName = ""
-    @State private var newDeckParentID: UUID?
     @State private var draggingDeckID: UUID?
     @State private var isTopLevelDropTargeted = false
 
@@ -139,21 +133,17 @@ struct DeckSidebarView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Deck", systemImage: "plus") {
-                    newDeckParentID = nil
-                    newDeckName = ""
-                    showNewDeckPrompt = true
+                    prompts.beginNewDeck()
                 }
                 .accessibilityIdentifier("newDeckToolbar")
             }
         }
-        .alert("New Deck", isPresented: $showNewDeckPrompt) {
-            TextField("Name", text: $newDeckName)
+        .alert("New Deck", isPresented: $prompts.isCreatingDeck) {
+            TextField("Name", text: $prompts.newDeckName)
             Button("Create") {
+                let creation = prompts.confirmNewDeck(in: decksModel)
                 Task {
-                    if let deck = await decksModel.createDeck(
-                        name: newDeckName,
-                        parentID: newDeckParentID
-                    ) {
+                    if let deck = await creation.value {
                         isShowingSavedResponses = false
                         isShowingKnownWords = false
                         selection = .deck(deck.id)
@@ -161,54 +151,37 @@ struct DeckSidebarView: View {
                 }
             }
             .accessibilityIdentifier("confirmCreateDeck")
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { prompts.cancelNewDeck() }
                 .accessibilityIdentifier("cancelCreateDeck")
         } message: {
-            if newDeckParentID != nil {
-                Text("Create a subdeck inside the selected deck.")
-            } else {
-                Text("Create a top-level deck for organizing items.")
-            }
+            Text(prompts.createMessage)
         }
-        .alert("Rename Deck", isPresented: renamePresented) {
-            TextField("Name", text: $renameText)
+        .alert("Rename Deck", isPresented: $prompts.isRenaming) {
+            TextField("Name", text: $prompts.renameText)
             Button("Save") {
-                guard let deck = deckToRename else { return }
-                Task {
-                    if await decksModel.renameDeck(id: deck.id, name: renameText) {
-                        deckToRename = nil
-                    }
-                }
+                _ = prompts.confirmRename(in: decksModel)
             }
             .accessibilityIdentifier("confirmRenameDeck")
             Button("Cancel", role: .cancel) {
-                deckToRename = nil
+                prompts.cancelRename()
             }
             .accessibilityIdentifier("cancelRenameDeck")
         }
         .confirmationDialog(
-            deckToDelete.map { "Delete \"\($0.name)\"?" } ?? "Delete deck?",
-            isPresented: deletePresented,
+            prompts.deletionTitle,
+            isPresented: $prompts.isConfirmingDeletion,
             titleVisibility: .visible
         ) {
             Button("Delete Deck", role: .destructive) {
-                guard let deck = deckToDelete else { return }
-                Task {
-                    _ = await decksModel.deleteDeck(id: deck.id)
-                    deckToDelete = nil
-                }
+                _ = prompts.confirmDeletion(in: decksModel)
             }
             .accessibilityIdentifier("confirmDeleteDeck")
             Button("Cancel", role: .cancel) {
-                deckToDelete = nil
+                prompts.cancelDeletion()
             }
             .accessibilityIdentifier("cancelDeleteDeck")
         } message: {
-            if affectedResponseCount > 0 {
-                Text("This permanently deletes the deck, all subdecks, every item they contain, and \(affectedResponseCount) saved spoken \(affectedResponseCount == 1 ? "response" : "responses").")
-            } else {
-                Text("This permanently deletes the deck, all subdecks, and every item they contain.")
-            }
+            Text(prompts.deletionMessage)
         }
         .confirmationDialog(
             "Delete all unassigned items?",
@@ -260,37 +233,16 @@ struct DeckSidebarView: View {
         )
     }
 
-    private var renamePresented: Binding<Bool> {
-        Binding(
-            get: { deckToRename != nil },
-            set: { if !$0 { deckToRename = nil } }
-        )
-    }
-
-    private var deletePresented: Binding<Bool> {
-        Binding(
-            get: { deckToDelete != nil },
-            set: { if !$0 { deckToDelete = nil } }
-        )
-    }
-
     private func beginRename(_ summary: DeckSummary) {
-        deckToRename = summary
-        renameText = summary.name
+        prompts.beginRename(summary)
     }
 
     private func prepareDeckDeletion(_ summary: DeckSummary) {
-        Task {
-            guard let impact = await decksModel.deletionImpact(id: summary.id) else { return }
-            affectedResponseCount = impact.studyResponseCount
-            deckToDelete = summary
-        }
+        Task { await prompts.prepareDeletion(of: summary, in: decksModel) }
     }
 
     private func beginNewSubdeck(parentID: UUID) {
-        newDeckParentID = parentID
-        newDeckName = ""
-        showNewDeckPrompt = true
+        prompts.beginNewSubdeck(parentID: parentID)
     }
 
     @ViewBuilder
@@ -403,7 +355,7 @@ private struct DeckSidebarNode: View {
     let onDelete: (DeckSummary) -> Void
     let onNewSubdeck: (UUID) -> Void
     @Binding var draggingDeckID: UUID?
-    @State private var isExpanded = false
+    @State private var disclosure = DeckDisclosure()
     @State private var dropZone: DeckRowDropZone?
     @State private var rowHeight: CGFloat = 1
 
@@ -411,7 +363,7 @@ private struct DeckSidebarNode: View {
         if node.children.isEmpty {
             deckRow(node.summary)
         } else {
-            DisclosureGroup(isExpanded: $isExpanded) {
+            DisclosureGroup(isExpanded: $disclosure.isExpanded) {
                 ForEach(node.children) { child in
                     DeckSidebarNode(
                         node: child,
@@ -427,23 +379,8 @@ private struct DeckSidebarNode: View {
                 deckRow(node.summary)
             }
             .onChange(of: decksModel.selectedScope, initial: true) { _, selection in
-                guard case let .deck(selectedID) = selection else { return }
-                if containsDescendant(selectedID) {
-                    isExpanded = true
-                }
+                disclosure.reveal(selection, in: node)
             }
-        }
-    }
-
-    private func containsDescendant(_ id: UUID) -> Bool {
-        node.children.contains { child in
-            child.id == id || containsDeck(id, in: child)
-        }
-    }
-
-    private func containsDeck(_ id: UUID, in node: DeckNode) -> Bool {
-        node.children.contains { child in
-            child.id == id || containsDeck(id, in: child)
         }
     }
 
@@ -512,7 +449,7 @@ private struct DeckSidebarNode: View {
                 dropZone: $dropZone,
                 canMove: decksModel.canMoveDeck,
                 move: { id, destination in
-                    if destination == .inside(summary.id) { isExpanded = true }
+                    if destination == .inside(summary.id) { disclosure.isExpanded = true }
                     Task { _ = await decksModel.moveDeck(id: id, to: destination) }
                 }
             )

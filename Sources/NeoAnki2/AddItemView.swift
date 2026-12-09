@@ -51,10 +51,11 @@ struct AddItemView: View {
 
     private var itemType: ItemType? { editingItemType ?? model.itemType }
     private var isEditing: Bool { editingItem != nil }
+    private var mode: ItemEditorMode { isEditing ? .editing : .adding }
 
     var body: some View {
         Form {
-            if !isEditing {
+            if mode.showsDeckAndTypePickers {
                 Section {
                     Picker("Deck", selection: deckBinding) {
                         Text("Unassigned").tag(UUID?.none)
@@ -114,13 +115,13 @@ struct AddItemView: View {
         .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { processingAttachments = $0 }
         .formStyle(.grouped)
         .neoAnkiFormTypography()
-        .navigationTitle(isEditing ? "Edit Item" : "Add Item")
+        .navigationTitle(mode.title)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { requestDismissal() }
                     .disabled(isSaving)
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier(isEditing ? "cancelEditItem" : "cancelAddItem")
+                    .accessibilityIdentifier(mode.cancelIdentifier)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
@@ -130,7 +131,7 @@ struct AddItemView: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSaving || processingAttachments > 0 || !canSave)
-                .accessibilityIdentifier(isEditing ? "saveEditItem" : "saveAddItem")
+                .accessibilityIdentifier(mode.saveIdentifier)
             }
         }
         .frame(minWidth: 420, minHeight: 360)
@@ -291,11 +292,13 @@ struct AddItemView: View {
                 do {
                     let choices = try await model.authoringChoices(for: deckID)
                     guard generation == deckRequestGeneration, !isSaving else { return }
-                    if hasEnteredContent, let id = itemType?.id, !choices.itemTypes.contains(where: { $0.id == id }) {
+                    switch AddItemDraftPolicy.deckSelection(draft: snapshot, currentItemTypeID: itemType?.id,
+                                                            availableItemTypeIDs: choices.itemTypes.map(\.id)) {
+                    case .confirmTypeUnavailable:
                         pendingDeckID = deckID; showDeckChangeConfirmation = true
-                    } else {
+                    case let .apply(resolvesItemType):
                         selectedDeckID = deckID; model.addItemDeckID = deckID
-                        await model.configureAddItem(for: deckID, resolveSelection: !hasEnteredContent)
+                        await model.configureAddItem(for: deckID, resolveSelection: resolvesItemType)
                     }
                 } catch { if generation == deckRequestGeneration { actionError = error.localizedDescription } }
             }
@@ -306,34 +309,20 @@ struct AddItemView: View {
         Binding(
             get: { model.addItemTypeID },
             set: { newValue in
-                guard newValue != model.addItemTypeID else { return }
-                if hasEnteredContent {
+                switch AddItemDraftPolicy.typeSelection(from: model.addItemTypeID, to: newValue, draft: snapshot) {
+                case .unchanged:
+                    return
+                case .confirmClearingContent:
                     pendingItemTypeID = newValue
                     showTypeChangeConfirmation = true
-                } else {
+                case .apply:
                     model.addItemTypeID = newValue
                 }
             }
         )
     }
 
-    private var hasEnteredContent: Bool {
-        snapshot.fieldSpans.values.contains {
-            !SpanFormatting.plainText(from: $0)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .isEmpty
-        }
-            || snapshot.fieldText.values.contains {
-                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-            || snapshot.listRows.values.contains { !$0.isEmpty }
-            || !snapshot.fieldOcclusions.isEmpty
-            || !snapshot.fieldMedia.isEmpty
-            || snapshot.fieldMediaAltText.values.contains {
-                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-            || snapshot.fieldClozeBlanks.values.contains { !$0.isEmpty }
-    }
+    private var hasEnteredContent: Bool { AddItemDraftPolicy.hasEnteredContent(snapshot) }
 
     private var canSave: Bool {
         ItemEditorState.canSave(currentSnapshot, itemType: itemType)

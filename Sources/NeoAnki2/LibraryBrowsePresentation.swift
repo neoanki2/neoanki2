@@ -176,7 +176,7 @@ struct ScopeHomePresentation: Equatable {
 
     var content: Content {
         if isLoading { return .loading }
-        return summary.itemCount == 0 ? .empty : .home
+        return ScopeHomeEmptyStatePresentation.isShown(isLoading: false, itemCount: summary.itemCount) ? .empty : .home
     }
 
     /// The one question the pane answers. It is built from counts alone, so it
