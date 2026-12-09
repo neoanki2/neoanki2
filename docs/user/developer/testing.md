@@ -21,6 +21,11 @@ suite uses Node's built-in test runner and needs no npm install. Pass a lane nam
 `./Scripts/test-unit.sh app` to run it on its own. A full local run prints the
 log directory and shows diagnostics from any failed lane.
 
+Swift lanes run under `Scripts/run-with-stall-watchdog.py`. If a lane prints
+nothing for 15 minutes, which in practice means a deadlocked async test, the
+watchdog lists the tests that started without a result, stops the lane, and
+exits with status 124. Set `NEOANKI_UNIT_STALL_SECONDS` to change the limit.
+
 Local Swift builds are incremental. CI keys compiled products by each package's
 sources, tests, manifests, runner script, compiler, SDK, architecture, and
 workspace. Only an exact cache hit skips compilation. Every run executes tests.
