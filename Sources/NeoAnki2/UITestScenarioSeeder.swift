@@ -678,8 +678,12 @@ enum UITestScenarioSeeder {
             interaction: frontType == .cloze ? .cloze : .reveal,
             skill: Skill(input: .text, output: .text, operation: .recall)
         )
+        // Shared like a type created in Item Types outside any deck, so Add
+        // Item offers it from every scope, as the authoring journeys expect.
         _ = try await store.createItemType(
-            ItemType(name: name, fields: [front, back], templates: [template])
+            ItemType(name: name, fields: [front, back], templates: [template]),
+            deckID: nil,
+            availableEverywhere: true
         )
     }
 }

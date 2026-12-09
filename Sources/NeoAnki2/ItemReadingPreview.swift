@@ -9,6 +9,11 @@ struct ItemReadingPreview: View {
     var mediaStore: MediaStore?
 
     private var displayFields: [(FieldDef, ContentValue)] {
+        Self.displayFields(of: item, itemType: itemType)
+    }
+
+    /// The fields the preview renders, in type order; empty fields are omitted.
+    static func displayFields(of item: Item, itemType: ItemType) -> [(FieldDef, ContentValue)] {
         itemType.fields.compactMap { field in
             guard let value = item.value(for: field.id), !value.isEmpty else { return nil }
             return (field, value)

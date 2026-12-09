@@ -46,7 +46,7 @@ struct ClozeFieldEditor: View {
                 Button("Mark Blank") {
                     markSelectionAsBlank()
                 }
-                .disabled(text.isEmpty)
+                .disabled(!ClozeBlankBuilder.canMarkBlank(in: text))
                 .accessibilityIdentifier("\(accessibilityIdentifier)-markBlank")
 
                 if !blanks.isEmpty {
@@ -82,7 +82,7 @@ struct ClozeFieldEditor: View {
                 ForEach(Array(Set(blanks.map(\.group))).sorted(), id: \.self) { group in
                     Text("\(group)").tag(group)
                 }
-                Text("New").tag(nextGroup())
+                Text("New").tag(ClozeBlankBuilder.nextGroup(after: blanks))
             }
             .labelsHidden()
             .frame(width: 70)
@@ -134,35 +134,16 @@ struct ClozeFieldEditor: View {
 
     private func markSelectionAsBlank() {
         errorMessage = nil
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let start: Int
-        let length: Int
-        if let selectionStart, selectionLength > 0 {
-            start = selectionStart
-            length = selectionLength
-        } else {
-            let words = trimmed.split(separator: " ", omittingEmptySubsequences: true)
-            guard let lastWord = words.last else { return }
-            let word = String(lastWord)
-            guard let range = text.range(of: word, options: .backwards) else { return }
-            start = text.distance(from: text.startIndex, to: range.lowerBound)
-            length = word.count
-        }
-        guard let blank = ClozeBlankBuilder.blank(
-            text: text,
-            selectionStart: start,
-            selectionLength: length,
-            group: selectedGroup ?? nextGroup()
-        ) else {
-            return
-        }
-
         do {
-            let candidate = blanks + [blank]
-            try ClozeValidation.validate(text: text, blanks: candidate)
-            blanks = candidate
+            if let marked = try ClozeBlankBuilder.markingSelection(
+                in: text,
+                selectionStart: selectionStart,
+                selectionLength: selectionLength,
+                group: selectedGroup,
+                blanks: blanks
+            ) {
+                blanks = marked
+            }
         } catch {
             errorMessage = UserFacingError.message(from: error)
         }
@@ -183,14 +164,57 @@ struct ClozeFieldEditor: View {
         }
     }
 
-    private func nextGroup() -> Int {
+}
+
+enum ClozeBlankBuilder {
+    static func canMarkBlank(in text: String) -> Bool { !text.isEmpty }
+
+    /// Mark Blank: the selection becomes a blank in `group`, or in a new group
+    /// when none is chosen. With nothing selected it blanks the last word.
+    /// Returns nil when there is nothing to mark; throws when the new blank
+    /// would make the cloze invalid.
+    static func markingSelection(
+        in text: String,
+        selectionStart: Int?,
+        selectionLength: Int,
+        group: Int?,
+        blanks: [ClozeSpan]
+    ) throws -> [ClozeSpan]? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let start: Int
+        let length: Int
+        if let selectionStart, selectionLength > 0 {
+            start = selectionStart
+            length = selectionLength
+        } else {
+            let words = trimmed.split(separator: " ", omittingEmptySubsequences: true)
+            guard let lastWord = words.last else { return nil }
+            let word = String(lastWord)
+            guard let range = text.range(of: word, options: .backwards) else { return nil }
+            start = text.distance(from: text.startIndex, to: range.lowerBound)
+            length = word.count
+        }
+        guard let blank = blank(
+            text: text,
+            selectionStart: start,
+            selectionLength: length,
+            group: group ?? nextGroup(after: blanks)
+        ) else {
+            return nil
+        }
+        let candidate = blanks + [blank]
+        try ClozeValidation.validate(text: text, blanks: candidate)
+        return candidate
+    }
+
+    static func nextGroup(after blanks: [ClozeSpan]) -> Int {
         let maximum = blanks.map(\.group).max() ?? 0
         let (next, overflowed) = maximum.addingReportingOverflow(1)
         return overflowed ? 1 : max(1, next)
     }
-}
 
-enum ClozeBlankBuilder {
     static func blank(
         text: String,
         selectionStart: Int,

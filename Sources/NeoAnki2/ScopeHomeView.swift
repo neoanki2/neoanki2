@@ -71,7 +71,7 @@ struct ScopeHomeView: View {
                     ProgressView("Loading library…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityIdentifier("scopeHomeLoading")
-                } else if summary.itemCount == 0 {
+                } else if ScopeHomeEmptyStatePresentation.isShown(isLoading: itemsModel.isLoading, itemCount: summary.itemCount) {
                     VStack(alignment: .leading, spacing: 0) {
                         cardCounts
                             .frame(maxWidth: DesignSystem.readingColumnMaxWidth, alignment: .leading)
@@ -332,46 +332,24 @@ struct ScopeHomeView: View {
 
     /// A title and the action; a message only where the title and button do
     /// not already say it (docs/DESIGN.md, Empty states).
-    @ViewBuilder
     private var emptyState: some View {
-        switch scope.filter {
-        case .allDecks:
-            SidebarEmptyState(
-                title: "Nothing to Remember Yet",
-                message: nil,
-                systemImage: "rectangle.stack.badge.plus",
-                actionTitle: "Add Item",
-                action: onAddItem,
-                actionIdentifier: "addItemEmptyState",
-                contentIdentifier: "emptyLibraryState",
-                secondaryActionTitle: onTrySampleDeck == nil ? nil : "Try a Sample Deck",
-                secondaryAction: onTrySampleDeck,
-                secondaryActionIdentifier: "trySampleDeck",
-                secondaryActionHint: "Creates a five-card practice deck you can remove in one step, then starts studying it.",
-                secondaryActionDisabled: isPreparingSampleDeck
-            )
-        case .unassigned:
-            SidebarEmptyState(
-                title: "No Unassigned Items",
-                message: "Items you add without choosing a deck collect here.",
-                systemImage: "tray",
-                actionTitle: nil,
-                action: nil,
-                actionIdentifier: nil,
-                contentIdentifier: "emptyUnassignedState"
-            )
-        case .deck:
-            SidebarEmptyState(
-                title: "No Items in This Deck",
-                message: nil,
-                // Distinct from the whole-library empty state: this deck is
-                // empty, the library may not be.
-                systemImage: "folder.badge.plus",
-                actionTitle: "Add Item",
-                action: onAddItem,
-                actionIdentifier: "addItemEmptyState",
-                contentIdentifier: "emptyDeckState"
-            )
-        }
+        let empty = ScopeHomeEmptyStatePresentation(scope: scope.filter)
+        let isLibrary = scope.filter == .allDecks
+        return SidebarEmptyState(
+            title: empty.title,
+            message: empty.message,
+            systemImage: empty.systemImage,
+            actionTitle: empty.actionTitle,
+            action: empty.offersAddItem ? onAddItem : nil,
+            actionIdentifier: empty.actionIdentifier,
+            contentIdentifier: empty.contentIdentifier,
+            secondaryActionTitle: isLibrary && onTrySampleDeck != nil ? "Try a Sample Deck" : nil,
+            secondaryAction: isLibrary ? onTrySampleDeck : nil,
+            secondaryActionIdentifier: isLibrary ? "trySampleDeck" : nil,
+            secondaryActionHint: isLibrary
+                ? "Creates a five-card practice deck you can remove in one step, then starts studying it."
+                : nil,
+            secondaryActionDisabled: isLibrary && isPreparingSampleDeck
+        )
     }
 }
