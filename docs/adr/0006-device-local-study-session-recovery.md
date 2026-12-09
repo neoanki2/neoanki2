@@ -28,7 +28,7 @@ deletes cards.
 ### Snapshot, not synchronized state
 
 An ordinary study session writes a `StudySessionSnapshot` beside its library
-(`StudySessions/<library>/session.json`) after every committed session change:
+(`StudySessions/session.json` in the library directory) after every committed session change:
 grade, undo, skip, discard, saved response, lesson completion, and a reload
 that changes the queue. The current card's response is written separately to
 `draft.json` as it changes and when the app leaves the foreground.

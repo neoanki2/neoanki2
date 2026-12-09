@@ -180,7 +180,7 @@ struct ContentView: View {
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
-        _sessionRecovery = State(initialValue: features.makeStudySessionRecovery())
+        _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
@@ -206,7 +206,7 @@ struct ContentView: View {
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
-        _sessionRecovery = State(initialValue: features.makeStudySessionRecovery())
+        _sessionRecovery = State(initialValue: StudySessionRecoveryModel(library: library))
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }

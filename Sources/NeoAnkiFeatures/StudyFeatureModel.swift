@@ -131,7 +131,8 @@ public final class StudyFeatureModel: Identifiable {
     private var itemReloadGeneration: UInt64 = 0
     private var attemptRevision: UInt64 = 0
     package var remainingQueueLoadGate: (@Sendable () async -> Void)?
-    private let snapshotStore: StudySessionSnapshotStore?
+    private var snapshotStore: StudySessionSnapshotStore?
+    private var didResolveSnapshotStore = false
     private var sessionStartedAt = Date.distantPast
     private var snapshotLibraryID: UUID?
     private var hasSavedSnapshot = false
@@ -156,7 +157,6 @@ public final class StudyFeatureModel: Identifiable {
         self.errorMapper = errorMapper
         self.clock = clock
         self.learningTime = LearningTimeTracker(library: library as? any LibraryLearningTime)
-        self.snapshotStore = (library as? any LibraryStudySessionRecovering)?.studySessionSnapshotStore
     }
 
     public var completion: StudyCompletion {
@@ -305,9 +305,10 @@ public final class StudyFeatureModel: Identifiable {
         let generation = startGeneration
         lastStartTiming = timing
         resetForNewSession(scope: scope, title: title, extraCardLimit: extraCardLimit, startedAt: sessionNow)
-        if snapshotStore != nil, snapshotLibraryID == nil, extraCardLimit == nil {
+        if extraCardLimit == nil, !didResolveSnapshotStore || (snapshotStore != nil && snapshotLibraryID == nil) {
             // Known before the first answer, so a draft can be saved synchronously.
-            snapshotLibraryID = try? await library.libraryID()
+            await resolveSnapshotStore()
+            if snapshotStore != nil, snapshotLibraryID == nil { snapshotLibraryID = try? await library.libraryID() }
             guard startIsCurrent(generation) else { return }
         }
 
@@ -1106,8 +1107,11 @@ public final class StudyFeatureModel: Identifiable {
 
     // MARK: - Device-local resume (ADR 0006)
 
-    /// Whether this library keeps a resumable snapshot on this device.
-    public var supportsSessionRecovery: Bool { snapshotStore != nil }
+    private func resolveSnapshotStore() async {
+        guard !didResolveSnapshotStore else { return }
+        didResolveSnapshotStore = true
+        snapshotStore = await (library as? any LibraryStudySessionRecovering)?.studySessionSnapshotStore()
+    }
 
     /// Reopens the session saved on this device. A missing, expired, other-day,
     /// or other-library snapshot is discarded and a fresh session starts for
@@ -1115,6 +1119,7 @@ public final class StudyFeatureModel: Identifiable {
     public func resumeSavedSession() async {
         guard !isGrading, !isCompletingSubmission, !isCompletingLesson else { return }
         let now = clock()
+        await resolveSnapshotStore()
         guard let snapshotStore, let snapshot = snapshotStore.load() else {
             await start()
             return

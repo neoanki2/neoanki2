@@ -55,7 +55,9 @@ private struct RecoveryLibrary {
         return StudyFeatureModel(library: repository, scope: .allDecks, title: "All Decks")
     }
 
-    var store: StudySessionSnapshotStore { repository.studySessionSnapshotStore! }
+    var store: StudySessionSnapshotStore {
+        StudySessionSnapshotStore(directory: directory.appendingPathComponent("StudySessions", isDirectory: true))
+    }
 
     func memory(of cardID: UUID) async throws -> MemoryState {
         try #require(try await repository.cards().first { $0.id == cardID }).memory

@@ -240,17 +240,17 @@ public final class StudySessionSnapshotStore: @unchecked Sendable {
 
 /// Libraries that can keep a device-local study-session snapshot beside their data.
 public protocol LibraryStudySessionRecovering: Sendable {
-    nonisolated var studySessionSnapshotStore: StudySessionSnapshotStore? { get }
+    func studySessionSnapshotStore() async -> StudySessionSnapshotStore?
 }
 
 extension SQLiteLibraryRepository: LibraryStudySessionRecovering {
-    public nonisolated var studySessionSnapshotStore: StudySessionSnapshotStore? {
-        let database = store.databaseURL
-        let name = database.deletingPathExtension().lastPathComponent
+    /// `StudySessions/` in the library's private directory, beside its other
+    /// device-local state (`.neoanki-api/`).
+    public func studySessionSnapshotStore() async -> StudySessionSnapshotStore? {
+        let libraryDirectory = await store.localAPITransferStateURL()
+            .deletingLastPathComponent().deletingLastPathComponent()
         return StudySessionSnapshotStore(
-            directory: database.deletingLastPathComponent()
-                .appendingPathComponent("StudySessions", isDirectory: true)
-                .appendingPathComponent(name, isDirectory: true)
+            directory: libraryDirectory.appendingPathComponent("StudySessions", isDirectory: true)
         )
     }
 }

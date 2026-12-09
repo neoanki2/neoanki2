@@ -156,7 +156,7 @@ public actor ItemStore {
     }
 
     let database: SQLiteDatabase
-    public nonisolated let databaseURL: URL
+    let databaseURL: URL
     private var availabilityDatabaseTask: Task<SQLiteDatabase, Error>?
     var statisticsReaderTask: Task<SQLiteDatabase, Error>?
     let schedulerOverride: (any Scheduler)?

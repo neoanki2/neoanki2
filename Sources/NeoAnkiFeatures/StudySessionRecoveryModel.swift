@@ -18,16 +18,20 @@ public final class StudySessionRecoveryModel {
 
     public private(set) var offer: Offer?
     private let library: any LibraryBrowsing
-    private let store: StudySessionSnapshotStore?
+    private var store: StudySessionSnapshotStore?
+    private var didResolveStore = false
     private let clock: @Sendable () -> Date
 
     public init(library: any LibraryBrowsing, clock: @escaping @Sendable () -> Date = { .now }) {
         self.library = library
-        self.store = (library as? any LibraryStudySessionRecovering)?.studySessionSnapshotStore
         self.clock = clock
     }
 
     public func refresh() async {
+        if !didResolveStore {
+            didResolveStore = true
+            store = await (library as? any LibraryStudySessionRecovering)?.studySessionSnapshotStore()
+        }
         guard let store, let snapshot = store.load() else {
             offer = nil
             return

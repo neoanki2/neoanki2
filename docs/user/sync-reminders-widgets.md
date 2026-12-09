@@ -392,7 +392,10 @@ deep-links into a study session for its scope.
 
 If permission was denied, enable notifications for NeoAnki2 in iOS Settings,
 then turn **Remind me** on again. Reminder preferences are local and do not sync
-to other devices.
+to other devices. The same is true of a
+[saved study session]({{ '/user/studying/' | relative_url }}#resume-an-interrupted-session):
+each device offers **Resume** only for its own session, while every grade and
+undo in it synchronizes as usual.
 
 ## App icon due count
 
