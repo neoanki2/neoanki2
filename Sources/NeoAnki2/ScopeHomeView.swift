@@ -242,18 +242,19 @@ struct ScopeHomeView: View {
                 ScopeDueBreakdownView(summary: summary)
             }
 
-            if summary.hasDueCards || hasStandaloneLesson {
+            switch ScopeHomeDueAction(summary: summary, hasStandaloneLesson: hasStandaloneLesson) {
+            case .study:
                 Button("Study", systemImage: "play.fill") {
                     onStudy()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .accessibilityIdentifier("studyButton")
-            } else {
+                .accessibilityIdentifier(ScopeHomeDueAction.study.accessibilityIdentifier)
+            case .nextDue:
                 Text(nextDueSentence)
                     .font(DesignSystem.Typography.uiBody)
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("scopeHomeNextDue")
+                    .accessibilityIdentifier(ScopeHomeDueAction.nextDue.accessibilityIdentifier)
             }
 
             if case .deck = scope.filter {

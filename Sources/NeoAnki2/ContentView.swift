@@ -659,54 +659,14 @@ struct ContentView: View {
 
     private var studyCommandHandlers: StudyCommandHandlers {
         if isStudying, let studyModel {
-            return StudyCommandHandlers(
-                startStudy: nil,
+            return .studying(
+                studyModel,
+                isEditingCard: isEditingStudyCard,
                 endSession: { endSessionTrigger = true },
-                editCurrentCard: { isEditingStudyCard = true },
-                grade: { rating in
-                    Task { await studyModel.grade(rating) }
-                },
-                undoLastGrade: {
-                    Task { await studyModel.undoLastGrade() }
-                },
-                changeLastGrade: { rating in
-                    Task { await studyModel.changeLastGrade(to: rating) }
-                },
-                lastGradeRating: studyModel.pendingGradeUndo?.rating,
-                canStartStudy: false,
-                canEndSession: !isEditingStudyCard,
-                canEditCurrentCard: studyModel.currentCard != nil
-                    && !studyModel.isGrading
-                    && !studyModel.isPreparingQueue
-                    && !isEditingStudyCard,
-                canGrade: studyModelCanGrade(studyModel),
-                canUndoLastGrade: studyModel.canUndoLastGrade
-                    && !studyModel.isGrading
-                    && !isEditingStudyCard
+                editCurrentCard: { isEditingStudyCard = true }
             )
         }
-
-        return StudyCommandHandlers(
-            startStudy: { startStudy() },
-            endSession: nil,
-            editCurrentCard: nil,
-            grade: nil,
-            undoLastGrade: nil,
-            canStartStudy: itemsModel.dueCount > 0 && !isStudying,
-            canEndSession: false,
-            canEditCurrentCard: false,
-            canGrade: false,
-            canUndoLastGrade: false
-        )
-    }
-
-    private func studyModelCanGrade(_ studyModel: StudyModel) -> Bool {
-        guard let card = studyModel.currentCard else { return false }
-        return studyModel.isAnswerRevealed
-            && !studyModel.isGrading
-            && !studyModel.isPreparingQueue
-            && !isEditingStudyCard
-            && StudySupport.isSupportedInteraction(card.template.interaction)
+        return .library(dueCount: itemsModel.dueCount, isStudying: isStudying, startStudy: { startStudy() })
     }
 
     @ViewBuilder
@@ -1245,13 +1205,10 @@ struct ContentView: View {
     }
 
     private func refreshAfterStudy(studiedItemIDs: Set<UUID>) async {
-        let now = Date.now
-        await decksModel.refreshCounts(asOf: now)
-        await itemsModel.refreshSchedules(for: studiedItemIDs, asOf: now)
-        // Last, and only after the visible surfaces are true: fitting is the
-        // one thing here the learner is not waiting to see. New parameters
-        // affect grades from here on, not any due time already on screen.
-        await schedulingModel.requestAutomaticMaintenance()
+        await StudySessionExit.refreshLibrary(
+            studiedItemIDs: studiedItemIDs, decksModel: decksModel,
+            itemsModel: itemsModel, schedulingModel: schedulingModel
+        )
     }
 
     /// Re-reads only what is due, on both surfaces, against one instant. This is
