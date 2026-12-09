@@ -77,8 +77,11 @@ requirement, or unavailable action.
   next; see [Sync status and issues](../sync-reminders-widgets/#sync-status-and-issues).
   Copy its **Technical Details** when you contact support.
 - **A large import or schedule update is still syncing hours later, or reviews
-  are slow to reach another device:** choose **Copy Sync Details** on each
-  device and include both in a support request. The details contain counts and
+  are slow to reach another device:** update both devices, open NeoAnki2 on
+  each, and leave it open for a few minutes. Cards you have studied are sent
+  first; the rest of the queue continues afterward. If due counts still differ
+  after that, choose **Copy Sync Details** on each device and include both in a
+  support request. The details contain counts and
   times only; see [Troubleshoot iCloud](../sync-reminders-widgets/#troubleshoot-icloud).
 - **A card says its image, audio, or video is downloading or missing:** see
   [Missing attachments](../sync-reminders-widgets/#missing-attachments).

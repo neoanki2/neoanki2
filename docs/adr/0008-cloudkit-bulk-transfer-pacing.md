@@ -6,7 +6,7 @@ audience: developer
 
 # ADR 0008: Paced CloudKit bulk transfers and local transfer metrics
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR 0009]({{ '/adr/0009-review-schedules-ahead-of-bulk-sync/' | relative_url }})
 - Date: 2026-12-09
 - Extends: [ADR 0002]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }})
 
@@ -39,10 +39,11 @@ one or two for each attachment upload.
 Requests have one of two classes:
 
 - **Priority**: zone reads, uploads whose batch contains a review or review
-  undo, confirmation batches containing them, and the activity zones. These
-  are never delayed by the budget. They may overdraw it, which then delays bulk
-  work.
-- **Bulk**: other record batches, confirmations, and attachment transfers.
+  undo, and confirmation batches containing them. These are never delayed by
+  the budget. They may overdraw it, which then delays bulk work. ADR 0009 adds
+  the graded card snapshots that travel with reviews.
+- **Bulk**: other record batches, confirmations, attachment transfers, and
+  (since ADR 0009) the activity zones.
   These run only while the bucket stays above a reserve. Otherwise the worker
   records a deferral and schedules a wake-up for when the tokens refill. It
   holds no request open while waiting. A later local change re-evaluates the
@@ -63,7 +64,8 @@ to one minute.
 
 Concurrent rejections count as one throttle episode. After repeated episodes,
 bulk work also waits past CloudKit's deadline: 15 seconds after the second,
-doubling to a 15-minute maximum. Priority work resumes as soon as CloudKit's
+doubling to a 15-minute maximum. ADR 0009 counts only rejected bulk requests
+as episodes and gives activity zones their own deferral. Priority work resumes as soon as CloudKit's
 deadline passes. A recovery probe that the budget postponed made no request,
 so it does not clear the deadline. The next queued operation takes the probe.
 Each 20 successful attempts forgive one step of the streak.

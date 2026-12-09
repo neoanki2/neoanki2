@@ -41,6 +41,7 @@ documentation, and releases.
 - [Shared native workflow and presentation boundary ADR]({{ '/adr/0005-shared-native-workflows/' | relative_url }})
 - [Whole-library backup, restore, and iCloud sync ADR]({{ '/adr/0007-library-backup-and-restore/' | relative_url }})
 - [Paced CloudKit bulk transfers and local transfer metrics ADR]({{ '/adr/0008-cloudkit-bulk-transfer-pacing/' | relative_url }})
+- [Graded card schedules ahead of bulk sync ADR]({{ '/adr/0009-review-schedules-ahead-of-bulk-sync/' | relative_url }})
 
 - [Whole-system architecture audit and source atlas (November 17, 2026)]({{ '/audits/architecture-2026-11-17/' | relative_url }})
 

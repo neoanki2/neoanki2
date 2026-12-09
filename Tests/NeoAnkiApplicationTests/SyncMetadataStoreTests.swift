@@ -1,6 +1,7 @@
 @testable import NeoAnkiCloudSync
 import Foundation
 import NeoAnkiApplication
+import NeoAnkiCore
 import Testing
 
 struct SyncMetadataStoreTests {
@@ -60,6 +61,84 @@ struct SyncMetadataStoreTests {
             #expect(metadata.cardUpdateBacklog == nil)
             metadata.stagedInbound = [incoming]
         }
+    }
+
+    @Test func echoesHeldByAQueuedSnapshotAreRetiredWithoutAConfirmationRead() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let uploaded = record("card", order: 1, id: "echo")
+        let queued = record("card", order: 2, id: "echo")
+        let store = SyncMetadataStore(directory: root)
+        try await store.appendOutgoing([uploaded], cursor: 1)
+        try await store.acknowledge([uploaded], outgoing: [uploaded])
+        try await store.appendOutgoing([queued], cursor: 2)
+        try await store.receive([uploaded])
+        var saved = try await store.load()
+        saved.inboundNeedingConfirmation = [uploaded.syncKey]
+        try await store.save(saved)
+
+        #expect(try await store.settleHeldInbound(localDeviceID: "mac") == 1)
+        let settled = try await store.load()
+        #expect(settled.stagedInbound.isEmpty)
+        #expect(settled.inboundNeedingConfirmation?.isEmpty != false)
+        #expect(settled.pendingOutbound == [queued], "The local snapshot still uploads")
+        #expect(settled.issues.isEmpty)
+    }
+
+    @Test func gradesAndUndosMarkTheirCardSnapshotsAndUpgradesDeriveTheMarks() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
+        try await repository.bootstrap()
+        let adapter = SQLiteLibrarySyncAdapter(repository: repository)
+        _ = try await repository.createItem(Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
+            FieldValue(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Q")),
+            FieldValue(fieldID: BuiltInItemTypes.backFieldID, value: .text("A")),
+        ]), asOf: .now)
+        let other = try await repository.createItem(Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
+            FieldValue(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Q2")),
+            FieldValue(fieldID: BuiltInItemTypes.backFieldID, value: .text("A2")),
+        ]), asOf: .now)
+        let store = SyncMetadataStore(directory: root.appendingPathComponent("sync"))
+        var cursor: Int64 = 0
+        func stage() async throws -> [SyncRecordEnvelope] {
+            let changes = try await repository.changes(after: cursor, limit: 1_000)
+            let records = try await adapter.encode(changes: changes, deviceID: "mac")
+            cursor = changes.last?.cursor ?? cursor
+            try await store.appendOutgoing(records, cursor: cursor)
+            return records
+        }
+        let published = try await stage()
+        try await store.acknowledge(published, outgoing: published)
+        let cards = try await repository.cards()
+        let graded = try #require(cards.first { $0.itemID != other.id })
+        let bulk = try #require(cards.first { $0.itemID == other.id })
+        let gradedKey = "card:\(graded.id.uuidString)"
+
+        _ = try await repository.setItemsSuspended([other.id], isSuspended: true, asOf: .now)
+        let review = try await repository.submitReview(cardID: graded.id, rating: .good, asOf: .now,
+                                                       durationMilliseconds: 500)
+        _ = try await stage()
+        #expect(try await store.load().prioritizedCardKeys == [gradedKey])
+
+        // An undo after the graded snapshot was sent marks the card again.
+        let queued = try await store.load().pendingOutbound ?? []
+        try await store.acknowledge(queued.filter { $0.syncKey == gradedKey || $0.isReviewHistory },
+                                    outgoing: queued.filter { $0.syncKey == gradedKey || $0.isReviewHistory })
+        #expect(try await store.load().prioritizedCardKeys == [])
+        try await repository.revertReview(id: review.reviewLogID, asOf: .now)
+        _ = try await stage()
+        #expect(try await store.load().prioritizedCardKeys == [gradedKey])
+
+        // Metadata from 1.0.371 has no marks; the grade is found from the queue.
+        let url = root.appendingPathComponent("sync/cloud-sync-metadata.plist")
+        var legacy = try PropertyListDecoder().decode(SyncMetadata.self, from: Data(contentsOf: url))
+        legacy.prioritizedCardKeys = nil
+        try PropertyListEncoder().encode(legacy).write(to: url)
+        let upgraded = try await SyncMetadataStore(directory: root.appendingPathComponent("sync"))
+            .compactPendingCardUpdates()
+        #expect(upgraded.prioritizedCardKeys == [gradedKey])
+        #expect(upgraded.pendingOutbound?.contains { $0.syncKey == "card:\(bulk.id.uuidString)" } == true)
     }
 
     private func record(_ kind: String, order: Int64, id: String = "fixture",

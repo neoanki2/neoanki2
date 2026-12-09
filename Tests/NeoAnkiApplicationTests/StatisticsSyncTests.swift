@@ -34,7 +34,7 @@ private actor StatisticsTransport: CloudSyncTransport {
     func sentRecords() -> [SyncRecordEnvelope] { sent }
 }
 
-@Test func throttledStatisticsAlsoDefersLibraryRequests() async throws {
+@Test func throttledStatisticsBacksOffWithoutHoldingLibraryRequests() async throws {
     let (library, folder) = try await statisticsSyncFixture()
     defer { try? FileManager.default.removeItem(at: folder) }
     let mainTransport = StatisticsTransport()
@@ -48,15 +48,15 @@ private actor StatisticsTransport: CloudSyncTransport {
 
     _ = await service.receiveRemoteChanges(.statistics)
     await service.synchronizeAndWait()
+    // The statistics zone waits for its own deadline; the library does not.
     #expect(await statisticsTransport.fetchCount == 1)
-    #expect(await mainTransport.fetchCount == 0)
-    guard case .waitingForCloud = await service.status() else {
-        Issue.record("The shared CloudKit cooldown should apply across zones")
-        await service.stop()
-        return
+    #expect(await mainTransport.fetchCount >= 1)
+    if case .waitingForCloud = await service.status() {
+        Issue.record("An activity-zone throttle must not hold the library")
     }
     await service.stop()
 }
+
 private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, URL) {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statistics-sync-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -134,6 +134,13 @@ Pending changes, including downloaded images, remain recoverable after an app
 update. The updated app resumes its saved queue when it next runs, preserving
 existing reviews and card schedules.
 
+Reviews, review undos, and the card schedules they change are sent before
+other queued changes. A large import or schedule update can take a while to
+finish, but it doesn't delay cards you just studied. A newer schedule from
+another device is applied even while this device is still uploading its own
+queue. Statistics, learning time, and Known Words wait while iCloud is
+limiting requests, and may arrive on other devices a few minutes later.
+
 Large media transfers save progress in small batches and reuse files already
 installed. While attachments are still moving, iCloud settings list how many
 are waiting to upload from this device and how many are waiting to download. On iPhone and iPad, media for the deck you have open or are studying

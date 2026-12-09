@@ -72,6 +72,9 @@ Bulk traffic is paced by one request budget shared by every worker, with
 capacity reserved for reviews and undos. Superseded card snapshots are
 coalesced, and transfers are measured on the device; see
 [ADR 0008]({{ '/adr/0008-cloudkit-bulk-transfer-pacing/' | relative_url }}).
+Graded card schedules upload with their reviews ahead of any backlog, and
+activity zones never hold library sync; see
+[ADR 0009]({{ '/adr/0009-review-schedules-ahead-of-bulk-sync/' | relative_url }}).
 
 ## Rejected alternatives
 

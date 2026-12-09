@@ -44,7 +44,18 @@ public actor OfflineFirstSyncService: SyncService {
         case upload, download, media, statistics, learningTime, knownWords
 
         var usesLibraryTransport: Bool { self == .upload || self == .download || self == .media }
+
+        /// Library work that may probe CloudKit after a throttle, in rotation.
+        /// Activity zones are not urgent: they wait until recovery finishes.
+        static let probeOrder: [Work] = [.upload, .download, .media]
     }
+
+    /// A relaunch restores at most this much of the saved throttle streak.
+    /// 1.0.371 also counted activity-zone throttles in the streak and can have
+    /// saved a 15-minute bulk hold that no longer reflects the library. The
+    /// saved CloudKit deadline is still honored exactly, and real library
+    /// throttles rebuild the backoff within a few episodes.
+    static let restoredThrottleStreakLimit = 3
 
     private struct Waiter {
         let work: Set<Work>
@@ -61,6 +72,9 @@ public actor OfflineFirstSyncService: SyncService {
     private var cloudRetryTask: Task<Void, Never>?
     private var cloudProbe: Work?
     private var nextCloudProbe = 0
+    /// Consecutive throttles of each activity zone. They back off on their
+    /// own and never extend the library's bulk hold.
+    private var activityThrottles: [Work: Int] = [:]
     private var failures: [Work: SyncStatus] = [:]
     private var failedWork: Set<Work> = []
     private var appliedGenerations: [Work: Int] = [:]
@@ -90,6 +104,7 @@ public actor OfflineFirstSyncService: SyncService {
     private var pacingWakes: [Work: (deadline: Date, task: Task<Void, Never>)] = [:]
     private var admittedRequests: [Work: Int] = [:]
     private var currentOperation: [Work: CloudOperationKind] = [:]
+    private var currentClass: [Work: CloudRequestClass] = [:]
     private var prefetchedMedia: Set<String> = []
     private var commitTimes: [(cursor: Int64, at: Date)] = []
 
@@ -131,15 +146,18 @@ public actor OfflineFirstSyncService: SyncService {
         inactiveRecoveryPollInterval: Duration? = nil,
         timing: SyncTiming,
         pacing: CloudRequestPacingPolicy = .unlimited,
+        statistics: StatisticsSyncService? = nil,
+        learningTime: LearningTimeSyncService? = nil,
+        knownWords: VocabularyJudgmentSyncService? = nil,
         backupURL: @escaping @Sendable () -> URL
     ) {
         self.repository = repository
         self.adapter = adapter
         self.transport = transport
         self.metadataStore = metadataStore
-        self.learningTime = nil
-        self.statistics = nil
-        self.knownWords = nil
+        self.learningTime = learningTime
+        self.statistics = statistics
+        self.knownWords = knownWords
         self.backupURL = backupURL
         self.recoveryPollInterval = recoveryPollInterval
         self.inactiveRecoveryPollInterval = inactiveRecoveryPollInterval
@@ -351,19 +369,32 @@ public actor OfflineFirstSyncService: SyncService {
         if recovering {
             guard cloudRetryUntil.map({ $0 <= now }) == true, workers.isEmpty else { return }
         }
-        let offset = recovering ? nextCloudProbe : 0
-        for step in allWork.indices {
-            let index = (step + offset) % allWork.count
-            let operation = allWork[index]
-            guard requested.contains(operation), workers[operation] == nil else { continue }
-            if let deadline = retryUntil[operation], deadline > now { continue }
-            let generation = lifecycle
-            if recovering {
-                cloudProbe = operation
-                nextCloudProbe = (index + 1) % allWork.count
+        if recovering {
+            // Only library work proves CloudKit is accepting requests again.
+            // If just activity work is waiting, a zone read is the probe.
+            let probes = Work.probeOrder
+            let ready = probes.filter { requested.contains($0) && retryUntil[$0].map { $0 <= now } ?? true }
+            if ready.isEmpty, requested.contains(where: { !$0.usesLibraryTransport }) {
+                requested.insert(.download)
             }
-            workers[operation] = Task { [weak self] in await self?.run(operation, generation: generation) }
-            if recovering { break }
+            for step in probes.indices {
+                let index = (step + nextCloudProbe) % probes.count
+                let operation = probes[index]
+                guard requested.contains(operation), workers[operation] == nil else { continue }
+                if let deadline = retryUntil[operation], deadline > now { continue }
+                let generation = lifecycle
+                cloudProbe = operation
+                nextCloudProbe = (index + 1) % probes.count
+                workers[operation] = Task { [weak self] in await self?.run(operation, generation: generation) }
+                break
+            }
+        } else {
+            for operation in allWork {
+                guard requested.contains(operation), workers[operation] == nil else { continue }
+                if let deadline = retryUntil[operation], deadline > now { continue }
+                let generation = lifecycle
+                workers[operation] = Task { [weak self] in await self?.run(operation, generation: generation) }
+            }
         }
         if workers[.download] != nil || workers[.upload] != nil || cloudProbe != nil { refreshStatus() }
     }
@@ -375,6 +406,7 @@ public actor OfflineFirstSyncService: SyncService {
             requested.remove(work)
             admittedRequests[work] = nil
             currentOperation[work] = nil
+            currentClass[work] = nil
             do {
                 if work.usesLibraryTransport { try await prepareLibrary(generation: generation) }
                 try checkLifecycle(generation)
@@ -386,15 +418,17 @@ public actor OfflineFirstSyncService: SyncService {
                 case .upload: try await uploadLibrary(generation: generation)
                 case .download: try await downloadLibrary(generation: generation)
                 case .media: try await transferMedia(generation: generation)
+                // Activity zones are the lowest priority: they share the bulk
+                // budget and wait out any bulk hold.
                 case .statistics:
-                    _ = try admit(1, .priority, .statistics, for: work)
-                    if try await statistics?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
+                    if try admit(1, .bulk, .statistics, for: work),
+                       try await statistics?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
                 case .knownWords:
-                    _ = try admit(1, .priority, .knownWords, for: work)
-                    if try await knownWords?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
+                    if try admit(1, .bulk, .knownWords, for: work),
+                       try await knownWords?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
                 case .learningTime:
-                    _ = try admit(1, .priority, .learningTime, for: work)
-                    if try await learningTime?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
+                    if try admit(1, .bulk, .learningTime, for: work),
+                       try await learningTime?.synchronize() == true { appliedGenerations[work, default: 0] += 1 }
                 }
                 try checkLifecycle(generation)
                 failures[work] = nil
@@ -411,7 +445,9 @@ public actor OfflineFirstSyncService: SyncService {
                 try checkLifecycle(generation)
                 currentIssues = updatedIssues
                 let madeRequests = admittedRequests[work, default: 0]
-                if madeRequests > 0 { pacer.recordSuccess(1) }
+                if madeRequests > 0 {
+                    if work.usesLibraryTransport { pacer.recordSuccess(1) } else { activityThrottles[work] = nil }
+                }
                 // A probe postponed by the bulk budget proved nothing about
                 // CloudKit. Keep the deadline until a request succeeds.
                 if cloudProbe == work, madeRequests > 0, cloudRetryUntil.map({ $0 <= timing.now() }) == true {
@@ -623,14 +659,42 @@ public actor OfflineFirstSyncService: SyncService {
         if separatesMedia, candidates.contains(where: \.isMedia) { request(.media) }
         // Keep later versions of a resource queued until its in-flight
         // version has been acknowledged. CKSyncEngine keys writes by ID.
-        let batch = Self.uploadBatch(pending, baseline: queued.serverBaseline ?? [:])
+        let baseline = queued.serverBaseline ?? [:]
+        let prioritized = queued.prioritizedCardKeys ?? []
+        var batch = Self.uploadBatch(pending, baseline: baseline, prioritizedCards: prioritized)
         observeQueue(queued)
         guard !batch.isEmpty else { return }
-        // One lookup and one send. Reviews and undos never wait for bulk work.
-        let requestClass: CloudRequestClass = batch.contains(where: \.isReviewHistory) ? .priority : .bulk
-        guard try admit(2, requestClass, .upload, for: .upload) else { return }
+        // One lookup and one send. Reviews, undos, and the card schedules they
+        // changed lead the batch and never wait for bulk work.
+        let urgent = batch.prefix { Self.isUrgentUpload($0, baseline: baseline, prioritizedCards: prioritized) }.count
+        if urgent == 0 {
+            guard try admit(2, .bulk, .upload, for: .upload) else { return }
+        } else {
+            if let deadline = cloudRetryUntil, deadline > timing.now() { throw CloudRetryPending() }
+            var trial = pacer
+            if urgent < batch.count, let wake = trial.admit(2, .bulk, at: timing.now()) {
+                // The bulk budget or hold would postpone the rest. Send the
+                // urgent part now and resume the backlog when it allows.
+                batch = Array(batch.prefix(urgent))
+                metrics.recordDeferral(for: .upload)
+                schedulePacingWake(.upload, at: wake)
+            }
+            _ = try admit(2, .priority, .upload, for: .upload)
+            // A rejected batch that also carried backlog records is a bulk
+            // throttle episode (see `preserveFailure`).
+            if urgent < batch.count { currentClass[.upload] = .bulk }
+        }
         CKSyncEngineTransport.latencyLog.info("Library upload started records=\(batch.count)")
-        if separatesMedia { try await metadataStore.beginUpload(batch) }
+        if separatesMedia {
+            batch = try await metadataStore.beginUpload(batch)
+            guard !batch.isEmpty else {
+                // Everything was settled against newer remote versions. No
+                // request was made, so this attempt proves nothing to recovery.
+                admittedRequests[.upload] = max(0, admittedRequests[.upload, default: 0] - 2)
+                request(.upload)
+                return
+            }
+        }
         do {
             try await transport.enqueue(batch)
             try checkLifecycle(generation)
@@ -648,8 +712,18 @@ public actor OfflineFirstSyncService: SyncService {
         if pending.count > batch.count { request(.upload) }
     }
 
+    /// Review history and the queued schedule of a card already in iCloud
+    /// that a local grade or undo changed.
+    static func isUrgentUpload(_ record: SyncRecordEnvelope, baseline: [String: SyncRecordEnvelope],
+                               prioritizedCards: Set<String>) -> Bool {
+        if record.isReviewHistory { return true }
+        return record.isCardUpdate && prioritizedCards.contains(record.syncKey)
+            && baseline[record.syncKey]?.isTombstone == false
+    }
+
     static func uploadBatch(
-        _ pending: [SyncRecordEnvelope], baseline: [String: SyncRecordEnvelope]
+        _ pending: [SyncRecordEnvelope], baseline: [String: SyncRecordEnvelope],
+        prioritizedCards: Set<String> = []
     ) -> [SyncRecordEnvelope] {
         // Bulk scheduling snapshots can wait behind reviews and records a
         // receiver needs to create a deck. Keep the oldest version for each key.
@@ -661,6 +735,7 @@ public actor OfflineFirstSyncService: SyncService {
         let decoder = JSONDecoder()
         var seen: Set<String> = []
         var reviews: [SyncRecordEnvelope] = []
+        var gradedCards: [SyncRecordEnvelope] = []
         var newContent: [SyncRecordEnvelope] = []
         var contentEdits: [SyncRecordEnvelope] = []
         var dependentCards: [SyncRecordEnvelope] = []
@@ -678,6 +753,11 @@ public actor OfflineFirstSyncService: SyncService {
                 } else if contentEdits.count < limit {
                     contentEdits.append(record)
                 }
+            case .card where gradedCards.count < limit
+                && isUrgentUpload(record, baseline: baseline, prioritizedCards: prioritizedCards):
+                // A grade's schedule travels with its review, never behind
+                // a migration or import backlog.
+                gradedCards.append(record)
             case .card where !record.isTombstone && !unpublishedItems.isEmpty
                 && dependentCards.count < limit && SQLiteLibrarySyncAdapter.queuedCardItemID(record, decoder: decoder)
                     .map(unpublishedItems.contains) == true:
@@ -688,7 +768,7 @@ public actor OfflineFirstSyncService: SyncService {
                 if remaining.count < limit { remaining.append(record) }
             }
         }
-        return Array((reviews + newContent + dependentCards + contentEdits + newCards + remaining).prefix(limit))
+        return Array((reviews + gradedCards + newContent + dependentCards + contentEdits + newCards + remaining).prefix(limit))
     }
 
     private func downloadLibrary(generation: Int) async throws {
@@ -719,14 +799,25 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     private func processInbox(generation: Int, allowMissingDependencies: Bool) async throws {
-        let metadata = try await metadataStore.load()
+        var metadata = try await metadataStore.load()
         if metadata.stagedInbound.isEmpty && !metadata.issues.contains(where: { $0.conflictCopy != nil }) { return }
         if let incremental = transport as? any IncrementalLibraryTransport {
-            let blocked = Set((metadata.pendingOutbound ?? []).map(\.syncKey))
-            let confirmation = metadata.stagedInbound.filter {
-                !$0.isMedia && !blocked.contains($0.syncKey)
-                    && metadata.inboundNeedingConfirmation?.contains($0.syncKey) == true
+            // Retire echoes and apply newer remote card schedules held by a
+            // queued local snapshot before any CloudKit read.
+            if try await metadataStore.settleHeldInbound(localDeviceID: metadata.deviceID) > 0 {
+                metadata = try await metadataStore.load()
             }
+            let localDeviceID = metadata.deviceID
+            let blocked = Set((metadata.pendingOutbound ?? []).map(\.syncKey))
+            // Another device's card that waits behind a queued local snapshot
+            // is confirmed first, so its schedule is not held by the backlog.
+            func heldRemoteCard(_ record: SyncRecordEnvelope) -> Bool {
+                record.isCardUpdate && record.deviceID != localDeviceID && blocked.contains(record.syncKey)
+            }
+            let confirmation = metadata.stagedInbound.filter {
+                !$0.isMedia && (!blocked.contains($0.syncKey) || heldRemoteCard($0))
+                    && metadata.inboundNeedingConfirmation?.contains($0.syncKey) == true
+            }.sorted { heldRemoteCard($0) && !heldRemoteCard($1) }
             if !confirmation.isEmpty {
                 // Apply already-safe changes before a CloudKit read can delay them.
                 // A missing dependency may still be in the confirmation queue.
@@ -738,7 +829,8 @@ public actor OfflineFirstSyncService: SyncService {
                     try checkLifecycle(generation)
                     let batch = Array(confirmation[offset..<min(offset + limit, confirmation.count)])
                     // Unconfirmed bulk records wait; reviews already applied above.
-                    let requestClass: CloudRequestClass = batch.contains(where: \.isReviewHistory) ? .priority : .bulk
+                    let requestClass: CloudRequestClass = batch.contains { $0.isReviewHistory || heldRemoteCard($0) }
+                        ? .priority : .bulk
                     guard try admit(1, requestClass, .confirmation, for: .download) else { break }
                     let confirmed = try await incremental.confirmLibraryChanges(batch)
                     try checkLifecycle(generation)
@@ -759,6 +851,9 @@ public actor OfflineFirstSyncService: SyncService {
         if metadata.stagedInbound.contains(where: { incremental == nil || !$0.isMedia }) {
             try await stageLocalChanges(generation: generation)
             metadata = try await metadataStore.load()
+            if incremental != nil, try await metadataStore.settleHeldInbound(localDeviceID: metadata.deviceID) > 0 {
+                metadata = try await metadataStore.load()
+            }
         }
         let blocked = Set((metadata.pendingOutbound ?? []).map(\.syncKey))
         let incoming = metadata.stagedInbound.filter { record in
@@ -943,6 +1038,7 @@ public actor OfflineFirstSyncService: SyncService {
         pacingWakes.removeAll()
         admittedRequests.removeAll()
         currentOperation.removeAll()
+        currentClass.removeAll()
         prefetchedMedia.removeAll()
         commitTimes.removeAll()
         automaticSyncTask?.cancel()
@@ -1081,18 +1177,28 @@ public actor OfflineFirstSyncService: SyncService {
         if (serverDelay.isFinite && serverDelay > 0) || cloud?.code == .requestRateLimited {
             let now = timing.now()
             metrics.recordThrottle(for: currentOperation[work] ?? defaultOperation(for: work))
-            if cloudRetryUntil == nil, let index = Work.allCases.firstIndex(of: work) {
+            requested.insert(work)
+            if !work.usesLibraryTransport {
+                deferThrottledActivity(work, serverDelay: serverDelay, generation: generation)
+                return
+            }
+            if cloudRetryUntil == nil, let index = Work.probeOrder.firstIndex(of: work) {
                 // A repeatedly throttled upload must leave the next recovery
                 // attempt available to downloads and other queued work.
-                nextCloudProbe = (index + 1) % Work.allCases.count
+                nextCloudProbe = (index + 1) % Work.probeOrder.count
             }
             // Concurrent workers rejected together are one throttle episode.
             let newEpisode = cloudRetryUntil.map { $0 <= now } ?? true
-            requested.insert(work)
             let delay = serverDelay.isFinite && serverDelay > 0 ? max(serverDelay, 5)
                 : CloudRequestPacer.defaultRetryDelay(streak: pacer.throttleStreak + (newEpisode ? 1 : 0))
             scheduleCloudRetry(after: delay, generation: generation)
-            if newEpisode { pacer.recordThrottle(at: now, serverDeadline: cloudRetryUntil ?? now.addingTimeInterval(delay)) }
+            // Only a rejected bulk request extends the bulk backoff. A throttled
+            // zone read or review upload still honors CloudKit's deadline, but
+            // must not keep postponing a backlog that has not had a turn;
+            // otherwise frequent priority traffic could hold it forever.
+            if newEpisode, currentClass[work] != .priority {
+                pacer.recordThrottle(at: now, serverDeadline: cloudRetryUntil ?? now.addingTimeInterval(delay))
+            }
             checkpointPacing()
             return
         }
@@ -1253,6 +1359,24 @@ public actor OfflineFirstSyncService: SyncService {
         }
     }
 
+    /// An activity zone (statistics, learning time, Known Words) was
+    /// throttled. The zone waits for its own CloudKit deadline and then backs
+    /// off progressively, but the throttle is not a library episode: it sets
+    /// no shared deadline, takes no recovery probe, and neither grows the
+    /// throttle streak nor extends the bulk hold. In the December 9, 2026
+    /// diagnostics CloudKit rejected every activity-zone call while library
+    /// reads succeeded; sharing those deadlines kept the library waiting.
+    /// A library request CloudKit throttles still sets the shared deadline.
+    private func deferThrottledActivity(_ work: Work, serverDelay: TimeInterval, generation: Int) {
+        let streak = activityThrottles[work, default: 0] + 1
+        activityThrottles[work] = streak
+        let delay = serverDelay.isFinite && serverDelay > 0 ? max(serverDelay, 5)
+            : CloudRequestPacer.defaultRetryDelay(streak: streak)
+        let backoff = CloudRequestPacer.bulkBackoff(streak: streak, policy: pacer.policy)
+        scheduleRetry(work, after: delay + backoff, generation: generation)
+        metricsDirty = true
+    }
+
     private func scheduleCloudRetry(after delay: TimeInterval, generation: Int) {
         // Every worker uses the same CloudKit container. Honor the service's
         // deadline and stagger the next probe from other installations.
@@ -1301,6 +1425,7 @@ public actor OfflineFirstSyncService: SyncService {
         metrics.recordRequests(cost, for: operation)
         metricsDirty = true
         currentOperation[work] = operation
+        currentClass[work] = requestClass
         admittedRequests[work, default: 0] += cost
         return true
     }
@@ -1358,8 +1483,15 @@ public actor OfflineFirstSyncService: SyncService {
         guard var saved = await metadataStore.loadTransferMetrics() else { return }
         saved.absorb(metrics)
         let now = timing.now()
-        pacer.restore(throttleStreak: max(saved.throttleStreak, pacer.throttleStreak),
-                      bulkHoldUntil: [saved.bulkHoldUntil, pacer.bulkHoldUntil].compactMap { $0 }.filter { $0 > now }.max())
+        // Honor CloudKit's saved deadline exactly, but cap the saved bulk
+        // backoff (see `restoredThrottleStreakLimit`). State from this
+        // process is kept as is.
+        let savedStreak = min(saved.throttleStreak, Self.restoredThrottleStreakLimit)
+        let savedDeadline = saved.cloudRetryUntil.flatMap { $0 > now ? $0 : nil } ?? now
+        let holdLimit = savedDeadline.addingTimeInterval(CloudRequestPacer.bulkBackoff(streak: savedStreak, policy: pacer.policy))
+        let savedHold = saved.bulkHoldUntil.map { min($0, holdLimit) }
+        pacer.restore(throttleStreak: max(savedStreak, pacer.throttleStreak),
+                      bulkHoldUntil: [savedHold, pacer.bulkHoldUntil].compactMap { $0 }.filter { $0 > now }.max())
         metrics = saved
         if let deadline = saved.cloudRetryUntil, deadline > now {
             armCloudRetry(until: deadline, generation: lifecycle)
