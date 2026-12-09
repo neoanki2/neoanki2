@@ -134,6 +134,10 @@ of the card content.
 - **Command-Option-A:** show or hide the Answer column while browsing.
 - **Command-Shift-T:** open Item Types.
 - **Escape:** clear a nonempty Browse search; press again to leave Browse.
+  This also removes the search's filter chips.
+- **Filter** in the Browse toolbar adds tag, item type, deck, and state filters.
+  VoiceOver reads each chip, for example "Tag: verbs" or "Not Suspended", with
+  separate buttons to switch it between including and excluding and to remove it.
 - **Previous Page / Next Page:** move through Browse results when more than 500
   items match. The footer also exposes the visible item range and page number.
 - **Return:** activate the default save, create, import, check, or reveal action

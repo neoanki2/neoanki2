@@ -97,6 +97,9 @@ reviews on their normal schedule.
 The cards of a sample deck are ordinary new cards. They follow the same
 daily new-card allowance as any other deck.
 
+To see which items still wait to be introduced, search Browse or Library for
+`is:new`; `is:due` lists items with a studied card due now.
+
 To pace unfamiliar material, Control-click a deck, choose **Deck Settings…**,
 and turn on **Limit new cards per day**. Existing decks are unlimited until you
 set a limit. A limit of **0** pauses new cards in that deck and its subdecks
