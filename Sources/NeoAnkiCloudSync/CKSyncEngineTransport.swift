@@ -108,6 +108,7 @@ actor TransportBuffers {
 /// Local SQLite remains authoritative; this type only moves durable envelopes.
 public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDelegate {
     static let latencyLog = Logger(subsystem: "com.neoanki2.sync", category: "Latency")
+    static let confirmationBatchLimit = 200
     static let libraryMetadataKeys = ["resourceID", "resourceKind", "revision", "deviceID", "order", "payload",
         "assetHash", "assetByteSize", "assetSignature", "assetExtension", "assetContentType"]
     public static let containerIdentifier = "iCloud.com.neoanki2.app"
@@ -343,8 +344,9 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
     func confirmLibraryChanges(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope] {
         let database = container.privateCloudDatabase
         var confirmed: [SyncRecordEnvelope] = []
-        for offset in stride(from: 0, to: records.count, by: 200) {
-            let ids = records[offset..<min(offset + 200, records.count)].map { Self.recordID(for: $0, in: zoneID) }
+        for offset in stride(from: 0, to: records.count, by: Self.confirmationBatchLimit) {
+            let end = min(offset + Self.confirmationBatchLimit, records.count)
+            let ids = records[offset..<end].map { Self.recordID(for: $0, in: zoneID) }
             let results = try await database.records(for: ids, desiredKeys: Self.libraryMetadataKeys)
             for id in ids {
                 guard let result = results[id] else { throw CKSyncEngineTransportError.unacknowledgedUpload }

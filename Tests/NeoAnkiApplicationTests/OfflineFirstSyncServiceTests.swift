@@ -3,6 +3,7 @@ import Foundation
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
+import os
 import Testing
 
 private actor ChangeRepositoryStub: LibraryChangePersisting {
@@ -195,7 +196,110 @@ private actor ThrottledTransport: CloudSyncTransport {
     }
 }
 
+private actor ThrottledUploadTransport: CloudSyncTransport {
+    private var incoming: [SyncRecordEnvelope] = []
+    private(set) var uploadAttempts = 0
+
+    func start() async throws {}
+    func stop() async {}
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws {
+        uploadAttempts += 1
+        throw NSError(domain: CKErrorDomain, code: CKError.Code.serviceUnavailable.rawValue,
+            userInfo: [CKErrorRetryAfterKey: 30.0])
+    }
+
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] { incoming }
+    func receive(_ record: SyncRecordEnvelope) { incoming = [record] }
+}
+
+private actor ThrottledConfirmationTransport: IncrementalLibraryTransport {
+    private(set) var confirmationSizes: [Int] = []
+
+    func start() async throws {}
+    func stop() async {}
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws {}
+    func enqueueMedia(_ record: SyncRecordEnvelope) async throws {}
+    func fetchMediaAsset(_ record: SyncRecordEnvelope) async throws -> SyncRecordEnvelope? { nil }
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] { [] }
+    func fetchLibraryChanges(didStagePage: @escaping @Sendable () async throws -> Void) async throws {}
+
+    func confirmLibraryChanges(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope] {
+        confirmationSizes.append(records.count)
+        if confirmationSizes.count > 1 {
+            throw NSError(domain: CKErrorDomain, code: CKError.Code.serviceUnavailable.rawValue,
+                userInfo: [CKErrorRetryAfterKey: 30.0])
+        }
+        return records
+    }
+}
+
 struct OfflineFirstSyncServiceTests {
+    @Test func aThrottledUploadLetsQueuedDownloadsProbeCloudKitAfterTheDeadline() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outgoing = SyncRecordEnvelope(id: "outgoing-card", resourceKind: "card", revision: 1,
+            deviceID: "mac", order: 1, isTombstone: false, payload: Data())
+        let review = SyncRecordEnvelope(id: "incoming-review", resourceKind: "review", revision: 1,
+            deviceID: "phone", order: 1, isTombstone: false, payload: Data())
+        let metadata = SyncMetadataStore(directory: directory)
+        try await metadata.save(SyncMetadata(pendingOutbound: [outgoing], didCreateInitialBackup: true,
+            didCompleteInitialMerge: true))
+        let transport = ThrottledUploadTransport()
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_790_000_000))
+        let service = OfflineFirstSyncService(repository: ChangeRepositoryStub(values: []),
+            adapter: SyncAdapterStub(), transport: transport, metadataStore: metadata,
+            timing: SyncTiming(now: { clock.withLock { $0 } }, sleep: { _, _ in
+                try await Task.sleep(for: .seconds(86_400))
+            }), backupURL: { directory.appendingPathComponent("backup.sqlite") })
+
+        await service.synchronizeAndWait()
+        guard case let .waitingForCloud(retryAt) = await service.status() else {
+            Issue.record("The upload must enter CloudKit backoff")
+            return
+        }
+        await transport.receive(review)
+        await service.synchronizeAndWait()
+        #expect(await transport.uploadAttempts == 1)
+        #expect(try await metadata.load().serverBaseline?[review.syncKey] == nil)
+
+        clock.withLock { $0 = retryAt }
+        await service.synchronizeAndWait()
+        let recovered = try await metadata.load()
+        #expect(recovered.serverBaseline?[review.syncKey] == review)
+        #expect(recovered.pendingOutbound == [outgoing])
+        await service.stop()
+    }
+
+    @Test func confirmedProgressAndReadyReviewsSurviveThrottlingPartwayThroughConfirmation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let limit = CKSyncEngineTransport.confirmationBatchLimit
+        let cards = (0...limit).map { index in
+            SyncRecordEnvelope(id: "card-\(index)", resourceKind: "card", revision: 1,
+                deviceID: "phone", order: Int64(index), isTombstone: false, payload: Data())
+        }
+        let review = SyncRecordEnvelope(id: "incoming-review", resourceKind: "review", revision: 1,
+            deviceID: "phone", order: 1, isTombstone: false, payload: Data())
+        let metadata = SyncMetadataStore(directory: directory)
+        var saved = SyncMetadata(stagedInbound: cards + [review], didCreateInitialBackup: true,
+            didCompleteInitialMerge: true)
+        saved.inboundNeedingConfirmation = Set(cards.map(\.syncKey))
+        try await metadata.save(saved)
+        let transport = ThrottledConfirmationTransport()
+        let service = OfflineFirstSyncService(repository: ChangeRepositoryStub(values: []),
+            adapter: SyncAdapterStub(), transport: transport, metadataStore: metadata,
+            backupURL: { directory.appendingPathComponent("backup.sqlite") })
+
+        await service.synchronizeAndWait()
+        let restarted = SyncMetadataStore(directory: directory)
+        let checkpoint = try await restarted.load()
+        #expect(await transport.confirmationSizes == [limit, 1])
+        #expect(checkpoint.serverBaseline?[review.syncKey] == review)
+        #expect(checkpoint.stagedInbound == cards)
+        #expect(checkpoint.inboundNeedingConfirmation == Set([try #require(cards.last).syncKey]))
+        await service.stop()
+    }
+
     @Test func pushesRespectCloudKitRetryAfterInsteadOfRepeatingAThrottledRequest() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

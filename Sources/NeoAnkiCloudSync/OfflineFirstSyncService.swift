@@ -58,6 +58,7 @@ public actor OfflineFirstSyncService: SyncService {
     private var cloudRetryUntil: Date?
     private var cloudRetryTask: Task<Void, Never>?
     private var cloudProbe: Work?
+    private var nextCloudProbe = 0
     private var failures: [Work: SyncStatus] = [:]
     private var failedWork: Set<Work> = []
     private var appliedGenerations: [Work: Int] = [:]
@@ -326,13 +327,21 @@ public actor OfflineFirstSyncService: SyncService {
     private func startRequestedWork() {
         let now = timing.now()
         let recovering = cloudRetryUntil != nil
+        let allWork = Work.allCases
         if recovering {
             guard cloudRetryUntil.map({ $0 <= now }) == true, workers.isEmpty else { return }
         }
-        for operation in Work.allCases where requested.contains(operation) && workers[operation] == nil {
+        let offset = recovering ? nextCloudProbe : 0
+        for step in allWork.indices {
+            let index = (step + offset) % allWork.count
+            let operation = allWork[index]
+            guard requested.contains(operation), workers[operation] == nil else { continue }
             if let deadline = retryUntil[operation], deadline > now { continue }
             let generation = lifecycle
-            if recovering { cloudProbe = operation }
+            if recovering {
+                cloudProbe = operation
+                nextCloudProbe = (index + 1) % allWork.count
+            }
             workers[operation] = Task { [weak self] in await self?.run(operation, generation: generation) }
             if recovering { break }
         }
@@ -645,9 +654,20 @@ public actor OfflineFirstSyncService: SyncService {
                     && metadata.inboundNeedingConfirmation?.contains($0.syncKey) == true
             }
             if !confirmation.isEmpty {
-                let confirmed = try await incremental.confirmLibraryChanges(confirmation)
-                try checkLifecycle(generation)
-                try await metadataStore.confirmIncoming(confirmation, current: confirmed)
+                // Apply already-safe changes before a CloudKit read can delay them.
+                // A missing dependency may still be in the confirmation queue.
+                try await withLocalWork(generation: generation) {
+                    try await self.applyInbox(generation: generation, allowMissingDependencies: true)
+                }
+                let limit = CKSyncEngineTransport.confirmationBatchLimit
+                for offset in stride(from: 0, to: confirmation.count, by: limit) {
+                    try checkLifecycle(generation)
+                    let batch = Array(confirmation[offset..<min(offset + limit, confirmation.count)])
+                    let confirmed = try await incremental.confirmLibraryChanges(batch)
+                    try checkLifecycle(generation)
+                    // Keep successful confirmations when CloudKit throttles a later batch.
+                    try await metadataStore.confirmIncoming(batch, current: confirmed)
+                }
             }
         }
         try await withLocalWork(generation: generation) {
@@ -853,6 +873,7 @@ public actor OfflineFirstSyncService: SyncService {
         cloudRetryTask = nil
         cloudRetryUntil = nil
         cloudProbe = nil
+        nextCloudProbe = 0
         workers.removeAll()
         retryTasks.removeAll()
         retryUntil.removeAll()
@@ -957,6 +978,11 @@ public actor OfflineFirstSyncService: SyncService {
         let partial = cloud?.partialErrorsByItemID?.values.compactMap { ($0 as? CKError)?.retryAfterSeconds }.max()
         let serverDelay = max(cloud?.retryAfterSeconds ?? 0, partial ?? 0)
         if (serverDelay.isFinite && serverDelay > 0) || cloud?.code == .requestRateLimited {
+            if cloudRetryUntil == nil, let index = Work.allCases.firstIndex(of: work) {
+                // A repeatedly throttled upload must leave the next recovery
+                // attempt available to downloads and other queued work.
+                nextCloudProbe = (index + 1) % Work.allCases.count
+            }
             requested.insert(work)
             scheduleCloudRetry(after: serverDelay.isFinite ? max(serverDelay, 5) : 5, generation: generation)
             return
