@@ -21,6 +21,11 @@ public struct SyncMetadata: Codable, Sendable {
     /// The receive may have overlapped an upload of this key. Recheck the
     /// current server value before applying the staged version.
     var inboundNeedingConfirmation: Set<String>?
+    /// Queued card snapshots carrying a local grade or undo. They upload with
+    /// the review records, ahead of any migration or import backlog. `nil` in
+    /// metadata written before this field existed; the store then derives the
+    /// set once from the queue (see `cardsWithNewGrades`).
+    var prioritizedCardKeys: Set<String>?
 
     public init(
         engineState: CKSyncEngine.State.Serialization? = nil,
@@ -113,6 +118,7 @@ public actor SyncMetadataStore {
             // service snapshot cannot erase a concurrent transport callback.
             metadata.stagedInbound = current.stagedInbound
             metadata.serverBaseline = current.serverBaseline
+            metadata.prioritizedCardKeys = current.prioritizedCardKeys
             metadata.resolvedConflictCopies = mergedArchive(current, metadata)
         }
         try persist(metadata)
@@ -175,9 +181,15 @@ public actor SyncMetadataStore {
         uploadsDuringRead.removeAll()
     }
 
-    func beginUpload(_ records: [SyncRecordEnvelope]) throws {
-        let keys = Set(records.map(\.syncKey))
+    /// Marks records as in flight and returns those still queued. A queued
+    /// card snapshot can be settled against a newer remote version while the
+    /// upload prepares (`settleHeldInbound`); such a snapshot must not be sent.
+    @discardableResult
+    func beginUpload(_ records: [SyncRecordEnvelope]) throws -> [SyncRecordEnvelope] {
         var metadata = try load()
+        let queued = Dictionary(grouping: metadata.pendingOutbound ?? [], by: \.syncKey)
+        let records = records.filter { queued[$0.syncKey]?.contains($0) == true }
+        let keys = Set(records.map(\.syncKey))
         let overlap = keys.intersection(metadata.stagedInbound.map(\.syncKey))
         if !overlap.isEmpty {
             metadata.inboundNeedingConfirmation = (metadata.inboundNeedingConfirmation ?? []).union(overlap)
@@ -185,6 +197,7 @@ public actor SyncMetadataStore {
         }
         activeUploads.formUnion(keys)
         if readingZone { uploadsDuringRead.formUnion(keys) }
+        return records
     }
 
     func endUpload(_ records: [SyncRecordEnvelope]) {
@@ -219,6 +232,12 @@ public actor SyncMetadataStore {
         let compacted = compactingCardUpdates(combined)
         metadata.pendingOutbound = compacted
         metadata.outboundCursor = cursor
+        // A grade or undo commits its card snapshot in the same transaction,
+        // so both arrive in this pass. Mark the card for the priority upload.
+        var prioritized = metadata.prioritizedCardKeys
+            ?? Self.cardsWithNewGrades(compacted, baseline: metadata.serverBaseline ?? [:])
+        prioritized.formUnion(Self.cardsChangedByReviewHistory(records, pending: compacted, metadata: metadata))
+        metadata.prioritizedCardKeys = prioritized
         do { try persist(metadata) }
         catch { removeStagedAssets(in: staged); throw error }
         supersededCardSnapshots += combined.count - compacted.count
@@ -226,6 +245,13 @@ public actor SyncMetadataStore {
 
     func compactPendingCardUpdates() throws -> SyncMetadata {
         var metadata = try load()
+        if metadata.prioritizedCardKeys == nil {
+            // Metadata from an earlier release: find graded cards once so
+            // they no longer wait behind the backlog queued before upgrade.
+            metadata.prioritizedCardKeys = Self.cardsWithNewGrades(metadata.pendingOutbound ?? [],
+                                                                   baseline: metadata.serverBaseline ?? [:])
+            try persist(metadata)
+        }
         guard let pending = metadata.pendingOutbound, pending.count > 1 else { return metadata }
         let latest = compactingCardUpdates(pending)
         guard latest.count < pending.count else { return metadata }
@@ -233,6 +259,102 @@ public actor SyncMetadataStore {
         try persist(metadata)
         supersededCardSnapshots += pending.count - latest.count
         return metadata
+    }
+
+    /// Queued snapshots of cards already in iCloud whose last grade differs
+    /// from the server copy: a review or undo that has not reached iCloud.
+    /// Schedule replays and other bulk rewrites keep the last grade.
+    static func cardsWithNewGrades(_ pending: [SyncRecordEnvelope],
+                                   baseline: [String: SyncRecordEnvelope]) -> Set<String> {
+        let decoder = JSONDecoder()
+        var keys = Set<String>()
+        for record in pending where record.isCardUpdate {
+            guard let server = baseline[record.syncKey], server.isCardUpdate,
+                  case let .some(local) = SQLiteLibrarySyncAdapter.queuedCardLastReview(record, decoder: decoder),
+                  case let .some(remote) = SQLiteLibrarySyncAdapter.queuedCardLastReview(server, decoder: decoder),
+                  local != remote else { continue }
+            keys.insert(record.syncKey)
+        }
+        return keys
+    }
+
+    /// Queued cards whose schedule the given reviews or undos changed.
+    static func cardsChangedByReviewHistory(_ records: [SyncRecordEnvelope], pending: [SyncRecordEnvelope],
+                                            metadata: SyncMetadata) -> Set<String> {
+        let history = records.filter(\.isReviewHistory)
+        guard !history.isEmpty else { return [] }
+        let decoder = JSONDecoder()
+        let queuedReviews = Dictionary((records + pending).filter { $0.resourceKind == LibraryResourceKind.review.rawValue }
+            .map { ($0.id.lowercased(), $0) }, uniquingKeysWith: { _, latest in latest })
+        var cardIDs = Set<String>()
+        for record in history {
+            let target = SQLiteLibrarySyncAdapter.reviewHistoryTarget(record, decoder: decoder)
+            if let cardID = target.cardID { cardIDs.insert(cardID); continue }
+            guard let reviewID = target.reviewID else { continue }
+            // An undo names its review. Find the review's card in this pass,
+            // the queue, or the copy iCloud already accepted.
+            let review = queuedReviews[reviewID]
+                ?? metadata.serverBaseline?["\(LibraryResourceKind.review.rawValue):\(reviewID.uppercased())"]
+                ?? metadata.serverBaseline?["\(LibraryResourceKind.review.rawValue):\(reviewID)"]
+            if let review, let cardID = SQLiteLibrarySyncAdapter.reviewHistoryTarget(review, decoder: decoder).cardID {
+                cardIDs.insert(cardID)
+            }
+        }
+        guard !cardIDs.isEmpty else { return [] }
+        return Set(pending.lazy.filter { $0.isCardUpdate && cardIDs.contains($0.id.lowercased()) }.map(\.syncKey))
+    }
+
+    /// Settles staged records that a queued local snapshot of the same card
+    /// would otherwise hold until the whole upload backlog drains.
+    ///
+    /// - A staged record identical to the server copy we already have carries
+    ///   no change (usually this device's own echo). It is retired without a
+    ///   confirmation read.
+    /// - A card snapshot from another device that differs from the server copy
+    ///   is a newer server version. Uploading the local snapshot would meet
+    ///   exactly this conflict and accept the server version, preserving the
+    ///   local one as a conflict copy (ADR 0002). Apply that rule now: preserve
+    ///   the local copy and drop the queued snapshot, so the staged version is
+    ///   applied with the next inbox pass. Records still awaiting confirmation
+    ///   and snapshots with an upload in flight keep the ordinary path.
+    ///
+    /// Returns the number of staged records retired or released.
+    func settleHeldInbound(localDeviceID: String) throws -> Int {
+        var metadata = try load()
+        guard !metadata.stagedInbound.isEmpty else { return 0 }
+        let baseline = metadata.serverBaseline ?? [:]
+        let unconfirmed = metadata.inboundNeedingConfirmation ?? []
+        let pending = metadata.pendingOutbound ?? []
+        let queued = Dictionary(grouping: pending, by: \.syncKey)
+        var retired: [SyncRecordEnvelope] = []
+        var conflicts: [Conflict] = []
+        var released = Set<String>()
+        for record in metadata.stagedInbound where !record.isMedia {
+            let key = record.syncKey
+            if let server = baseline[key], Self.sameContent(server, record) {
+                retired.append(record)
+                continue
+            }
+            guard record.isCardUpdate, record.deviceID != localDeviceID, !unconfirmed.contains(key),
+                  !activeUploads.contains(key), let local = queued[key], local.allSatisfy(\.isCardUpdate),
+                  let server = baseline[key], server.isCardUpdate, let newest = local.last else { continue }
+            conflicts.append((local: Self.sameContent(newest, record) ? nil : newest, server: record))
+            released.insert(key)
+        }
+        guard !retired.isEmpty || !released.isEmpty else { return 0 }
+        recordConflicts(conflicts, metadata: &metadata)
+        if !released.isEmpty { metadata.pendingOutbound = pending.filter { !released.contains($0.syncKey) } }
+        if !retired.isEmpty {
+            let retiredKeys = Set(retired.map(\.syncKey))
+            // One staged version per resource; this actor call holds no await.
+            metadata.stagedInbound.removeAll { retiredKeys.contains($0.syncKey) }
+            metadata.inboundNeedingConfirmation = metadata.inboundNeedingConfirmation?
+                .intersection(metadata.stagedInbound.map(\.syncKey))
+            for record in retired { setBaseline(record, metadata: &metadata) }
+        }
+        try persist(metadata)
+        removeStagedAssets(in: retired)
+        return retired.count + released.count
     }
 
     /// Superseded card snapshots dropped since the last call.
@@ -388,6 +510,7 @@ public actor SyncMetadataStore {
             consumedByResource["\(record.resourceKind):\(record.id)"]?.contains(record) != true
         }
         committed.serverBaseline = current.serverBaseline
+        committed.prioritizedCardKeys = current.prioritizedCardKeys
         committed.inboundNeedingConfirmation = current.inboundNeedingConfirmation
         let remaining = Set(committed.stagedInbound.map(\.syncKey))
         committed.inboundNeedingConfirmation = committed.inboundNeedingConfirmation?.intersection(remaining)
@@ -464,6 +587,10 @@ public actor SyncMetadataStore {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var stored = metadata
+        if let prioritized = stored.prioritizedCardKeys, !prioritized.isEmpty {
+            // Forget marks once the marked snapshot is no longer queued.
+            stored.prioritizedCardKeys = prioritized.intersection((stored.pendingOutbound ?? []).lazy.map(\.syncKey))
+        }
         // iOS can relocate the entire data container during an app update. Queue
         // owned filenames, never the installation-specific absolute sandbox URL.
         stored.stagedInbound = stored.stagedInbound.map(relativeAssetLocation)

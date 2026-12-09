@@ -82,7 +82,7 @@ private actor SimulationCloud {
         var record: SyncRecordEnvelope
         var blob: Data?
     }
-    private let quota: Quota
+    private var quota: Quota
     private var versions: [String: Version] = [:]
     private var generation = 0
     private var tokens: Double
@@ -165,6 +165,17 @@ private actor SimulationCloud {
     }
 
     func current(_ key: String) -> SyncRecordEnvelope? { versions[key]?.record }
+
+    func setForcedThrottleEvery(_ requests: Int) { quota.forcedThrottleEvery = requests }
+
+    /// CloudKit rejects every request from every device until `until`.
+    func throttleAccount(until: Date) { accountThrottledUntil = until }
+
+    /// Stores a record as if a device had uploaded it earlier.
+    func seed(_ record: SyncRecordEnvelope) {
+        generation += 1
+        versions[record.syncKey] = Version(generation: generation, record: Self.withoutFile(record), blob: nil)
+    }
     func blob(_ key: String) -> Data? { versions[key]?.blob }
 
     static func same(_ lhs: SyncRecordEnvelope, _ rhs: SyncRecordEnvelope) -> Bool {
@@ -297,7 +308,8 @@ private struct SimulatedDevice {
 
     static func make(_ name: String, root: URL, cloud: SimulationCloud, clock: SimulationClock,
                      pacing: CloudRequestPacingPolicy,
-                     repository existing: SQLiteLibraryRepository? = nil) async throws -> SimulatedDevice {
+                     repository existing: SQLiteLibraryRepository? = nil,
+                     statisticsZone: (any CloudSyncTransport)? = nil) async throws -> SimulatedDevice {
         let directory = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let repository: SQLiteLibraryRepository
@@ -308,9 +320,13 @@ private struct SimulatedDevice {
         let metadata = SyncMetadataStore(directory: directory.appendingPathComponent("sync"))
         let transport = SimulationTransport(device: name, cloud: cloud, metadata: metadata,
             leases: directory.appendingPathComponent("leases"), now: { clock.now() })
+        let statistics = statisticsZone.map {
+            StatisticsSyncService(repository: repository, transport: $0,
+                                  metadataStore: SyncMetadataStore(directory: directory.appendingPathComponent("statistics")))
+        }
         let service = OfflineFirstSyncService(repository: repository,
             adapter: SQLiteLibrarySyncAdapter(repository: repository), transport: transport,
-            metadataStore: metadata, timing: clock.timing, pacing: pacing,
+            metadataStore: metadata, timing: clock.timing, pacing: pacing, statistics: statistics,
             backupURL: { directory.appendingPathComponent("backup.sqlite") })
         return SimulatedDevice(name: name, directory: directory, repository: repository, metadata: metadata,
                                transport: transport, service: service)
@@ -319,8 +335,10 @@ private struct SimulatedDevice {
     /// Quit and relaunch: a new service, metadata store, and transport read
     /// only what was saved to disk.
     mutating func relaunch(root: URL, cloud: SimulationCloud, clock: SimulationClock,
-                           pacing: CloudRequestPacingPolicy) async throws {
+                           pacing: CloudRequestPacingPolicy,
+                           beforeLaunch: @Sendable (URL) async throws -> Void = { _ in }) async throws {
         await service.stop()
+        try await beforeLaunch(directory.appendingPathComponent("sync"))
         self = try await Self.make(name, root: root, cloud: cloud, clock: clock, pacing: pacing,
                                    repository: repository)
         await service.start()
@@ -629,8 +647,10 @@ private func runMigrationCampaign(cards: Int) async throws {
     let batches = await server.batches
     let sent = batches.flatMap { $0 }
     #expect(sent.filter { $0.resourceKind == "card" }.count == cards, "Superseded snapshots must not be sent")
-    #expect(batches.count == (cards + reviews.count + 199) / 200)
-    #expect(batches.first.map { Array($0.prefix(reviews.count)).allSatisfy(\.isReviewHistory) } == true,
+    // Two throttled bulk batches leave bulk work on hold when CloudKit accepts
+    // requests again, so the study history goes out on its own first.
+    #expect(batches.count == (cards + 199) / 200 + 1)
+    #expect(batches.first.map { $0.count == reviews.count && $0.allSatisfy(\.isReviewHistory) } == true,
             "Study history goes ahead of migrated snapshots")
     for id in [ids[0], ids[cards / 2], ids[cards - 1]] {
         #expect(await server.payload("card:\(id)") == Data("v3".utf8))
@@ -639,6 +659,313 @@ private func runMigrationCampaign(cards: Int) async throws {
     #expect(metrics.supersededCardSnapshots == cards)
     #expect(metrics.operations["upload"]?.throttles == 2)
     await service.stop()
+}
+
+
+// MARK: Graded schedules behind a bulk backlog
+
+/// An activity zone CloudKit keeps throttling, like the statistics and
+/// learning-time zones in the December 9, 2026 diagnostics.
+private actor ThrottledActivityZone: CloudSyncTransport {
+    private(set) var attempts: [Date] = []
+    private let now: @Sendable () -> Date
+    init(now: @escaping @Sendable () -> Date) { self.now = now }
+    func start() async throws {}
+    func stop() async {}
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws { try reject() }
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] { try reject(); return [] }
+    private func reject() throws {
+        attempts.append(now())
+        throw NSError(domain: CKErrorDomain, code: CKError.Code.requestRateLimited.rawValue,
+                      userInfo: [CKErrorRetryAfterKey: 20.0])
+    }
+}
+
+/// The card record a device would upload for its current local state.
+private func encodedCard(_ repository: SQLiteLibraryRepository, _ id: UUID) async throws -> Data? {
+    let change = LibraryChange(cursor: 1, transactionID: UUID(), sequence: 0, eventType: "snapshot",
+        resourceType: "card", resourceID: id.uuidString, revision: 1, isTombstone: false, occurredAt: .now)
+    return try await SQLiteLibrarySyncAdapter(repository: repository).encode(changes: [change], deviceID: "probe")
+        .first?.payload
+}
+
+private func pendingCardCount(_ device: SimulatedDevice) async throws -> Int {
+    try await (device.metadata.load().pendingOutbound ?? []).filter { $0.resourceKind == "card" }.count
+}
+
+private func syncRound(_ clock: SimulationClock, _ devices: [SimulatedDevice], seconds: TimeInterval = 1) async {
+    clock.advance(by: seconds)
+    await withTaskGroup(of: Void.self) { group in
+        for device in devices { group.addTask { await device.service.synchronizeAndWait() } }
+    }
+}
+
+/// Creates `cards` cards on the Mac and waits until both devices hold them.
+private func seedSharedLibrary(cards: Int, mac: SimulatedDevice, phone: SimulatedDevice,
+                               clock: SimulationClock) async throws -> [UUID] {
+    let deck = try await mac.repository.createDeck(Deck(name: "Course"))
+    for chunk in stride(from: 0, to: cards, by: 500) {
+        let operations = (chunk..<min(chunk + 500, cards)).map {
+            ItemBulkOperation(operationID: "seed-\($0)", action: .create(basicItem("card \($0)", deckID: deck.id)))
+        }
+        _ = try await mac.repository.performBulkItemOperations(operations, asOf: clock.now())
+    }
+    await mac.service.start()
+    await phone.service.start()
+    for _ in 0..<(cards / 20 + 400) {
+        if try await phone.repository.cards().count == cards, try await mac.queueIsEmpty(),
+           try await phone.queueIsEmpty() { break }
+        await syncRound(clock, [mac, phone])
+    }
+    try #require(try await phone.repository.cards().count == cards, "SYNC_SEED_INCOMPLETE")
+    return try await mac.repository.cards().map(\.id).sorted { $0.uuidString < $1.uuidString }
+}
+
+/// A scheduler-migration-sized backlog of card snapshots is queued on the Mac
+/// while CloudKit throttles and an activity zone is rejected on every call.
+/// A fresh grade on the Mac must reach iCloud as a card record, and the
+/// phone must show the same due date, within `bound` rounds, long before the
+/// backlog drains. The backlog must still drain.
+private func runGradedScheduleCampaign(cards: Int, bound: Int, maxRounds: Int) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("graded-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let clock = SimulationClock(origin: Date())
+    let cloud = SimulationCloud(quota: .init(burst: 40, perSecond: 8, retryAfter: 5, forcedThrottleEvery: 0))
+    let activity = ThrottledActivityZone(now: { clock.now() })
+    let mac = try await SimulatedDevice.make("mac", root: root, cloud: cloud, clock: clock, pacing: .standard,
+                                             statisticsZone: activity)
+    let phone = try await SimulatedDevice.make("phone", root: root, cloud: cloud, clock: clock, pacing: .standard)
+    let ids = try await seedSharedLibrary(cards: cards, mac: mac, phone: phone, clock: clock)
+    let studied = ids[cards / 2]
+    await cloud.setForcedThrottleEvery(31)
+
+    let items = try await mac.repository.cards().filter { $0.id != studied }.map(\.itemID)
+    // The bulk rewrite of every other card (the backlog) meets repeated
+    // throttling, so the Mac holds bulk uploads past CloudKit's deadline.
+    _ = try await mac.repository.setItemsSuspended(Set(items), isSuspended: true, asOf: clock.now())
+    for _ in 0..<4 {
+        await cloud.throttleAccount(until: clock.now().addingTimeInterval(10))
+        for _ in 0..<9 { await syncRound(clock, [mac, phone]) }
+    }
+    for _ in 0..<4 { await syncRound(clock, [mac, phone]) }
+    #expect(try await pendingCardCount(mac) > items.count / 2, "The backlog must still be queued")
+
+    _ = try await mac.repository.submitReview(cardID: studied, rating: .good, asOf: clock.now(),
+                                              durationMilliseconds: 900)
+    let expected = try await mac.repository.card(id: studied)
+    var deliveredAfter: Int?
+    var backlogAtDelivery = 0
+    for round in 1...maxRounds {
+        await syncRound(clock, [mac, phone])
+        if deliveredAfter == nil {
+            let server = await cloud.current("card:\(studied.uuidString)")?.payload
+            let phoneCard = try await phone.repository.card(id: studied)
+            if server == (try await encodedCard(mac.repository, studied)), phoneCard.memory.due == expected.memory.due,
+               phoneCard == expected {
+                deliveredAfter = round
+                backlogAtDelivery = try await pendingCardCount(mac)
+            } else if round >= bound {
+                let saved = try await mac.metadata.load()
+                let queuedGraded = (saved.pendingOutbound ?? []).contains { $0.id == studied.uuidString }
+                let details = await mac.service.diagnosticsReport() ?? ""
+                let marked = saved.prioritizedCardKeys?.count ?? -1
+                Issue.record(Comment(rawValue: "SYNC_GRADED_SCHEDULE_DELIVERY: the graded card waited more than"
+                    + " \(bound) rounds; queued: \(queuedGraded), marked: \(marked),"
+                    + " staged cursor \(saved.outboundCursor)\n\(details)"))
+                return
+            }
+        } else if try await mac.queueIsEmpty(), try await phone.queueIsEmpty(),
+                  try await phone.repository.cards().filter(\.isSuspended).count == items.count {
+            break
+        }
+    }
+    let delivered = try #require(deliveredAfter)
+    #expect(backlogAtDelivery > items.count / 2,
+            "SYNC_GRADED_SCHEDULE_ORDER: the graded card must overtake the backlog, not follow it")
+    if !(try await mac.queueIsEmpty()) {
+        let details = await mac.service.diagnosticsReport() ?? ""
+        let remaining = try await pendingCardCount(mac)
+        Issue.record("SYNC_GRADED_BACKLOG_STALLED: \(remaining) snapshots did not drain\n\(details)")
+    }
+    #expect(try await phone.repository.cards().filter(\.isSuspended).count == items.count)
+    let violations = await cloud.violationLog
+    #expect(violations.isEmpty, "Devices must not call CloudKit before its retry deadline: \(violations.prefix(5))")
+    let attempts = await activity.attempts
+    #expect(!attempts.isEmpty, "The campaign must exercise the throttled activity zone")
+    let metrics = try #require(await mac.metadata.loadTransferMetrics())
+    #expect(metrics.operations["statistics"]?.throttles == attempts.count)
+    print("SYNC_GRADED_SCHEDULE_ROUNDS: delivered after \(delivered) rounds with \(backlogAtDelivery) queued;"
+          + " \(attempts.count) activity attempts")
+    await mac.service.stop()
+    await phone.service.stop()
+}
+
+/// The Mac relaunches into the state 1.0.371 saved: a large backlog whose
+/// graded cards are not marked, a throttle streak inflated by activity zones,
+/// a 15-minute bulk hold, and a CloudKit deadline. The graded cards go first
+/// once the deadline passes, and the stale hold does not paralyze the backlog.
+private func runUpgradeRecoveryCampaign(cards: Int) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upgrade-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let clock = SimulationClock(origin: Date())
+    let cloud = SimulationCloud(quota: .init(burst: 60, perSecond: 10, retryAfter: 5, forcedThrottleEvery: 0))
+    var mac = try await SimulatedDevice.make("mac", root: root, cloud: cloud, clock: clock, pacing: .standard)
+    let phone = try await SimulatedDevice.make("phone", root: root, cloud: cloud, clock: clock, pacing: .standard)
+    let ids = try await seedSharedLibrary(cards: cards, mac: mac, phone: phone, clock: clock)
+    let graded = [ids[1], ids[cards / 3], ids[cards - 2]]
+
+    // CloudKit throttles everything while the migration and study happen.
+    let deadline = clock.now().addingTimeInterval(60)
+    await cloud.throttleAccount(until: deadline)
+    let items = try await mac.repository.cards().filter { !graded.contains($0.id) }.map(\.itemID)
+    _ = try await mac.repository.setItemsSuspended(Set(items), isSuspended: true, asOf: clock.now())
+    for id in graded {
+        _ = try await mac.repository.submitReview(cardID: id, rating: .good, asOf: clock.now(), durationMilliseconds: 700)
+    }
+    for _ in 0..<3 { await syncRound(clock, [mac, phone]) }
+    #expect(try await pendingCardCount(mac) == items.count + graded.count)
+
+    // Rewrite what 1.0.371 would have saved, then relaunch.
+    let now = clock.now()
+    try await mac.relaunch(root: root, cloud: cloud, clock: clock, pacing: .standard) { directory in
+        let url = directory.appendingPathComponent("cloud-sync-metadata.plist")
+        var saved = try PropertyListDecoder().decode(SyncMetadata.self, from: Data(contentsOf: url))
+        // The reviews themselves were delivered before the upgrade.
+        for review in (saved.pendingOutbound ?? []).filter(\.isReviewHistory) {
+            await cloud.seed(review)
+            saved.serverBaseline?[review.syncKey] = review
+        }
+        saved.pendingOutbound?.removeAll(where: \.isReviewHistory)
+        saved.prioritizedCardKeys = nil
+        try PropertyListEncoder().encode(saved).write(to: url)
+        let store = SyncMetadataStore(directory: directory)
+        var metrics = await store.loadTransferMetrics() ?? SyncTransferMetrics(since: now)
+        metrics.throttleStreak = 59
+        metrics.bulkHoldUntil = deadline.addingTimeInterval(900)
+        metrics.cloudRetryUntil = deadline
+        try await store.saveTransferMetrics(metrics)
+    }
+
+    var gradedAt: Date?
+    var bulkStartedAt: Date?
+    for _ in 0..<600 {
+        await syncRound(clock, [mac, phone])
+        let pending = try await mac.metadata.load().pendingOutbound ?? []
+        if gradedAt == nil, try await graded.asyncAllSatisfy({ id in
+            await cloud.current("card:\(id.uuidString)")?.payload == (try await encodedCard(mac.repository, id))
+        }) {
+            gradedAt = clock.now()
+            #expect(pending.count >= items.count - 200,
+                    "SYNC_UPGRADE_GRADED_FIRST: graded cards must lead the restored backlog")
+        }
+        if bulkStartedAt == nil, pending.count < items.count { bulkStartedAt = clock.now() }
+        if pending.isEmpty, try await phone.queueIsEmpty() { break }
+    }
+    let gradedTime = try #require(gradedAt, "SYNC_UPGRADE_GRADED_FIRST: graded cards never uploaded")
+    #expect(gradedTime >= deadline, "CloudKit's saved deadline must be honored")
+    #expect(gradedTime <= deadline.addingTimeInterval(5))
+    let bulkTime = try #require(bulkStartedAt)
+    #expect(bulkTime <= deadline.addingTimeInterval(120),
+            "SYNC_UPGRADE_STALE_HOLD: an inflated saved bulk hold must not paralyze the library")
+    #expect(try await mac.queueIsEmpty())
+    for id in graded {
+        let expected = try await mac.repository.card(id: id)
+        #expect(try await phone.repository.card(id: id) == expected)
+    }
+    let violations = await cloud.violationLog
+    #expect(violations.isEmpty, "Devices must not call CloudKit before its retry deadline: \(violations.prefix(5))")
+    await mac.service.stop()
+    await phone.service.stop()
+}
+
+/// The phone grades a card while the Mac's own snapshot of it waits in a bulk
+/// backlog the Mac cannot send. The Mac applies the phone's newer schedule
+/// promptly by the usual conflict rule instead of holding it behind the backlog.
+private func runHeldInboundCampaign(cards: Int) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("held-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let clock = SimulationClock(origin: Date())
+    let cloud = SimulationCloud(quota: .init(burst: 60, perSecond: 10, retryAfter: 5, forcedThrottleEvery: 0))
+    var mac = try await SimulatedDevice.make("mac", root: root, cloud: cloud, clock: clock, pacing: .standard)
+    let phone = try await SimulatedDevice.make("phone", root: root, cloud: cloud, clock: clock, pacing: .standard)
+    let ids = try await seedSharedLibrary(cards: cards, mac: mac, phone: phone, clock: clock)
+    let studied = ids[cards / 2]
+
+    // The bucket can never refill past the reserve, so Mac bulk uploads wait forever.
+    let stalled = CloudRequestPacingPolicy(burst: 2, requestsPerSecond: 0.001, priorityReserve: 2,
+                                           bulkBackoffBase: 0, bulkBackoffLimit: 0, successesPerRecovery: 1)
+    try await mac.relaunch(root: root, cloud: cloud, clock: clock, pacing: stalled)
+    let items = try await mac.repository.cards().map(\.itemID)
+    _ = try await mac.repository.setItemsSuspended(Set(items), isSuspended: true, asOf: clock.now())
+    await syncRound(clock, [mac, phone])
+    #expect(try await pendingCardCount(mac) == cards)
+
+    _ = try await phone.repository.submitReview(cardID: studied, rating: .easy, asOf: clock.now(),
+                                                durationMilliseconds: 600)
+    let expected = try await phone.repository.card(id: studied)
+    var applied = false
+    for _ in 0..<5 {
+        await syncRound(clock, [mac, phone])
+        if try await mac.repository.card(id: studied) == expected { applied = true; break }
+    }
+    #expect(applied, "SYNC_HELD_INBOUND: the phone's newer card must not wait behind the Mac backlog")
+    let saved = try await mac.metadata.load()
+    #expect((saved.pendingOutbound ?? []).filter { $0.resourceKind == "card" }.count == cards - 1)
+    #expect(!saved.stagedInbound.contains { $0.resourceKind == "card" })
+    #expect(await mac.service.issues().isEmpty, "Card conflict copies are archived automatically")
+    #expect((saved.resolvedConflictCopies ?? []).contains { $0.originalResourceID == studied.uuidString })
+    await mac.service.stop()
+    await phone.service.stop()
+}
+
+/// Statistics are rejected on every call while a large library backlog
+/// uploads. Their throttles must neither inflate the library's bulk hold nor
+/// take recovery turns, so the backlog drains and the zone backs off.
+private func runThrottledActivityCampaign(cards: Int) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let clock = SimulationClock(origin: Date(timeIntervalSince1970: 1_800_000_000))
+    let journal = MigrationJournal()
+    let metadata = SyncMetadataStore(directory: root)
+    try await metadata.save(SyncMetadata(didCreateInitialBackup: true, didCompleteInitialMerge: true))
+    let server = MigrationServer(metadata: metadata)
+    let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
+    try await repository.bootstrap()
+    let zone = ThrottledActivityZone(now: { clock.now() })
+    let statistics = StatisticsSyncService(repository: repository, transport: zone,
+                                           metadataStore: SyncMetadataStore(directory: root.appendingPathComponent("statistics")))
+    let service = OfflineFirstSyncService(repository: journal, adapter: MigrationAdapter(), transport: server,
+        metadataStore: metadata, timing: clock.timing, pacing: .standard, statistics: statistics,
+        backupURL: { root.appendingPathComponent("b") })
+    await journal.append(kind: "card", ids: (0..<cards).map { String(format: "card-%06d", $0) }, revision: 1)
+    var drainedAt: Int?
+    for second in stride(from: 5, through: 1_800, by: 5) {
+        clock.advance(by: 5)
+        await service.synchronizeAndWait()
+        if (try await metadata.load().pendingOutbound ?? []).isEmpty { drainedAt = second; break }
+    }
+    let drained = try #require(drainedAt, "SYNC_ACTIVITY_PARALYSIS: activity throttles stalled the library backlog")
+    #expect(drained <= 300, "SYNC_ACTIVITY_PARALYSIS: the backlog took \(drained) s")
+    let metrics = try #require(await metadata.loadTransferMetrics())
+    #expect(metrics.throttleStreak == 0, "Activity throttles must not count as library throttles")
+    #expect(metrics.bulkHoldUntil == nil)
+    // Keep polling: the zone backs off progressively instead of every poll.
+    for _ in 0..<360 {
+        clock.advance(by: 5)
+        await service.synchronizeAndWait()
+    }
+    let attempts = await zone.attempts
+    #expect(attempts.count <= 12, "SYNC_ACTIVITY_BACKOFF: \(attempts.count) attempts in 30 minutes")
+    #expect(attempts.count >= 3)
+    #expect(await metadata.loadTransferMetrics()?.throttleStreak == 0)
+    await service.stop()
+}
+
+private extension Array {
+    func asyncAllSatisfy(_ predicate: (Element) async throws -> Bool) async rethrows -> Bool {
+        for element in self where !(try await predicate(element)) { return false }
+        return true
+    }
 }
 
 struct BulkSyncSimulationTests {
@@ -658,6 +985,26 @@ struct BulkSyncSimulationTests {
         try await runMigrationCampaign(cards: 2_010)
     }
 
+    @Test(.timeLimit(.minutes(5)))
+    func gradedSchedulesOvertakeAMigrationBacklogUnderThrottling() async throws {
+        try await runGradedScheduleCampaign(cards: 1_200, bound: 6, maxRounds: 900)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func upgradedStateSendsGradedCardsFirstAndCapsTheStaleBulkHold() async throws {
+        try await runUpgradeRecoveryCampaign(cards: 800)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func remoteScheduleIsNotHeldBehindTheLocalBacklog() async throws {
+        try await runHeldInboundCampaign(cards: 300)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func throttledActivityZonesDoNotParalyzeLibraryUploads() async throws {
+        try await runThrottledActivityCampaign(cards: 2_010)
+    }
+
     /// Full scale from the December 2026 investigation. Extended lane only.
     @Test(.timeLimit(.minutes(30)))
     func fullScaleBulkImportCampaign() async throws {
@@ -670,5 +1017,10 @@ struct BulkSyncSimulationTests {
     @Test(.timeLimit(.minutes(30)))
     func fullScaleBulkMigrationCampaign() async throws {
         try await runMigrationCampaign(cards: 20_100)
+    }
+
+    @Test(.timeLimit(.minutes(30)))
+    func fullScaleBulkGradedScheduleCampaign() async throws {
+        try await runGradedScheduleCampaign(cards: 12_500, bound: 15, maxRounds: 4_000)
     }
 }

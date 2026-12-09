@@ -38,6 +38,25 @@ extension SQLiteLibrarySyncAdapter {
         guard case let .card(card)? = try? decoder.decode(SyncPayload.self, from: record.payload) else { return nil }
         return card.itemID.uuidString.lowercased()
     }
+
+    /// The card whose schedule a queued review changed, or the review an undo
+    /// reverts. Unknown payloads (for example from other adapters) return nil.
+    static func reviewHistoryTarget(_ record: SyncRecordEnvelope, decoder: JSONDecoder)
+        -> (cardID: String?, reviewID: String?)
+    {
+        switch try? decoder.decode(SyncPayload.self, from: record.payload) {
+        case let .review(review)?: (review.log.cardID.uuidString.lowercased(), nil)
+        case let .reviewRevert(revert)?: (nil, revert.reviewLogID.uuidString.lowercased())
+        default: (nil, nil)
+        }
+    }
+
+    /// The last grade recorded in a queued card snapshot. The outer optional
+    /// is nil when the payload is not a card.
+    static func queuedCardLastReview(_ record: SyncRecordEnvelope, decoder: JSONDecoder) -> Date?? {
+        guard case let .card(card)? = try? decoder.decode(SyncPayload.self, from: record.payload) else { return nil }
+        return .some(card.memory.lastReview)
+    }
 }
 
 protocol MediaSyncAdapter: LibrarySyncAdapter {
