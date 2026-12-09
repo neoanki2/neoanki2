@@ -45,8 +45,15 @@ public struct LibraryFeatureFactory {
     public var vocabularyDecks: any LibraryDeckManaging { library }
 
     public func makeSavedResponses() -> SavedResponsesFeatureModel { .init(library: library) }
-    public func makeStatistics(scope: DeckScope = .allDecks, sessionID: UUID? = nil) -> StatisticsFeatureModel {
-        .init(library: library, scope: scope, sessionID: sessionID)
+    public func makeStatistics(
+        scope: DeckScope = .allDecks, sessionID: UUID? = nil, section: StatisticsSection? = nil
+    ) -> StatisticsFeatureModel {
+        let model = StatisticsFeatureModel(library: library, scope: scope, sessionID: sessionID)
+        if let section { model.section = section }
+        return model
+    }
+    public func makeDeckWorkloadPreview(deckID: UUID) -> DeckWorkloadPreviewModel {
+        .init(statistics: library as? any LibraryStatistics, deckID: deckID)
     }
     public func makeStatisticsWorkspace() -> StatisticsWorkspace {
         .init(library: library)

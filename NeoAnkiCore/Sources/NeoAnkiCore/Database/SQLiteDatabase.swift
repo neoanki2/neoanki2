@@ -3598,6 +3598,7 @@ actor SQLiteDatabase {
         scope: CardScope,
         asOf now: Date,
         studyDay: String,
+        studyDayStart: Date? = nil,
         leechThreshold: Int
     ) throws -> CardScheduleTotals {
         try inReadTransaction {
@@ -3648,16 +3649,26 @@ actor SQLiteDatabase {
 
             SELECT
                 COUNT(*) AS due_now,
-                SUM(CASE WHEN phase = 'new' THEN 1 ELSE 0 END) AS available_new_count
+                SUM(CASE WHEN phase = 'new' THEN 1 ELSE 0 END) AS available_new_count,
+                SUM(CASE WHEN phase IN ('learning', 'relearning') THEN 1 ELSE 0 END)
+                    AS due_learning_count,
+                SUM(CASE WHEN phase = 'review' AND due_at < ? THEN 1 ELSE 0 END)
+                    AS overdue_review_count,
+                MIN(CASE WHEN phase = 'review' AND due_at < ? THEN due_at END)
+                    AS oldest_overdue_at
             FROM eligible_due;
             """,
-            bindings: eligible.bindings
+            // Without a study-day boundary every due review counts as today's.
+            bindings: eligible.bindings + Array(
+                repeating: .double((studyDayStart ?? .distantPast).timeIntervalSince1970), count: 2)
         ).first
         func eligibleCount(_ key: String) -> Int {
             guard let value = eligibleRow?[key] as? Int64 else { return 0 }
             return Int(value)
         }
         let availableNewCount = eligibleCount("available_new_count")
+        let dueLearningCount = eligibleCount("due_learning_count")
+        let overdueReviewCount = eligibleCount("overdue_review_count")
 
         return CardScheduleTotals(
             cardCount: count("card_count"),
@@ -3665,6 +3676,13 @@ actor SQLiteDatabase {
             newCount: count("new_count"),
             availableNewCount: availableNewCount,
             hiddenNewCount: max(count("due_new_count") - availableNewCount, 0),
+            dueLearningCount: dueLearningCount,
+            overdueReviewCount: overdueReviewCount,
+            dueTodayReviewCount: max(
+                eligibleCount("due_now") - availableNewCount - dueLearningCount - overdueReviewCount, 0),
+            oldestOverdueAt: (eligibleRow?["oldest_overdue_at"] as? Double).map {
+                Date(timeIntervalSince1970: $0)
+            },
             learningCount: count("learning_count"),
             relearningCount: count("relearning_count"),
             reviewCount: count("review_count"),

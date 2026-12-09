@@ -36,6 +36,12 @@ struct CardScheduleTotals: Sendable, Equatable {
     var newCount: Int = 0
     var availableNewCount: Int = 0
     var hiddenNewCount: Int = 0
+    /// Due-now partitions of `dueNow`. Review cards whose due date precedes
+    /// the current study day are overdue; the rest became due today.
+    var dueLearningCount: Int = 0
+    var overdueReviewCount: Int = 0
+    var dueTodayReviewCount: Int = 0
+    var oldestOverdueAt: Date?
     var learningCount: Int = 0
     var relearningCount: Int = 0
     var reviewCount: Int = 0

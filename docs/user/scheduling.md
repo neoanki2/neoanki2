@@ -108,13 +108,31 @@ unlimited. Use the scope home's due count to see what you can study now. It
 counts new cards only when today's allowance makes them eligible. The **New**
 breakdown also counts active new cards waiting for a later day.
 
-On Mac, **Coming up** shows current due dates of introduced
+On Mac, iPhone, and iPad, **Coming up** shows current due dates of introduced
 cards for today and the next six study days. **Today** includes overdue cards
 and intraday reviews scheduled for later today. It excludes unintroduced cards, so changing
 an introduction limit need not change those bars. The chart uses the configured
 study-day rollover, rather than calendar midnight, and is not a simulation of
-future grades or repeated attempts. For recorded study, use the **Activity by
+future grades or repeated attempts. A backlog line below the chart counts
+overdue reviews and the oldest one's age, and links to the backlog chart in
+Statistics. For recorded study, use the **Activity by
 deck** charts in [Statistics](../statistics/).
+
+### Preview the workload before saving
+
+**Deck Settings** on Mac, iPhone, and iPad includes **Projected Workload**. As
+you change the new-card limit, it simulates the deck and its subdecks for the
+next four weeks and shows median reviews per day and minutes per day, each with
+the typical range (10th–90th percentile). The simulation runs in the background
+and updates shortly after you stop adjusting the limit. Minutes need timed
+reviews from this deck; without them the preview shows reviews only.
+
+Choose a **Daily time budget**, then **Suggest a Limit** to find the largest
+new-card pace whose busiest projected week fits that time. **Use** applies the
+suggestion to the editor; nothing changes until you choose **Save**. When
+scheduled reviews alone already exceed the budget, the suggestion says so
+instead of recommending a limit. Reviews are never limited, and the preview uses
+the same model as [Statistics workload scenarios](../statistics/#workload-scenarios).
 
 Generated poem and prose decks are children of the selected root without their
 own default cap. Their new cards share the parent's allowance as soon as the

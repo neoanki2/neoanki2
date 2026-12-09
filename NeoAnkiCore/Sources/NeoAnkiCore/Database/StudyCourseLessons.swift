@@ -7,6 +7,11 @@ public struct StudyCourseLesson: Sendable, Identifiable, Equatable {
     public let courseID: UUID
     public var isRead: Bool
     public var unintroducedCards: Int
+    /// The lesson's ordered position, as authored: unit (chapter) then lesson.
+    public var unit: Int = 0
+    public var lesson: Int = 0
+    /// Every unsuspended course card attached to this lesson, introduced or not.
+    public var courseCards: Int = 0
 
     static let readTag = "neoanki:lesson-read"
 
@@ -69,12 +74,22 @@ extension SQLiteDatabase {
                       AND (vocabulary.item_type_id IN (SELECT id FROM item_types WHERE name = ?)
                            OR (vocabulary.item_type_id = ? AND cards.template_id = ?
                                AND EXISTS (SELECT 1 FROM json_each(CAST(vocabulary.tags AS TEXT))
-                                           WHERE substr(value, 1, length(?)) = ?)))) AS new_count
+                                           WHERE substr(value, 1, length(?)) = ?)))) AS new_count,
+                   (SELECT COUNT(*) FROM cards INDEXED BY idx_cards_deck_due
+                    JOIN items AS vocabulary ON vocabulary.id = cards.item_id
+                    WHERE cards.deck_id = lesson.deck_id AND cards.is_suspended = 0
+                      AND (vocabulary.item_type_id IN (SELECT id FROM item_types WHERE name = ?)
+                           OR (vocabulary.item_type_id = ? AND cards.template_id = ?
+                               AND EXISTS (SELECT 1 FROM json_each(CAST(vocabulary.tags AS TEXT))
+                                           WHERE substr(value, 1, length(?)) = ?)))) AS course_count
             FROM items AS lesson
             JOIN decks AS unit ON unit.id = lesson.deck_id
             JOIN decks AS chapter ON chapter.id = unit.parent_id
             WHERE lesson.item_type_id IN (SELECT id FROM item_types WHERE name = ?) \(filter)
             """, bindings: bindings + [
+                .text(vocabularyType), .text(VocabularySet.typeID.uuidString),
+                courseTemplate.map { .text($0.id.uuidString) } ?? .null,
+                .text(sourceTagPrefix), .text(sourceTagPrefix),
                 .text(vocabularyType), .text(VocabularySet.typeID.uuidString),
                 courseTemplate.map { .text($0.id.uuidString) } ?? .null,
                 .text(sourceTagPrefix), .text(sourceTagPrefix), .text(lessonType)
@@ -89,7 +104,8 @@ extension SQLiteDatabase {
             let tags = try decoder.decode([String].self, from: tagsData)
             guard let (chapter, order) = StudyCourseLesson.position(in: tags, sourceTagPrefix: sourceTagPrefix) else { return nil }
             return (.init(id: id, deckID: deck, courseID: course, isRead: tags.contains(StudyCourseLesson.readTag),
-                          unintroducedCards: Int(newCount)), chapter, order)
+                          unintroducedCards: Int(newCount), unit: chapter, lesson: order,
+                          courseCards: Int(row["course_count"] as? Int64 ?? newCount)), chapter, order)
         }
         return parsed.sorted {
             ($0.lesson.courseID.uuidString, $0.chapter, $0.position, $0.lesson.id.uuidString)

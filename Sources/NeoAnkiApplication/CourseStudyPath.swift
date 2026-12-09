@@ -18,6 +18,47 @@ public extension LibraryCourseStudying {
         let path = CourseStudyPath(lessons: try await studyCourseLessons(in: scope))
         return path.nextLesson(before: nil, in: scope) != nil
     }
+
+    /// Nil when the scope contains no ordered course lessons.
+    func courseProgress(in scope: DeckScope) async throws -> CourseProgress? {
+        guard case .deck = scope else { return nil }
+        return CourseProgress(lessons: try await studyCourseLessons(in: scope), scope: scope)
+    }
+}
+
+/// Where a learner stands in an ordered course path. This describes lessons
+/// read and new material introduced; it is deliberately separate from card
+/// memory, which the scheduler reports on its own.
+public struct CourseProgress: Sendable, Equatable {
+    public struct Position: Sendable, Equatable {
+        public let unit: Int
+        public let lesson: Int
+        public init(unit: Int, lesson: Int) {
+            self.unit = unit
+            self.lesson = lesson
+        }
+    }
+
+    public let lessonCount: Int
+    public let lessonsRead: Int
+    /// The first unread lesson in path order; nil once every lesson is read.
+    public let nextLesson: Position?
+    /// Whether that lesson can open now, without first studying admitted cards.
+    public let isLessonReady: Bool
+    public let courseCards: Int
+    public let introducedCards: Int
+
+    public init?(lessons: [StudyCourseLesson], scope: DeckScope) {
+        guard !lessons.isEmpty else { return nil }
+        lessonCount = lessons.count
+        lessonsRead = lessons.count(where: \.isRead)
+        nextLesson = lessons.first { !$0.isRead }.map { Position(unit: $0.unit, lesson: $0.lesson) }
+        isLessonReady = CourseStudyPath(lessons: lessons).nextLesson(before: nil, in: scope) != nil
+        courseCards = lessons.reduce(0) { $0 + max($1.courseCards, $1.unintroducedCards) }
+        introducedCards = lessons.reduce(0) { $0 + max($1.courseCards - $1.unintroducedCards, 0) }
+    }
+
+    public var isComplete: Bool { nextLesson == nil }
 }
 
 extension SQLiteLibraryRepository: LibraryCourseStudying {

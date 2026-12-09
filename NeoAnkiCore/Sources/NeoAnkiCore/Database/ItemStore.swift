@@ -978,14 +978,15 @@ public actor ItemStore {
 
         let resolved = try await resolveCardScope(scope, asOf: now)
         let studyDay = try await studyDayKey(asOf: now)
+        let rollover = try await studyDayRolloverMinutes()
         let totals = try await database.cardScheduleTotals(
             scope: scope == .allDecks ? .allDecksStudy : resolved,
             asOf: now,
             studyDay: studyDay,
+            studyDayStart: StudyDay.start(for: now, rolloverMinutes: rollover),
             leechThreshold: ScopeSummary.leechThreshold
         )
         let itemCount = try await database.countItems(scope: resolved)
-        let rollover = try await studyDayRolloverMinutes()
         let maturity = includingMaturity ? try await database.maturityTotals().summary(scope: resolved) : .empty
 
         let summary = ScopeSummary(
@@ -995,6 +996,10 @@ public actor ItemStore {
             newCount: totals.newCount,
             availableNewCount: totals.availableNewCount,
             hiddenNewCount: totals.hiddenNewCount,
+            dueLearningCount: totals.dueLearningCount,
+            overdueReviewCount: totals.overdueReviewCount,
+            dueTodayReviewCount: totals.dueTodayReviewCount,
+            oldestOverdueAt: totals.oldestOverdueAt,
             learningCount: totals.learningCount,
             relearningCount: totals.relearningCount,
             reviewCount: totals.reviewCount,
@@ -1010,7 +1015,10 @@ public actor ItemStore {
             token: finalToken,
             summary: summary,
             calculatedAt: now,
-            validUntil: summary.nextStudyAt
+            // Today's reviews become overdue at the next rollover, so the
+            // due breakdown expires then even when nothing new becomes due.
+            validUntil: [summary.nextStudyAt, summary.dueTodayReviewCount > 0
+                ? StudyDay.nextRollover(after: now, rolloverMinutes: rollover) : nil].compactMap { $0 }.min()
         ) }
         return summary
     }

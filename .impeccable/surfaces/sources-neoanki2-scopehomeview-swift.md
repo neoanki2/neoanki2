@@ -7,6 +7,16 @@ related_targets: ["Sources/NeoAnki2/ItemBrowserView.swift"]
 
 # Surface brief: Scope Home and Item Browser
 
+## Study and workload refinement (2026-12-09)
+
+Roadmap Milestone 0 asks the home to explain what the due headline contains.
+A single secondary line under the headline splits mixed due work into overdue,
+due today, learning, and new; another notes new cards a daily limit holds back.
+The chart caption is replaced by a backlog line (overdue count and oldest age)
+with one plain **View Backlog** link to Statistics → Workload, the sole
+exception to "no extra links" below. Ordered courses get a separate Course
+progress group. iPhone and iPad deck homes gain the same chart and backlog line.
+
 ## Confirmed home refinement (2026-11-17)
 
 The user selected the “Upcoming workload” mockup and requested implementation

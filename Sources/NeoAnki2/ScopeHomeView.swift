@@ -10,6 +10,7 @@ import SwiftUI
 struct ScopeHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasStandaloneLesson = false
+    @State private var courseProgress: CourseProgress?
     @State private var statistics: StatisticsFeatureModel
     @Bindable var itemsModel: ItemsModel
     let scope: StudyScope
@@ -19,6 +20,7 @@ struct ScopeHomeView: View {
     let onBrowse: () -> Void
     let onBrowseItemsNeedingAttention: () -> Void
     let onAddItem: () -> Void
+    let onOpenBacklog: () -> Void
 
     private var summary: ScopeSummary { itemsModel.scopeSummary }
 
@@ -28,7 +30,8 @@ struct ScopeHomeView: View {
         extraStudyAvailability: @escaping () async throws -> Int,
         prepareExtraStudy: @escaping (Int) async throws -> (@MainActor () -> Void),
         onBrowse: @escaping () -> Void,
-        onBrowseItemsNeedingAttention: @escaping () -> Void, onAddItem: @escaping () -> Void
+        onBrowseItemsNeedingAttention: @escaping () -> Void, onAddItem: @escaping () -> Void,
+        onOpenBacklog: @escaping () -> Void = {}
     ) {
         self.itemsModel = itemsModel
         self.scope = scope
@@ -38,6 +41,7 @@ struct ScopeHomeView: View {
         self.onBrowse = onBrowse
         self.onBrowseItemsNeedingAttention = onBrowseItemsNeedingAttention
         self.onAddItem = onAddItem
+        self.onOpenBacklog = onOpenBacklog
         _statistics = State(initialValue: statistics)
     }
 
@@ -80,8 +84,12 @@ struct ScopeHomeView: View {
         .navigationTitle(scope.label)
         .task(id: scope.filter) {
             hasStandaloneLesson = false
-            let available = await itemsModel.hasStandaloneCourseLesson(in: scope.filter)
-            if !Task.isCancelled { hasStandaloneLesson = available }
+            courseProgress = nil
+            let progress = await itemsModel.courseProgress(in: scope.filter)
+            if !Task.isCancelled {
+                courseProgress = progress
+                hasStandaloneLesson = progress?.isLessonReady ?? false
+            }
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -125,6 +133,11 @@ struct ScopeHomeView: View {
                             todaySection
                         }
                         cardCounts
+                    }
+                    // Lessons read and material introduced, kept apart from the
+                    // card memory counts above.
+                    if let courseProgress {
+                        CourseProgressView(progress: courseProgress)
                     }
                     if let snapshot = statistics.snapshot, !snapshot.todayDeckActivity.isEmpty {
                         StatisticsDeckActivityView("Today by deck", activity: snapshot.todayDeckActivity)
@@ -194,38 +207,12 @@ struct ScopeHomeView: View {
             if let snapshot = statistics.snapshot {
                 let days = ScopeHomeUpcoming.days(
                     points: snapshot.due, asOf: snapshot.asOf, rollover: statistics.rollover)
-                Chart(days) { day in
-                    BarMark(
-                        x: .value("Day", day.isToday ? "Today" : day.date.formatted(.dateTime.weekday(.abbreviated))),
-                        y: .value("Scheduled cards", day.count),
-                        width: .ratio(0.55)
-                    )
-                    .foregroundStyle(.secondary.opacity(0.55))
-                    .cornerRadius(3)
-                    .annotation(position: .top, spacing: DesignSystem.Spacing.xs) {
-                        Text(day.count, format: .number.notation(.compactName))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    .accessibilityLabel(day.date.formatted(date: .complete, time: .omitted))
-                    .accessibilityValue("\(day.count) scheduled cards")
-                }
-                .chartYAxis(.hidden)
-                .chartXAxis {
-                    AxisMarks { _ in AxisValueLabel() }
-                }
-                .chartYScale(domain: 0...Double(max(1, days.map(\.count).max() ?? 0)) * 1.3)
-                .frame(height: 160)
-                .accessibilityLabel("Scheduled cards today and over the next six study days")
-                .accessibilityIdentifier("scopeHomeUpcomingChart")
-                Text("Today includes overdue cards and reviews scheduled for later today. Counts change as you study.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                ScopeUpcomingChart(days: days)
             } else if statistics.error == nil {
                 ProgressView("Loading scheduled cards…")
                     .frame(height: 160)
             }
+            ScopeBacklogLine(summary: summary, onOpenBacklog: onOpenBacklog)
             if statistics.error != nil {
                 VStack(alignment: .leading, spacing: DesignSystem.Spacing.xs) {
                     Text("\(statistics.snapshot == nil ? "Scheduled cards are unavailable." : "Activity and scheduled cards may be out of date.") You can still study.")
@@ -250,6 +237,10 @@ struct ScopeHomeView: View {
                 .monospacedDigit()
                 .accessibilityLabel("\(dueHeadline) in \(scope.label)")
                 .accessibilityIdentifier("scopeHomeDueHeadline")
+
+            if summary.hasDueCards {
+                ScopeDueBreakdownView(summary: summary)
+            }
 
             if summary.hasDueCards || hasStandaloneLesson {
                 Button("Study", systemImage: "play.fill") {

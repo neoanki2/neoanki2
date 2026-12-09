@@ -1,8 +1,7 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
-
-@testable import NeoAnki2
 
 private func homeCalendar() -> Calendar {
     var calendar = Calendar(identifier: .gregorian)
