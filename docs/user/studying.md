@@ -73,6 +73,7 @@ NeoAnki2 builds a study session from cards that are due now in the scope selecte
 - [Fix a card during a session](#fix-a-card-during-a-session)
 - [Keyboard and Study menu](#keyboard-and-study-menu)
 - [Undo and ending a session](#undo-and-ending-a-session)
+- [Resume an interrupted session](#resume-an-interrupted-session)
 - [Motion and accessibility](#motion-and-accessibility)
 </nav>
 
@@ -132,6 +133,14 @@ incorrect plain-text answer, changed words are bold and underlined when a
 comparison is available. Revealing without checking shows the answer without a
 verdict. When available, open **Explanation** for more detail. You still choose
 your own grade.
+
+If the automatic check marked a Type, Choose, Arrange, or exercise response
+**Incorrect** but you know it was right, for example an accepted spelling
+variant, choose **I Was Right** above the grade buttons. The verdict changes to
+**Correct** with **Accepted by you**, and Session Statistics count that check as
+correct. Only this attempt changes: the card's accepted answers are not edited,
+and you still choose the grade. Choose **Use Automatic Check** before grading to
+return to the original verdict.
 
 The saving indicator covers the local review and next-card preparation. Badges,
 reminders, widgets, and iCloud updates continue separately after the review is
@@ -437,7 +446,8 @@ shortcuts follow the current card's state:
   grades enabled, 1 selects Fail (Again) and 2 selects Pass (Good).
 - Right Arrow: reveal without checking for Type, Choose, Arrange, or Record.
 - Command-E: edit the card you are reviewing.
-- Command-Z: undo the last saved grade while undo is available.
+- Command-Z: undo the last saved grade while undo is available. Press it again
+  to undo earlier grades in order.
 - Escape: end the session immediately.
 
 Interaction-specific shortcuts are described above. Shortcuts are enabled only when their corresponding action is valid, which prevents grading before reveal or comparing a Record card before recording.
@@ -449,13 +459,73 @@ Choose **View Session Statistics** to inspect active time, linked reviews,
 distinct cards and items, and saved responses. These reports use the same
 shared Activity view on Mac, iPhone, and iPad.
 
-After a grade is saved, a compact notice in the session header identifies the rating. Choose **Undo** or press Command-Z to revert that latest review and return to the same card with its answer revealed. You can dismiss the notice; completing another grade replaces the previous undo opportunity. **Undo Last Grade** also appears on the completion screen when the final grade can still be reverted.
+After a grade is saved, a compact notice identifies the rating: in the session
+header on Mac and above the card on iPhone and iPad. Choose **Undo**, press
+Command-Z on Mac, or use the iPhone and iPad toolbar **Undo** button to revert
+that latest review and return to the same card with its answer revealed.
+
+Undo works as a history. Each Undo reverts the next earlier grade of the
+session, up to the 25 most recent grades, and the session walks forward from
+that card again. Skipping a card keeps the history. Saving an Audio Submission
+starts a new history, because Undo cannot remove a saved response.
+Dismissing the notice only hides it; Undo stays available from the Study menu,
+Command-Z, and the toolbar. **Undo Last Grade** also appears on the completion
+screen when the final grade can still be reverted.
+
+To correct a mistaken grade in one step, open **Change** in the notice, or
+**Study > Change Last Grade** on Mac, and choose the grade you meant. NeoAnki2
+reverts the review and records the new grade for the same attempt, keeping the
+original answer time. Choosing Again this way also queues the card's repeat
+round, exactly like grading Again directly.
+
+Undo and grade changes synchronize like any review: a reverted review is
+reverted on your other devices too, even if it had already been uploaded. If
+another device has reviewed or changed the same card since, its newer review
+wins. NeoAnki2 then shows **Could Not Undo Grade** and clears this session's
+undo history instead of overwriting the other device's work.
 
 [![The completed-session summary]({{ site.baseurl }}/assets/screenshots/study-complete.png)]({{ site.baseurl }}/assets/screenshots/study-complete.png)
 
 Choose the visible **End Session** button or press Escape to leave immediately.
 Saved grades remain saved, and the current ungraded card stays due. If a Record
 or Audio Submission draft has not been saved, ending discards that draft.
+An ended session can still be resumed later the same study day.
+
+## Resume an interrupted session
+
+NeoAnki2 saves where you are in a session on this device after every grade,
+skip, undo, and answer change. If you end a session early, quit, or the system
+closes the app, the scope home on Mac and **Home** on iPhone and iPad show
+**Resume *Scope* session** with how many cards you reviewed, about how many are
+left, and when it was saved.
+
+Choose **Resume** to continue with:
+
+- the remaining cards in the same order, including skipped cards;
+- failed cards still waiting for their repeat round;
+- the undo history, so Undo and Change Grade still work for earlier grades;
+- the answer you were typing, a selected choice or arrangement, a revealed
+  answer, and an **I Was Right** correction on the current card.
+
+Choose **Discard** to forget the saved position. Discarding never removes
+reviews you already graded; they were saved when you graded them.
+
+Resuming re-reads every card from your library first:
+
+- Cards that were deleted, suspended, or reviewed on another device since are
+  left out, and cards that became due since are added at the end.
+- Edited cards show their current content.
+- Undo history stops at the newest grade whose card was reviewed, undone, or
+  deleted elsewhere.
+
+A saved session is kept only for the current study day. After the study-day
+rollover, or after 24 hours, it is discarded and Study starts fresh. Completing
+a session clears it. Only one session is saved per library: starting another
+session and grading a card replaces it.
+
+The saved position stays on this device and is not synchronized; your grades
+synchronize as usual. Extra Study batches and unsaved audio recordings are not
+restored. Session Statistics for a resumed session cover the time after resuming.
 
 ## Motion and accessibility
 

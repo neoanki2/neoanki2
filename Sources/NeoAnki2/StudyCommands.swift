@@ -8,6 +8,8 @@ struct StudyCommandHandlers {
     var editCurrentCard: (() -> Void)?
     var grade: ((ReviewRating) -> Void)?
     var undoLastGrade: (() -> Void)?
+    var changeLastGrade: ((ReviewRating) -> Void)?
+    var lastGradeRating: ReviewRating?
     var canStartStudy = false
     var canEndSession = false
     var canEditCurrentCard = false
@@ -96,6 +98,15 @@ struct StudyCommands: Commands {
                 handlers?.undoLastGrade?()
             }
             .disabled(!(handlers?.canUndoLastGrade ?? false))
+
+            Menu("Change Last Grade") {
+                ForEach(gradingMode.choices.filter { $0.rating != handlers?.lastGradeRating }, id: \.rating) { choice in
+                    Button(choice.title) {
+                        handlers?.changeLastGrade?(choice.rating)
+                    }
+                }
+            }
+            .disabled(!(handlers?.canUndoLastGrade ?? false) || handlers?.changeLastGrade == nil)
 
             Divider()
 

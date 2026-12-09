@@ -44,6 +44,7 @@ public struct LibraryFeatureFactory {
     public var personalVocabulary: (any PersonalVocabulary)? { library as? any PersonalVocabulary }
     public var vocabularyDecks: any LibraryDeckManaging { library }
 
+    public func makeStudySessionRecovery() -> StudySessionRecoveryModel { .init(library: library) }
     public func makeSavedResponses() -> SavedResponsesFeatureModel { .init(library: library) }
     public func makeStatistics(scope: DeckScope = .allDecks, sessionID: UUID? = nil) -> StatisticsFeatureModel {
         .init(library: library, scope: scope, sessionID: sessionID)

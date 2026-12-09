@@ -148,8 +148,17 @@ and your correction available to retry.
 completion reports reviews and saved submissions separately.
 
 Undo updates the review total and the unique card/item counts together, while
-preserving earlier reviews of the same card. Starting a new session clears the
-previous session's counts, answer input, and undo action.
+preserving earlier reviews of the same card. After each grade, a notice above
+the card shows the rating with **Undo** and **Change**; Undo can be repeated to
+revert earlier grades in order, and **Change** replaces the last grade in one
+step. If the automatic check marked your answer wrong but it was right, choose
+**I Was Right** before grading. See [Undo and ending a session]({{ '/user/studying/' | relative_url }}#undo-and-ending-a-session).
+
+If you leave a session early or the app is closed, **Home** offers
+**Resume** for the rest of the study day, restoring the queue position, pending
+repeats, undo history, and the answer you were typing. See
+[Resume an interrupted session]({{ '/user/studying/' | relative_url }}#resume-an-interrupted-session).
+Starting a new session and grading a card replaces the saved one.
 
 After a grade is saved locally, the next card is ready while badges, reminders,
 and widgets refresh in the background. These updates also follow review undo

@@ -39,6 +39,7 @@ struct ContentView: View {
     @AppStorage(AppPreferences.browseShowsAnswerColumn) private var browseShowsAnswerColumn = false
     @State private var itemBrowserFilter: ItemBrowserFilter = .all
     @State private var studyModel: StudyModel?
+    @State private var sessionRecovery: StudySessionRecoveryModel
     @State private var studyScope: StudyScope = .allDecks
     @State private var templatesModel: ItemTypesFeatureModel?
     @State private var isEditingTemplate = false
@@ -179,6 +180,7 @@ struct ContentView: View {
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
+        _sessionRecovery = State(initialValue: features.makeStudySessionRecovery())
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
@@ -204,6 +206,7 @@ struct ContentView: View {
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
+        _sessionRecovery = State(initialValue: features.makeStudySessionRecovery())
         self.makeStudyModel = { StudyModel(library: library) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
@@ -647,6 +650,10 @@ struct ContentView: View {
                 undoLastGrade: {
                     Task { await studyModel.undoLastGrade() }
                 },
+                changeLastGrade: { rating in
+                    Task { await studyModel.changeLastGrade(to: rating) }
+                },
+                lastGradeRating: studyModel.pendingGradeUndo?.rating,
                 canStartStudy: false,
                 canEndSession: !isEditingStudyCard,
                 canEditCurrentCard: studyModel.currentCard != nil
@@ -770,6 +777,8 @@ struct ContentView: View {
             )
         } else {
             let scope = decksModel.studyScope
+            VStack(spacing: 0) {
+            StudyResumeCard(recovery: sessionRecovery, onResume: resumeStudy)
             ScopeHomeView(
                 itemsModel: itemsModel,
                 statistics: statisticsWorkspace.home(scope: scope.filter),
@@ -782,6 +791,7 @@ struct ContentView: View {
                 onAddItem: { openAddItem() }
             )
             .id(decksModel.studyScope.filter)
+            }
         }
     }
 
@@ -1163,6 +1173,15 @@ struct ContentView: View {
     private func startStudy() {
         studyScope = decksModel.studyScope
         studyModel = makeStudyModel()
+        isStudying = true
+    }
+
+    private func resumeStudy(_ offer: StudySessionRecoveryModel.Offer) {
+        sessionRecovery.consume()
+        studyScope = StudyScope(filter: offer.scope, label: offer.title)
+        let model = makeStudyModel()
+        model.resumesSavedSession = true
+        studyModel = model
         isStudying = true
     }
 

@@ -68,6 +68,15 @@ public final class StudyFeatureModel: Identifiable {
     public private(set) var didFailToLoad = false { didSet { updateLearningTime() } }
     public private(set) var dueCheckError: UserFacingError?
     public var pendingGradeUndo: StudyGradeUndo? { sessionState.pendingGradeUndo }
+    /// Grades that Undo can still revert, newest last.
+    public var undoableGradeCount: Int { sessionState.undoStack.count }
+    /// Hides the post-grade banner without discarding undo history; the menu,
+    /// toolbar, and Command-Z still reach it.
+    public private(set) var isUndoBannerDismissed = false
+    /// The learner accepted a response the automatic check marked wrong.
+    public private(set) var isEvaluationOverridden = false
+    /// What a resumed session could not bring back, for a one-time notice.
+    public private(set) var restoreResult: StudySessionRestoreResult?
     public private(set) var typedAnswer = ""
     public private(set) var exerciseTargets: [Int: String] = [:]
     public private(set) var answerEvaluation: AnswerEvaluation?
@@ -122,6 +131,11 @@ public final class StudyFeatureModel: Identifiable {
     private var itemReloadGeneration: UInt64 = 0
     private var attemptRevision: UInt64 = 0
     package var remainingQueueLoadGate: (@Sendable () async -> Void)?
+    private let snapshotStore: StudySessionSnapshotStore?
+    private var sessionStartedAt = Date.distantPast
+    private var snapshotLibraryID: UUID?
+    private var hasSavedSnapshot = false
+    private var lastSavedDraft: StudySessionDraft?
 
     public init(
         library: any LibraryBrowsing & LibraryStudying & LibraryStudyResponses,
@@ -142,6 +156,7 @@ public final class StudyFeatureModel: Identifiable {
         self.errorMapper = errorMapper
         self.clock = clock
         self.learningTime = LearningTimeTracker(library: library as? any LibraryLearningTime)
+        self.snapshotStore = (library as? any LibraryStudySessionRecovering)?.studySessionSnapshotStore
     }
 
     public var completion: StudyCompletion {
@@ -159,6 +174,12 @@ public final class StudyFeatureModel: Identifiable {
     public var canUndo: Bool {
         pendingGradeUndo != nil && !isLoading && !isGrading && !isCompletingSubmission && !isPreparingQueue
             && !isCompletingLesson
+    }
+    public var showsUndoBanner: Bool { pendingGradeUndo != nil && !isUndoBannerDismissed }
+    /// Only an automatic "wrong" judgment can be overridden; self-graded and
+    /// unavailable checks have nothing to correct.
+    public var canOverrideEvaluation: Bool {
+        isAnswerRevealed && answerEvaluation == .incorrect && !isEvaluationOverridden && canGrade
     }
 
     /// Native shells share action availability. Platform adapters add only
@@ -242,6 +263,7 @@ public final class StudyFeatureModel: Identifiable {
             guard generation == startGeneration else { return }
             coursePath.markRead(id)
             error = nil
+            defer { Task { await persistSnapshot() } }
             if isExtraStudy {
                 await advanceSession()
                 return
@@ -282,21 +304,12 @@ public final class StudyFeatureModel: Identifiable {
         startGeneration &+= 1
         let generation = startGeneration
         lastStartTiming = timing
-        isLoading = true
-        isPreparingQueue = false
-        expectedQueueCount = 0
-        sessionState.reset()
-        coursePath = CourseStudyPath()
-        prepareCurrentInteraction()
-        error = nil
-        dueCheckError = nil
-        isFinished = false
-        isAnswerRevealed = false
-        reviewTiming = ReviewTimingTracker()
-        self.title = title
-        sessionScope = scope
-        didFailToLoad = false
-        self.extraCardLimit = extraCardLimit
+        resetForNewSession(scope: scope, title: title, extraCardLimit: extraCardLimit, startedAt: sessionNow)
+        if snapshotStore != nil, snapshotLibraryID == nil, extraCardLimit == nil {
+            // Known before the first answer, so a draft can be saved synchronously.
+            snapshotLibraryID = try? await library.libraryID()
+            guard startIsCurrent(generation) else { return }
+        }
 
         do {
             if let extraCardLimit {
@@ -454,6 +467,7 @@ public final class StudyFeatureModel: Identifiable {
         learningTime.interaction()
         guard currentCard != nil else { return }
         isAnswerRevealed = true
+        persistDraft()
     }
 
     public func updateTypedAnswer(_ answer: String) {
@@ -462,6 +476,7 @@ public final class StudyFeatureModel: Identifiable {
         typedAnswer = answer
         answerEvaluation = nil
         interactionMessage = nil
+        persistDraft()
     }
 
     public func updateExerciseTarget(_ index: Int, value: String?) {
@@ -471,6 +486,7 @@ public final class StudyFeatureModel: Identifiable {
         learningTime.interaction()
         exerciseTargets[index] = value
         interactionMessage = nil
+        persistDraft()
     }
 
     public func submitExerciseChoice(_ id: String) {
@@ -481,6 +497,7 @@ public final class StudyFeatureModel: Identifiable {
         interactionMessage = nil
         answerEvaluation = id == exercise.correctOptionID ? .correct : .incorrect
         isAnswerRevealed = true
+        persistDraft()
     }
 
     public func submitTypedAnswer() {
@@ -509,6 +526,7 @@ public final class StudyFeatureModel: Identifiable {
             answerEvaluation = exercise.accepts(response) ? .correct : .incorrect
             interactionMessage = nil
             isAnswerRevealed = true
+            persistDraft()
             return
         }
         guard let card = currentCard, !isAnswerRevealed,
@@ -524,6 +542,7 @@ public final class StudyFeatureModel: Identifiable {
         }
         answerEvaluation = evaluation
         isAnswerRevealed = true
+        persistDraft()
     }
 
     public func selectChoice(_ option: String) {
@@ -531,6 +550,7 @@ public final class StudyFeatureModel: Identifiable {
         guard choiceOptions.contains(option), !isAnswerRevealed else { return }
         selectedChoice = option
         interactionMessage = nil
+        persistDraft()
     }
 
     public func submitChoice() {
@@ -545,6 +565,7 @@ public final class StudyFeatureModel: Identifiable {
         }
         answerEvaluation = StudyResponseEvaluator.evaluate(selectedChoice, for: card)
         isAnswerRevealed = true
+        persistDraft()
     }
 
     public func selectArrangementItem(at index: Int) {
@@ -565,6 +586,7 @@ public final class StudyFeatureModel: Identifiable {
         arrangedItems.swapAt(selectedArrangementIndex, destination)
         self.selectedArrangementIndex = destination
         answerEvaluation = nil
+        persistDraft()
     }
 
     public func submitArrangement() {
@@ -575,6 +597,7 @@ public final class StudyFeatureModel: Identifiable {
         }
         answerEvaluation = StudyResponseEvaluator.isCorrectArrangement(arrangedItems, for: card)
         isAnswerRevealed = true
+        persistDraft()
     }
 
     public func completeRecording() {
@@ -626,6 +649,7 @@ public final class StudyFeatureModel: Identifiable {
             sessionState.recordSubmission(for: card)
             isAnswerRevealed = false
             await advanceSession()
+            await persistSnapshot()
             await onMutation?()
             return true
         } catch is ExtraStudyCardUnavailable {
@@ -645,6 +669,11 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     public func grade(_ rating: ReviewRating) async {
+        await grade(rating, replacing: nil)
+    }
+
+    /// `original` re-records a changed grade with the attempt it replaces.
+    private func grade(_ rating: ReviewRating, replacing original: StudyGradeAttempt?) async {
         learningTime.interaction()
         guard !isGrading, !isCompletingSubmission, !isLoading, !isPreparingQueue else { return }
         error = nil
@@ -658,10 +687,17 @@ public final class StudyFeatureModel: Identifiable {
         do {
             let activeEnd = learningTime.sessionMilliseconds
             let answerStart = answerActiveStart ?? activeEnd
+            let attempt = original ?? StudyGradeAttempt(
+                durationMilliseconds: reviewTiming.elapsedMilliseconds(),
+                promptMilliseconds: max(0, answerStart - attemptActiveStart),
+                answerMilliseconds: max(0, activeEnd - answerStart),
+                // An accepted override counts as a correct check.
+                checkedCorrect: answerEvaluation == .unavailable || answerEvaluation == nil ? nil : answerEvaluation == .correct)
             let context = StatisticsReviewContext(sessionID: learningTime.sessionID, deviceID: learningTime.deviceID,
-                promptMilliseconds: max(0, answerStart - attemptActiveStart), answerMilliseconds: max(0, activeEnd - answerStart), checkedCorrect: answerEvaluation == .unavailable || answerEvaluation == nil ? nil : answerEvaluation == .correct)
+                promptMilliseconds: attempt.promptMilliseconds, answerMilliseconds: attempt.answerMilliseconds,
+                checkedCorrect: attempt.checkedCorrect)
             let submission = try await StatisticsCapture.$context.withValue(context) {
-                let duration = reviewTiming.elapsedMilliseconds()
+                let duration = attempt.durationMilliseconds
                 if let extraLibrary, isExtraIntroduction(card) {
                     return try await extraLibrary.submitExtraStudyReview(cardID: card.id, scope: sessionScope,
                                                                          rating: rating, asOf: now, durationMilliseconds: duration)
@@ -670,9 +706,11 @@ public final class StudyFeatureModel: Identifiable {
                                                       asOf: now, durationMilliseconds: duration)
             }
             coursePath.updateIntroductions(for: card, change: 1)
-            sessionState.recordGrade(submission, for: card, rating: rating)
+            sessionState.recordGrade(submission, for: card, rating: rating, attempt: attempt)
+            isUndoBannerDismissed = false
             isAnswerRevealed = false
             await advanceSession()
+            await persistSnapshot()
             await onMutation?()
         } catch DatabaseError.cardNotFound(_) {
             await discardMissingCurrentCard(card.id)
@@ -692,7 +730,17 @@ public final class StudyFeatureModel: Identifiable {
         defer { isGrading = false }
 
         do {
-            try await library.revertReview(id: undo.reviewLogID, asOf: clock())
+            do {
+                try await library.revertReview(id: undo.reviewLogID, asOf: clock())
+            } catch DatabaseError.reviewLogNotFound(_), DatabaseError.cardNotFound(_) {
+                // Another device reviewed, undid, or deleted this card after
+                // the grade. Its ordered history can no longer be reverted.
+                sessionState.clearUndoHistory()
+                error = UserFacingError(title: "Could Not Undo Grade",
+                    message: "This card was reviewed or changed on another device, so its grade can no longer be undone.")
+                await persistSnapshot()
+                return
+            }
             sessionState.undoGrade(undo)
             if let card = sessionState.currentCard { coursePath.updateIntroductions(for: card, change: -1) }
             dueCheckError = nil
@@ -705,14 +753,47 @@ public final class StudyFeatureModel: Identifiable {
                 await advanceSession()
                 if sessionState.currentCard?.id != undo.reviewedCardID { isAnswerRevealed = false }
             }
+            isUndoBannerDismissed = false
+            await persistSnapshot()
             await onMutation?()
         } catch {
             self.error = errorMapper.map(error)
         }
     }
 
+    /// Reverts the newest grade and records `rating` for the same attempt.
+    /// The replacement keeps the original timing and check result. If the
+    /// replacement fails to save, the card stays revealed and ungraded.
+    public func changeLastGrade(to rating: ReviewRating) async {
+        guard canUndo, let undo = pendingGradeUndo, undo.rating != rating else { return }
+        await undoLastGrade()
+        guard error == nil, pendingGradeUndo != undo, isAnswerRevealed,
+              sessionState.currentCard?.id == undo.reviewedCardID else { return }
+        await grade(rating, replacing: undo.attempt)
+    }
+
     public func dismissGradeUndo() {
-        sessionState.dismissUndo()
+        isUndoBannerDismissed = true
+    }
+
+    /// "I was right": accept a response the automatic check marked wrong.
+    /// Only this attempt changes. The card's accepted answers are not edited,
+    /// the learner still chooses the grade, and statistics count the check as
+    /// correct.
+    public func acceptResponseAsCorrect() {
+        learningTime.interaction()
+        guard canOverrideEvaluation else { return }
+        answerEvaluation = .correct
+        isEvaluationOverridden = true
+        persistDraft()
+    }
+
+    /// Return to the automatic judgment before grading.
+    public func restoreAutomaticEvaluation() {
+        guard isEvaluationOverridden, isAnswerRevealed, !isGrading else { return }
+        answerEvaluation = .incorrect
+        isEvaluationOverridden = false
+        persistDraft()
     }
 
     private func updateLearningTime() {
@@ -721,7 +802,11 @@ public final class StudyFeatureModel: Identifiable {
         learningTime.setCard(itemID: currentLesson?.id ?? card?.item.id, cardID: card?.id)
     }
 
-    public func pauseReviewTiming() { reviewTiming.pause(); learningTime.setActive(false) }
+    public func pauseReviewTiming() {
+        reviewTiming.pause()
+        learningTime.setActive(false)
+        persistDraft()
+    }
     public func resumeReviewTiming() { reviewTiming.resume(); learningTime.setActive(true) }
 
     public var promptRefreshRevision: UInt64? {
@@ -812,6 +897,7 @@ public final class StudyFeatureModel: Identifiable {
                 isAnswerRevealed = false
                 resetAttemptTiming()
                 await advanceSession()
+                await persistSnapshot()
                 return
             }
             // An answer already on screen keeps its feedback: re-deriving the
@@ -831,11 +917,10 @@ public final class StudyFeatureModel: Identifiable {
     public func skipCurrentCard() async {
         guard canSkip else { return }
         error = nil
-        sessionState.dismissUndo()
-
         sessionState.skip()
         isAnswerRevealed = false
         await advanceSession()
+        await persistSnapshot()
     }
 
     private func prepareCurrentInteraction() {
@@ -844,6 +929,7 @@ public final class StudyFeatureModel: Identifiable {
         itemReloadGeneration &+= 1
         typedAnswer = ""
         exerciseTargets = [:]
+        isEvaluationOverridden = false
         answerEvaluation = nil
         selectedChoice = nil
         selectedArrangementIndex = nil
@@ -877,6 +963,7 @@ public final class StudyFeatureModel: Identifiable {
         sessionState.discardCurrent()
         isAnswerRevealed = false
         await advanceSession()
+        await persistSnapshot()
     }
 
     private func isExtraIntroduction(_ card: DueCard?) -> Bool {
@@ -992,6 +1079,185 @@ public final class StudyFeatureModel: Identifiable {
         timing.firstReadySeconds = start.elapsedSeconds
         timing.totalSeconds = timing.firstReadySeconds
         lastStartTiming = timing
+    }
+
+    private func resetForNewSession(scope: DeckScope, title: String, extraCardLimit: Int?, startedAt: Date) {
+        isLoading = true
+        isPreparingQueue = false
+        expectedQueueCount = 0
+        sessionState.reset()
+        coursePath = CourseStudyPath()
+        prepareCurrentInteraction()
+        error = nil
+        dueCheckError = nil
+        isFinished = false
+        isAnswerRevealed = false
+        reviewTiming = ReviewTimingTracker()
+        self.title = title
+        sessionScope = scope
+        didFailToLoad = false
+        self.extraCardLimit = extraCardLimit
+        isUndoBannerDismissed = false
+        restoreResult = nil
+        sessionStartedAt = startedAt
+        hasSavedSnapshot = false
+        lastSavedDraft = nil
+    }
+
+    // MARK: - Device-local resume (ADR 0006)
+
+    /// Whether this library keeps a resumable snapshot on this device.
+    public var supportsSessionRecovery: Bool { snapshotStore != nil }
+
+    /// Reopens the session saved on this device. A missing, expired, other-day,
+    /// or other-library snapshot is discarded and a fresh session starts for
+    /// this model's scope instead.
+    public func resumeSavedSession() async {
+        guard !isGrading, !isCompletingSubmission, !isCompletingLesson else { return }
+        let now = clock()
+        guard let snapshotStore, let snapshot = snapshotStore.load() else {
+            await start()
+            return
+        }
+        let libraryID = try? await library.libraryID()
+        let rollover = (try? await (library as? any LibraryScheduling)?.studyDayRolloverMinutes())
+            ?? StudyDay.defaultRolloverMinutes
+        guard let libraryID,
+              snapshot.validity(libraryID: libraryID, now: now, rolloverMinutes: rollover) == .valid else {
+            snapshotStore.clear()
+            await start()
+            return
+        }
+        startGeneration &+= 1
+        let generation = startGeneration
+        resetForNewSession(scope: snapshot.scope.scope, title: snapshot.title, extraCardLimit: nil,
+                           startedAt: snapshot.startedAt)
+        snapshotLibraryID = libraryID
+        hasSavedSnapshot = true
+        do {
+            if let courses = library as? any LibraryCourseStudying {
+                let lessons = try await courses.studyCourseLessons(in: sessionScope)
+                guard startIsCurrent(generation) else { return }
+                coursePath = CourseStudyPath(lessons: lessons)
+            }
+            let due = try await library.dueCards(scope: sessionScope, asOf: now)
+            guard startIsCurrent(generation) else { return }
+            let hydrated = await liveCards(for: snapshot.entriesRequiringHydration(dueCardIDs: Set(due.map(\.id))))
+            guard startIsCurrent(generation) else { return }
+            restoreResult = sessionState.restore(snapshot, due: due, hydrated: hydrated)
+            isLoading = false
+            await advanceSession()
+            guard startIsCurrent(generation) else { return }
+            if !isLoading, !isFinished, currentCard != nil { restoreDraft(snapshotStore.loadDraft()) }
+            await persistSnapshot()
+        } catch {
+            guard startIsCurrent(generation) else { return }
+            self.error = errorMapper.map(error)
+            sessionState.load([])
+            isFinished = true
+            didFailToLoad = true
+            isLoading = false
+        }
+    }
+
+    /// Live, renderable copies of specific cards; unreadable items are omitted.
+    private func liveCards(for entries: [StudySessionSnapshot.Entry]) async -> [UUID: DueCard] {
+        guard let reader = itemSnapshotReader, !entries.isEmpty else { return [:] }
+        var cardsByItem: [UUID: Set<UUID>] = [:]
+        for entry in entries { cardsByItem[entry.itemID, default: []].insert(entry.cardID) }
+        var result: [UUID: DueCard] = [:]
+        for (itemID, cardIDs) in cardsByItem {
+            guard let snapshot = try? await reader.studyItemSnapshot(id: itemID) else { continue }
+            for card in snapshot.cards where cardIDs.contains(card.id) && !card.isSuspended {
+                guard let template = snapshot.itemType.templates.first(where: { $0.id == card.templateID }),
+                      CardGenerator.shouldGenerate(template, for: snapshot.item) else { continue }
+                var due = DueCard(card: card, item: snapshot.item, itemType: snapshot.itemType, template: template)
+                StudyQueueOrdering.refreshRelation(in: &due)
+                result[card.id] = due
+            }
+        }
+        return result
+    }
+
+    private func restoreDraft(_ draft: StudySessionDraft?) {
+        guard let draft, let card = currentCard, card.id == draft.cardID else { return }
+        typedAnswer = draft.typedAnswer
+        if let exercise = card.studyExercise {
+            exerciseTargets = draft.exerciseTargets.filter { exercise.targets.indices.contains($0.key) }
+        }
+        if let choice = draft.selectedChoice, choiceOptions.contains(choice) || card.standaloneStudyExercise != nil {
+            selectedChoice = choice
+        }
+        if !draft.arrangedItems.isEmpty, draft.arrangedItems.sorted() == arrangedItems.sorted() {
+            arrangedItems = draft.arrangedItems
+        }
+        if draft.isAnswerRevealed {
+            answerEvaluation = draft.evaluation?.answerEvaluation
+            isEvaluationOverridden = draft.isEvaluationOverridden && answerEvaluation == .correct
+            isAnswerRevealed = true
+        }
+        lastSavedDraft = currentDraft
+    }
+
+    private var currentDraft: StudySessionDraft? {
+        guard !isFinished, currentLesson == nil, let card = sessionState.currentCard else { return nil }
+        let initialArrangement = card.response == .arrange
+            ? StudyResponseEvaluator.arrangement(for: card)?.initial ?? [] : []
+        let arranged = arrangedItems == initialArrangement ? [] : arrangedItems
+        guard !typedAnswer.isEmpty || !exerciseTargets.isEmpty || selectedChoice != nil
+                || !arranged.isEmpty || isAnswerRevealed else { return nil }
+        return StudySessionDraft(cardID: card.id, typedAnswer: typedAnswer, exerciseTargets: exerciseTargets,
+            selectedChoice: selectedChoice, arrangedItems: arranged, isAnswerRevealed: isAnswerRevealed,
+            evaluation: answerEvaluation.map(StudySessionDraft.Evaluation.init),
+            isEvaluationOverridden: isEvaluationOverridden)
+    }
+
+    private var isSnapshotEligible: Bool {
+        snapshotStore != nil && !isExtraStudy && !didFailToLoad && !isLoading && !isPreparingQueue
+    }
+
+    private func persistDraft() {
+        guard let snapshotStore, isSnapshotEligible else { return }
+        let draft = currentDraft
+        guard draft != lastSavedDraft else { return }
+        lastSavedDraft = draft
+        snapshotStore.saveDraft(draft)
+        if draft != nil, !hasSavedSnapshot { writeSnapshot() }
+    }
+
+    /// Saves the session after each committed change. Reviews are already
+    /// durable; this only records where the learner is and what Undo can do.
+    private func persistSnapshot() async {
+        guard let snapshotStore, isSnapshotEligible else { return }
+        if isFinished {
+            // A completed session has nothing to resume. A different scope's
+            // older snapshot stays available.
+            if hasSavedSnapshot || snapshotStore.load()?.scope.scope == sessionScope {
+                snapshotStore.clear()
+                hasSavedSnapshot = false
+                lastSavedDraft = nil
+            }
+            return
+        }
+        if snapshotLibraryID == nil { snapshotLibraryID = try? await library.libraryID() }
+        writeSnapshot()
+    }
+
+    private func writeSnapshot() {
+        guard let snapshotStore, isSnapshotEligible, !isFinished, let libraryID = snapshotLibraryID else { return }
+        let draft = currentDraft
+        guard reviewedCount + completedSubmissionCount > 0 || pendingGradeUndo != nil || draft != nil else { return }
+        let entries = sessionState.snapshotEntries()
+        snapshotStore.save(StudySessionSnapshot(
+            libraryID: libraryID, scope: sessionScope, title: title, startedAt: sessionStartedAt, savedAt: clock(),
+            remaining: entries.remaining, repairs: entries.repairs, undoStack: sessionState.undoStack,
+            reviewedCount: reviewedCount, completedSubmissionCount: completedSubmissionCount,
+            reviewedCardIDs: Array(reviewedCardIDs), reviewedItemIDs: Array(reviewedItemIDs)))
+        hasSavedSnapshot = true
+        if draft != lastSavedDraft {
+            lastSavedDraft = draft
+            snapshotStore.saveDraft(draft)
+        }
     }
 
     private func startIsCurrent(_ generation: UInt64) -> Bool {

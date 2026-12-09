@@ -461,6 +461,7 @@ private struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                StudyResumeSection(model: model)
                 Section {
                     DueNowCard(
                         summary: model.allDecksSummary,

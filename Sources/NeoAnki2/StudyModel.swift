@@ -12,6 +12,8 @@ typealias StudyStartTiming = StudySessionStartTiming
 @MainActor @Observable
 final class StudyModel {
     let session: StudyFeatureModel
+    /// Set by the host before presentation when the learner chose Resume.
+    var resumesSavedSession = false
 
     init(
         library: any LibraryBrowsing & LibraryStudying & LibraryStudyResponses,
@@ -38,6 +40,10 @@ final class StudyModel {
     var didFailToLoad: Bool { session.didFailToLoad }
     var dueCheckError: String? { session.dueCheckError?.message }
     var pendingGradeUndo: PendingGradeUndo? { session.pendingGradeUndo }
+    var showsUndoBanner: Bool { session.showsUndoBanner }
+    var undoableGradeCount: Int { session.undoableGradeCount }
+    var canOverrideEvaluation: Bool { session.canOverrideEvaluation }
+    var isEvaluationOverridden: Bool { session.isEvaluationOverridden }
     var typedAnswer: String { session.typedAnswer }
     var reviewResponse: String? { session.reviewResponse }
     var answerEvaluation: AnswerEvaluation? { session.answerEvaluation }
@@ -87,7 +93,12 @@ final class StudyModel {
     }
 
     func startSession(scope: StudyScope = .allDecks) async {
-        await session.start(scope: scope.filter, title: scope.label)
+        if resumesSavedSession {
+            resumesSavedSession = false
+            await session.resumeSavedSession()
+        } else {
+            await session.start(scope: scope.filter, title: scope.label)
+        }
     }
     func retryLoadingCards() async { await session.retryLoadingCards() }
     func revealAnswer() { session.revealAnswer() }
@@ -105,6 +116,9 @@ final class StudyModel {
     func resumeReviewTiming() { session.resumeReviewTiming() }
     func grade(_ rating: ReviewRating) async { await session.grade(rating) }
     func undoLastGrade() async { await session.undoLastGrade() }
+    func changeLastGrade(to rating: ReviewRating) async { await session.changeLastGrade(to: rating) }
+    func acceptResponseAsCorrect() { session.acceptResponseAsCorrect() }
+    func restoreAutomaticEvaluation() { session.restoreAutomaticEvaluation() }
     func reloadCurrentItem() async { await session.reloadCurrentItem() }
     func skipCurrentCard() async { await session.skip() }
     func completeAudioSubmission(_ draft: StudyResponseDraft) async -> Bool {

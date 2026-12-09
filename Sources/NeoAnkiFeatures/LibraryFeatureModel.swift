@@ -43,6 +43,8 @@ public final class LibraryFeatureModel {
     public private(set) var mediaStore: MediaStore?
     public private(set) var isStartingStudy = false
     public var activeStudy: StudyFeatureModel?
+    /// The device-local session that can be resumed from Home.
+    @ObservationIgnored public private(set) lazy var sessionRecovery = StudySessionRecoveryModel(library: library)
     public var statisticsScope: DeckScope = .allDecks
     public var statisticsSessionID: UUID?
     public var statisticsNavigationID = UUID()
@@ -209,6 +211,7 @@ public final class LibraryFeatureModel {
         }
         // Opening local data is complete. Sync and subsequent projections must
         // not turn a usable library into an initial-open failure.
+        await sessionRecovery.refresh()
         if startSync ?? syncEnabled {
             await observeSyncChanges()
             await syncService.start()
@@ -520,6 +523,18 @@ public final class LibraryFeatureModel {
         await study.start()
     }
 
+    /// Reopens the saved session with its queue position, repeats, undo
+    /// history, and unfinished answer, revalidated against the library.
+    public func resumeStudy() async {
+        guard !isStartingStudy, let offer = sessionRecovery.offer else { return }
+        isStartingStudy = true
+        defer { isStartingStudy = false }
+        sessionRecovery.consume()
+        let study = makeStudy(scope: offer.scope, title: offer.title)
+        activeStudy = study
+        await study.resumeSavedSession()
+    }
+
     public func extraStudyAvailability(in scope: DeckScope) async throws -> Int {
         try await (library as? any LibraryExtraStudying)?.availableExtraStudyCardCount(scope: scope) ?? 0
     }
@@ -545,6 +560,7 @@ public final class LibraryFeatureModel {
 
     public func endStudy() async {
         activeStudy = nil
+        await sessionRecovery.refresh()
         await refresh()
     }
 

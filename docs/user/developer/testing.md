@@ -144,6 +144,11 @@ The fixture is Simulator-only and requires the explicit UI-test reset argument.
 
 Session behavior is tested in `NeoAnkiFeaturesTests/StudySessionContractTests`;
 Mac tests cover presentation and observation through its forwarding adapter.
+Ordered undo, grade changes, answer corrections, and device-local resume are
+tested in `NeoAnkiApplicationTests/StudySessionRecoveryStateTests` (pure queue
+transitions and snapshot validation) and
+`NeoAnkiFeaturesTests/StudySessionRecoveryFeatureTests` (real SQLite libraries,
+simulated relaunch, and undo across two synchronized libraries).
 Core ordering tests compare stable selection against the previous policy and
 count family inspections, so ordinary-queue scaling is checked without timing
 thresholds in CI.
