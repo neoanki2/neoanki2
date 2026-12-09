@@ -3,15 +3,15 @@ import NeoAnkiCore
 
 /// The home chart is current scheduling evidence, not a simulation of future
 /// grades. Preserve empty study days so gaps never collapse the seven-day axis.
-enum ScopeHomeUpcoming {
-    struct Day: Identifiable {
-        var id: Date { date }
-        let date: Date
-        let count: Int
-        let isToday: Bool
+public enum ScopeHomeUpcoming {
+    public struct Day: Identifiable, Sendable, Equatable {
+        public var id: Date { date }
+        public let date: Date
+        public let count: Int
+        public let isToday: Bool
     }
 
-    static func days(
+    public static func days(
         points: [StatisticsPoint], asOf: Date, rollover: Int,
         calendar: Calendar = .autoupdatingCurrent
     ) -> [Day] {

@@ -347,6 +347,8 @@ Imported definitions start protected until you unlock or duplicate them.
 
 An imported course can include an item type for lessons alongside a vocabulary
 type. A lesson item with no eligible Card setup is available in **Browse**.
+The course deck's home counts these lessons and their vocabulary cards in
+**Course progress**; lesson items never add to card counts.
 
 Existing libraries are organized automatically using imported ownership and item
 usage. Types used in several decks retain one linked identity. Unused types and

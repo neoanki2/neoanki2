@@ -156,3 +156,29 @@ private struct CourseFixture {
     #expect(extra.isComplete)
     #expect(try await library.studyCourseLessons(in: scope)[3].isRead == false)
 }
+
+@Test @MainActor func courseProgressReportsPositionAndIntroducedMaterialSeparately() async throws {
+    let fixture = try await CourseFixture.make(limit: 2)
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let scope = DeckScope.deck(fixture.course.id)
+    let library = fixture.library
+    let initial = try #require(try await library.courseProgress(in: scope))
+    #expect(initial.lessonCount == 6)
+    #expect(initial.lessonsRead == 0)
+    #expect(initial.nextLesson == .init(unit: 1, lesson: 1))
+    #expect(initial.isLessonReady)
+    #expect(initial.courseCards == 3)
+    #expect(initial.introducedCards == 0)
+
+    let study = StudyFeatureModel(library: library, scope: scope, title: fixture.course.name, clock: { fixture.now })
+    await study.start()
+    for lesson in fixture.lessons.prefix(3) { await study.completeLesson(lesson.id) }
+    study.revealAnswer()
+    await study.grade(.easy)
+    let progressed = try #require(try await library.courseProgress(in: scope))
+    #expect(progressed.lessonsRead == 3)
+    #expect(progressed.nextLesson == .init(unit: 1, lesson: 4))
+    #expect(progressed.introducedCards == 1)
+    #expect(progressed.courseCards == 3)
+    #expect(try await library.courseProgress(in: .allDecks) == nil)
+}

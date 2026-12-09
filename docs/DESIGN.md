@@ -405,7 +405,16 @@ far” summary of distinct reviewed cards and recorded study time. A neutral
 seven-bar “Coming up” chart shows today and the next six study days' current
 scheduled cards, including zero days. Label the first bucket “Today”; it includes
 overdue and later-today reviews, so intraday scheduling stays visible. Exclude unintroduced cards.
-It is scheduling evidence, not simulated repeat workload. The group uses the
+It is scheduling evidence, not simulated repeat workload. iPhone and iPad deck
+homes show the same chart in a compact grouped section. Beneath the due
+headline, one secondary line splits mixed due work into overdue, due today,
+learning, and new, and notes new cards a daily limit holds back. Below the
+chart, a caption-sized backlog line gives the overdue count and the oldest
+card's age, with a plain **View Backlog** link to Statistics → Workload; it
+never uses warning color. Ordered courses add a separate **Course progress**
+group (next unit and lesson, lessons read, course cards introduced) so reading
+progress never reads as card memory. Deck Settings previews a new-card limit
+as grouped-form rows of median and range per week, never as a chart. The group uses the
 600pt reading column with generous top and inter-section spacing; narrow panes
 stack the study and activity groups. Detailed learning-time and progress reports
 live in Statistics. Completion screens

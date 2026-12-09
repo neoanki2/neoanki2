@@ -157,8 +157,8 @@ final class ItemsModel {
         }
     }
 
-    func hasStandaloneCourseLesson(in scope: DeckScope) async -> Bool {
-        (try? await (library as? any LibraryCourseStudying)?.hasStandaloneCourseLesson(in: scope)) == true
+    func courseProgress(in scope: DeckScope) async -> CourseProgress? {
+        try? await (library as? any LibraryCourseStudying)?.courseProgress(in: scope)
     }
 
     private let library: any LibraryBrowsing & LibraryItemMutating & LibraryItemTypeManaging

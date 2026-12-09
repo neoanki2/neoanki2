@@ -108,6 +108,14 @@ in order. Tap **Play Audio** on either recording to replay it.
 Standalone audio clips use **Play Audio** and **Pause Audio**. Where a
 playback position slider appears, drag it to move within the clip.
 
+Before you start, a deck's home explains its due count: overdue reviews,
+reviews due today, learning steps, and admitted new cards, plus any new cards a
+daily limit holds for tomorrow. **Coming Up** shows the same seven-day chart as
+the Mac, with a backlog line and **View Backlog**, which opens the Statistics
+tab at **Workload** for that deck. Course decks also show **Course progress**.
+In **Deck Settings**, **Projected Workload** previews reviews and minutes per
+day for the daily new-card limit you are editing.
+
 Choose **Study** from All Decks, Unassigned, or a deck. The session opens full
 screen and uses the same due-card queue and seven interactions as the Mac app:
 Reveal, Type Answer, Choose, Arrange, Record, Audio Submission, and Cloze.

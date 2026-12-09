@@ -126,6 +126,10 @@ footer.
 ## Workload scenarios
 
 Scheduled cards show **current due dates**, with backlog in today's bucket.
+The scope home's **View Backlog** link opens this section for the same scope,
+where **Overdue backlog age** groups overdue cards by how late they are.
+Deck Settings uses the same simulation to preview a new-card limit; see
+[Preview the workload before saving](../scheduling/#preview-the-workload-before-saving).
 This differs from a simulated forecast, which includes repeated reviews and
 forgetting. Estimated minutes use your median usable attempt duration.
 

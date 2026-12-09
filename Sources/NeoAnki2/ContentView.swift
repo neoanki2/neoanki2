@@ -788,7 +788,12 @@ struct ContentView: View {
                 prepareExtraStudy: { try await prepareExtraStudy(scope: scope, limit: $0) },
                 onBrowse: { openBrowse() },
                 onBrowseItemsNeedingAttention: { openBrowse(filter: .needsAttention) },
-                onAddItem: { openAddItem() }
+                onAddItem: { openAddItem() },
+                onOpenBacklog: {
+                    statisticsSessionID = nil
+                    statisticsWorkspace.report(scope: scope.filter).section = .workload
+                    appSession.route = .statistics(scope.filter)
+                }
             )
             .id(decksModel.studyScope.filter)
             }

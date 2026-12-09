@@ -403,7 +403,9 @@ The Mac Dock icon and the iPhone/iPad Home Screen icon show the number of cards
 currently available to study across the whole library. Selecting one deck does
 not narrow this count. Suspended cards and new cards deferred by daily limits
 are excluded. The badge clears when no cards are due, even when a deck can
-offer an extra study batch.
+offer an extra study batch. The badge, reminders, and widget report only the
+total; open a scope home for its split into overdue, due today, learning, and
+new cards.
 Switching the Mac window into or out of [Full Screen](../getting-started/#navigate-the-library)
 does not change the library-wide due count shown by its Dock badge.
 

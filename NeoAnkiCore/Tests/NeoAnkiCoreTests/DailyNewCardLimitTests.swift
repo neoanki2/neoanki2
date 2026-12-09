@@ -284,3 +284,38 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(try await store.fetchDueCards(asOf: beforeRollover).isEmpty)
     #expect(try await store.fetchDueCards(asOf: afterRollover).count == 1)
 }
+
+@Test func scopeSummarySplitsDueWorkIntoOverdueTodayLearningAndNew() async throws {
+    let store = try await dailyLimitStore()
+    let deck = Deck(name: "Mixed")
+    _ = try await store.createDeck(deck)
+    for index in 1 ... 6 {
+        _ = try await store.createItem(dailyLimitItem("Card \(index)", deckID: deck.id), now: dailyLimitNow)
+    }
+    let cards = try await store.fetchDueCards(asOf: dailyLimitNow).map(\.card.id)
+    #expect(cards.count == 6)
+    let start = StudyDay.start(for: dailyLimitNow, rolloverMinutes: StudyDay.defaultRolloverMinutes)
+    let oldest = start.addingTimeInterval(-3 * 86_400)
+    func review(due: Date, phase: Phase = .review) -> MemoryState {
+        MemoryState(stability: 3, difficulty: 5, due: due, lastReview: due.addingTimeInterval(-86_400),
+                    reps: 2, phase: phase)
+    }
+    try await store.database.updateCardMemory(cards[0], memory: review(due: oldest))
+    try await store.database.updateCardMemory(cards[1], memory: review(due: start.addingTimeInterval(-60)))
+    try await store.database.updateCardMemory(cards[2], memory: review(due: start))
+    try await store.database.updateCardMemory(cards[3], memory: review(due: start, phase: .learning))
+    // Two new cards remain; the deck admits one today.
+    try await store.database.execute(
+        "UPDATE decks SET new_cards_per_day = 1 WHERE id = ?;", bindings: [.text(deck.id.uuidString)])
+
+    let summary = try await store.scopeSummary(
+        scope: .deck(deck.id, includeDescendants: false), asOf: dailyLimitNow)
+    #expect(summary.dueNow == 5)
+    #expect(summary.overdueReviewCount == 2)
+    #expect(summary.oldestOverdueAt == oldest)
+    #expect(summary.dueTodayReviewCount == 1)
+    #expect(summary.dueLearningCount == 1)
+    #expect(summary.availableNewCount == 1)
+    #expect(summary.hiddenNewCount == 1)
+    #expect(summary.hasBacklog)
+}

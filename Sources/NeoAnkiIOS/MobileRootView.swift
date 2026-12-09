@@ -243,7 +243,8 @@ private struct MobileTabView: View {
         case .create: CreateHubView(model: model, path: $createPath)
         case .statistics:
             NavigationStack(path: $statisticsPath) {
-                StatisticsView(model: model.features.makeStatistics(scope: model.statisticsScope, sessionID: model.statisticsSessionID))
+                StatisticsView(model: model.features.makeStatistics(
+                    scope: model.statisticsScope, sessionID: model.statisticsSessionID, section: model.statisticsSection))
                     .id(model.statisticsNavigationID)
             }
         case .settings: SettingsView(model: model, vocabularyLibrary: vocabularyLibrary, path: $settingsPath)
@@ -561,7 +562,14 @@ private struct DueNowCard: View {
                 Text(dueCount > 0 ? "\(dueCount) \(dueCount == 1 ? "card" : "cards") due" : "You're caught up")
                     .font(.title2.weight(.semibold))
                 if dueCount > 0 {
-                    Text("A little practice goes a long way.").foregroundStyle(.secondary)
+                    // The summary and the live count refresh separately; only
+                    // break down a headline they agree on.
+                    if summary.dueNow == dueCount, ScopeDueBreakdown(summary: summary).line != nil
+                        || ScopeDueBreakdown(summary: summary).heldBackLine != nil {
+                        ScopeDueBreakdownView(summary: summary)
+                    } else {
+                        Text("A little practice goes a long way.").foregroundStyle(.secondary)
+                    }
                     studyButton
                 } else {
                     Text(summary.itemCount == 0 ? "Add your first item to begin." : "Come back when your next cards are due.")
@@ -642,6 +650,7 @@ private struct ScopeDetailView: View {
     let scope: MobileScope
     @State private var summary: ScopeSummary?
     @State private var hasStandaloneLesson = false
+    @State private var courseProgress: CourseProgress?
     @State private var errorMessage: String?
     @State private var showsDeckSettings = false
     @State private var showsAddItem = false
@@ -682,6 +691,16 @@ private struct ScopeDetailView: View {
 
                 Section {
                     ScopeCardCountsView(summary: summary)
+                }
+                if let courseProgress {
+                    Section { CourseProgressView(progress: courseProgress) }
+                }
+                Section {
+                    ScopeUpcomingSection(
+                        statistics: model.statisticsWorkspace.home(scope: scope.filter), summary: summary,
+                        onOpenBacklog: { model.showStatistics(scope: scope.filter, section: .workload) })
+                } header: {
+                    Text("Coming Up")
                 }
                 Section {
                     if case let .deck(id) = scope {
@@ -734,8 +753,11 @@ private struct ScopeDetailView: View {
             try Task.checkCancellation()
             summary = loadedSummary
             errorMessage = nil
-            let available = await model.hasStandaloneCourseLesson(in: scope.filter)
-            if !Task.isCancelled { hasStandaloneLesson = available }
+            let progress = await model.courseProgress(in: scope.filter)
+            if !Task.isCancelled {
+                courseProgress = progress
+                hasStandaloneLesson = progress?.isLessonReady ?? false
+            }
         } catch {
             if !Task.isCancelled { errorMessage = MobileAppModel.message(for: error) }
         }
@@ -745,6 +767,31 @@ private struct ScopeDetailView: View {
         Task {
             await model.beginStudy(scope: scope)
         }
+    }
+}
+
+/// Compact parity with the Mac scope home's seven-day chart and backlog line.
+private struct ScopeUpcomingSection: View {
+    let statistics: StatisticsFeatureModel
+    let summary: ScopeSummary
+    let onOpenBacklog: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let snapshot = statistics.snapshot {
+                ScopeUpcomingChart(
+                    days: ScopeHomeUpcoming.days(points: snapshot.due, asOf: snapshot.asOf, rollover: statistics.rollover),
+                    height: 140)
+            } else if statistics.error == nil {
+                ProgressView("Loading scheduled cards…").frame(maxWidth: .infinity, minHeight: 140)
+            } else {
+                Text("Scheduled cards are unavailable. You can still study.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            ScopeBacklogLine(summary: summary, onOpenBacklog: onOpenBacklog)
+        }
+        .padding(.vertical, 4)
+        .task { await statistics.observe() }
     }
 }
 
@@ -763,6 +810,7 @@ private struct DeckSettingsMobileView: View {
     @State private var typeStudio: ItemTypesFeatureModel?
     @State private var deletionImpact: DeckDeletionImpact?
     @State private var resetImpact: DeckResetImpact?
+    @State private var workload: DeckWorkloadPreviewModel?
 
     var body: some View {
         NavigationStack {
@@ -791,6 +839,12 @@ private struct DeckSettingsMobileView: View {
                 Section("Daily New Cards") {
                     Toggle("Limit new cards", isOn: $limitEnabled)
                     Stepper("\(newCardLimit) per day", value: $newCardLimit, in: 0...999).disabled(!limitEnabled)
+                }
+                if let workload {
+                    DeckWorkloadPreviewSection(model: workload, limit: limitEnabled ? newCardLimit : nil) { suggested in
+                        limitEnabled = true
+                        newCardLimit = min(suggested, 999)
+                    }
                 }
                 Section("Progress") {
                     Button("Reset Progress", role: .destructive) { Task { resetImpact = try? await model.deckResetImpact(id: deckID) } }
@@ -826,6 +880,7 @@ private struct DeckSettingsMobileView: View {
         limitEnabled = deck.newCardsPerDay != nil
         newCardLimit = deck.newCardsPerDay ?? 20
         includeInAllDecksStudy = deck.includeInAllDecksStudy
+        if workload == nil { workload = model.features.makeDeckWorkloadPreview(deckID: deckID) }
     }
 
     private func save() async {

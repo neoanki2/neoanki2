@@ -221,6 +221,10 @@ also be shown or hidden with the standard macOS split-view controls.
 After you've studied, choose **All Decks** on Mac to see today's study time
 and reviewed cards grouped by top-level deck.
 
+When reviews are overdue, the scope home's backlog line offers **View
+Backlog**. It opens Statistics at **Workload** for the same scope; **Back to
+Deck** returns to the scope home.
+
 On Mac, choose **View → Enter Full Screen** to use the entire display, including
 space normally reserved below an ordinary window. Choose **View → Exit Full
 Screen** to return to the windowed layout. Ordinary windows stay inside the

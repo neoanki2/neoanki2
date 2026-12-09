@@ -60,11 +60,27 @@ option is enabled.
 
 NeoAnki2 builds a study session from cards that are due now in the scope selected in the sidebar. Select **All Decks**, **Unassigned**, or a deck, then choose **Study**. A deck scope includes its descendant decks. **All Decks** skips branches whose [Include in All Decks study setting](../library-and-decks/#study-a-deck-separately) is off. The home screen shows the number of cards due, or **You’re caught up** when none are due; future cards are not included.
 
+## Before you study
+
+A scope home on Mac, iPhone, and iPad answers what the due count contains
+before you start. When the headline mixes kinds of work, a quiet line below it
+splits the count into **overdue** reviews (due before the current study day),
+reviews **due today**, **learning** steps, and **new** cards today's daily
+limits admit. If a limit holds back more new cards that are already available,
+the home says how many wait for the next study day. Reviews are never limited.
+
+Below the seven-day **Coming up** chart, a backlog line reports how many reviews
+are overdue and how many days the oldest has waited. **View Backlog** opens the
+overdue backlog chart under **Statistics → Workload** for the same scope. When
+nothing is overdue, the line says so. These numbers appear only on the scope
+home, never on the study screen.
+
 [![A card prompt before reveal]({{ site.baseurl }}/assets/screenshots/study-prompt.png)]({{ site.baseurl }}/assets/screenshots/study-prompt.png)
 
 <nav class="local-toc" aria-label="On this page" markdown="1">
 **On this page**
 
+- [Before you study](#before-you-study)
 - [Japanese Academy study path](#japanese-academy-study-path)
 - [Session states](#session-states)
 - [Study queue order](#study-queue-order)
@@ -94,6 +110,11 @@ Previously introduced vocabulary is reviewed when due. New vocabulary still
 follows your daily limits, and reading a lesson doesn't use a new-card slot or
 create a grade. When iCloud sync is enabled, the lesson item's reading progress
 follows it to your other devices.
+
+The course deck's home shows **Course progress**: the next unit and lesson,
+whether it can open now, lessons read, and how many course cards have been
+introduced. Course progress counts reading and introductions; card memory
+remains in the separate card counts and Statistics.
 
 Revealing a Japanese Academy vocabulary answer plays the word and sentence
 recordings in order. Use **Play Audio** to replay either recording. With

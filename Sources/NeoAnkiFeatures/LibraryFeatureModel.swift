@@ -48,8 +48,13 @@ public final class LibraryFeatureModel {
     public var statisticsScope: DeckScope = .allDecks
     public var statisticsSessionID: UUID?
     public var statisticsNavigationID = UUID()
-    public func showStatistics(scope: DeckScope = .allDecks, sessionID: UUID? = nil) {
-        statisticsScope = scope; statisticsSessionID = sessionID; statisticsNavigationID = UUID(); section = .statistics
+    /// The report section a navigation asked for, such as Workload for backlog.
+    public var statisticsSection: StatisticsSection?
+    public func showStatistics(
+        scope: DeckScope = .allDecks, sessionID: UUID? = nil, section statisticsSection: StatisticsSection? = nil
+    ) {
+        statisticsScope = scope; statisticsSessionID = sessionID; self.statisticsSection = statisticsSection
+        statisticsNavigationID = UUID(); section = .statistics
     }
     public var section: AppSection = .home
     public var route: AppRoute = .scopeHome
@@ -78,6 +83,9 @@ public final class LibraryFeatureModel {
 
     private let library: any LibraryRepository
     public let features: LibraryFeatureFactory
+    /// Shares statistics evidence between scope homes so each deck's
+    /// "Coming up" chart does not reload the library.
+    @ObservationIgnored public private(set) lazy var statisticsWorkspace = features.makeStatisticsWorkspace()
     private let syncService: any SyncService
     private let notifier: (any NotificationSchedulingService)?
     private let widgetPublisher: (any WidgetSnapshotPublishing)?
@@ -510,8 +518,8 @@ public final class LibraryFeatureModel {
         return data.summary ?? .empty
     }
 
-    package func hasStandaloneCourseLesson(in scope: DeckScope) async -> Bool {
-        (try? await (library as? any LibraryCourseStudying)?.hasStandaloneCourseLesson(in: scope)) == true
+    package func courseProgress(in scope: DeckScope) async -> CourseProgress? {
+        try? await (library as? any LibraryCourseStudying)?.courseProgress(in: scope)
     }
 
     public func beginStudy(scope: DeckScope, title: String) async {
