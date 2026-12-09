@@ -111,14 +111,16 @@ final class ItemsModel {
         scheduleVisibleItemsRefresh()
     }
 
-    /// Search input is published immediately by `searchText`; only the linear
-    /// scan leaves the main actor. Generation checks make rapid typing
-    /// deterministic even when an older scan finishes after a newer one.
+    /// Search input is published immediately by `searchText`. The query is
+    /// parsed here; library lookups (content index, decks, card states) run on
+    /// the store's actor and row filtering leaves the main actor. Generation
+    /// checks make rapid typing deterministic even when an older search
+    /// finishes after a newer one.
     private func scheduleVisibleItemsRefresh() {
         searchTask?.cancel()
         searchGeneration &+= 1
         let generation = searchGeneration
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = LibrarySearchQuery(parsing: searchText)
 
         guard !query.isEmpty else {
             visibleItems = items
@@ -127,20 +129,17 @@ final class ItemsModel {
         }
 
         let snapshot = items
-        searchTask = Task.detached(priority: .userInitiated) { [weak self] in
-            var filtered: [SavedItemSummary] = []
-            filtered.reserveCapacity(min(snapshot.count, 256))
-            for (offset, item) in snapshot.enumerated() {
-                if offset.isMultiple(of: 256), Task.isCancelled {
-                    return
-                }
-                if ItemBrowsing.matches(item, query: query) {
-                    filtered.append(item)
-                }
-            }
-            guard !Task.isCancelled else { return }
-            await self?.publishVisibleItems(filtered, generation: generation)
+        let library = self.library
+        searchTask = Task { [weak self] in
+            guard let filtered = await LibrarySearchExecution.filter(snapshot, query: query, library: library),
+                  !Task.isCancelled else { return }
+            self?.publishVisibleItems(filtered, generation: generation)
         }
+    }
+
+    /// Possible duplicates of an item being created.
+    func possibleDuplicates(of item: Item) async -> [ItemDuplicateMatch] {
+        await LibrarySearchExecution.possibleDuplicates(of: item, library: library)
     }
 
     private func publishVisibleItems(_ filtered: [SavedItemSummary], generation: Int) {

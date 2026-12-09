@@ -68,7 +68,7 @@ On iPhone, five labeled tabs stay available at the bottom:
 
 - **Home** shows All Decks, Unassigned, individual deck scopes, current due
   counts and the primary Study action.
-- **Library** browses, searches, selects, moves, tags, suspends, forgets, edits, and deletes items.
+- **Library** browses, searches every field, filters by tag, item type, deck, or state with chips and saved filters, and selects, moves, tags, suspends, forgets, edits, and deletes items.
   Item details show populated fields followed by the maturity of each generated
   card. Open a synced course's lesson item here to read its text and play its audio.
 - **Create** adds items and decks, manages item types and Card setups, transfers
@@ -206,7 +206,11 @@ Use **Create → New Item** or the add action in a scope. Choose the deck and it
 type, then fill its typed fields. The primary picker shows this deck's types;
 **Use another type…** opens common types and explicit linked reuse. Changing
 decks with entered content asks before attaching the type or clearing the draft.
-Visual descriptions are optional. The
+Visual descriptions are optional. When the first field matches an existing
+item of the same type, a non-blocking **Possible duplicate** notice links to it.
+In Library, **Filter** adds tag, item type, deck, or state filters as chips and
+saves named searches on this device; the search field accepts the same
+[search syntax](../library-and-decks/#search-syntax) as the Mac. The
 Library supports item detail, editing, multi-selection, bulk move, and bulk
 delete. In an empty library, **Add First Item** has a 44-point touch target even
 at the largest accessibility text size in landscape. **Home** also offers

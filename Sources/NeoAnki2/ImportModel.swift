@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 
 @MainActor
 protocol SecurityScopedResourceAccessing {
@@ -121,6 +122,12 @@ final class ImportModel {
     /// Every row-level problem from the last attempt; nothing was imported.
     private(set) var rowFailure: ImportValidationFailure?
     private(set) var importedCount: Int?
+    /// Rows the last successful import left out as already present. The
+    /// sheet stays open to show them; otherwise it closes on success.
+    private(set) var skippedReport: ImportReport?
+    /// Leave out rows whose content already exists. Off by default so an
+    /// import keeps adding every row unless asked otherwise.
+    var skipsExistingItems = false
     var destinationDeckID: UUID?
     private(set) var availableItemTypes: [ItemType] = []
     private var typesGeneration = 0
@@ -180,6 +187,7 @@ final class ImportModel {
         errorMessage = nil
         rowFailure = nil
         importedCount = nil
+        skippedReport = nil
 
         let selectedFormat: ImportFileFormat
         switch url.pathExtension.lowercased() {
@@ -246,6 +254,7 @@ final class ImportModel {
         errorMessage = nil
         rowFailure = nil
         importedCount = nil
+        skippedReport = nil
     }
 
     @discardableResult
@@ -259,6 +268,7 @@ final class ImportModel {
         errorMessage = nil
         rowFailure = nil
         importedCount = nil
+        skippedReport = nil
         defer { isImporting = false }
 
         let hasSecurityScope = scopedAccess.startAccessing(selectedURL)
@@ -286,20 +296,26 @@ final class ImportModel {
                 }
                 nativeFormat = .csv(itemTypeName: type.name); itemTypeID = type.id
             }
+            let skips = skipsExistingItems
+            let operation = NativeLibraryCommands.importOperationName(format.rawValue, skipsExistingItems: skips)
             let outcome = try await NativeLibraryCommands.perform(on: library,
-                context: NativeCommandContext(operation: "import-\(format.rawValue)", input: data)) {
-                    try await NativeLibraryCommands.importItems(on: library, data: data, format: nativeFormat,
+                context: NativeCommandContext(operation: operation, input: data)) {
+                    try await NativeLibraryCommands.importItemOutcome(on: library, data: data, format: nativeFormat,
                         itemTypeID: itemTypeID, deckID: destinationDeckID,
-                        context: ImportContext(baseDirectory: mediaDirectory ?? selectedURL.deletingLastPathComponent()), asOf: .now)
+                        context: ImportContext(baseDirectory: mediaDirectory ?? selectedURL.deletingLastPathComponent(),
+                                               skipsExistingItems: skips), asOf: .now)
                 }
-            guard let imported = outcome.value else {
+            guard let result = outcome.value else {
                 importedCount = outcome.affectedCount
                 await itemsModel.load(scope: scope)
                 errorMessage = outcome.warnings.first
                 return true
             }
-            importedCount = imported.count
-            await itemsModel.applyImportedItems(imported, scope: scope)
+            importedCount = result.imported.count
+            if !result.skippedRows.isEmpty {
+                skippedReport = ImportReport(importedCount: result.imported.count, skippedRows: result.skippedRows)
+            }
+            await itemsModel.applyImportedItems(result.imported, scope: scope)
             return true
         } catch {
             rowFailure = error as? ImportValidationFailure

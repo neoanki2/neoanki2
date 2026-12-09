@@ -1068,7 +1068,7 @@ struct ContentView: View {
         let noun = count == 1 ? "item" : "items"
         importNotice = ImportNotice(
             title: "Import Complete",
-            message: "\(count) \(noun) imported. Importing the same file again will create duplicates."
+            message: "\(count) \(noun) imported. To import the same file again without duplicates, turn on Skip items that already exist."
         )
         Task {
             let now = Date.now

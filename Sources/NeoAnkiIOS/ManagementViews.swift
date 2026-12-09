@@ -49,6 +49,8 @@ private struct MobileImportPreview: Identifiable {
     let payload: ImportPayload?
     /// Row-level problems from the preview parse or a failed import attempt.
     var issues: ImportValidationFailure?
+    /// Rows a completed import left out because they already exist.
+    var skipped: ImportReport?
 }
 
 struct TransferToolsView: View {
@@ -58,6 +60,7 @@ struct TransferToolsView: View {
     @State private var importDeckID: UUID?
     @State private var importTypeID: UUID?
     @State private var importTypes: [ItemType] = []
+    @State private var skipsExistingItems = false
     @State private var showImportTypeChooser = false
     @State private var pendingImport: MobileImportPreview?
     @State private var stagedDirectory: URL?
@@ -120,6 +123,20 @@ struct TransferToolsView: View {
                                 Button("Use another type…") { showImportTypeChooser = true }
                             }
                         }
+                        Section {
+                            Toggle("Skip items that already exist", isOn: $skipsExistingItems)
+                                .disabled(preview.skipped != nil)
+                                .accessibilityIdentifier("mobileImportSkipExisting")
+                        } header: {
+                            Text("Duplicates")
+                        } footer: {
+                            Text(skipsExistingItems
+                                 ? "Rows whose content matches an item of the same type are left out and listed after the import."
+                                 : "Every row is added as a new item. Importing the same file again creates duplicates.")
+                        }
+                        if let skipped = preview.skipped {
+                            Section("Skipped Rows") { ImportSkippedRowList(report: skipped) }
+                        }
                         Section("Preview") {
                             LabeledContent("Item Type", value: payload.itemTypeName)
                             LabeledContent("Items", value: payload.rows.count.formatted())
@@ -152,11 +169,18 @@ struct TransferToolsView: View {
                 }
                 .navigationTitle("Review Import").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cleanupPreview(); pendingImport = nil }.disabled(isWorking) }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Import") { Task { await importPreview(preview) } }
-                            .disabled(isWorking || preview.issues != nil)
-                            .accessibilityIdentifier("confirmMobileImport")
+                    if let skipped = preview.skipped {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { progressMessage = skipped.summary; cleanupPreview(); pendingImport = nil }
+                                .accessibilityIdentifier("finishMobileImport")
+                        }
+                    } else {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cleanupPreview(); pendingImport = nil }.disabled(isWorking) }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Import") { Task { await importPreview(preview) } }
+                                .disabled(isWorking || preview.issues != nil)
+                                .accessibilityIdentifier("confirmMobileImport")
+                        }
                     }
                 }
                 .interactiveDismissDisabled(isWorking)
@@ -260,17 +284,26 @@ struct TransferToolsView: View {
         defer { isWorking = false }
         do {
             let url = preview.url
-            let count: Int
+            let report: ImportReport
             switch url.pathExtension.lowercased() {
-            case "json": count = try await model.importJSON(Data(contentsOf: url), itemTypeID: nil, deckID: importDeckID)
+            case "json":
+                report = try await model.importItems(Data(contentsOf: url), format: .json, itemTypeID: nil,
+                                                     deckID: importDeckID, skipsExistingItems: skipsExistingItems)
             case "csv":
                 guard let type = importTypes.first(where: { $0.id == importTypeID }) else { throw DatabaseError.invalidItemType("Choose an item type for this CSV file.") }
-                count = try await model.importCSV(Data(contentsOf: url), itemTypeID: type.id, itemTypeName: type.name, deckID: importDeckID)
+                report = try await model.importItems(Data(contentsOf: url), format: .csv(itemTypeName: type.name),
+                                                     itemTypeID: type.id, deckID: importDeckID,
+                                                     skipsExistingItems: skipsExistingItems)
             case PortableDeck.fileExtension:
-                count = try await model.importPortableDeck(from: url, conflict: .useMatchingSchema).itemCount
+                report = ImportReport(importedCount: try await model.importPortableDeck(from: url, conflict: .useMatchingSchema).itemCount)
             default: throw PortableDeckError.invalidPackage("Choose a .neodeck, .json, or .csv file.")
             }
-            progressMessage = "Imported \(count) \(count == 1 ? "item" : "items")"
+            if !report.skippedRows.isEmpty {
+                // Keep the review open so the skipped rows can be checked.
+                pendingImport?.skipped = report
+                return
+            }
+            progressMessage = report.summary
             cleanupPreview(); pendingImport = nil
         } catch let failure as ImportValidationFailure {
             // Keep the review open so every row-level problem stays visible.

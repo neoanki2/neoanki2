@@ -1,4 +1,5 @@
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -57,15 +58,24 @@ struct ImportView: View {
                 }
 
                 Section {
-                    Label {
-                        Text("Every row is added as a new item. Importing the same file again creates duplicates.")
-                    } icon: {
-                        Image(systemName: "doc.on.doc")
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
+                    Toggle("Skip items that already exist", isOn: $model.skipsExistingItems)
+                        .disabled(model.isImporting || model.skippedReport != nil)
+                        .accessibilityIdentifier("importSkipExisting")
+                    Text(model.skipsExistingItems
+                         ? "Rows whose content matches an item of the same type are left out and listed after the import."
+                         : "Every row is added as a new item. Importing the same file again creates duplicates.")
+                        .font(DesignSystem.Typography.uiSecondary)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Text("Duplicate Imports")
+                }
+
+                if let report = model.skippedReport {
+                    Section {
+                        ImportSkippedRowList(report: report)
+                    } header: {
+                        Text("Skipped Rows")
+                    }
                 }
 
                 if let errorMessage = model.errorMessage {
@@ -92,25 +102,35 @@ struct ImportView: View {
 
                 Spacer()
 
-                Button("Cancel", role: .cancel) {
-                    model.cancel()
-                    onCancel()
+                if model.skippedReport == nil {
+                    Button("Cancel", role: .cancel) {
+                        model.cancel()
+                        onCancel()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(model.isImporting)
+                    .accessibilityIdentifier("cancelImport")
                 }
-                .keyboardShortcut(.cancelAction)
-                .disabled(model.isImporting)
-                .accessibilityIdentifier("cancelImport")
 
-                Button("Import") {
-                    Task {
-                        if await model.importSelected(scope: scope),
-                           let importedCount = model.importedCount {
-                            onImported(importedCount)
+                if let report = model.skippedReport {
+                    Button("Done") { onImported(report.importedCount) }
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("finishImport")
+                } else {
+                    Button("Import") {
+                        Task {
+                            // Skipped rows keep the sheet open so they can be reviewed.
+                            if await model.importSelected(scope: scope),
+                               model.skippedReport == nil,
+                               let importedCount = model.importedCount {
+                                onImported(importedCount)
+                            }
                         }
                     }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!model.canImport)
+                    .accessibilityIdentifier("confirmImport")
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.canImport)
-                .accessibilityIdentifier("confirmImport")
             }
             .padding(DesignSystem.Spacing.md)
         }

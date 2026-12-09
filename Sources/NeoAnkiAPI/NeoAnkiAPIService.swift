@@ -2675,25 +2675,11 @@ public actor NeoAnkiAPIService {
             from: request.body,
             allowedKeys: []
         )
-        let source = try await store.itemRecord(id: id).item
-        let canonical = source.fields.map { field in
-            (field.fieldID, ItemDisplay.plainText(from: field.value)
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current))
+        // Resolve the item first so a missing item keeps its 404 problem.
+        _ = try await store.itemRecord(id: id)
+        let candidates = try await store.duplicateItemIDs(of: id).map {
+            APIDuplicateCandidate(itemId: $0.uuidString.lowercased(), reasonCodes: ["same_normalized_content"])
         }
-        let candidates = try await store.itemRecords().compactMap { record -> APIDuplicateCandidate? in
-            guard record.id != id, record.item.itemTypeID == source.itemTypeID else { return nil }
-            let candidate = record.item.fields.map { field in
-                (field.fieldID, ItemDisplay.plainText(from: field.value)
-                    .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current))
-            }
-            guard candidate.elementsEqual(canonical, by: { lhs, rhs in
-                lhs.0 == rhs.0 && lhs.1 == rhs.1
-            }) else { return nil }
-            return APIDuplicateCandidate(
-                itemId: record.id.uuidString.lowercased(),
-                reasonCodes: ["same_normalized_content"]
-            )
-        }.sorted { $0.itemId < $1.itemId }
         return try .json(APIDuplicateCheckResult(candidates: candidates))
     }
 

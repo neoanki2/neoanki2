@@ -1,12 +1,12 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
 
 enum ItemBrowserFilter: Equatable {
     case all
     case needsAttention
-    case tagged(String)
 
     func apply(to items: [SavedItemSummary]) -> [SavedItemSummary] {
         switch self {
@@ -14,8 +14,6 @@ enum ItemBrowserFilter: Equatable {
             items
         case .needsAttention:
             items.filter { $0.schedule?.isLeech == true }
-        case let .tagged(tag):
-            items.filter { $0.tags.contains(tag) }
         }
     }
 }
@@ -57,6 +55,7 @@ struct ItemBrowserView: View {
     @State private var pendingForgetIDs: Set<SavedItemSummary.ID>?
     @State private var forgetImpact: ItemForgetImpact?
     @State private var showsTagManagement = false
+    @State private var savedFilters = SavedLibraryFiltersModel()
 
     /// Reads the table's own state, so revealing the column through the header
     /// context menu and revealing it through the Library menu stay in agreement.
@@ -81,6 +80,13 @@ struct ItemBrowserView: View {
             if let message = itemsModel.organizationMessage {
                 organizationBar(message)
             }
+            if LibraryFilterChips.hasChips(itemsModel.searchText) {
+                LibraryFilterChips(query: $itemsModel.searchText)
+                    .padding(.horizontal, DesignSystem.Spacing.sm)
+                    .frame(minHeight: 40)
+                    .background(DesignSystem.sidebarBackground)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
 
             Group {
                 if itemsModel.isLoading {
@@ -91,12 +97,6 @@ struct ItemBrowserView: View {
                     emptyScope
                 } else if browserItems.isEmpty, filter == .needsAttention {
                     noItemsNeedingAttention
-                } else if browserItems.isEmpty, case let .tagged(tag) = filter {
-                    ContentUnavailableView {
-                        Label("No Items Tagged “\(tag)”", systemImage: "tag")
-                    } actions: {
-                        Button("Show All Items") { filter = .all }
-                    }
                 } else if browserItems.isEmpty {
                     ContentUnavailableView.search(text: itemsModel.searchText)
                         .accessibilityIdentifier("browseNoSearchResults")
@@ -110,6 +110,7 @@ struct ItemBrowserView: View {
         .navigationTitle(scope.label)
         .navigationSubtitle(subtitle)
         .searchable(text: $itemsModel.searchText, placement: .toolbar, prompt: "Search items")
+        .help("Search every field. Filters: tag:name type:\"Item Type\" deck:\"Deck\" is:due|new|learning|suspended; prefix - to exclude.")
         .onExitCommand {
             if !itemsModel.searchText.isEmpty { itemsModel.searchText = "" }
             else { onDone() }
@@ -126,6 +127,7 @@ struct ItemBrowserView: View {
         .onChange(of: itemsModel.searchText) { _, _ in
             resetPagination()
         }
+        .task(id: itemsModel.items.count) { tagUsage = await itemsModel.tagUsage() }
         .onChange(of: filter) { _, _ in
             resetPagination()
         }
@@ -159,6 +161,9 @@ struct ItemBrowserView: View {
                     }
                     .accessibilityIdentifier("browseDeleteSelection")
                 }
+            }
+            ToolbarItem(placement: .automatic) {
+                LibraryFilterMenu(query: $itemsModel.searchText, options: filterOptions, savedFilters: savedFilters)
             }
             if itemsModel.supportsItemOrganization {
                 ToolbarItem(placement: .automatic) {
@@ -269,7 +274,7 @@ struct ItemBrowserView: View {
                     },
                     filterByTag: { tag in
                         showsTagManagement = false
-                        filter = .tagged(tag)
+                        showItems(taggedWith: tag)
                     }
                 )
                 .toolbar {
@@ -372,13 +377,24 @@ struct ItemBrowserView: View {
             let shownNoun = shown == 1 ? "item" : "items"
             return "\(shown) \(shownNoun) need attention"
         }
-        if case let .tagged(tag) = filter {
-            return "\(ItemBatchPresentation.count(shown, "item")) tagged “\(tag)”"
-        }
         if shown != total {
             return "\(shown) of \(total) \(noun)"
         }
         return "\(total) \(noun)"
+    }
+
+    /// Tag filters are ordinary search clauses, shown as a removable chip.
+    private func showItems(taggedWith tag: String) {
+        filter = .all
+        itemsModel.searchText = LibrarySearchQuery(clauses: [.init(.tag(tag))]).text
+    }
+
+    private var filterOptions: LibraryFilterOptions {
+        LibraryFilterOptions(
+            tags: tagUsage.map(\.name),
+            itemTypes: itemsModel.itemTypes.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+            decks: LibrarySearchExecution.deckPaths(decksModel.summaries)
+        )
     }
 
     private var studyHelp: String {
@@ -429,9 +445,6 @@ struct ItemBrowserView: View {
             if filter == .needsAttention {
                 attentionFilterBar
             }
-            if case let .tagged(tag) = filter {
-                tagFilterBar(tag)
-            }
             table
             if pagination.hasMultiplePages {
                 paginationBar
@@ -468,21 +481,6 @@ struct ItemBrowserView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("browseAttentionFilter")
-    }
-
-    private func tagFilterBar(_ tag: String) -> some View {
-        HStack(spacing: DesignSystem.Spacing.sm) {
-            Label("Tagged “\(tag)”", systemImage: "tag")
-                .font(DesignSystem.Typography.uiSecondary.weight(.medium))
-            Spacer()
-            Button("Show All Items") { filter = .all }
-                .accessibilityIdentifier("browseClearTagFilter")
-        }
-        .padding(.horizontal, DesignSystem.Spacing.sm)
-        .frame(minHeight: 44)
-        .background(DesignSystem.sidebarBackground)
-        .overlay(alignment: .bottom) { Divider() }
-        .accessibilityIdentifier("browseTagFilter")
     }
 
     private var table: some View {
@@ -582,7 +580,7 @@ struct ItemBrowserView: View {
                 }
                 if ids.count == 1, let tags = browserItems.first(where: { ids.contains($0.id) })?.tags, !tags.isEmpty {
                     Menu("Show Items Tagged", systemImage: "line.3.horizontal.decrease") {
-                        ForEach(tags, id: \.self) { tag in Button(tag) { filter = .tagged(tag) } }
+                        ForEach(tags, id: \.self) { tag in Button(tag) { showItems(taggedWith: tag) } }
                     }
                 }
                 Divider()

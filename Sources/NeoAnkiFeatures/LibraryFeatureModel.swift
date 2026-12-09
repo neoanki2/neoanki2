@@ -793,6 +793,36 @@ public final class LibraryFeatureModel {
         return outcome.value?.count ?? outcome.affectedCount ?? 0
     }
 
+    /// Imports JSON or CSV rows and reports rows skipped as already present.
+    /// The import stays one transaction; skipping never partially applies it.
+    public func importItems(_ data: Data, format: NativeImportFormat, itemTypeID: UUID?, deckID: UUID?,
+                            skipsExistingItems: Bool) async throws -> ImportReport {
+        let name: String
+        switch format { case .json: name = "json"; case .csv: name = "csv" }
+        let outcome = try await command(
+            NativeLibraryCommands.importOperationName(name, skipsExistingItems: skipsExistingItems), input: data
+        ) {
+            try await NativeLibraryCommands.importItemOutcome(on: library, data: data, format: format,
+                itemTypeID: itemTypeID, deckID: deckID,
+                context: ImportContext(skipsExistingItems: skipsExistingItems), asOf: .now)
+        }
+        didMutate()
+        if let value = outcome.value {
+            return ImportReport(importedCount: value.imported.count, skippedRows: value.skippedRows)
+        }
+        return ImportReport(importedCount: outcome.affectedCount ?? 0, skippedRows: [])
+    }
+
+    /// Possible duplicates of an item being created.
+    public func possibleDuplicates(of item: Item) async -> [ItemDuplicateMatch] {
+        await LibrarySearchExecution.possibleDuplicates(of: item, library: library)
+    }
+
+    /// Browse rows matching a search, resolved against the library.
+    public func search(_ rows: [SavedItemSummary], query: LibrarySearchQuery) async -> [SavedItemSummary]? {
+        await LibrarySearchExecution.filter(rows, query: query, library: library)
+    }
+
     public func importPortableDeck(from url: URL, conflict: PortableDeckTypeConflictResolution) async throws -> PortableDeckImportResult {
         let result = try await NativeLibraryCommands.importDeck(on: library, source: url, conflict: conflict)
         didMutate()

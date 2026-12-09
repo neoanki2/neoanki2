@@ -268,9 +268,16 @@ in the import review on iPhone and iPad, which stays open; on iPhone and iPad
 **Import** stays unavailable until you choose a corrected file.
 Up to 200 problems are listed with a count of the rest.
 
-Every successful row is always added as a new item. NeoAnki2 does
-not search for matching content, so importing the same file twice creates
-duplicates and new due cards. JSON and CSV rows are placed in **Unassigned**.
+By default every successful row is added as a new item, so importing the same
+file twice creates duplicates and new due cards. Turn on **Skip items that
+already exist** in the import sheet on Mac, or in the import review on iPhone
+and iPad, to leave out rows whose content matches an existing item of the same
+item type. Matching compares every field after ignoring case, accents, and
+spacing; media compares by file content. The import still commits all
+remaining rows in one transaction, and the sheet stays open to list each
+skipped row by number with the reason **Already in your library**. Rows that
+repeat each other within one file are all imported.
+JSON and CSV rows are placed in **Unassigned** unless you choose a deck.
 They do not create decks or change the saved order and hierarchy of existing
 decks.
 Import itself is not a scheduling answer and does not become optimizer training
@@ -281,11 +288,12 @@ cohort is eligible, 100 new usable targets or the 30-day maintenance interval
 can continue the bounded automatic tuning process. Because JSON and CSV imports
 create new cards, those cards begin with no repeated-lapse warning or
 acknowledgement.
-To organize an import afterward, search for its items in browse mode, select
-them, and move, tag, suspend, or delete them together; see
-[Organize items in bulk](../library-and-decks/#organize-items-in-bulk). There is
-no duplicate-cleanup action yet, so test large imports with a small sample
-first.
+To organize an import afterward, search for its items in browse mode (for
+example with `tag:` or `type:` filters), select them, and move, tag, suspend, or
+delete them together; see
+[Organize items in bulk](../library-and-decks/#organize-items-in-bulk) and
+[Search syntax](../library-and-decks/#search-syntax). Skipping only prevents new
+duplicates; there is no action that merges duplicates already in the library.
 
 ## Export a portable deck
 
