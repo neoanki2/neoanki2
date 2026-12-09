@@ -29,7 +29,8 @@ run_swift() {
   if [[ "$skip_build" == --skip-build ]]; then
     build_flags=(--skip-build)
   fi
-  xcrun swift test "${build_flags[@]}" \
+  # A deadlocked async test would otherwise leave validation waiting forever.
+  python3 "$ROOT/Scripts/run-with-stall-watchdog.py" -- xcrun swift test "${build_flags[@]}" \
     --package-path "$path" --scratch-path "$build_root/ci-unit-$package" \
     --filter "$filter" "$@"
 }
