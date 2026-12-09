@@ -28,6 +28,7 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PortableDeckOpenRequests.self) private var portableDeckOpenRequests
+    @Environment(MacCloudSyncStatusModel.self) private var syncStatusModel: MacCloudSyncStatusModel?
     @Bindable var itemsModel: ItemsModel
     @Bindable var decksModel: DecksModel
     @Bindable var schedulingModel: SchedulingModel
@@ -355,15 +356,21 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: syncIssuesPresentation) {
-            NavigationStack {
-                SyncIssuesView(issues: appSession.syncIssues)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { appSession.dismissPresentation(ifMatching: .syncIssues) }
+            if let syncStatusModel {
+                MacSyncIssuesSheet(model: syncStatusModel) {
+                    appSession.dismissPresentation(ifMatching: .syncIssues)
+                }
+            } else {
+                NavigationStack {
+                    SyncIssuesView(issues: appSession.syncIssues)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { appSession.dismissPresentation(ifMatching: .syncIssues) }
+                            }
                         }
-                    }
+                }
+                .frame(minWidth: 480, minHeight: 360)
             }
-            .frame(minWidth: 480, minHeight: 360)
         }
         .alert(item: $importNotice) { notice in
             Alert(

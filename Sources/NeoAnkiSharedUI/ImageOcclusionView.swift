@@ -35,6 +35,7 @@ struct OcclusionImage: View {
     let store: MediaStore?
     @State private var bitmap: OcclusionBitmap?
     @State private var failed = false
+    @State private var waitingForFile = false
     let overlay: (CGSize) -> AnyView
 
     var body: some View {
@@ -45,6 +46,8 @@ struct OcclusionImage: View {
                     .overlay {
                         GeometryReader { proxy in overlay(proxy.size) }
                     }
+            } else if waitingForFile {
+                MissingMediaPlaceholder(reference: reference)
             } else if failed {
                 ContentUnavailableView("Image Unavailable", systemImage: "photo.badge.exclamationmark",
                                        description: Text("Restore the image or choose another image in Edit Item."))
@@ -53,10 +56,11 @@ struct OcclusionImage: View {
             }
         }
         .task(id: reference.assetHash) {
-            bitmap = nil; failed = false
+            bitmap = nil; failed = false; waitingForFile = false
             do {
                 guard let store else { failed = true; return }
-                let url = try await store.resolveSynchronized(reference) { @MainActor in failed = true }
+                let url = try await store.resolveSynchronized(reference) { @MainActor in waitingForFile = true }
+                waitingForFile = false
                 let loaded = await Task.detached(priority: .userInitiated) { () -> OcclusionBitmap? in
                     OcclusionBitmap.load(url: url)
                 }.value

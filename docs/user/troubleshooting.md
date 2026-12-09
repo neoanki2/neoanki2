@@ -73,6 +73,11 @@ requirement, or unavailable action.
 - **The app says Could Not Start:** see [Startup problems](#startup-problems).
 - **iCloud, a reminder, or the widget is not current:** use [iCloud, reminders,
   and widgets](../sync-reminders-widgets/#troubleshoot-icloud).
+- **Sync Issues lists a problem:** each issue says what happened and what to do
+  next; see [Sync status and issues](../sync-reminders-widgets/#sync-status-and-issues).
+  Copy its **Technical Details** when you contact support.
+- **A card says its image, audio, or video is downloading or missing:** see
+  [Missing attachments](../sync-reminders-widgets/#missing-attachments).
 - **The app looks empty, loading, or caught up:** see [Empty and loading
   states](#empty-and-loading-states).
 - **Import or export failed:** see [Import and export errors](#import-and-export-errors).
@@ -285,10 +290,15 @@ before removing unused files and repairs stale counts left by older clients.
 - **Media file couldn't be read / invalid location:** confirm the source still
   exists and choose it again. Import only from locations macOS allows the app
   to access.
-- **Image unavailable / preview unavailable:** a recently synced item may
-  still be waiting for its file. Keep the app open and check iCloud Sync for
-  transfer issues. When restoring missing local media from a backup, restore
-  the complete database and media together.
+- **Downloading from iCloud / not downloaded yet / isn't in iCloud yet:** the
+  attachment file isn't on this device yet. The card shows which case applies
+  and offers **Download from iCloud** or **Retry Download** when sync can fetch
+  it. To find every affected item, use **Check Missing Media**; see
+  [Missing attachments](../sync-reminders-widgets/#missing-attachments).
+- **Image can't be shown / preview unavailable:** the file is present but
+  couldn't be decoded. Choose the file again in **Edit Item**. When restoring
+  missing local media from a backup, restore the complete database and media
+  together.
 
 Supported authored media is documented in the
 [authored deck format]({{ site.baseurl }}/AUTHORED_DECK_FORMAT/). Active content such as

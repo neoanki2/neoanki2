@@ -196,6 +196,11 @@ include counts, item rows include title, summary, card count, and item type, and
 study progress is labeled as progress. Choice and arrange controls announce
 their position and selected state.
 
+A missing attachment is announced with its status, such as downloading from
+iCloud, and its download action is a labeled button. In **Sync Issues**, each
+issue reads its title, explanation, and next step before its actions; technical
+details stay collapsed until you open them.
+
 On deck overviews, VoiceOver reads the total and the labeled card counts
 together. The breakdown reflows into a column when space is limited.
 On **All Decks** on Mac, the **Today by deck** list gives each deck's study time

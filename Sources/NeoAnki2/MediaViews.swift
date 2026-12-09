@@ -132,7 +132,7 @@ struct ImageMediaView: View {
     }
 
     private var unavailablePlaceholder: some View {
-        Label("Image unavailable", systemImage: "photo.badge.exclamationmark")
+        Label("Image can’t be shown", systemImage: "photo.badge.exclamationmark")
             .font(DesignSystem.Typography.uiSecondary)
             .foregroundStyle(.secondary)
             .frame(minHeight: 80)
@@ -243,6 +243,7 @@ struct ResolvedMediaView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var resolvedURL: URL?
     @State private var resolutionError: String?
+    @State private var waitingForFile = false
 
     var body: some View {
         let decision = ContentRenderingPolicy.decision(
@@ -258,6 +259,8 @@ struct ResolvedMediaView: View {
                 )
             } else if let resolvedURL {
                 mediaBody(url: resolvedURL)
+            } else if waitingForFile {
+                MissingMediaPlaceholder(reference: ref)
             } else if let resolutionError {
                 ErrorBanner(message: resolutionError)
             } else {
@@ -269,17 +272,20 @@ struct ResolvedMediaView: View {
             guard decision.shouldResolveMedia else {
                 resolvedURL = nil
                 resolutionError = nil
+                waitingForFile = false
                 return
             }
             resolvedURL = nil
             resolutionError = nil
+            waitingForFile = false
             guard let store else { return }
             do {
                 let url = try await store.resolveSynchronized(ref) { @MainActor in
-                    resolutionError = UserFacingError.message(from: MediaError.readFailed)
+                    waitingForFile = true
                 }
                 try Task.checkCancellation()
                 resolutionError = nil
+                waitingForFile = false
                 resolvedURL = url
             } catch {
                 if !Task.isCancelled { resolutionError = UserFacingError.message(from: error) }

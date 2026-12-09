@@ -996,10 +996,14 @@ public actor OfflineFirstSyncService: SyncService {
         let isMediaFailure: Bool
         if case .invalidAsset? = error as? SQLiteLibrarySyncError { isMediaFailure = true }
         else { isMediaFailure = work == .media }
+        let kind: SyncIssueKind = isMediaFailure ? .mediaFailure : .invalidRemoteChange
+        let cause = Self.failureCause(error)
         let issue = SyncIssue(
-            kind: isMediaFailure ? .mediaFailure : .invalidRemoteChange,
+            kind: kind,
             resourceID: identifier,
-            summary: "Sync work was preserved for recovery: \(String(describing: error))"
+            summary: SyncIssuePresentation.summary(kind: kind, resourceID: identifier, cause: cause),
+            detail: Self.technicalDetail(error),
+            cause: cause
         )
         do {
             currentIssues = try await metadataStore.updateIssues {
@@ -1009,6 +1013,108 @@ public actor OfflineFirstSyncService: SyncService {
         } catch {
             currentIssues.removeAll { $0.resourceID == identifier && $0.conflictCopy == nil }
             currentIssues.append(issue)
+        }
+    }
+
+    static func failureCause(_ error: any Error) -> SyncIssueCause {
+        if let cloud = error as? CKError {
+            let codes = [cloud.code] + (cloud.partialErrorsByItemID?.values.compactMap { ($0 as? CKError)?.code } ?? [])
+            if codes.contains(.quotaExceeded) { return .storageFull }
+        }
+        switch error {
+        case SQLiteLibrarySyncError.unknownResourceKind: return .newerFormat
+        case SQLiteLibrarySyncError.missingResource: return .missingDependency
+        case SQLiteLibrarySyncError.invalidPayload, SQLiteLibrarySyncError.invalidAsset: return .invalidData
+        case is DecodingError: return .invalidData
+        default: break
+        }
+        if let database = error as? DatabaseError {
+            switch database {
+            case .deckNotFound, .itemNotFound, .itemTypeNotFound, .cardNotFound, .reviewLogNotFound:
+                return .missingDependency
+            case let .executeFailed(message) where message.contains("FOREIGN KEY constraint failed"):
+                return .missingDependency
+            case .invalidMediaAsset: return .invalidData
+            default: break
+            }
+        }
+        return .unknown
+    }
+
+    /// Error text kept for troubleshooting. It contains identifiers and error
+    /// codes, never record payloads.
+    static func technicalDetail(_ error: any Error) -> String {
+        let described = String(describing: error)
+        let localized = (error as NSError).localizedDescription
+        let type = String(reflecting: Swift.type(of: error))
+        return localized.isEmpty || described.contains(localized)
+            ? "\(type): \(described)" : "\(type): \(described)\n\(localized)"
+    }
+
+    public func mediaProgress() async -> SyncMediaProgress {
+        guard isStarted, let metadata = try? await metadataStore.load() else { return .none }
+        let uploads = Set((metadata.pendingOutbound ?? []).filter { $0.isMedia && !$0.isTombstone }.map(\.id))
+        let downloads = Set(metadata.stagedInbound.filter { $0.isMedia && !$0.isTombstone }.map(\.id))
+            .subtracting(uploads)
+        return SyncMediaProgress(pendingDownloads: downloads.count, pendingUploads: uploads.count)
+    }
+
+    public func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
+        guard isStarted, let metadata = try? await metadataStore.load() else {
+            return Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) })
+        }
+        let uploads = Set((metadata.pendingOutbound ?? []).filter { $0.isMedia && !$0.isTombstone }.map(\.id))
+        let downloads = Set(metadata.stagedInbound.filter { $0.isMedia && !$0.isTombstone }.map(\.id))
+        let canRequest = transport is any IncrementalLibraryTransport
+        return Dictionary(uniqueKeysWithValues: hashes.map { hash in
+            let state: SyncMediaAvailability = downloads.contains(hash) ? .pendingDownload
+                : uploads.contains(hash) ? .pendingUpload
+                : canRequest ? .notQueued : .syncUnavailable
+            return (hash, state)
+        })
+    }
+
+    /// Looks up attachment records on the server by content hash and stages any
+    /// that exist in the durable inbox, so the ordinary media worker downloads,
+    /// verifies, and installs them. Never deletes or replaces local data.
+    public func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
+        guard !hashes.isEmpty else { return SyncMediaRequestReport() }
+        guard isStarted, let incremental = transport as? any IncrementalLibraryTransport else {
+            return SyncMediaRequestReport(unavailable: hashes)
+        }
+        let generation = lifecycle
+        do {
+            try await prepareLibrary(generation: generation)
+            try checkLifecycle(generation)
+            let metadata = try await metadataStore.load()
+            let staged = Set(metadata.stagedInbound.filter { $0.isMedia && !$0.isTombstone }.map(\.id))
+            var report = SyncMediaRequestReport(queued: hashes.intersection(staged))
+            let remaining = hashes.subtracting(staged)
+            if !remaining.isEmpty {
+                let lookups = remaining.sorted().map {
+                    SyncRecordEnvelope(id: $0, resourceKind: LibraryResourceKind.media.rawValue, revision: 0,
+                                       deviceID: "", order: 0, isTombstone: false, payload: Data())
+                }
+                let current = try await incremental.confirmLibraryChanges(lookups)
+                try checkLifecycle(generation)
+                let found = current.filter { $0.isMedia && !$0.isTombstone && $0.asset != nil && remaining.contains($0.id) }
+                try await metadataStore.receive(found)
+                try checkLifecycle(generation)
+                report.queued.formUnion(found.map(\.id))
+                report.notInCloud = remaining.subtracting(found.map(\.id))
+            }
+            if !report.queued.isEmpty {
+                // A learner request overrides automatic backoff for attachments.
+                retryUntil[.media] = nil
+                retryTasks.removeValue(forKey: .media)?.cancel()
+                request(.media)
+            }
+            return report
+        } catch {
+            let offline = cloudStatus(for: error) != nil
+            return SyncMediaRequestReport(unavailable: hashes, failureMessage: offline
+                ? "iCloud isn’t reachable right now. Try again when you’re online."
+                : "iCloud couldn’t be checked right now. Try again later.")
         }
     }
 

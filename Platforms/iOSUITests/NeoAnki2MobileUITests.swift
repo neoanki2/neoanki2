@@ -2300,7 +2300,7 @@ final class MobileRedesignParityUITests: NeoAnki2MobileUITestCase {
         XCTAssertTrue(issues.waitUntilExists(timeout: 10)); issues.tap()
         XCTAssertTrue(app.navigationBars["Sync Issues"].waitUntilExists(timeout: 5))
         capture("66-sync-conflicts", app)
-        let restore = app.buttons.matching(identifier: "Restore as New Copy")
+        let restore = app.buttons.matching(identifier: "sync-issue-restore")
         scrollToAndTap(restore.element(boundBy: 1), in: app)
         XCTAssertTrue(app.alerts["Could Not Restore Copy"].waitUntilExists(timeout: 5))
         capture("67-sync-restore-error", app); app.buttons["OK"].tap()

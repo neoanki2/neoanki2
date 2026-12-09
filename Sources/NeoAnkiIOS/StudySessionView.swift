@@ -909,6 +909,7 @@ private struct MobileResolvedMediaView: View {
     @State private var audioURL: URL?
     @State private var player: AVPlayer?
     @State private var failed = false
+    @State private var waitingForFile = false
     @State private var loopObserver: NSObjectProtocol?
 
     private var description: String {
@@ -928,8 +929,10 @@ private struct MobileResolvedMediaView: View {
                 AudioClipView(url: audioURL, behavior: behavior, description: description)
             } else if let player {
                 VideoPlayer(player: player).frame(minHeight: 220).accessibilityLabel(description)
+            } else if waitingForFile {
+                MissingMediaPlaceholder(reference: reference)
             } else if failed {
-                Label("Media unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                Label("Media can’t be shown", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             } else {
                 ProgressView().accessibilityLabel("Loading media")
             }
@@ -953,7 +956,7 @@ private struct MobileResolvedMediaView: View {
         if let loopObserver { NotificationCenter.default.removeObserver(loopObserver) }
         loopObserver = nil
         player?.pause(); player?.replaceCurrentItem(with: nil); player = nil
-        image = nil; audioURL = nil; failed = false
+        image = nil; audioURL = nil; failed = false; waitingForFile = false
     }
 
     private func load() async {
@@ -961,10 +964,10 @@ private struct MobileResolvedMediaView: View {
         guard let store else { failed = true; return }
         do {
             let resolved = try await store.resolveSynchronized(reference) { @MainActor in
-                if !Task.isCancelled { failed = true }
+                if !Task.isCancelled { waitingForFile = true }
             }
             try Task.checkCancellation()
-            failed = false
+            failed = false; waitingForFile = false
             switch reference.kind {
             case .image, .gif:
                 let loaded = UIImage(data: try Data(contentsOf: resolved, options: [.mappedIfSafe]))

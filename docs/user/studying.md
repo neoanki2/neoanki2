@@ -251,7 +251,9 @@ its allowance. See [Daily limits](../library-and-decks/#set-a-daily-new-card-lim
 
 A review or undo received from another device refreshes the Home due count and
 loaded Browse schedules as soon as it is applied. Pending attachment transfers
-can continue alongside these updates. Your current study response remains
+can continue alongside these updates. A card whose attachment hasn't arrived
+says it is downloading or missing and can request it again, so you can keep
+studying; see [Missing attachments](../sync-reminders-widgets/#missing-attachments). Your current study response remains
 local while sync works in the background. See [Sync timing](../sync-reminders-widgets/#set-up-icloud-sync).
 
 ## Card interactions
