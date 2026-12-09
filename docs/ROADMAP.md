@@ -18,7 +18,7 @@ NeoAnki2 already has native authoring, spaced repetition, and cross-device study
 
 | Milestone | Learner outcome |
 | --- | --- |
-| 0. Study and library reliability | Start, finish, and recover daily study confidently across Apple devices. |
+| 0. Study and library reliability | Keep reviews syncing during large imports (ASAP), and make daily study easy to resume and recover across Apple devices. |
 | 1. Capture and authoring | Save an excerpt, organize it, and create useful cards without re-entering context. |
 | 2. Timed media | Mine a precise moment from a video or recording and review it with its source attached. |
 | 3. Mobile capture and reading | Turn a photo, shared link, or passage into a study item on the device where you encounter it. |
@@ -58,6 +58,20 @@ The evidence baseline is repository checkout cffd56e with local changes. This is
 Protect daily review while making it easier to decide what to study and create the right cards.
 
 ### 0. Study and library reliability
+
+#### Bulk CloudKit sync reliability (ASAP)
+
+The December 9 investigation found that a scheduler migration replayed 20,100 card schedules and generated 40,200 journal entries. Hours later, 12,462 card snapshots from that migration remained in the Mac upload queue. Both devices had all of those cards and matching review IDs when compared. The saved due times differed for 11,846 of the cards. CloudKit returned HTTP 429 repeatedly for more than six hours. The exact quota trigger remains unknown. Large deck imports pose a similar risk because card batches can run back-to-back and each attachment requires a separate server lookup before upload. [Apple’s CloudKit throttling guidance](https://developer.apple.com/documentation/technotes/tn3162-understanding-cloudkit-throttles).
+
+The local retry fix let queued downloads proceed after a throttled upload and preserved confirmation progress across retries. The remaining work is to reduce and pace bulk traffic so routine study stays current during imports and scheduler migrations.
+
+- **Pace bulk transfers.** Give the CloudKit workers a shared request budget. Reserve capacity for reviews and undos. Coalesce superseded card snapshots and batch attachment lookups where safe. Honor CloudKit’s retry deadline and increase the delay between bulk attempts when throttling repeats.
+- **Keep progress durable and measurable.** Resume from saved checkpoints after interruption. Record aggregate request counts and throttles by operation, queue depth, review delivery latency, and time for bulk transfers to finish.
+- **Verify on live CloudKit.** Use a Mac and an iPhone signed into the same test account. Import a 20,000-card deck with media on one device while studying on both. Reviews and undos must continue to reach both devices. Interrupt and resume the import, then verify both libraries contain the expected items, media, review history, and card schedules. Exercise a bulk scheduler migration separately.
+
+Keep CloudKit while validating these changes. Revisit the backend if realistic imports still repeatedly delay reviews or fail to finish after batching and pacing changes.
+
+#### Study, authoring, and recovery
 
 - **Study and workload.** Polish the path from first launch to first review. Make due reviews, new material, backlog, and course progress easy to understand. Improve recovery after interruptions, undo, and answer corrections. Use current workload forecasts to guide scope and daily limits.
 
