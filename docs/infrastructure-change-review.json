@@ -1,7 +1,10 @@
 {
   "schemaVersion": 1,
-  "diffSHA256": "a94d076aa04e5f9bb551a2f0cc67b6e243b1da4268d4c05f0fe7c659e8350a3f",
+  "diffSHA256": "5496b560882319837d2c8e8999f7b1392439abe3f0887d0e76c2a9fbc32f6a9b",
   "files": [
+    "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/ItemStore+PortableDeck.swift",
+    "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableDeck.swift",
+    "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableItemTypeIdentity.swift",
     "Sources/NeoAnki2/ContentView.swift",
     "Sources/NeoAnki2/ImportModel.swift",
     "Sources/NeoAnki2/ImportView.swift",
@@ -10,5 +13,5 @@
     "Sources/NeoAnkiSharedUI/KnownWordsView.swift",
     "Sources/NeoAnkiSharedUI/WordCaptureView.swift"
   ],
-  "reason": "Behavior-preserving extraction for headless journey tests. The Mac window's File menu gating, sidebar collapse, launch failure view, file-picker outcome, and import-sheet close decision move into LibraryShellPolicy and ImportModel.finishedImportCount; the word-capture setup's suggested field bindings move into VocabularyDeckConfiguration; Known Words filter labels and empty-state text become static helpers. Menus, controls, text, identifiers, and layouts are unchanged, so the user guides still describe the app accurately."
+  "reason": "Behavior-preserving extraction for headless journey tests. The Mac window's File menu gating, sidebar collapse, launch failure view, file-picker outcome, and import-sheet close decision move into LibraryShellPolicy and ImportModel.finishedImportCount; the word-capture setup's suggested field bindings move into VocabularyDeckConfiguration; Known Words filter labels and empty-state text become static helpers. Menus, controls, text, identifiers, and layouts are unchanged, so the user guides still describe the app accurately. The portable-deck importer change (verifying item-type digests of files from earlier formats with their exporter's canonicalization) is described in user/import-export.md."
 }
