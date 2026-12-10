@@ -772,12 +772,12 @@ struct ItemTypeStudioMobileView: View {
 
     private func recover(from issue: ItemTypeStudioValidationIssue) {
         pendingValidationRecovery = issue.target
-        errorTitle = "Finish This Item Type"
+        errorTitle = ItemTypeStudioMobileRecovery.alertTitle
         errorMessage = issue.message
     }
 
     private func recoverFocus(_ target: ItemTypeStudioValidationTarget) {
-        switch target {
+        switch ItemTypeStudioMobileRecovery(target) {
         case .itemTypeName:
             validationFocus = target
             textFocus = .name
@@ -785,12 +785,7 @@ struct ItemTypeStudioMobileView: View {
             validationFocus = target
             if fieldRoute?.fieldID != id { fieldRoute = .init(fieldID: id) }
             Task { @MainActor in await Task.yield(); textFocus = .field(id) }
-        case let .cardSetup(id),
-             let .component(cardSetupID: id, componentID: _),
-             let .availability(cardSetupID: id),
-             let .answerMethod(cardSetupID: id),
-             let .layout(cardSetupID: id),
-             let .recipe(cardSetupID: id, purpose: _):
+        case let .cardSetup(id):
             routeToSetup(id, focusing: target)
         }
     }

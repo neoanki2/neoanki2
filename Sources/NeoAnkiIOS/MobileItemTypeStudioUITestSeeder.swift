@@ -3,7 +3,6 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import PoemDeckBuilder
 
-#if os(iOS)
 /// Deterministic repository fixtures for isolated iOS UI journeys. The reset
 /// launch argument is required so normal app launches can never seed content.
 enum MobileItemTypeStudioUITestSeeder {
@@ -25,7 +24,11 @@ enum MobileItemTypeStudioUITestSeeder {
         else {
             return
         }
+        try await seed(library: library)
+    }
 
+    /// Repository-only and repeat-safe, so headless tests share the fixture.
+    static func seed(library: any LibraryRepository) async throws {
         let catalog = try await library.loadItemTypeCatalog()
         if catalog.allItemTypes.contains(where: { $0.id == legacyItemTypeID }) == false {
             try await seedLegacyEditableItemType(library: library)
@@ -149,7 +152,6 @@ enum MobileItemTypeStudioUITestSeeder {
         _ = try await library.importAuthoredDeck(from: bundle)
     }
 }
-#endif
 
 private enum MobileRedesignFixtureError: LocalizedError {
     case attentionCardDidNotReachLapseThreshold

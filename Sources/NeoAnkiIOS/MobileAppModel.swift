@@ -85,10 +85,6 @@ extension LibraryFeatureModel {
         }
         try await createItem(itemType: itemType, deckID: deckID, values: content)
     }
-
-    static func message(for error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-    }
 }
 
 private extension NumberFormatter {

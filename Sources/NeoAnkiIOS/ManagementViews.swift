@@ -41,32 +41,17 @@ struct ItemTypesMobileView: View {
     }
 }
 
-private struct MobileImportPreview: Identifiable {
-    var id = UUID()
-    let url: URL
-    let sourceName: String
-    let bytes: Int64
-    let payload: ImportPayload?
-    /// Row-level problems from the preview parse or a failed import attempt.
-    var issues: ImportValidationFailure?
-    /// Rows a completed import left out because they already exist.
-    var skipped: ImportReport?
-}
-
 struct TransferToolsView: View {
     @Bindable var model: MobileAppModel
     @State private var isChoosingFile = false
-    @State private var isWorking = false
-    @State private var importDeckID: UUID?
-    @State private var importTypeID: UUID?
-    @State private var importTypes: [ItemType] = []
-    @State private var skipsExistingItems = false
+    @State private var review: MobileImportReview
     @State private var showImportTypeChooser = false
-    @State private var pendingImport: MobileImportPreview?
-    @State private var stagedDirectory: URL?
-    @State private var progressMessage: String?
-    @State private var errorMessage: String?
     @State private var libraryBackup: LibraryBackupFeatureModel?
+
+    init(model: MobileAppModel) {
+        self.model = model
+        _review = State(initialValue: MobileImportReview(model: model))
+    }
 
     private var backupTestingDirectory: URL? {
         let process = ProcessInfo.processInfo
@@ -80,8 +65,8 @@ struct TransferToolsView: View {
             Section("Import") {
                 Button { isChoosingFile = true } label: { Label("Choose File", systemImage: "square.and.arrow.down") }
                 Text("JSON, CSV, and .neodeck").font(.footnote).foregroundStyle(.secondary)
-                if isWorking { ProgressView("Preparing preview…") }
-                if let progressMessage { Label(progressMessage, systemImage: "checkmark.circle") }
+                if review.isWorking { ProgressView("Preparing preview…") }
+                if let progressMessage = review.progressMessage { Label(progressMessage, systemImage: "checkmark.circle") }
             }
             Section("Export") {
                 if model.decks.isEmpty { Text("Create a deck to export its items.").foregroundStyle(.secondary) }
@@ -96,12 +81,12 @@ struct TransferToolsView: View {
             }
         }
         .task { if libraryBackup == nil { libraryBackup = model.makeLibraryBackupModel() } }
-        .disabled(isWorking)
-        .navigationTitle("Transfer")
+        .disabled(review.isWorking)
+        .navigationTitle(MobileLibraryTool.importExport.destinationTitle)
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .commaSeparatedText, .neoDeck]) { result in
-            Task { await preparePreview(result) }
+            Task { await review.prepare(result) }
         }
-        .sheet(item: $pendingImport, onDismiss: cleanupPreview) { preview in
+        .sheet(item: $review.pending, onDismiss: { review.cleanup() }) { preview in
             NavigationStack {
                 List {
                     Section("Source") {
@@ -111,26 +96,26 @@ struct TransferToolsView: View {
                     }
                     if let payload = preview.payload {
                         Section("Destination") {
-                            Picker("Deck", selection: $importDeckID) {
+                            Picker("Deck", selection: $review.deckID) {
                                 Text("Unassigned").tag(UUID?.none)
                                 ForEach(model.decks) { Text($0.name).tag(Optional($0.id)) }
                             }
-                            if preview.url.pathExtension.lowercased() == "csv" {
-                                Picker("Item type", selection: $importTypeID) {
+                            if preview.isCSV {
+                                Picker("Item type", selection: $review.itemTypeID) {
                                     Text("Choose a type").tag(UUID?.none)
-                                    ForEach(importTypes) { Text($0.name).tag(Optional($0.id)) }
+                                    ForEach(review.itemTypes) { Text($0.name).tag(Optional($0.id)) }
                                 }
                                 Button("Use another type…") { showImportTypeChooser = true }
                             }
                         }
                         Section {
-                            Toggle("Skip items that already exist", isOn: $skipsExistingItems)
+                            Toggle("Skip items that already exist", isOn: $review.skipsExistingItems)
                                 .disabled(preview.skipped != nil)
                                 .accessibilityIdentifier("mobileImportSkipExisting")
                         } header: {
                             Text("Duplicates")
                         } footer: {
-                            Text(skipsExistingItems
+                            Text(review.skipsExistingItems
                                  ? "Rows whose content matches an item of the same type are left out and listed after the import."
                                  : "Every row is added as a new item. Importing the same file again creates duplicates.")
                         }
@@ -140,11 +125,11 @@ struct TransferToolsView: View {
                         Section("Preview") {
                             LabeledContent("Item Type", value: payload.itemTypeName)
                             LabeledContent("Items", value: payload.rows.count.formatted())
-                            ForEach(Array(payload.rows.prefix(5).enumerated()), id: \.offset) { index, row in
+                            ForEach(Array(MobileImportPreview.previewRows(of: payload).enumerated()), id: \.offset) { index, values in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Item \(index + 1)").font(.caption).foregroundStyle(.secondary)
-                                    ForEach(row.fieldValues.keys.sorted(), id: \.self) { key in
-                                        Text(row.fieldValues[key] ?? "").lineLimit(3)
+                                    ForEach(Array(values.enumerated()), id: \.offset) { _, value in
+                                        Text(value).lineLimit(3)
                                     }
                                 }
                             }
@@ -165,54 +150,46 @@ struct TransferToolsView: View {
                                 .accessibilityIdentifier("use-fixed-import-fixture")
                         }
                     }
-                    if isWorking { ProgressView("Importing…") }
+                    if review.isWorking { ProgressView("Importing…") }
                 }
                 .navigationTitle("Review Import").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if let skipped = preview.skipped {
+                    if preview.skipped != nil {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { progressMessage = skipped.summary; cleanupPreview(); pendingImport = nil }
+                            Button("Done") { review.finish() }
                                 .accessibilityIdentifier("finishMobileImport")
                         }
                     } else {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cleanupPreview(); pendingImport = nil }.disabled(isWorking) }
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { review.cancel() }.disabled(review.isWorking) }
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Import") { Task { await importPreview(preview) } }
-                                .disabled(isWorking || preview.issues != nil)
+                            Button("Import") { Task { await review.importPending() } }
+                                .disabled(review.isWorking || !preview.canImport)
                                 .accessibilityIdentifier("confirmMobileImport")
                         }
                     }
                 }
-                .interactiveDismissDisabled(isWorking)
-                .task(id: importDeckID) {
-                    let deckID = importDeckID
-                    do {
-                        let choices = try await model.authoringChoices(for: deckID)
-                        guard deckID == importDeckID else { return }
-                        importTypes = choices.itemTypes
-                        if !importTypes.contains(where: { $0.id == importTypeID }) { importTypeID = choices.automaticItemTypeID }
-                    } catch { errorMessage = error.localizedDescription }
-                }
+                .interactiveDismissDisabled(review.isWorking)
+                .task(id: review.deckID) { await review.loadItemTypes() }
                 .sheet(isPresented: $showImportTypeChooser) {
-                    ItemTypeChooserView(model: model.features.makeTypeChooser(deckID: importDeckID)) { type in
-                        importTypes = (try? await model.authoringChoices(for: importDeckID).itemTypes) ?? []
-                        importTypeID = type.id
+                    ItemTypeChooserView(model: model.features.makeTypeChooser(deckID: review.deckID)) { type in
+                        review.itemTypes = (try? await model.authoringChoices(for: review.deckID).itemTypes) ?? []
+                        review.itemTypeID = type.id
                     }
                 }
             }
         }
-        .alert("Import Failed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) { Button("OK", role: .cancel) {} } message: { Text(errorMessage ?? "Please verify the file and try again.") }
+        .alert("Import Failed", isPresented: Binding(get: { review.errorMessage != nil }, set: { if !$0 { review.errorMessage = nil } })) { Button("OK", role: .cancel) {} } message: { Text(review.errorMessage ?? "Please verify the file and try again.") }
         .task {
             let process = ProcessInfo.processInfo
             let scenario = process.environment["NEOANKI_TEST_SCENARIO"] ?? ""
             if process.arguments.contains("-NeoAnkiUITestingReset"), ["mobile-transfer", "mobile-transfer-error"].contains(scenario) {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sample.json")
                 do {
-                    let source = scenario == "mobile-transfer-error" ? "invalid JSON" : #"{"itemType":"Basic","rows":[{"Front":"Imported question","Back":"Imported answer"}]}"#
+                    let source = scenario == "mobile-transfer-error" ? MobileImportReview.Fixture.invalidJSON : MobileImportReview.Fixture.sampleJSON
                     try Data(source.utf8).write(to: file)
-                    await preparePreview(.success(file))
+                    await review.prepare(.success(file))
                     try? FileManager.default.removeItem(at: file)
-                } catch { errorMessage = MobileAppModel.message(for: error) }
+                } catch { review.errorMessage = MobileAppModel.message(for: error) }
             }
             if isRowErrorScenario { await loadRowErrorFixture(fixed: false) }
         }
@@ -228,92 +205,11 @@ struct TransferToolsView: View {
     /// fixed file stands in for choosing a corrected copy in the Files app.
     private func loadRowErrorFixture(fixed: Bool) async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Rows.json")
-        let rows = fixed
-            ? #"[{"Front":"Row one","Back":"One"},{"Front":"Row two","Back":"Two"},{"Front":"Row three","Back":"Three"}]"#
-            : #"[{"Front":"Row one","Back":"One"},{"Front":"Row two"},{"Front":"Row three","Back":"Three","Notes":"Not a field"}]"#
         do {
-            try Data(#"{"itemType":"Basic","rows":"#.utf8 + Data(rows.utf8) + Data("}".utf8)).write(to: file)
-            // Replacing the reviewed file keeps the same sheet on screen.
-            cleanupPreview()
-            await preparePreview(.success(file))
+            try Data(MobileImportReview.Fixture.rowsJSON(fixed: fixed).utf8).write(to: file)
+            await review.replace(with: file)
             try? FileManager.default.removeItem(at: file)
-        } catch { errorMessage = MobileAppModel.message(for: error) }
-    }
-
-    private func preparePreview(_ result: Result<URL, Error>) async {
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            let source = try result.get()
-            let accessed = source.startAccessingSecurityScopedResource()
-            defer { if accessed { source.stopAccessingSecurityScopedResource() } }
-            let fileExtension = source.pathExtension.lowercased()
-            guard ["json", "csv", PortableDeck.fileExtension].contains(fileExtension),
-                  try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                throw PortableDeckError.invalidPackage("Choose a .neodeck, .json, or .csv file.")
-            }
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let staged = folder.appendingPathComponent(source.lastPathComponent)
-            do {
-                try FileManager.default.copyItem(at: source, to: staged)
-                let payload: ImportPayload?
-                switch staged.pathExtension.lowercased() {
-                case "json": payload = try JSONImportAdapter().parseCollectingRowIssues(Data(contentsOf: staged))
-                case "csv": payload = try CSVImportAdapter(itemTypeName: "Imported").parseCollectingRowIssues(Data(contentsOf: staged))
-                default: payload = nil
-                }
-                let size = Int64((try staged.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0)
-                stagedDirectory = folder
-                let issues = payload.flatMap { payload in
-                    payload.rowIssues.isEmpty ? nil
-                        : ImportValidationFailure(issues: payload.rowIssues, rowCount: payload.rows.count + payload.rowIssues.count)
-                }
-                pendingImport = MobileImportPreview(id: pendingImport?.id ?? UUID(), url: staged,
-                                                    sourceName: source.lastPathComponent, bytes: size,
-                                                    payload: payload, issues: issues)
-            } catch {
-                try? FileManager.default.removeItem(at: folder)
-                throw error
-            }
-        } catch { errorMessage = MobileAppModel.message(for: error) }
-    }
-
-    private func importPreview(_ preview: MobileImportPreview) async {
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            let url = preview.url
-            let report: ImportReport
-            switch url.pathExtension.lowercased() {
-            case "json":
-                report = try await model.importItems(Data(contentsOf: url), format: .json, itemTypeID: nil,
-                                                     deckID: importDeckID, skipsExistingItems: skipsExistingItems)
-            case "csv":
-                guard let type = importTypes.first(where: { $0.id == importTypeID }) else { throw DatabaseError.invalidItemType("Choose an item type for this CSV file.") }
-                report = try await model.importItems(Data(contentsOf: url), format: .csv(itemTypeName: type.name),
-                                                     itemTypeID: type.id, deckID: importDeckID,
-                                                     skipsExistingItems: skipsExistingItems)
-            case PortableDeck.fileExtension:
-                report = ImportReport(importedCount: try await model.importPortableDeck(from: url, conflict: .useMatchingSchema).itemCount)
-            default: throw PortableDeckError.invalidPackage("Choose a .neodeck, .json, or .csv file.")
-            }
-            if !report.skippedRows.isEmpty {
-                // Keep the review open so the skipped rows can be checked.
-                pendingImport?.skipped = report
-                return
-            }
-            progressMessage = report.summary
-            cleanupPreview(); pendingImport = nil
-        } catch let failure as ImportValidationFailure {
-            // Keep the review open so every row-level problem stays visible.
-            pendingImport?.issues = failure
-        } catch { cleanupPreview(); pendingImport = nil; errorMessage = MobileAppModel.message(for: error) }
-    }
-
-    private func cleanupPreview() {
-        if let stagedDirectory { try? FileManager.default.removeItem(at: stagedDirectory) }
-        stagedDirectory = nil
+        } catch { review.errorMessage = MobileAppModel.message(for: error) }
     }
 }
 
@@ -481,13 +377,16 @@ struct VocabularyToolsView: View {
     @Bindable var model: MobileVocabularyLibraryModel
     @State private var isImporting = false
 
-    private var hasPacks: Bool { !model.installedPacks.isEmpty || !model.sync.catalog.isEmpty }
+    private var presentation: MobileVocabularyPacksPresentation {
+        MobileVocabularyPacksPresentation(isLoading: model.isLoading, installedCount: model.installedPacks.count,
+                                          catalogCount: model.sync.catalog.count)
+    }
 
     var body: some View {
         Group {
             if model.isLoading {
                 ProgressView("Loading installed packs…")
-            } else if !hasPacks {
+            } else if presentation.showsEmptyState {
                 ContentUnavailableView {
                     Label("No Vocabulary Packs", systemImage: "books.vertical")
                 } description: {
@@ -499,7 +398,7 @@ struct VocabularyToolsView: View {
                         Button {
                             isImporting = true
                         } label: {
-                            Text("Install Pack…").frame(minHeight: 44)
+                            Text(MobileVocabularyPacksPresentation.emptyInstallTitle).frame(minHeight: 44)
                         }
                         .buttonStyle(.borderedProminent)
                         .neoAnkiMobilePrimaryActionTint()
@@ -522,9 +421,9 @@ struct VocabularyToolsView: View {
                 VocabularyPackCloudList(model: model.sync) { await model.load() }
             }
         }
-        .navigationTitle("Vocabulary Packs")
+        .navigationTitle(MobileLibraryTool.vocabularyPacks.destinationTitle)
         .toolbar {
-            if !model.isLoading && hasPacks {
+            if presentation.showsToolbarInstall {
                 if model.sync.isEnabled {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.sync.refresh() } }
@@ -532,7 +431,7 @@ struct VocabularyToolsView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Install Pack", systemImage: "plus") { isImporting = true }
+                    Button(MobileVocabularyPacksPresentation.toolbarInstallTitle, systemImage: "plus") { isImporting = true }
                         .disabled(model.isImporting)
                 }
             }
