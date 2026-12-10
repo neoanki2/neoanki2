@@ -39,7 +39,7 @@ extension SQLiteDatabase {
             let deckRecords = try fetchAllDecks()
             let parents = Dictionary(uniqueKeysWithValues: deckRecords.map { ($0.id, $0.parentID) })
             let studyScope: CardScope = deckRecords.contains { !$0.includeInAllDecksStudy } ? .allDecksStudy : .all
-            let eligible = try eligibleDueCardsCTE(scope: .all, asOf: now, studyDay: day, countsOnly: true)
+            let eligible = try countedEligibleDueCardsCTE(scope: .all, asOf: now, studyDay: day, countsOnly: true)
             let rows = try query(eligible.sql + " SELECT deck_id, COUNT(*) AS count, SUM(phase = 'new') AS available_new FROM eligible_due GROUP BY deck_id;",
                                  bindings: eligible.bindings)
             var total = 0
@@ -57,14 +57,14 @@ extension SQLiteDatabase {
                 }
             }
             if studyScope == .allDecksStudy {
-                let study = try eligibleDueCardsCTE(scope: studyScope, asOf: now, studyDay: day, countsOnly: true)
+                let study = try countedEligibleDueCardsCTE(scope: studyScope, asOf: now, studyDay: day, countsOnly: true)
                 let row = try query(study.sql + " SELECT COUNT(*) AS count, SUM(phase = 'new') AS available_new FROM eligible_due;",
                                     bindings: study.bindings).first
                 total = Int(row?["count"] as? Int64 ?? 0)
                 availableNew = Int(row?["available_new"] as? Int64 ?? 0)
             }
             func scopedCount(_ scope: CardScope) throws -> Int {
-                let eligible = try eligibleDueCardsCTE(scope: scope, asOf: now, studyDay: day, countsOnly: true)
+                let eligible = try countedEligibleDueCardsCTE(scope: scope, asOf: now, studyDay: day, countsOnly: true)
                 return Int(try query(eligible.sql + " SELECT COUNT(*) AS count FROM eligible_due;",
                                      bindings: eligible.bindings).first?["count"] as? Int64 ?? 0)
             }

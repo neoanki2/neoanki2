@@ -276,6 +276,10 @@ Card maturity is shown in the library as a separate progress signal. Becoming
 Maintaining does not move a card in this queue or alter its due time.
 When the library opens, Home shows due counts first; the new, learning, and
 mature breakdown fills in a moment later without a loading state.
+During a session, each new card is checked against today's new-card limits
+before it appears, using only the cards ahead of it in its deck, so grading
+moves on without a pause. Due counts on Home apply the same limits and
+sibling spacing, so they match what Study admits.
 
 The **Show Answer** control in Item Type Studio is an authoring preview. It
 does not reveal a live study card, write review history, or change scheduling;

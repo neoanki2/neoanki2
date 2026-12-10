@@ -387,10 +387,73 @@ actor SQLiteDatabase {
     func isNewStudyCardEligible(cardID: UUID, scope: CardScope, asOf now: Date, studyDay: String) throws -> Bool {
         try inReadTransaction {
             let scope = try scope == .allDecksStudy ? allDecksStudyScope() : scope
-            let eligible = try eligibleDueCardsCTE(scope: scope, asOf: now, studyDay: studyDay)
+            guard let restriction = try newAdmissionCandidates(for: cardID) else { return false }
+            let eligible = try eligibleDueCardsCTE(scope: scope, asOf: now, studyDay: studyDay,
+                                                   candidateRestriction: restriction)
             return try !query(eligible.sql + " SELECT 1 FROM eligible_due WHERE id = ? AND phase = 'new' LIMIT 1;",
                               bindings: eligible.bindings + [.text(cardID.uuidString)]).isEmpty
         }
+    }
+
+    /// The only cards that can decide whether one new card is admitted today,
+    /// as a filter on the eligibility query's base scan. Nil when the card
+    /// does not exist.
+    ///
+    /// Admission ranks new cards by `(due_at, id)` within each limiting deck,
+    /// deepest limiter first, and keeps the earliest survivors. A card's rank,
+    /// and so its survival at every stage, depends only on earlier cards that
+    /// share one of its limiters, and their survival depends only on still
+    /// earlier cards under the same limiters. Every limiter on the card's
+    /// ancestry lies inside the subtree of its topmost limited ancestor, so the
+    /// cards of that subtree ranked no later than this one decide the result.
+    /// Without a limited ancestor, admission depends on the card alone. Family
+    /// rules look across the whole library in their own subqueries and are
+    /// unaffected. One check then reads a few rows instead of ranking the
+    /// whole new-card pool, which made each advance to a new card in Study
+    /// cost a full eligibility pass.
+    func newAdmissionCandidates(for cardID: UUID) throws -> (sql: String, bindings: [Binding])? {
+        guard let card = try query("SELECT deck_id, due_at FROM cards WHERE id = ? LIMIT 1;",
+                                   bindings: [.text(cardID.uuidString)]).first,
+              let dueAt = card["due_at"] as? Double
+        else { return nil }
+        let exact: (sql: String, bindings: [Binding]) = ("cards.id = ?", [.text(cardID.uuidString)])
+        guard let deckID = card["deck_id"] as? String else { return exact }
+        var parentByDeck: [String: String] = [:]
+        var childrenByParent: [String: [String]] = [:]
+        var limited: Set<String> = []
+        for row in try query("SELECT id, parent_id, new_cards_per_day FROM decks;") {
+            guard let id = row["id"] as? String else { continue }
+            if let parent = row["parent_id"] as? String {
+                parentByDeck[id] = parent
+                childrenByParent[parent, default: []].append(id)
+            }
+            if row["new_cards_per_day"] as? Int64 != nil { limited.insert(id) }
+        }
+        var topmostLimiter: String?
+        var current: String? = deckID
+        var visited: Set<String> = []
+        while let id = current, visited.insert(id).inserted {
+            if limited.contains(id) { topmostLimiter = id }
+            current = parentByDeck[id]
+        }
+        guard let topmostLimiter else { return exact }
+        var subtree: Set<String> = [topmostLimiter]
+        var frontier = [topmostLimiter]
+        while let parent = frontier.popLast() {
+            for child in childrenByParent[parent, default: []] where subtree.insert(child).inserted {
+                frontier.append(child)
+            }
+        }
+        // Identifiers are inlined, so accept only UUID text (hex and hyphens).
+        guard subtree.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+            return ("cards.due_at < ? OR (cards.due_at = ? AND cards.id <= ?)",
+                    [.double(dueAt), .double(dueAt), .text(cardID.uuidString)])
+        }
+        let decks = subtree.sorted().map { "'" + $0 + "'" }.joined(separator: ",")
+        return ("""
+            cards.deck_id IN (\(decks))
+            AND (cards.due_at < ? OR (cards.due_at = ? AND cards.id <= ?))
+            """, [.double(dueAt), .double(dueAt), .text(cardID.uuidString)])
     }
 
     private func extraStudyScope(_ scope: DeckScope) throws -> CardScope {
@@ -2581,7 +2644,7 @@ actor SQLiteDatabase {
     /// Eligible due counts keyed by the card's deck. Unassigned cards are omitted.
     func countDueCardsGroupedByDeck(asOf now: Date, studyDay: String) throws -> [UUID: Int] {
         try inReadTransaction {
-            let eligible = try eligibleDueCardsCTE(scope: .all, asOf: now, studyDay: studyDay)
+            let eligible = try countedEligibleDueCardsCTE(scope: .all, asOf: now, studyDay: studyDay)
             let rows = try query(
                 eligible.sql
                     + "\nSELECT deck_id, COUNT(*) AS count FROM eligible_due GROUP BY deck_id;",
@@ -2729,7 +2792,7 @@ actor SQLiteDatabase {
     func countDueCards(deckIDs: Set<UUID>, asOf now: Date, studyDay: String) throws -> Int {
         guard !deckIDs.isEmpty else { return 0 }
         return try inReadTransaction {
-            let eligible = try eligibleDueCardsCTE(
+            let eligible = try countedEligibleDueCardsCTE(
                 scope: .decks(deckIDs),
                 asOf: now,
                 studyDay: studyDay
@@ -3549,7 +3612,7 @@ actor SQLiteDatabase {
 
     func countDueCards(asOf now: Date, studyDay: String) throws -> Int {
         try inReadTransaction {
-            let eligible = try eligibleDueCardsCTE(scope: allDecksStudyScope(), asOf: now, studyDay: studyDay)
+            let eligible = try countedEligibleDueCardsCTE(scope: allDecksStudyScope(), asOf: now, studyDay: studyDay)
             let rows = try query(
                 eligible.sql + "\nSELECT COUNT(*) AS count FROM eligible_due;",
                 bindings: eligible.bindings
@@ -3812,7 +3875,7 @@ actor SQLiteDatabase {
             return Int(value)
         }
 
-        let eligible = try eligibleDueCardsCTE(
+        let eligible = try countedEligibleDueCardsCTE(
             scope: cardScope,
             asOf: now,
             studyDay: studyDay
@@ -3911,7 +3974,7 @@ actor SQLiteDatabase {
     /// prefixes to the regular eligibility query yields the same admissions.
     /// Nil keeps the unrestricted query when there is nothing to prune or the
     /// prefixes would be too large to inline.
-    private func limitedNewCandidatePrefixes(scope: CardScope, asOf now: Date) throws -> String? {
+    func limitedNewCandidatePrefixes(scope: CardScope, asOf now: Date) throws -> String? {
         let scopedDeckIDs: [String]
         switch scope {
         case .unassigned:
@@ -3979,18 +4042,41 @@ actor SQLiteDatabase {
         return Int(count)
     }
 
+    /// The eligibility query for counts. Each limited deck's new cards are
+    /// first cut to the prefix that can still be admitted (see
+    /// `limitedNewCandidatePrefixes`), so the family rules run on those few
+    /// cards instead of the whole unintroduced pool. Admissions, and therefore
+    /// every count, are unchanged. Counting a large pool was most of the time
+    /// Home, the sidebar, and due badges took to settle after each write.
+    func countedEligibleDueCardsCTE(
+        scope: CardScope,
+        asOf now: Date,
+        studyDay: String,
+        countsOnly: Bool = false
+    ) throws -> (sql: String, bindings: [Binding]) {
+        try eligibleDueCardsCTE(scope: scope, asOf: now, studyDay: studyDay, countsOnly: countsOnly,
+                                newCandidateFilter: limitedNewCandidatePrefixes(scope: scope, asOf: now))
+    }
+
     func eligibleDueCardsCTE(
         scope: CardScope,
         asOf now: Date,
         studyDay: String,
         countsOnly: Bool = false,
-        newCandidateFilter: String? = nil
+        newCandidateFilter: String? = nil,
+        candidateRestriction: (sql: String, bindings: [Binding])? = nil
     ) throws -> (sql: String, bindings: [Binding]) {
         let columns = countsOnly ? "cards.id, cards.deck_id, cards.due_at, cards.phase" : "cards.*"
         let family = try newFamilyEligibilitySQL(scope: scope, asOf: now, compact: countsOnly)
         // An optional pre-filter runs before the costlier family checks.
         let familyEligibility = newCandidateFilter.map { "(\($0)) AND (\(family))" } ?? family
-        let scopeFilter = scopeClause(scope, column: "cards.deck_id")
+        // A candidate restriction narrows the base scan of every shape. Each
+        // shape binds the scope filter's values last, so they travel with it.
+        var scopeFilter = scopeClause(scope, column: "cards.deck_id")
+        if let candidateRestriction {
+            scopeFilter = ("(\(scopeFilter.sql)) AND (\(candidateRestriction.sql))",
+                           scopeFilter.bindings + candidateRestriction.bindings)
+        }
         switch try newCardLimitShape(scope: scope, studyDay: studyDay) {
         case .none:
             return (
@@ -4022,7 +4108,10 @@ actor SQLiteDatabase {
                 studyDay: studyDay,
                 limiters: limiters,
                 familyEligibility: familyEligibility,
-                countsOnly: countsOnly
+                countsOnly: countsOnly,
+                // The phase index would visit every new card in the library
+                // before applying a narrow candidate restriction.
+                usesPhaseIndex: candidateRestriction == nil
             )
         }
     }
@@ -4040,6 +4129,27 @@ actor SQLiteDatabase {
                 "EXPLAIN QUERY PLAN " + eligible.sql
                     + "\nSELECT COUNT(*) AS count FROM eligible_due;",
                 bindings: eligible.bindings
+            ).compactMap { $0["detail"] as? String }
+        }
+    }
+
+    /// Test and profiling diagnostic for the one-card admission check Study
+    /// runs before showing a new card.
+    func newCardEligibilityQueryPlan(
+        cardID: UUID,
+        scope: CardScope,
+        asOf now: Date,
+        studyDay: String
+    ) throws -> [String] {
+        try inReadTransaction {
+            let scope = try scope == .allDecksStudy ? allDecksStudyScope() : scope
+            guard let restriction = try newAdmissionCandidates(for: cardID) else { return [] }
+            let eligible = try eligibleDueCardsCTE(scope: scope, asOf: now, studyDay: studyDay,
+                                                   candidateRestriction: restriction)
+            return try query(
+                "EXPLAIN QUERY PLAN " + eligible.sql
+                    + " SELECT 1 FROM eligible_due WHERE id = ? AND phase = 'new' LIMIT 1;",
+                bindings: eligible.bindings + [.text(cardID.uuidString)]
             ).compactMap { $0["detail"] as? String }
         }
     }
@@ -4282,8 +4392,11 @@ actor SQLiteDatabase {
         studyDay: String,
         limiters: MultipleNewCardLimiters,
         familyEligibility: String,
-        countsOnly: Bool = false
+        countsOnly: Bool = false,
+        usesPhaseIndex: Bool = true
     ) -> (sql: String, bindings: [Binding]) {
+        // A unary plus keeps the term but removes it from index selection.
+        let newPhase = usesPhaseIndex ? "phase = 'new'" : "+phase = 'new'"
         let cardColumns = (countsOnly ? ["id", "deck_id", "due_at", "phase"] : [
             "id", "item_id", "template_id", "skill", "memory", "is_suspended",
             "deck_id", "due_at", "cloze_group", "occlusion_group", "row_selections", "phase", "lapses",
@@ -4356,22 +4469,23 @@ actor SQLiteDatabase {
                 SELECT \(columns)
                 FROM cards
                 WHERE cards.is_suspended = 0
-                      AND \(usableStudyCardSQL())
                   AND cards.due_at <= ?
                   AND \(scopeFilter.sql)
-                  AND (cards.phase != 'new' OR (
-                      (cards.deck_id IS NULL OR cards.deck_id NOT IN (
-                          SELECT deck_id FROM card_limiters WHERE remaining_capacity = 0
-                      ))
-                      AND (\(familyEligibility))
+                  -- A separate uncorrelated term: SQLite codes it before the
+                  -- correlated template and family lookups, so new cards in
+                  -- decks whose allowance is used up are rejected first.
+                  AND (cards.phase != 'new' OR cards.deck_id IS NULL OR cards.deck_id NOT IN (
+                      SELECT deck_id FROM card_limiters WHERE remaining_capacity = 0
                   ))
+                  AND \(usableStudyCardSQL())
+                  AND (cards.phase != 'new' OR (\(familyEligibility)))
             )
             """,
             """
             limited_new_0 AS (
                 SELECT \(cardColumns)
                 FROM due_cards
-                WHERE phase = 'new'
+                WHERE \(newPhase)
                   \(limitedCandidates)
             )
             """,

@@ -81,6 +81,11 @@ exhausted the study queue, measured freshly constructed models, or used the
 wrong export extension. Those rows measured almost nothing. Their after values
 are the first valid measurements.
 
+The item save, create, bulk, grade, undo, skip, and refresh-after-study rows
+come from a later write-path round. Their "Before" is the
+`perf/interaction-benchmarks` head, measured back to back with "After" in the
+same machine load. "Refresh after study" is from separate full runs.
+
 | Interaction | Platform | Code path | Before median / p95 (ms) | After median / p95 (ms) | Target (ms) | Status |
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | Cold open to Home ready (Mac) | mac | `SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot` | 1166 / 1692 | 645 / 695 | 1000 | at-risk-iphone |
@@ -117,29 +122,29 @@ are the first valid measurements.
 | Library sort change (iOS) | ios | `ItemBrowsing.arrange (detached)` | 13.4 / 126 | 14.3 / 132 | 200 | at-risk-iphone |
 | Tag usage list | mac+ios | `LibraryFeatureModel.tagUsage()` | 51.7 / 54.1 | 53.7 / 57.4 | 200 | ok |
 | Open item editor | mac+ios | `library.item(id:) + cardMaturityDetails + ItemEditorDraft` | 0.10 / 0.12 | 0.10 / 0.13 | 200 | ok |
-| Save item edit, row updated (Mac) | mac | `ItemsModel.updateItem(id:fieldSpans:…)` | new row | 2.4 / 2.8 | 200 | ok |
-| Save item edit, counts settled (Mac) | mac | `ItemsModel.updateItem(id:fieldSpans:…) + committed refresh` | 2048 / 2891 | 440 / 569 | 200 | over |
-| Save item edit (iOS) | ios | `LibraryFeatureModel.commitItemEdit(_:)` | 2117 / 4141 | 326 / 479 | 200 | over |
-| Create item (Mac) | mac | `ItemsModel.addItem(fieldSpans:deckID:)` | 2176 / 3033 | 291 / 337 | 200 | over |
-| Create item (iOS) | ios | `LibraryFeatureModel.createItem(itemType:deckID:values:)` | 1872 / 3428 | 131 / 230 | 200 | over |
+| Save item edit, row updated (Mac) | mac | `ItemsModel.updateItem(id:fieldSpans:…)` | 2.3 / 2.9 | 2.1 / 2.6 | 200 | ok |
+| Save item edit, counts settled (Mac) | mac | `ItemsModel.updateItem(id:fieldSpans:…) + committed refresh` | 702 / 720 | 235 / 250 | 200 | over |
+| Save item edit (iOS) | ios | `LibraryFeatureModel.commitItemEdit(_:)` | 426 / 448 | 246 / 295 | 200 | over |
+| Create item (Mac) | mac | `ItemsModel.addItem(fieldSpans:deckID:)` | 989 / 1375 | 321 / 351 | 200 | over |
+| Create item (iOS) | ios | `LibraryFeatureModel.createItem(itemType:deckID:values:)` | 407 / 1510 | 144 / 247 | 200 | over |
 | Duplicate check while typing | mac+ios | `LibrarySearchExecution.possibleDuplicates` | 3.3 / 155 | 1.6 / 90.8 | 50 | over |
-| Bulk add tag, 100 items (Mac) | mac | `ItemsModel.changeTag(adding:itemIDs:)` | 2058 / 2486 | 420 / 454 | 200 | over |
-| Bulk add tag, 1,000 items (Mac) | mac | `ItemsModel.changeTag(adding:itemIDs:)` | 2416 / 2676 | 965 / 988 | 1000 | at-risk-iphone |
-| Bulk move 100 items to deck (Mac) | mac | `ItemsModel.moveItems(ids:to:)` | 2384 / 3017 | 418 / 449 | 200 | over |
-| Undo organization batch (Mac) | mac | `ItemsModel.undoLastOrganizationBatch` | 3634 / 3634 | 345 / 345 | 200 | over |
+| Bulk add tag, 100 items (Mac) | mac | `ItemsModel.changeTag(adding:itemIDs:)` | 1353 / 1466 | 457 / 482 | 200 | over |
+| Bulk add tag, 1,000 items (Mac) | mac | `ItemsModel.changeTag(adding:itemIDs:)` | 1918 / 1932 | 1039 / 1085 | 1000 | over |
+| Bulk move 100 items to deck (Mac) | mac | `ItemsModel.moveItems(ids:to:)` | 1394 / 1624 | 448 / 597 | 200 | over |
+| Undo organization batch (Mac) | mac | `ItemsModel.undoLastOrganizationBatch` | 1081 / 1081 | 363 / 363 | 200 | over |
 | Start study, all decks (Mac) | mac | `StudyModel.startSession → continueOrStart` | 174 / 201 | 158 / 162 | 200 | at-risk-iphone |
 | Start study, all decks (iOS) | ios | `LibraryFeatureModel.beginStudy → continueOrStart` | 174 / 216 | 163 / 171 | 200 | at-risk-iphone |
 | Start study, largest deck (Mac) | mac | `StudyModel.startSession(scope: .deck)` | 232 / 266 | 226 / 241 | 200 | over |
 | Reveal answer | mac+ios | `StudyFeatureModel.revealAnswer() + draft persistence` | not comparable (0.00 / 0.00) | 0.53 / 1.3 | 50 | ok |
-| Grade 1 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | not comparable (10.6 / 50.5) | 47.8 / 54.0 | 50 | over |
-| Grade 2 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | not comparable (48.2 / 49.8) | 47.6 / 57.2 | 50 | over |
-| Grade 3 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | not comparable (36.3 / 51.7) | 4.9 / 47.9 | 50 | at-risk-iphone |
-| Grade 4 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | not comparable (2.7 / 3.9) | 26.5 / 49.0 | 50 | at-risk-iphone |
-| Undo last grade | mac+ios | `StudyFeatureModel.undoLastGrade() → revertReview` | not comparable (0.00 / 0.00) | 2.6 / 3.0 | 50 | ok |
-| Change grade | mac+ios | `StudyFeatureModel.changeLastGrade(to:) → revertReview + submitReview` | not comparable (0.00 / 0.00) | 6.3 / 67.4 | 50 | over |
-| Skip card | mac+ios | `StudyFeatureModel.skipCurrentCard()` | not comparable (0.00 / 0.00) | 0.01 / 44.7 | 50 | at-risk-iphone |
+| Grade 1 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | 4.6 / 7.1 | 5.3 / 75.5 | 50 | over |
+| Grade 2 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | 4.4 / 6.1 | 6.0 / 83.7 | 50 | over |
+| Grade 3 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | 4.3 / 314 | 4.5 / 11.9 | 50 | ok |
+| Grade 4 and advance | mac+ios | `StudyFeatureModel.grade(_:) → submitReview + advance + session snapshot` | 296 / 322 | 6.5 / 8.1 | 50 | ok |
+| Undo last grade | mac+ios | `StudyFeatureModel.undoLastGrade() → revertReview` | 6.0 / 11.7 | 50.4 / 225 | 50 | over |
+| Change grade | mac+ios | `StudyFeatureModel.changeLastGrade(to:) → revertReview + submitReview` | 861 / 1009 | 7.8 / 73.9 | 50 | over |
+| Skip card | mac+ios | `StudyFeatureModel.skipCurrentCard()` | 358 / 752 | 0.01 / 1.7 | 50 | ok |
 | Typed answer check | mac+ios | `StudyFeatureModel.updateTypedAnswer + submitTypedAnswer` | not comparable (0.00 / 0.00) | 1.4 / 1.7 | 50 | ok |
-| Refresh after study (Mac) | mac | `DecksModel.refreshCounts + ItemsModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance` | not comparable (1355 / 3341) | 423 / 2017 | 200 | over |
+| Refresh after study (Mac) | mac | `DecksModel.refreshCounts + ItemsModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance` | 590 / 1609 | 557 / 969 | 200 | over |
 | Grade and settle Home (iOS) | ios | `StudyFeatureModel.grade → onMutation → LibraryFeatureModel read models` | 199 / 251 | 115 / 129 | 200 | at-risk-iphone |
 | End study session (iOS) | ios | `LibraryFeatureModel.endStudy()` | 203 / 203 | 47.1 / 47.1 | 200 | ok |
 | Open Statistics (first after launch) | mac+ios | `StatisticsWorkspace.report().refresh on a newly opened library` | new row | 1938 / 2342 | 200 | over |
@@ -319,6 +324,28 @@ projection, and load inflated it the most. The rows that set first paint are
   checks the forecast and the deck projection against a copy of the
   sequential simulator, and checks that cancellation stops the runs. Also
   `workloadPreviewStartsAtOnceAndDebouncesOnlyLaterEdits`.
+- **Grade, skip, and change grade onto a new card.** Before showing a new card,
+  Study asks whether it is still admitted today. That ran the whole eligibility
+  query, ranking about 12,000 new cards against limits and sibling rules, in
+  40–55 ms and up to 300 ms under load. `isNewStudyCardEligible` now reads only
+  the cards that can decide this card's rank: the card itself when no limited
+  deck holds it, or else the earlier cards in the subtree of its topmost limited
+  deck. It takes 1–2 ms. Guards:
+  `NeoAnkiCore/Tests/NeoAnkiCoreTests/NewCardEligibilityCheckTests.swift`
+  compares every new card, scope, and day with the full query. A plan check
+  ensures the restricted query never scans the new-card pool.
+- **Counts settling after a write.** Home, deck, and sidebar counts, the
+  tomorrow figure, and the device due snapshot applied the sibling-family rules
+  to every waiting new card. They now cut each limited deck's new cards to their
+  admissible prefix first (`countedEligibleDueCardsCTE`), as Study already did.
+  Exhausted decks are excluded before the family check. Scope summaries after a
+  write went from about 320 ms to 60 ms. Guard:
+  `countedEligibilityAdmitsTheSameCardsAsTheFullQuery`.
+- **Maturity after study.** Writes outside the change journal, such as
+  scheduler bookkeeping, learning time, and session state, changed the
+  connection token. That rebuilt the maturity projection from every review log,
+  about 1 s. The projection is now kept when the journal cursor has not moved.
+  Guards: `NeoAnkiCore/Tests/NeoAnkiCoreTests/MaturityProjectionRefreshTests.swift`.
 
 ## Remaining over target
 
@@ -337,16 +364,18 @@ projection, and load inflated it the most. The rows that set first paint are
 - **Forecast simulation, about 680 ms.** This is within the 1 s heavy-operation
   bound on the Mac and at risk on the iPhone. It runs detached with progress
   and can be cancelled.
-- **Home counts settling after a write, about 160 ms of the 420 ms, plus the
-  browse reload of about 100 ms.** The edited row appears within 3 ms
-  (`Save item edit, row updated`). The remaining time is the background scope
-  summary, where tomorrow's new-card admission ranks the eligible pool against
-  sibling-family rules, and the browse-row reload. Both run off the main actor.
-  The rest is the durable write: card regeneration, change tracking, and the
-  sync outbox.
-- **Grades, about 48–57 ms p95.** This is one durable review write
-  (`submitReview`) plus the queue advance. It is within reach of 50 ms on the
-  Mac and at risk on the iPhone.
+- **Counts settling after an edit, create, or bulk change, about 250–600 ms.**
+  The edited row appears within 3 ms (`Save item edit, row updated`), and the
+  write itself is a small part of the total. The rest is reading, off the main
+  actor. The Mac `ItemsModel` reloads every browse row (about 100 ms) after its
+  own writes. The scope summary and deck counts scan the card table (about
+  60 ms each). Patching only the changed browse rows would remove the largest
+  part. A larger SQLite page cache made no measurable difference.
+- **Grade, undo, and change grade p95, about 75–225 ms.** The medians are
+  5–8 ms. The tail is harness contention: Home models built by earlier sections
+  reload Home on the primary connection after every write, and a timed grade or
+  undo waits behind them. In the app, Home skips those reloads during Study.
+  Run alone, undo is 8 ms median.
 - **Cold open on iOS, about 1.0–1.2 s to Home counts.** Bootstrap and
   migrations take about 25 ms. The time goes to the due-count reads that open
   before the initial projection: `dueSnapshot`, `countDueCardsGroupedByDeck`,
