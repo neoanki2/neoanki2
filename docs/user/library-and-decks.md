@@ -433,6 +433,9 @@ A **Possible duplicate** notice lists up to three matches, and says when an item
 with the same content in every field exists. Select a match to open it without
 losing your draft. The notice never blocks saving.
 
+An item's source is not part of search or duplicate checks, and changing or
+removing it never changes the item's cards or their maturity.
+
 ## Organize items in bulk
 
 Each bulk action applies to the whole selection in one step: if any selected

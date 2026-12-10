@@ -321,6 +321,9 @@ of the exported tree. Unrelated library items are not loaded into the export sna
 - card or memory state, suspension state, or study statistics; or
 - deletion history.
 
+Portable decks do not include item sources yet. JSON and CSV imports create
+items without a source.
+
 On import, NeoAnki2 generates fresh cards in never-reviewed state. A
 `.neodeck` is therefore suitable for sharing or moving content, but not for
 backing up learner progress. Back up the complete library folder for that.

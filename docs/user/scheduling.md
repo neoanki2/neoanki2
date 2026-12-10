@@ -130,6 +130,9 @@ overdue reviews and the oldest one's age, and links to the backlog chart in
 Statistics. For recorded study, use the **Activity by
 deck** charts in [Statistics](../statistics/).
 
+Recording or removing an item's source creates no cards, so it never uses
+a deck's daily new-card allowance.
+
 ### Preview the workload before saving
 
 **Deck Settings** on Mac, iPhone, and iPad includes **Projected Workload**. As

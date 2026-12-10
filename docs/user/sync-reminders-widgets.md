@@ -188,6 +188,9 @@ Incoming media is stored before its accompanying items are committed. If an
 image arrives in a later sync batch, it is associated with the items already
 referencing it and retained during cleanup.
 
+An item's source syncs with the item. Removing a source on one device removes
+it on your other devices after the next sync.
+
 A sample deck created from an empty library syncs like any other deck; it is
 never created automatically. Only the device that created it remembers it as
 the sample deck and offers **Remove Sample Deck**. On other devices, delete it

@@ -568,6 +568,15 @@ public actor ItemStore {
 
     /// Moves an item to another deck and syncs generated cards.
     @discardableResult
+    /// Replaces or removes an item's source. Returns `false` when the item no
+    /// longer exists. Fields, cards, and schedules are unchanged.
+    public func setItemSource(_ source: ItemSource?, itemID: UUID, now: Date = .now) async throws -> Bool {
+        if let failure = source?.validationFailure {
+            throw DatabaseError.invalidItem(failure)
+        }
+        return try await database.setItemSource(source, itemID: itemID, updatedAt: now)
+    }
+
     public func updateItemDeck(itemID: UUID, deckID: UUID?) async throws -> Bool {
         guard try await database.fetchItem(id: itemID) != nil else { return false }
 
@@ -868,7 +877,13 @@ public actor ItemStore {
 
     /// Updates item content and applies media reference deltas atomically.
     @discardableResult
-    public func updateItem(_ item: Item, now: Date = .now) async throws -> SavedItemSummary {
+    /// Saves an edit. A `nil` `item.source` keeps the stored source unless
+    /// `replacingSource` is set, which makes the edit clear it atomically.
+    public func updateItem(
+        _ item: Item,
+        replacingSource: Bool = false,
+        now: Date = .now
+    ) async throws -> SavedItemSummary {
         var item = item
         item.tags = try normalizedTags(item.tags)
         guard let previous = try await database.fetchItem(id: item.id) else {
@@ -892,7 +907,8 @@ public actor ItemStore {
             item,
             desiredCards: desiredCards,
             updatedAt: now,
-            mediaDescriptors: mediaDescriptors
+            mediaDescriptors: mediaDescriptors,
+            replacingSource: replacingSource
         )
         for card in try await database.fetchCards(for: item.id) {
             _ = try await database.ensureSchedulerCardHistory(cardID: card.id, now: now)
@@ -1882,6 +1898,9 @@ public actor ItemStore {
     }
 
     static func validateContent(_ item: Item, against itemType: ItemType) throws {
+        if let failure = item.source?.validationFailure {
+            throw DatabaseError.invalidItem(failure)
+        }
         let lists = Dictionary(uniqueKeysWithValues: itemType.lists.map { ($0.id, $0) })
         var suppliedLists: Set<UUID> = []
         for field in item.fields where lists[field.fieldID] != nil {

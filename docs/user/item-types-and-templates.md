@@ -363,6 +363,10 @@ for more eligible cards at the end of the queue. When you
 after a setup edit, cards show the current content, and cards the edit retired
 are left out.
 
+An item's source is stored on the item rather than in a field, so every card
+setup can keep one without a dedicated field. Card setups do not show it on
+cards.
+
 ## Use item types included with decks
 
 Japanese Academy includes separate lesson and vocabulary item types. The

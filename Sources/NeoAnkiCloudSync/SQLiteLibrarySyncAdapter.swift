@@ -542,7 +542,8 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
                     itemTypeID: mapped(item.itemTypeID, kind: .itemType),
                     fields: item.fields,
                     tags: item.tags,
-                    deckID: item.deckID.map { mapped($0, kind: .deck) }
+                    deckID: item.deckID.map { mapped($0, kind: .deck) },
+                    source: item.source
                 )
                 transformed = .item(SynchronizedItemRecord(
                     item: value,
@@ -715,7 +716,8 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
                 itemTypeID: item.itemTypeID,
                 fields: item.fields,
                 tags: item.tags,
-                deckID: item.deckID
+                deckID: item.deckID,
+                source: item.source
             )
             _ = try await repository.createItem(restored, asOf: .now)
         case let .itemType(type):
