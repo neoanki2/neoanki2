@@ -960,6 +960,20 @@ private struct ItemDetailView: View {
                             }
                         }
                     }
+                    if let source = loaded.item.source {
+                        Section("Source") {
+                            ItemSourceSection(source: source) {
+                                Task {
+                                    do {
+                                        try await model.removeItemSource(itemID: itemID)
+                                        self.loaded?.item.source = nil
+                                    } catch {
+                                        deletionError = MobileAppModel.message(for: error)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let maturityIssue { Section("Card maturity") { Text(maturityIssue) } }
                     if !cardMaturityDetails.isEmpty {
                         Section("Card maturity") {

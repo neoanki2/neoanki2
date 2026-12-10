@@ -279,6 +279,13 @@
       "screenshot": "assets/screenshots/item-detail.png"
     },
     {
+      "id": "item-sources",
+      "name": "Keep, show, and remove an item's source",
+      "article": "user/authoring-items.md",
+      "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/Models/ItemSource.swift", "Sources/NeoAnkiApplication/ItemSourcePresentation.swift", "Sources/NeoAnkiSharedUI/ItemSourceSection.swift", "Sources/NeoAnki2/ItemReadingPreview.swift", "Sources/NeoAnkiIOS/LibraryView.swift"],
+      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemSourceTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift", "Tests/NeoAnkiApplicationTests/ItemSourcePresentationTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceRemovalTests.swift", "Tests/NeoAnki2Tests/MacItemSourceTests.swift", "Tests/NeoAnkiAPITests/APIItemSourceTests.swift"]
+    },
+    {
       "id": "quick-word-capture",
       "name": "Add vocabulary with remembered dictionary–deck setups",
       "article": "user/authoring-items.md",

@@ -310,7 +310,8 @@ studying; see [Missing attachments](../sync-reminders-widgets/#missing-attachmen
 local while sync works in the background. See [Sync timing](../sync-reminders-widgets/#set-up-icloud-sync).
 
 An item's source never affects which cards are due or the order they are
-shown in.
+shown in. Study cards do not show the source yet; open the item in Library
+to see it.
 
 ## Card interactions
 

@@ -72,7 +72,8 @@ On iPhone, five labeled tabs stay available at the bottom:
   names it.
 - **Library** browses, searches every field, filters by tag, item type, deck, or state with chips and saved filters, and selects, moves, tags, suspends, forgets, edits, and deletes items.
   Item details show populated fields followed by the maturity of each generated
-  card. Open a synced course's lesson item here to read its text and play its audio.
+  card. An item saved with a source also shows a **Source** section with its
+  title or website, a link, the saved excerpt, and **Remove Source**. Open a synced course's lesson item here to read its text and play its audio.
 - **Create** adds items and decks, manages item types and Card setups, transfers
   files, opens deck builders, and manages offline vocabulary packs.
 - **Statistics** explores activity, memory, sessions, and read-only workload scenarios.
