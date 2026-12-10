@@ -60,7 +60,7 @@ struct LibraryView: View {
 
     private func arrangeRows(_ request: BrowseArrangement) async {
         guard !request.usesReadingOrder else { return }
-        let rows = request.attentionOnly ? items.filter { $0.schedule?.needsAttention == true } : items
+        let rows = MobileLibraryRowPresentation.rows(items, attentionOnly: request.attentionOnly)
         // Field-aware search resolves through the library, off the main actor.
         guard let matched = await model.search(rows, query: LibrarySearchQuery(parsing: request.search)),
               !Task.isCancelled else { return }
@@ -212,7 +212,7 @@ struct LibraryView: View {
                     .accessibilityIdentifier("emptyLibraryScroll")
                     .listRowBackground(Color.clear)
                 } else if visibleItems.isEmpty {
-                    ContentUnavailableView(attentionOnly ? "Nothing Needs Attention" : "No Matching Items",
+                    ContentUnavailableView(MobileLibraryRowPresentation.emptyTitle(attentionOnly: attentionOnly),
                                            systemImage: attentionOnly ? "checkmark.circle" : "magnifyingglass")
                 } else {
                     ForEach(visibleItems) { item in
@@ -235,7 +235,7 @@ struct LibraryView: View {
                         }
                         .swipeActions {
                             Button("Delete", role: .destructive) { requestDeletion([item.id]) }
-                            if item.schedule?.needsAttention == true {
+                            if MobileLibraryRowPresentation.offersMarkOK(item) {
                                 Button("Mark OK") { Task { await markOK([item.id]) } }
                             }
                         }
@@ -320,9 +320,9 @@ struct LibraryView: View {
 
     private func itemRow(_ item: SavedItemSummary) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(item.title.isEmpty ? "Untitled Item" : item.title).font(.body.weight(.medium)).lineLimit(3)
-            if !model.concealsAnswers, !item.subtitle.isEmpty {
-                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            Text(MobileLibraryRowPresentation.title(item)).font(.body.weight(.medium)).lineLimit(3)
+            if let subtitle = MobileLibraryRowPresentation.subtitle(item, concealsAnswers: model.concealsAnswers) {
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Text(item.itemTypeName + (isSuspended(item) ? " · Suspended" : "")
                  + (item.schedule?.needsAttention == true ? " · Needs attention" : ""))

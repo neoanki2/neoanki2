@@ -52,10 +52,10 @@ private final class IOSJourneySampleMarkers: SampleDeckMarkerStoring, @unchecked
     var sampleDeckID: UUID?
 }
 
-/// Text a study screen shows for `card`: prompt content before reveal, and
-/// every component after it.
+/// Text a study screen shows for `card` (its study components): prompt
+/// content before reveal, and every component after it.
 func iosJourneyStudyText(_ card: DueCard, revealed: Bool) -> [String] {
-    SideContent.resolvedComponents(for: card.template, from: card.item).compactMap { component in
+    card.studyComponents.compactMap { component in
         let decision = ContentVisibilityPolicy.decision(for: component.value, revealMode: component.presentation.reveal,
                                                         isAnswerRevealed: revealed)
         guard decision.rendering == .content else { return nil }

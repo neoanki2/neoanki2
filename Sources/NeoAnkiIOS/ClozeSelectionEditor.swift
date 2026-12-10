@@ -17,11 +17,11 @@ struct ClozeSelectionEditor: View {
                 Button { makeCloze() } label: { Text("Make Cloze").frame(minHeight: 44) }
                     .disabled(selection.length == 0)
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                if !blanks.isEmpty {
+                if ClozeSelectionPresentation.showsClearBlanks(blanks) {
                     Button(role: .destructive) { blanks = [] } label: { Text("Clear Blanks").frame(minHeight: 44) }
                 }
             }.buttonStyle(.borderless)
-            Text(blanks.isEmpty ? "Select text, then make it a blank." : "\(blanks.count) \(blanks.count == 1 ? "blank" : "blanks")")
+            Text(ClozeSelectionPresentation.status(blanks))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

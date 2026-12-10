@@ -1,4 +1,5 @@
 import NeoAnkiApplication
+import NeoAnkiCore
 
 // Which destinations and actions each mobile hub offers. The views render
 // these entries; headless tests check the same inventory without a window.
@@ -101,4 +102,24 @@ struct MobileVocabularyPacksPresentation: Equatable {
 
     var showsEmptyState: Bool { !isLoading && !hasPacks }
     var showsToolbarInstall: Bool { !isLoading && hasPacks }
+}
+
+/// A Library row. Concealed answers keep the answer line out of browsing.
+enum MobileLibraryRowPresentation {
+    static func title(_ item: SavedItemSummary) -> String { item.title.isEmpty ? "Untitled Item" : item.title }
+
+    static func subtitle(_ item: SavedItemSummary, concealsAnswers: Bool) -> String? {
+        !concealsAnswers && !item.subtitle.isEmpty ? item.subtitle : nil
+    }
+
+    /// Repeatedly Forgotten lists only items that still need attention.
+    static func rows(_ items: [SavedItemSummary], attentionOnly: Bool) -> [SavedItemSummary] {
+        attentionOnly ? items.filter(offersMarkOK) : items
+    }
+
+    static func offersMarkOK(_ item: SavedItemSummary) -> Bool { item.schedule?.needsAttention == true }
+
+    static func emptyTitle(attentionOnly: Bool) -> String {
+        attentionOnly ? "Nothing Needs Attention" : "No Matching Items"
+    }
 }

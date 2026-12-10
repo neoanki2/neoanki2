@@ -104,3 +104,12 @@ func mediaDescriptionPrompt(_ type: FieldType) -> String {
     if type == .audio { return "Audio description (optional)" }
     return "Visual description (optional)"
 }
+
+/// The mobile cloze editor's Clear Blanks action and blank count.
+enum ClozeSelectionPresentation {
+    static func showsClearBlanks(_ blanks: [ClozeSpan]) -> Bool { !blanks.isEmpty }
+
+    static func status(_ blanks: [ClozeSpan]) -> String {
+        blanks.isEmpty ? "Select text, then make it a blank." : "\(blanks.count) \(blanks.count == 1 ? "blank" : "blanks")"
+    }
+}
