@@ -165,10 +165,9 @@ and your correction available to retry.
 completion reports reviews and saved submissions separately.
 
 Undo updates the review total and the unique card/item counts together, while
-preserving earlier reviews of the same card. After each grade, a notice above
-the card shows the rating with **Undo** and **Change**; Undo can be repeated to
-revert earlier grades in order, and **Change** replaces the last grade in one
-step. If the automatic check marked your answer wrong but it was right, choose
+preserving earlier reviews of the same card. The **Undo** arrow in the
+toolbar returns to the last graded card so you can grade it again; it can be
+repeated to revert earlier grades in order. If the automatic check marked your answer wrong but it was right, choose
 **I Was Right** before grading. See [Undo and ending a session]({{ '/user/studying/' | relative_url }}#undo-and-ending-a-session).
 
 If you leave in the middle of studying or the app is closed, choose **Study**

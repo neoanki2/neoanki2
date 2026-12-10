@@ -81,11 +81,6 @@ struct StudySessionView: View {
                     .id(lesson.id)
                 } else if let card = session.currentCard {
                     studyCard(card)
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            if session.showsUndoBanner, let undo = session.pendingGradeUndo {
-                                gradeUndoBanner(undo)
-                            }
-                        }
                 }
             }
             .navigationTitle(navigationTitle)
@@ -595,40 +590,6 @@ struct StudySessionView: View {
         case .accessibility5: .accessibilityExtraExtraExtraLarge
         @unknown default: .large
         }
-    }
-
-    /// Post-grade feedback with Undo and a one-step grade change.
-    private func gradeUndoBanner(_ undo: StudyGradeUndo) -> some View {
-        HStack(spacing: 12) {
-            Label("Graded \(gradingMode.title(for: undo.rating))", systemImage: "checkmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Menu("Change") {
-                ForEach(gradingMode.choices.filter { $0.rating != undo.rating }, id: \.rating) { choice in
-                    Button(choice.title) { Task { await session.changeLastGrade(to: choice.rating) } }
-                }
-            }
-            .frame(minHeight: 44)
-            .accessibilityHint("Replaces the last grade with a different one")
-            .accessibilityIdentifier("changeLastGrade")
-            Button("Undo") { Task { await session.undoLastGrade() } }
-                .frame(minHeight: 44)
-                .accessibilityHint(session.undoableGradeCount > 1
-                    ? "\(session.undoableGradeCount) grades can be undone in order" : "Reverts the last grade")
-                .accessibilityIdentifier("undoGradeBanner")
-            Button {
-                session.dismissGradeUndo()
-            } label: {
-                Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("Dismiss")
-        }
-        .disabled(!session.canUndo)
-        .padding(.horizontal, 16)
-        .background(.bar)
-        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder

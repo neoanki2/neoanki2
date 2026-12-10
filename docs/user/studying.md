@@ -502,12 +502,14 @@ Undo works as a history. Each Undo reverts the next earlier grade of the
 session, up to the 25 most recent grades, and the session walks forward from
 that card again. Skipping a card keeps the history. Saving an Audio Submission
 starts a new history, because Undo cannot remove a saved response.
-Dismissing the notice only hides it; Undo stays available from the Study menu,
-Command-Z, and the toolbar. **Undo Last Grade** also appears on the completion
+On Mac, dismissing the notice only hides it; Undo stays available from the
+Study menu and Command-Z. On iPhone and iPad, use the **Undo** arrow in the
+toolbar. **Undo Last Grade** also appears on the completion
 screen when the final grade can still be reverted.
 
-To correct a mistaken grade in one step, open **Change** in the notice, or
-**Study > Change Last Grade** on Mac, and choose the grade you meant. NeoAnki2
+To correct a mistaken grade on Mac in one step, open **Change** in the notice,
+or **Study > Change Last Grade**, and choose the grade you meant. On iPhone and
+iPad, tap the **Undo** arrow and grade the card again. NeoAnki2
 reverts the review and records the new grade for the same attempt, keeping the
 original answer time. Choosing Again this way also queues the card's repeat
 round, exactly like grading Again directly.
