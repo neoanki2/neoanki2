@@ -10,26 +10,26 @@ permalink: /roadmap/
 
 *Product proposal, December 9, 2026*
 
-Make it easy to capture something worth learning, turn it into deliberate practice, and remember it over time. One workflow should serve a lecture, a field photo, a music lesson, a book, or a foreign-language video.
+Make it easy to turn something worth learning into deliberate practice at the moment you meet it, and remember it over time. One workflow should serve a lecture, a field photo, a music lesson, a book, or a foreign-language video.
 
-NeoAnki2 already has native authoring, spaced repetition, and cross-device study. The largest product opportunity is to bring source material into that system with less manual work and give learners a clear path from their first item to sustained practice.
+NeoAnki2 already has native authoring, spaced repetition, and cross-device study. The largest product opportunity is to create cards where the source material is, with less manual work, and give learners a clear path from their first item to sustained practice.
 
 ## Delivery sequence
 
 | Milestone | Learner outcome |
 | --- | --- |
 | 0. Study and library reliability | Keep reviews syncing during large imports (ASAP), and make daily study easy to resume and recover across Apple devices. |
-| 1. Capture and authoring | Save an excerpt, organize it, and create useful cards without re-entering context. |
-| 2. Timed media | Mine a precise moment from a video or recording and review it with its source attached. |
-| 3. Mobile capture and reading | Turn a photo, shared link, or passage into a study item on the device where you encounter it. |
-| 4. Courses and discovery | Follow a guided path or find the next piece of material at the right level. |
+| 1. In-context card creation | Select something in Chrome and get a card with its source attached in one step. |
+| 2. Timed media | Create a card from a subtitle line or a precise moment in a recording, with the clip and its source attached. |
+| 3. Mobile capture and reading | Tap a word or select a passage, photo, or shared link on iPhone or iPad and create the card on the spot. |
+| 4. Courses and discovery | Follow a guided path or find the next piece of material at the right level, then create cards from it as you read or watch. |
 | 5. Distribution and ecosystem | Install useful content and integrations with a predictable, supportable setup. |
 
 ## First release target
 
-A learner saves a cited passage from the Mac, creates cards from a reusable setup, reviews them offline, and sees the results sync to an iPhone or iPad. Demonstrate the same journey with a general subject and with language study.
+A learner selects a passage in Chrome. The in-page Card Creator either creates the card with One-Click or lets them edit it first. Either way the card keeps its source. The learner then reviews it offline and sees the result sync to an iPhone or iPad. Demonstrate the same journey with a general subject and with language study.
 
-The order is a recommendation. Each milestone has a release condition, with scope and calendar estimates to be set after implementation sizing.
+The order is a recommendation. Each milestone has a release condition, verified by headless automated tests. Scope and calendar estimates will be set after implementation sizing.
 
 ## Current product and design boundaries
 
@@ -49,13 +49,17 @@ The December 2026 checkout already contains the core capabilities needed to buil
 
 Keep items, card generation, and scheduling domain-neutral. A subject or language should enter through data, a reusable setup, or a provider. Course progress, reading recognition, listening recognition, and card memory each describe a different learner action.
 
+- **Create cards in context.** One Card Creator appears wherever the learner meets the material: a web page, a subtitle line, a reader selection, an OCR result, or a shared item. It is prefilled with the selection, its sentence or cue, a dictionary meaning when available, media, and the source. **One-Click** creates the card with the remembered deck, card setup, and field roles. **Edit** opens the same prefilled card for changes first. There is no inbox, draft queue, or "finish later" state. Later corrections use the ordinary item editor.
+- **Keep the source with the item.** Any item can carry domain-neutral source provenance: title, link, original excerpt, and a text-quote, page, or timestamp locator. Later milestones reuse the same record to reopen a page, a book position, or a media moment.
+- **Automate every release condition.** Each milestone's release condition is proven by headless automated tests: deterministic fixtures, headless Chromium against a fixture API, deterministic multi-device sync simulations, and XCTest on disposable simulators. No manual GUI steps.
+
 Use native fields and the existing portable deck format for authored content. The architecture currently excludes legacy Anki file and template compatibility. Any reconsideration belongs in a separate product decision.
 
 The evidence baseline is repository checkout cffd56e with local changes. This is a source-based inventory and a proposed roadmap. The competitive audit informed the capture and immersion work. [Migaku sponsor segment](https://www.youtube.com/watch?v=QUc1vDQKS3M&t=149s), [Migaku feature overview](https://migaku.com/faq/features).
 
-## Milestones 0–1 — Study reliability and capture
+## Milestones 0–1 — Study reliability and in-context card creation
 
-Protect daily review while making it easier to decide what to study and create the right cards.
+Protect daily review while making it easier to decide what to study and create the right cards where the material is.
 
 ### 0. Study and library reliability
 
@@ -83,15 +87,17 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 **Release condition.** Core study, editing, import, and recovery journeys pass on Mac, iPhone, and iPad, including offline review followed by reconnection.
 
-### 1. Capture inbox and card creation
+### 1. In-context card creation
 
-- **Capture and provenance.** Save selected web text, pasted text, snippets from supported files, or image references into an inbox. Store the original text, source title and link, and an optional page, selection, or timestamp. Give imported sources stable references where possible.
+- **Card Creator in the page.** Select text in Chrome and press a shortcut, or use Reading Mode's word lookup, to open one in-page Card Creator. It is prefilled with the selection, its sentence, and a dictionary meaning from an installed pack. **One-Click** creates the card immediately and shows a confirmation with **Edit** and **Undo**. **Edit** first lets the learner change fields, deck, card setup, and tags. Warn about a likely duplicate before or right after creation.
 
-- **Triage and author.** Let learners edit an excerpt, attach evidence, tag or merge duplicates, save to a deck, and pick a card setup. Preview cues and answers. Support manual fields and optional dictionary fill. Keep saved excerpts available for later without adding them to the due queue.
+- **Field roles and defaults.** Map Selection, Sentence, Meaning, and Notes onto the fields of any card setup, suggested from field names and remembered per setup. Remember the last deck and card setup per page language, and let learners pin defaults and default tags. Language and general subjects use the same roles.
 
-- **Browser companion.** Extend the existing Chrome companion with inbox capture and reusable deck/setup defaults. Simplify pairing, connection recovery, and saving while the Mac app is unavailable. Use the existing local API and preserve safe retry behavior.
+- **Source provenance and safe retry.** Store the page title, link, original excerpt, and a text-quote locator with the item, instead of writing them into a card field. Show the source in the item editor on Mac, iPhone, and iPad, where it can be removed. Use the existing local API and pairing. A retry after a lost response or an unreachable app reuses the same request and creates one item.
 
-**Release condition.** Capture a cited passage, finish the draft later, and create and review cards from it. Retrying after a lost response creates one saved item. The same flow works for a science passage and a foreign-language excerpt.
+**Release condition.** Create a science card from a passage with One-Click and a Spanish card from a sentence with Edit and dictionary fill. Each item keeps its source, through review and sync to a second device. A retry after a lost response, or after the app was unavailable, creates exactly one item. The headless Chromium integration suite against the companion fixture, plus deterministic sync simulations, proves each step.
+
+The competitor's Card Creator remembers the last deck and card type and keeps both One-Click and manual creation available; NeoAnki2 adopts that interaction. [Migaku release history](https://migaku.com/blog/changelog).
 
 ## Milestone 2 — Timed media and source-rich cards
 
@@ -101,9 +107,9 @@ Make the current moment in a video or recording available for study while keepin
 
 - **Timed sources.** Represent a local recording or supported video link, its duration, and optional timed cue tracks. Import SRT and WebVTT for a local file and allow manual time ranges when captions are unavailable. Handle overlapping cues, missing tracks, and broken links.
 
-- **Player and transcript.** Start with local audio/video plus a supported browser video integration such as YouTube. Keep a searchable transcript in sync with playback. Offer line stepping, replay, speed control, adjustable boundaries, and a second caption track when available. Allow capture from a selected cue or adjacent cues.
+- **Player and transcript.** Start with local audio/video plus a supported browser video integration such as YouTube. Keep a searchable transcript in sync with playback. Offer line stepping, replay, speed control, adjustable boundaries, and a second caption track when available. Open the Card Creator from a selected cue or adjacent cues.
 
-- **One-save media capture.** Offer a preview with cue text, the chosen source time, a frame or crop, and a short audio clip when the source permits capture. Save through the ordinary media and item model. Retain the excerpt and jump link when media capture is unavailable. Expose cue text, screenshots, and audio as fields so they can be used on either side of a card.
+- **Card Creator on the cue.** Selecting a subtitle line or cue opens the same Card Creator used on web pages. **One-Click** fills the cue text, a screenshot, a short audio clip when the source permits capture, and an item source with a timestamp locator, then creates the card with the remembered deck, card setup, and field roles. **Edit** shows the same prefilled card with adjustable clip boundaries and frame or crop. Save through the ordinary media and item model. Keep the cue text and jump link when media capture is unavailable. Expose cue text, screenshots, and audio as field roles so they can be used on either side of a card.
 
 - **Language and general-study modes.** Use the same cue for a language lookup, a concept explanation, an audio-first recall cue, or a screenshot-based question. Add known-word highlighting and an option to filter to cues with one unfamiliar word when a language pack provides reliable parsing.
 
@@ -111,29 +117,29 @@ Make the current moment in a video or recording available for study while keepin
 
 Establish the workflow with local files and one browser provider. Expand to additional streaming providers and podcast feeds after verifying playback, caption access, and capture support per provider. Offer optional transcription or translation after direct cue access and import work reliably.
 
-**Release condition.** Save a concept from a lecture and a phrase from a language video. Review both with the expected media offline when a local copy is allowed, reopen each source at the right position, and recover cleanly when the original becomes unavailable.
+**Release condition.** Create a card for a concept from a lecture and for a phrase from a language video. Review both with the expected media offline when a local copy is allowed, reopen each source at the right position, and recover cleanly when the original becomes unavailable. Automated tests prove each step: fixture media with SRT and WebVTT tracks, headless playback and cue-capture tests, and a simulated unavailable source.
 
 The competitor workflow supports interactive subtitles, media-rich cards, and several playback modes. These are useful benchmarks for the proposed player and capture features. [Migaku media workflows](https://migaku.com/faq/goals).
 
 ## Milestone 3 — Mobile capture, OCR, and reading
 
-Give iPhone and iPad users a complete capture-to-review workflow without needing a Mac to prepare the source.
+Give iPhone and iPad users the same in-context Card Creator, from selection to review, without needing a Mac to prepare the source.
 
 ### Mobile intake and reading
 
-- **Share sheet and clipboard.** Accept selected text, supported URLs, images, and document excerpts. Open a clear capture preview and store a draft if the app is interrupted. Route supported video links into the timed transcript flow. For other links, retain the link and let the learner add an excerpt.
+- **Share sheet and clipboard.** Accept selected text, supported URLs, images, and document excerpts, and open the Card Creator prefilled from them with One-Click or Edit. Route supported video links into the timed transcript flow. For other links, keep the link as the item source and let the learner select an excerpt.
 
-- **Photo and screenshot OCR.** Add camera, image, and selected-page input. Keep recognized spans tied to their image regions, allow correction before saving, and support selecting a crop. Make horizontal, right-to-left, and vertical reading order testable. Handle low-confidence or mixed-script text with a visible correction path.
+- **Photo and screenshot OCR.** Add camera, image, and selected-page input. Keep recognized spans tied to their image regions, allow correction in the Card Creator before creating, and support selecting a crop. Make horizontal, right-to-left, and vertical reading order testable. Handle low-confidence or mixed-script text with a visible correction path.
 
-- **Interactive reader.** Start with pasted text and local plain-text files. Add supported web pages and EPUB with chapter navigation, bookmarks, reading progress, and clipping. Offer word lookup where a dictionary is available. For general study, let learners highlight passages and turn them into questions or cloze prompts. Consider read-aloud with available voices after reader navigation is stable.
+- **Interactive reader.** Start with pasted text and local plain-text files. Add supported web pages and EPUB with chapter navigation, bookmarks, reading progress, and source locators. Tapping a word opens the dictionary lookup with the Card Creator one step away. For general study, selecting a passage opens the Card Creator to turn it into a question or cloze prompt. Consider read-aloud with available voices after reader navigation is stable.
 
-- **Offline and cross-device handoff.** Make drafts and downloaded excerpts usable offline. Sync opted-in drafts, source markers, and permitted attachments using the existing library sync model. Let learners choose whether to retain a full image or just a crop. Show when assets are pending, available locally, or missing.
+- **Offline and cross-device handoff.** Card creation works offline with local sources. An interrupted Card Creator keeps its in-progress card on the device only so it can be retried without duplicates. Created items, their sources, and permitted attachments sync through the existing library sync model. Let learners choose whether to retain a full image or just a crop. Show when assets are pending, available locally, or missing.
 
 ### Representative journeys
 
-A field learner photographs a diagram, crops a label, and creates a recognition card. A reader shares a quotation, saves its chapter reference, and writes a recall prompt later. A language learner taps a word in a scanned passage and saves its reading, meaning, and original context.
+A field learner photographs a diagram, crops a label, and creates a recognition card with One-Click. A reader shares a quotation and edits a recall prompt in the Card Creator, keeping its chapter reference as the source. A language learner taps a word in a scanned passage and creates a card with its reading, meaning, and original context.
 
-**Release condition.** Each journey starts from the appropriate iPhone or iPad entry point, works after the network is disconnected when the source is already local, and produces equivalent review content on the Mac after optional sync.
+**Release condition.** Each journey starts from the appropriate iPhone or iPad entry point, works after the network is disconnected when the source is already local, and produces equivalent review content on the Mac after optional sync. XCTest on disposable simulators with fixture images and text, plus deterministic sync simulations, proves each journey without manual device steps.
 
 The earlier audit identified camera OCR and the mobile reader as gaps. Migaku’s release history documents OCR, file reading, and share entry points. [Migaku release history](https://migaku.com/blog/changelog).
 
@@ -147,7 +153,7 @@ Optional language packs extend the shared capture, authoring, and study flow. Th
 
 - **Replaceable language tools.** Use language-specific segmentation, inflection handling, dictionaries, and frequency data when present. Express readings, stress, tone, pitch, and transliteration as optional data. Keep multiple dictionaries selectable by learning and meaning language, and show unavailable features clearly.
 
-- **Meaning and audio.** Distinguish a dictionary gloss from a contextual translation, and original or native-speaker audio from generated speech. Make sentence explanations and translation optional, editable, and attributed to their provider. Keep lookup and manual capture usable offline with installed packs.
+- **Meaning and audio.** Distinguish a dictionary gloss from a contextual translation, and original or native-speaker audio from generated speech. Make sentence explanations and translation optional, editable, and attributed to their provider. Keep lookup and the Card Creator usable offline with installed packs.
 
 - **Recognition and production.** Reuse Known Words where it applies. Make reading, listening, and production evidence explicit as those signals become available. Compute vocabulary coverage from supported analysis and show how much material was unassessed. Use one-unfamiliar-word cues only when segmentation and known status are trustworthy.
 
@@ -180,9 +186,11 @@ Help learners choose what to study next and turn a collection of items into a co
 
 - **Explain recommendations.** Rank language content using vocabulary coverage and identify suitable practice cues. For general subjects, use explicit skills, prerequisites, and learner-selected topics. Show why a result was recommended and give the learner a way to adjust the estimate.
 
+- **Create cards from what you read.** Recommended material opens in the reader or player, where the same Card Creator is available. Creating cards from the material is the bridge from discovery to practice.
+
 - **Progress and next steps.** Offer resume links and distinguish lesson completion, review workload, and recall evidence. Surface the next suitable lesson or source without silently changing the learner’s scheduled queue.
 
-**Release condition.** An author builds and updates courses in two different subjects using the same structure. A learner can explain why a source was suggested, open it, and continue the relevant lesson or study flow.
+**Release condition.** An author builds and updates courses in two different subjects using the same structure. A learner can explain why a source was suggested, open it, create a card from it, and continue the relevant lesson or study flow. Automated tests with fixture courses and catalogs prove each step.
 
 ## Milestone 5 — Distribution and release criteria
 
@@ -190,7 +198,7 @@ Make the workflow easy to install and maintain. Use observed demand and reliable
 
 ### Distribution and ecosystem
 
-- **Get started in minutes.** Publish a simple route from installation to first capture. Improve extension packaging and pairing, provide sample items and reusable setups, and make supported packs and courses discoverable by subject or language. Show download size, offline availability, and attribution.
+- **Get started in minutes.** Publish a simple route from installation to the first created card. Improve extension packaging and pairing, provide sample items and reusable setups, and make supported packs and courses discoverable by subject or language. Show download size, offline availability, and attribution.
 
 - **Author and integrate.** Extend the portable deck format and local API alongside changes to courses, capture, and media. Publish versioned examples and migration guidance for educators and integration authors. Validate imports before writing and preview updates with effects on cards and progress.
 
@@ -198,10 +206,10 @@ Make the workflow easy to install and maintain. Use observed demand and reliable
 
 ### Measures and release criteria
 
-- **Learner outcomes.** Track time from first capture to first usable card, capture completion and duplicate rates, return to review, offline review completion, and time to resume after sync. For discovery, measure whether learners open recommended material and find its difficulty appropriate. Use opt-in or local measurement and establish baselines before setting targets.
+- **Learner outcomes.** Track time from selection to created card, the One-Click versus Edit rate, undo and edit-after-create rates, duplicate warnings, return to review, offline review completion, and time to resume after sync. For discovery, measure whether learners open recommended material and find its difficulty appropriate. Use opt-in or local measurement and establish baselines before setting targets.
 
 - **Quality across milestones.** Verify accessibility with VoiceOver, keyboard navigation, Dynamic Type, and bidirectional text. Exercise sync conflicts, interruption recovery, schema migrations, restore, and large libraries. Test media and dictionary availability explicitly. Keep personal recordings and optional processing under the learner’s control.
 
 - **Decisions before expansion.** Confirm which browser and media provider to support after the pilot, where to source licensed course and dictionary content, and which optional online services are worth operating. Budget for ongoing integration maintenance and clearly document platform-specific availability.
 
-**Release condition.** A new learner can install the companion or mobile app, complete a supported capture-to-review journey, and recover from a typical interruption using the in-product guidance.
+**Release condition.** A new learner can install the companion or mobile app, complete a supported selection-to-review journey, and recover from a typical interruption using the in-product guidance. Automated install-and-pair fixtures prove the journey.
