@@ -336,6 +336,9 @@ public actor NeoAnkiAPIService {
         case (.post, "/v1/items/bulk"):
             try require(grant, scope: .itemsWrite)
             return try await bulkItems(request, grant: grant)
+        case (.post, "/v1/item-duplicate-checks"):
+            try require(grant, scope: .libraryRead)
+            return try await candidateDuplicateChecks(request)
         case (.get, "/v1/tags"):
             try require(grant, scope: .libraryRead)
             return try await listTags(request)
@@ -1961,21 +1964,39 @@ public actor NeoAnkiAPIService {
         )
     }
 
-    private func validateItemInputShape(_ body: Data, allowsID: Bool = true) throws {
+    /// Top-level item bodies (create, validate, replace) accept `source`;
+    /// bulk and ordered snapshots do not.
+    @discardableResult
+    private func validateItemInputShape(_ body: Data, allowsID: Bool = true) throws -> [String: Any] {
         guard let object = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
             throw APIServiceError.validation("The request body must be a JSON object.")
         }
-        try validateItemObjectShape(object, pointer: "", allowsID: allowsID)
+        try validateItemObjectShape(object, pointer: "", allowsID: allowsID, allowsSource: true)
+        return object
     }
 
     private func validateItemObjectShape(
         _ object: [String: Any],
         pointer: String,
-        allowsID: Bool
+        allowsID: Bool,
+        allowsSource: Bool = false
     ) throws {
         var allowed: Set<String> = ["itemTypeId", "deckId", "fields", "tags"]
         if allowsID { allowed.insert("id") }
+        if allowsSource { allowed.insert("source") }
         try rejectUnknownMembers(object, allowed: allowed, pointer: pointer)
+        if let source = object["source"] as? [String: Any] {
+            try rejectUnknownMembers(
+                source, allowed: ["title", "url", "excerpt", "locator", "capturedAt"],
+                pointer: pointer + "/source"
+            )
+            if let locator = source["locator"] as? [String: Any] {
+                try rejectUnknownMembers(
+                    locator, allowed: ["kind", "prefix", "exact", "suffix", "page", "seconds"],
+                    pointer: pointer + "/source/locator"
+                )
+            }
+        }
         try validateFieldObjectShapes(object["fields"], pointer: pointer + "/fields", acceptsRows: true)
     }
 
@@ -2081,7 +2102,7 @@ public actor NeoAnkiAPIService {
                 pointer: pointer
             )
             if let item = operation["item"] as? [String: Any] {
-                try validateItemObjectShape(item, pointer: pointer + "/item", allowsID: true)
+                try validateItemObjectShape(item, pointer: pointer + "/item", allowsID: true, allowsSource: true)
             }
         }
     }
@@ -2355,7 +2376,8 @@ public actor NeoAnkiAPIService {
             itemTypeID: input.itemTypeId,
             deckID: input.deckId,
             fields: input.fields,
-            tags: input.tags
+            tags: input.tags,
+            source: input.source
         )
         let hash = try APIJSON.canonicalRequestHash(
             method: request.method, path: request.path, body: request.body
@@ -2389,7 +2411,8 @@ public actor NeoAnkiAPIService {
                 itemTypeID: item.itemTypeID,
                 fields: item.fields,
                 tags: item.tags,
-                deckID: item.deckID
+                deckID: item.deckID,
+                source: item.source
             )
             _ = try await store.createItem(deterministic)
         }
@@ -2421,7 +2444,8 @@ public actor NeoAnkiAPIService {
             itemTypeID: input.itemTypeId,
             deckID: input.deckId,
             fields: input.fields,
-            tags: input.tags
+            tags: input.tags,
+            source: input.source
         )
         try await store.validateItem(item)
         return APIResponse(status: 204)
@@ -2465,7 +2489,8 @@ public actor NeoAnkiAPIService {
                     itemTypeID: source.itemTypeId,
                     deckID: source.deckId,
                     fields: source.fields,
-                    tags: source.tags
+                    tags: source.tags,
+                    source: source.source
                 )
                 return ItemBulkOperation(
                     operationID: operation.operationId,
@@ -2585,25 +2610,28 @@ public actor NeoAnkiAPIService {
         let existing = try await store.itemRecord(id: id)
         let currentRevision = try await revision(resourceType: "item", resourceID: id.uuidString)
         try requireIfMatch(request, revision: currentRevision)
-        try validateItemInputShape(request.body, allowsID: false)
+        let object = try validateItemInputShape(request.body, allowsID: false)
         let input = try APIJSON.decodeStrict(
             PutItemInput.self,
             from: request.body,
-            allowedKeys: ["itemTypeId", "deckId", "fields", "tags"]
+            allowedKeys: ["itemTypeId", "deckId", "fields", "tags", "source"]
         )
         let item = try item(
             id: id,
             itemTypeID: input.itemTypeId,
             deckID: input.deckId,
             fields: input.fields,
-            tags: input.tags
+            tags: input.tags,
+            source: input.source
         )
+        // Omitting `source` keeps the stored one; an explicit null clears it.
+        let replacingSource = object["source"] != nil
         guard item.itemTypeID == existing.item.itemTypeID else {
             throw APIServiceError.validation(
                 "itemTypeId is immutable after creation.", pointer: "/itemTypeId"
             )
         }
-        _ = try await store.updateItem(item)
+        _ = try await store.updateItem(item, replacingSource: replacingSource, asOf: .now)
         let representation = try await itemRepresentation(id: id)
         return try .json(representation, headers: ["ETag": etag(representation.revision)])
     }
@@ -2639,7 +2667,7 @@ public actor NeoAnkiAPIService {
         return try APIJSON.decodeStrict(
             CreateItemInput.self,
             from: body,
-            allowedKeys: ["id", "itemTypeId", "deckId", "fields", "tags"]
+            allowedKeys: ["id", "itemTypeId", "deckId", "fields", "tags", "source"]
         )
     }
 
@@ -2648,7 +2676,8 @@ public actor NeoAnkiAPIService {
         itemTypeID: String,
         deckID: String?,
         fields: [APIFieldValue],
-        tags: [String]
+        tags: [String],
+        source: APIItemSource? = nil
     ) throws -> Item {
         let typeID = try parseUUID(itemTypeID, pointer: "/itemTypeId")
         let parsedDeckID = try deckID.map { try parseUUID($0, pointer: "/deckId") }
@@ -2658,7 +2687,10 @@ public actor NeoAnkiAPIService {
                 value: try field.value.domain(pointer: "/fields/\(index)/value")
             )
         }
-        return Item(id: id, itemTypeID: typeID, fields: values, tags: tags, deckID: parsedDeckID)
+        return Item(
+            id: id, itemTypeID: typeID, fields: values, tags: tags, deckID: parsedDeckID,
+            source: try source?.domain(pointer: "/source")
+        )
     }
 
     private func itemRepresentation(id: UUID) async throws -> APIItem {
@@ -2679,6 +2711,28 @@ public actor NeoAnkiAPIService {
         _ = try await store.itemRecord(id: id)
         let candidates = try await store.duplicateItemIDs(of: id).map {
             APIDuplicateCandidate(itemId: $0.uuidString.lowercased(), reasonCodes: ["same_normalized_content"])
+        }
+        return try .json(APIDuplicateCheckResult(candidates: candidates))
+    }
+
+    /// Duplicate candidates for an item that is not saved yet, so a creator
+    /// can warn before creating. Read-only; nothing is stored.
+    private func candidateDuplicateChecks(_ request: APIRequest) async throws -> APIResponse {
+        let input = try decodeCreateItem(request.body)
+        let candidate = try item(
+            id: try input.id.map { try parseUUID($0, pointer: "/id") } ?? UUID(),
+            itemTypeID: input.itemTypeId,
+            deckID: input.deckId,
+            fields: input.fields,
+            tags: input.tags,
+            source: input.source
+        )
+        _ = try await store.itemType(id: candidate.itemTypeID)
+        let candidates = try await store.possibleDuplicates(of: candidate, limit: 5).map {
+            APIDuplicateCandidate(
+                itemId: $0.id.uuidString.lowercased(),
+                reasonCodes: $0.hasSameContent ? ["same_normalized_content"] : ["same_first_field"]
+            )
         }
         return try .json(APIDuplicateCheckResult(candidates: candidates))
     }

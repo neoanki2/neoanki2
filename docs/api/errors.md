@@ -2,7 +2,7 @@
 title: API errors
 description: Shared problem-details response format and recovery categories for the NeoAnki local API.
 audience: api
-contract_digest: sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06
+contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
 parent: Local API reference
 permalink: /api/errors/
 ---
@@ -25,4 +25,4 @@ Every unsuccessful operation returns `application/problem+json` using the
 See the [API design requirements]({{ '/LOCAL_API/#64-errors' | relative_url }})
 for normative security and retry semantics.
 
-Contract digest: `sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06`.
+Contract digest: `sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07`.

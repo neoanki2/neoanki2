@@ -365,7 +365,8 @@ are left out.
 
 An item's source is stored on the item rather than in a field, so every card
 setup can keep one without a dedicated field. Card setups do not show it on
-cards.
+cards. Saving an item type that rewrites its items, and rebuilding a poem or
+prose deck, keeps each item's source.
 
 ## Use item types included with decks
 

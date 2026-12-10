@@ -31,6 +31,12 @@ public protocol LocalAPILibrary: LibraryRepository {
     /// Other items whose normalized content matches the item, answered from
     /// the indexed content fingerprint.
     func duplicateItemIDs(of id: UUID) async throws -> [UUID]
+    /// Existing items a candidate that is not saved yet may duplicate, oldest
+    /// first; exact content matches lead.
+    func possibleDuplicates(of item: Item, limit: Int) async throws -> [ItemDuplicateMatch]
+    /// Saves an edit; with `replacingSource` the item's source is written
+    /// exactly (so `nil` clears it) in the same transaction.
+    func updateItem(_ item: Item, replacingSource: Bool, asOf: Date) async throws -> SavedItemSummary
     func deckDeletionImpact(id: UUID, policy: DeckDeletionPolicy) async throws -> DeckDeletionImpact
     func commitDeckDeletion(
         id: UUID,
@@ -295,6 +301,10 @@ public extension LocalAPILibrary {
 }
 
 extension SQLiteLibraryRepository: LocalAPILibrary {
+    public func updateItem(_ item: Item, replacingSource: Bool, asOf: Date) async throws -> SavedItemSummary {
+        try await store.updateItem(item, replacingSource: replacingSource, now: asOf)
+    }
+
     public func withAPIMutation<T: Sendable>(
         _ operation: @Sendable () async -> T
     ) async -> T {

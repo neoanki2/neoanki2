@@ -408,7 +408,8 @@ public extension ItemStore {
             itemTypeID: source.itemTypeID,
             fields: source.fields,
             tags: try normalizedTags(source.tags),
-            deckID: source.deckID
+            deckID: source.deckID,
+            source: source.source
         )
         let itemType: ItemType
         if let itemTypeOverride {

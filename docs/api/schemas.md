@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06
+contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -245,6 +245,7 @@ Type: **object**.
 - `fields` — array of FieldValue; required
 - `id` — string; optional
 - `itemTypeId` — string; required
+- `source` — object; optional
 - `tags` — array of string; required
 
 ## CreateStudySessionInput {#schema-createstudysessioninput}
@@ -599,6 +600,7 @@ Type: **object**.
 - `id` — string; required
 - `itemTypeId` — string; required
 - `revision` — integer; required
+- `source` — ItemSource; optional
 - `tags` — array of string; required
 - `updatedAt` — string; required
 
@@ -610,6 +612,31 @@ Type: **object**.
 
 - `data` — array of Item; required
 - `page` — PageInfo; required
+
+## ItemSource {#schema-itemsource}
+
+Type: **object**.
+
+### Properties
+
+- `capturedAt` — string; optional
+- `excerpt` — string; optional
+- `locator` — ItemSourceLocator; optional
+- `title` — string; optional
+- `url` — string; optional
+
+## ItemSourceLocator {#schema-itemsourcelocator}
+
+Type: **object**.
+
+### Properties
+
+- `exact` — string; optional
+- `kind` — string; required
+- `page` — integer; optional
+- `prefix` — string; optional
+- `seconds` — number; optional
+- `suffix` — string; optional
 
 ## ItemType {#schema-itemtype}
 
@@ -963,6 +990,7 @@ Type: **object**.
 - `fields` — array of FieldValue; required
 - `id` — string; optional
 - `itemTypeId` — string; required
+- `source` — object; optional
 - `tags` — array of string; required
 
 ## RequiredConfirmInput {#schema-requiredconfirminput}
@@ -1482,6 +1510,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06`.
+Contract digest: `sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07`.
 
 _Generated from the runtime schema catalog; do not edit by hand._
