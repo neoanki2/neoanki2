@@ -363,7 +363,11 @@
         if (starts.has(match) && (match + sought.length === prefix.length || starts.has(match + sought.length))) occurrence++;
       }
     }
-    return { expression, sentence, occurrence, rect: range.getBoundingClientRect() };
+    // Up to 32 characters around the word, so a card's source can find this passage again.
+    const collapse = value => value.replace(/\s+/g, ' ');
+    const prefix = start !== undefined ? collapse(group.text.slice(0, start)).trimStart().slice(-32) : '';
+    const suffix = end !== undefined ? collapse(group.text.slice(end)).trimEnd().slice(0, 32) : '';
+    return { expression, sentence, occurrence, prefix, suffix, rect: range.getBoundingClientRect() };
   }
 
   // Click an underlined word to open it. Known and ignored words open with Option/Alt-click,
@@ -538,9 +542,10 @@
       const ignore = button(actions, 'Ignore', () => { void judge('ignored'); });
       const undo = button(actions, 'Undo', () => { void judge(); });
       const history = button(actions, 'Use review history', () => { void judge('reviewHistory'); });
+      const card = button(actions, 'Create card', () => { void openCreator(); });
       const create = button(actions, 'Create card set', () => { void showComposer(); });
       const hint = node('p', 'Choose a meaning to create a card set.', panel, { class: 'hint' });
-      picked.controls = { label, choices, definition, status, cloze, mark, ignore, undo, history, create, hint };
+      picked.controls = { label, choices, definition, status, cloze, mark, ignore, undo, history, card, create, hint };
     }
     const controls = picked.controls;
     const meanings = picked.options?.meanings || [];
@@ -568,6 +573,7 @@
     controls.history.hidden = !info.explicit;
     controls.history.disabled = picked.pending;
     const unresolved = meanings.length > 1 && picked.choice === undefined;
+    controls.card.disabled = picked.pending;
     controls.create.disabled = picked.pending || !picked.options || unresolved;
     controls.hint.hidden = !unresolved;
     positionPanel();
@@ -774,6 +780,21 @@
       picked.pending = false;
       if (selection === picked) renderPanel({ focus: true });
     }
+  }
+
+  // Opens the Card Creator with this word, its sentence, and the meaning chosen here. Without a
+  // chosen meaning, the creator looks one up itself.
+  async function openCreator() {
+    const picked = selection;
+    if (!picked || picked.pending) return;
+    const meanings = picked.options?.meanings || [];
+    const unresolved = meanings.length > 1 && picked.choice === undefined;
+    const meaning = unresolved ? '' : meanings[picked.choice ?? 0]?.meaning || '';
+    close();
+    try {
+      await send('OpenCreator', { text: picked.expression, sentence: picked.sentence, prefix: picked.prefix,
+        suffix: picked.suffix, meaning });
+    } catch (error) { errorText(error); }
   }
 
   async function showComposer() {

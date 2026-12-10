@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  effectiveRoles, initialDraft, itemBody, meaningFromEntry, missingRequired, normalizedTags, rememberDefaults,
-  rememberedDefaults, resolveChoice, safeURL, sourceFor, suggestRoles, valuesForEdit, valuesFromItem,
+  effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
+  PENDING_PREFIX, pendingKey, pendingMessage, pendingSource, pinnedDefaults, rememberDefaults, rememberedDefaults,
+  resolveChoice, safeURL, sourceFor, suggestRoles, valuesForEdit, valuesFromItem,
 } from '../creator-model.js';
 
 const basic = { id: 'basic', name: 'Basic', fields: [
@@ -114,8 +115,63 @@ test('defaults are remembered per page language, and pinned defaults win', () =>
   assert.deepEqual(rememberedDefaults(state, 'es'), { deckId: 'spanish', itemTypeId: 'context', tags: [] });
   assert.deepEqual(rememberedDefaults(state, 'en-GB'), { deckId: 'biology', itemTypeId: 'basic', tags: [] });
   assert.deepEqual(rememberedDefaults(state, 'fr'), { deckId: 'biology', itemTypeId: 'basic', tags: [] }, 'Unknown languages use the last choice.');
-  state.creatorDefaults.pinned = { deckId: 'inbox', tags: ['web'] };
-  assert.deepEqual(rememberedDefaults(state, 'es'), { deckId: 'inbox', itemTypeId: 'context', tags: ['web'] });
+  state.creatorPinned = { deckId: 'inbox', tags: ['web'] };
+  assert.deepEqual(rememberedDefaults(state, 'es'), { deckId: 'inbox', itemTypeId: 'context', tags: ['web'],
+    fallback: { deckId: 'spanish', itemTypeId: 'context' } });
+});
+
+test('pinned deck, card setup, and tags win over per-language and last choices', () => {
+  let state = {};
+  state.creatorDefaults = rememberDefaults(state, 'es', { deckId: 'spanish', itemTypeId: 'context' });
+  state.creatorDefaults = rememberDefaults(state, 'en', { deckId: 'biology', itemTypeId: 'basic' });
+  state.creatorPinned = { deckId: 'inbox', itemTypeId: 'cloze', tags: ['pinned', 'web'] };
+  for (const language of ['es', 'en', 'fr', '']) {
+    const defaults = rememberedDefaults(state, language);
+    assert.equal(defaults.deckId, 'inbox');
+    assert.equal(defaults.itemTypeId, 'cloze');
+    assert.deepEqual(defaults.tags, ['pinned', 'web']);
+  }
+  state.creatorPinned = { deckId: '' };
+  const unassigned = rememberedDefaults(state, 'es');
+  assert.equal(unassigned.deckId, '', 'A pinned Unassigned deck wins over the remembered Spanish deck.');
+  assert.equal(unassigned.itemTypeId, 'context', 'An unpinned setup is still remembered.');
+  assert.deepEqual(unassigned.tags, []);
+  assert.deepEqual(resolveChoice(unassigned, [{ id: 'spanish' }], [basic, context], 'basic'), { deckId: '', itemTypeId: 'context' });
+});
+
+test('remembering a choice never touches the pinned defaults, which have their own key', () => {
+  const pinned = { deckId: '', itemTypeId: 'basic', tags: ['web'] };
+  const state = { creatorPinned: pinned, creatorDefaults: { last: { deckId: 'old', itemTypeId: 'basic' } } };
+  const remembered = rememberDefaults(state, 'es', { deckId: 'spanish', itemTypeId: 'context' });
+  assert.equal('pinned' in remembered, false, 'Remembered choices hold no pins.');
+  assert.deepEqual(state.creatorPinned, { deckId: '', itemTypeId: 'basic', tags: ['web'] });
+  assert.deepEqual(remembered.languages.es, { deckId: 'spanish', itemTypeId: 'context' });
+  assert.deepEqual(state.creatorDefaults.last, { deckId: 'old', itemTypeId: 'basic' }, 'The stored state is copied, not mutated.');
+  const next = { creatorPinned: pinned, creatorDefaults: remembered };
+  assert.deepEqual(rememberedDefaults(next, 'es'), { deckId: '', itemTypeId: 'basic', tags: ['web'],
+    fallback: { deckId: 'spanish', itemTypeId: 'context' } });
+  assert.deepEqual(rememberedDefaults({ creatorDefaults: { pinned: { deckId: 'legacy' }, last: { deckId: 'a', itemTypeId: 'b' } } }, 'en'),
+    { deckId: 'a', itemTypeId: 'b', tags: [] }, 'Only creatorPinned holds pins.');
+});
+
+test('pinned defaults keep only well-formed values; a missing key means remember', () => {
+  assert.deepEqual(pinnedDefaults(undefined), {});
+  assert.deepEqual(pinnedDefaults({}), {});
+  assert.deepEqual(pinnedDefaults(['x']), {});
+  assert.deepEqual(pinnedDefaults({ deckId: '' }), { deckId: '' }, 'A pinned Unassigned deck is kept.');
+  assert.deepEqual(pinnedDefaults({ deckId: 'd', itemTypeId: 't', tags: [' a ', 'a', 'b'] }), { deckId: 'd', itemTypeId: 't', tags: ['a', 'b'] });
+  assert.deepEqual(pinnedDefaults({ deckId: 7, itemTypeId: '', tags: 'a' }), {});
+  assert.deepEqual(pinnedDefaults({ deckId: null, tags: [] }), {});
+});
+
+test('pinned values that no longer exist fall back to the remembered choice', () => {
+  const state = { creatorDefaults: { languages: { es: { deckId: 'spanish', itemTypeId: 'context' } } },
+    creatorPinned: { deckId: 'deleted-deck', itemTypeId: 'deleted-type' } };
+  const types = [basic, context];
+  assert.deepEqual(resolveChoice(rememberedDefaults(state, 'es'), [{ id: 'spanish' }], types, 'basic'),
+    { deckId: 'spanish', itemTypeId: 'context' });
+  assert.deepEqual(resolveChoice(rememberedDefaults(state, 'es'), [], [basic], 'basic'), { deckId: '', itemTypeId: 'basic' },
+    'Without the remembered values either, Unassigned and Basic are used.');
 });
 
 test('remembered choices fall back when a deck or setup was deleted', () => {
@@ -136,4 +192,73 @@ test('dictionary meanings use up to three distinct definitions', () => {
   ] };
   assert.equal(meaningFromEntry(entry), 'light; lamp; brightness');
   assert.equal(meaningFromEntry(undefined), '');
+});
+
+// Reading Mode "Create card": kept apart from the shared import above.
+import { readingCapture } from '../creator-model.js';
+
+test('Reading Mode captures take the page from the tab and validate what the page sends', () => {
+  const tab = { title: 'Vocabulary reading', url: 'https://example.org/read?x=1', language: 'en' };
+  const message = { text: ' serendipitous ', sentence: 'A  serendipitous meeting changed her plans.',
+    prefix: 'Long before the story begins, A ', suffix: ' meeting changed her plans. Then she left.', meaning: ' Happening by chance. ' };
+  const request = readingCapture({ ...message, title: 'Forged', url: 'https://evil.example/' }, tab);
+  assert.deepEqual(request, {
+    capture: { title: 'Vocabulary reading', url: 'https://example.org/read?x=1', text: 'serendipitous',
+      sentence: 'A serendipitous meeting changed her plans.', prefix: message.prefix.slice(-32),
+      suffix: message.suffix.slice(0, 32), language: 'en' },
+    meaning: 'Happening by chance.',
+  }, 'Page-supplied title and URL are ignored.');
+  assert.equal(sourceFor(request.capture).locator.exact, 'serendipitous');
+  assert.equal(initialDraft(request.capture, { meaning: request.meaning }).values.meaning, 'Happening by chance.');
+  assert.equal(readingCapture({ ...message, sentence: 'Another sentence.' }, tab).capture.sentence, '',
+    'A sentence without the word is dropped.');
+  assert.equal(readingCapture({ text: 'word' }, { ...tab, url: 'file:///etc/hosts' }).capture.url, '');
+  assert.equal(readingCapture({ text: 'word', meaning: 'x'.repeat(40000) }, tab).meaning.length, 30000);
+  assert.equal(readingCapture({ text: 'word', sentence: 'word '.repeat(3000) }, tab).capture.sentence, '');
+  for (const bad of [null, 'word', { text: '' }, { text: '   ' }, { text: 7 }, { text: 'word', meaning: {} },
+    { text: 'word', prefix: ['a'] }, { text: 'x'.repeat(10001) }]) {
+    assert.equal(readingCapture(bad, tab), null, JSON.stringify(bad)?.slice(0, 40));
+  }
+});
+
+test('item and pending ids must be UUIDs', () => {
+  assert.equal(isUUID('3f2c1b7e-9a4d-4c3e-8f21-0d5b6a7c8e9f'), true);
+  assert.equal(isUUID('3F2C1B7E-9A4D-4C3E-8F21-0D5B6A7C8E9F'), true);
+  for (const bad of [undefined, null, 7, '', 'abc', '../decks', '3f2c1b7e-9a4d-4c3e-8f21-0d5b6a7c8e9f/../x',
+    ' 3f2c1b7e-9a4d-4c3e-8f21-0d5b6a7c8e9f', '3f2c1b7e9a4d4c3e8f210d5b6a7c8e9f', { toString: () => 'x' }]) {
+    assert.equal(isUUID(bad), false, String(bad));
+  }
+});
+
+test('the oldest unfinished save is offered first, from any tab', () => {
+  const a = '00000000-0000-4000-8000-00000000000a';
+  const b = '00000000-0000-4000-8000-00000000000b';
+  const c = '00000000-0000-4000-8000-00000000000c';
+  assert.equal(pendingKey(a), `${PENDING_PREFIX}${a}`);
+  const entry = (createdAt, extra = {}) => ({ method: 'POST', key: 'k', body: { id: 'i' }, createdAt, ...extra });
+  const stored = {
+    config: { token: 'secret' },
+    [pendingKey(b)]: entry('2026-12-10T09:00:00.000Z', { title: 'Later' }),
+    [pendingKey(a)]: entry('2026-12-10T08:00:00.000Z', { title: 'Earlier' }),
+    [pendingKey(c)]: entry('2026-12-10T10:00:00.000Z', { method: 'PUT', revision: 3 }),
+    'creator-pending:42': entry('2020-01-01T00:00:00.000Z'),
+    [pendingKey('not-a-uuid')]: entry('2020-01-01T00:00:00.000Z'),
+    [`${PENDING_PREFIX}00000000-0000-4000-8000-00000000000d`]: { method: 'GET', body: {}, createdAt: '2020-01-01T00:00:00.000Z' },
+    'creator-pending:00000000-0000-4000-8000-00000000000e': null,
+  };
+  assert.deepEqual(oldestPending(stored), { ...stored[pendingKey(a)], id: a }, 'Old per-tab keys and malformed entries are ignored.');
+  delete stored[pendingKey(a)];
+  assert.equal(oldestPending(stored).id, b);
+  assert.equal(oldestPending({}), null);
+  assert.equal(oldestPending(undefined), null);
+});
+
+test('an unfinished save names the page it came from', () => {
+  const entry = { origin: 'https://example.org', title: ' Photosynthesis notes ' };
+  assert.deepEqual(pendingSource(entry), { title: 'Photosynthesis notes', host: 'example.org' });
+  assert.equal(pendingMessage(entry), 'A card from “Photosynthesis notes” on example.org may not have finished saving. '
+    + 'Retry to finish it, or discard it after checking NeoAnki2.');
+  assert.match(pendingMessage({ origin: 'http://127.0.0.1:8080' }), /^A card from 127\.0\.0\.1:8080 may not/);
+  assert.match(pendingMessage({ title: 'Notes' }), /^A card from “Notes” may not/);
+  assert.match(pendingMessage({ origin: 'not a url' }), /^A card from an earlier page may not/);
 });

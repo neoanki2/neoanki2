@@ -8,7 +8,9 @@
   const ROLES = [['selection', 'Selection'], ['sentence', 'Sentence'], ['meaning', 'Meaning'], ['notes', 'Notes']];
   const send = async (action, data = {}) => {
     const reply = await chrome.runtime.sendMessage({ type: `neoankiCreator${action}`, ...data });
-    if (reply?.error) throw Object.assign(new Error(reply.error), { retryable: reply.retryable, status: reply.status });
+    if (reply?.error) {
+      throw Object.assign(new Error(reply.error), { retryable: reply.retryable, status: reply.status, pendingId: reply.pendingId });
+    }
     return reply?.value;
   };
 
@@ -127,7 +129,7 @@
     const messageArea = node('p', '', panel, { 'data-area': 'message', hidden: '' });
     messageArea.setAttribute('role', 'status');
     const actions = node('div', '', null, { class: 'actions' });
-    if (view.needsConnection || (!view.types && view.error)) {
+    if (view.needsConnection || (!view.types && view.error && !view.pending)) {
       message(view.error, 'error');
       if (view.needsConnection) button(actions, 'Open Settings', () => { void send('Settings'); close(); });
       button(actions, 'Close', close);
@@ -140,7 +142,7 @@
       button(actions, 'Retry', () => { void retry(); });
       button(actions, 'Discard', async () => {
         if (!confirm('The card may already be in NeoAnki2. Discard it here?')) return;
-        await send('Discard').catch(() => {});
+        await send('Discard', { pendingId: view.pendingId }).catch(() => {});
         close();
       });
       button(actions, 'Close', close);
@@ -201,13 +203,14 @@
     setBusy(true);
     message('Saving…', 'hint');
     try {
-      const saved = await send('Submit', { draft: readDraft(), mapping, ...(view.mode === 'edit' ? { itemId: view.itemId } : {}) });
+      const saved = await send('Submit', { draft: readDraft(), mapping,
+        ...(view.mode === 'edit' ? { itemId: view.itemId, revision: view.revision } : {}) });
       close();
       confirmSaved(saved);
     } catch (error) {
       setBusy(false);
       if (error.retryable) {
-        render({ ...view, pending: true, error: error.message });
+        render({ ...view, pending: true, pendingId: error.pendingId, error: error.message });
       } else {
         message(error.message, 'error');
       }
@@ -218,7 +221,7 @@
     setBusy(true);
     message('Retrying…', 'hint');
     try {
-      const saved = await send('Retry');
+      const saved = await send('Retry', { pendingId: view.pendingId });
       close();
       confirmSaved(saved);
     } catch (error) {

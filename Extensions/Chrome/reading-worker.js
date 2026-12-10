@@ -1,5 +1,6 @@
 import './reading-model.js';
-import './creator-worker.js';
+import { openCreator } from './creator-worker.js';
+import { readingCapture } from './creator-model.js';
 import { allPages, APIError, hasCapabilities, isUkrainianDefinition, makeAPI, postJudgmentBatches, READING_CAPABILITIES, requireCapabilities, safeSource,
   undoJudgmentBatches } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
@@ -167,6 +168,18 @@ async function captureOptions(message, mode) {
   return { decks, lastDeck, ...local };
 }
 
+// "Create card" from the word panel: the page sends only the word, its context, and the chosen meaning.
+// The title, link, and language come from the tab and its Reading Mode, never from the page.
+async function openCreatorFromReading(message, sender, tabId, mode) {
+  if (sender.id !== chrome.runtime.id || !sender.tab || originOf(sender.tab.url) !== mode.origin) {
+    throw new Error('Start Reading Mode from the companion.');
+  }
+  const request = readingCapture(message, { title: sender.tab.title, url: sender.tab.url, language: mode.language });
+  if (!request) throw new Error('Choose a word on the page first.');
+  await openCreator(tabId, request.capture, { origin: mode.origin, meaning: request.meaning });
+  return null;
+}
+
 async function handle(message, sender) {
   if (!message?.type?.startsWith('neoankiReading')) return null;
   const popup = sender.url === chrome.runtime.getURL('popup.html');
@@ -196,6 +209,7 @@ async function handle(message, sender) {
   }
   if (!mode || originOf(sender.url) !== mode.origin) throw new Error('Start Reading Mode from the companion.');
   if (message.type === 'neoankiReadingStop') { await stop(tabId); return null; }
+  if (message.type === 'neoankiReadingOpenCreator') return openCreatorFromReading(message, sender, tabId, mode);
   if (message.type === 'neoankiReadingSnapshot') return snapshotFor(mode, message.since);
   if (message.type === 'neoankiReadingDetails') return details(message, mode);
   if (message.type === 'neoankiReadingForms') return dictionaryForms(message, mode);

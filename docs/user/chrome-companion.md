@@ -9,8 +9,10 @@ permalink: /user/chrome-companion/
 
 # Chrome companion
 
-The optional NeoAnki2 Companion extension saves selected text as a Basic card
-through the [local automation API](../local-api/). Suggestions come from an
+The optional NeoAnki2 Companion extension saves selected text as a card
+through the [local automation API](../local-api/): a Basic card from the
+popup, or a card from any card setup with text fields in the
+[Card Creator](#create-cards-in-context). Suggestions come from an
 offline vocabulary pack already installed in NeoAnki2. You can edit or supply
 the answer yourself.
 
@@ -62,6 +64,7 @@ The creator fills four parts:
 
 - **Selection**: the text you selected.
 - **Sentence**: the sentence around the selection, when it differs from it.
+  It stays empty for text selected inside a text box.
 - **Meaning**: a dictionary meaning from your selected pack, for selections
   of up to four words.
 - **Notes**: empty, for anything you want to add.
@@ -76,7 +79,17 @@ Notes to include them; parts that share a field are separated by a blank line.
 The extension remembers these choices for each card setup. It also remembers
 the deck and card setup for each page language, so Spanish and English pages
 keep their own decks. A page language you haven't used yet starts with the
-last deck you chose.
+last deck and card setup you chose.
+
+To use the same choices on every page, open the companion's Settings and go to
+**Card Creator defaults**. There you can pin a **Deck** (including
+Unassigned), a **Card setup**, and **Default tags**, then choose **Save
+defaults**. Pinned choices override what the creator remembers for each page
+language, and new cards start with the default tags. You can still change
+them for a single card. To go back to remembering, choose **Remember the last
+one used**, clear the tags, and save. If a pinned deck or card setup is
+deleted in NeoAnki2, the creator goes back to your remembered choice if it
+still exists, otherwise to Unassigned and Basic, and Settings tells you.
 
 Each card keeps its page as its source: the title, link, the text you
 selected, and about 32 characters on either side so the passage can be found
@@ -85,11 +98,19 @@ again. See [Keep an item's source](../authoring-items/#keep-an-items-source).
 After a card is created, a confirmation names its deck:
 
 - **Edit** reopens it in the creator and saves your changes to the same
-  item. Its cards, review history, and source are kept.
+  item. Its cards, review history, and source are kept. Edit can't change the
+  card setup. If the item changes in NeoAnki2 while you're editing it, saving
+  stops and asks you to edit it again, so neither change is lost silently.
 - **Undo** deletes the new item.
 
-If a similar item already exists, the creator says "Possible duplicate"
-before you create the card, and One-Click says it in the confirmation. You can
+The confirmation disappears after about 12 seconds. Edit and Undo work only
+for cards created in this Chrome session; use the item editor in NeoAnki2 for
+anything else. Editing a card doesn't change the deck or fields the creator
+remembers.
+
+If a similar item already exists, the creator says "Possible duplicate" when
+it opens and whenever you change Selection, and One-Click says it in the
+confirmation. You can
 still create the card. Later fixes use the normal item editor in NeoAnki2.
 
 One-Click opens the creator instead when nothing is selected or a required
@@ -97,11 +118,17 @@ field would be empty.
 
 ### If a card doesn't finish saving
 
-If NeoAnki2 can't be reached or the response is lost, the creator keeps the
-card for that tab and offers **Retry**. Retry sends the same request again, so
-it never creates a second item. Opening the creator in that tab offers Retry
-again before you start another card. Choose **Discard** only after checking
-NeoAnki2, because the card may already be saved.
+If NeoAnki2 stops responding or the response is lost, the creator keeps the
+card in Chrome and offers **Retry**. Retry sends the same request again, so
+it never creates a second item. The unfinished card survives closing the tab
+and restarting Chrome: the next time you open the creator on any page, it
+offers Retry for that card first, naming the page it came from, before you
+start another. Retry is refused if you have since reconnected with a
+different port or pairing. Choose **Discard** only after checking NeoAnki2,
+because the card may already be saved.
+
+If NeoAnki2 isn't running when you open the creator, it says it can't reach
+NeoAnki2 and saves nothing.
 
 ## Use Reading Mode
 
@@ -113,7 +140,9 @@ learning language and the language you want to use for meanings. Select
 - Dashed: words you marked as not known.
 - Solid: words you're studying, after the first review of one of their cards.
 
-A new card set leaves its word dashed until you review one of its cards.
+A new card set leaves its word dashed until you review one of its cards. A
+card made with **Create card** doesn't change a word's underline or status;
+use **Create card set** for that.
 
 Known words, ignored words, and numbers appear as ordinary text. The badge in
 the corner shows how much of the page you know, such as
@@ -142,6 +171,9 @@ dictionary has no result, enter a meaning yourself.
   coverage count.
 - **Use review history** clears your choice and lets your reviews decide.
 - **Undo** reverses your last change in the panel.
+- **Create card** opens the [Card Creator](#create-cards-in-context) on the
+  page, filled with the word as Selection, its sentence, and the chosen
+  meaning. The card keeps the page as its source.
 - **Create card set** uses the selected word and its sentence to make one
   meaning-recall card and one Cloze card for producing the word. Review the
   meaning and Cloze preview before saving. You can choose a dictionary example
@@ -150,7 +182,8 @@ dictionary has no result, enter a meaning yourself.
   choice for each learning language, including **Unassigned**.
 
 These choices apply to the word as a whole. When the dictionary offers several
-meanings, choose one only for **Create card set**.
+meanings, choose one only for **Create card** or **Create card set**. If you
+don't choose one, **Create card** looks up Meaning in your selected pack.
 
 ### Mark the rest of a page as known
 
