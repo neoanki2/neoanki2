@@ -309,6 +309,9 @@ says it is downloading or missing and can request it again, so you can keep
 studying; see [Missing attachments](../sync-reminders-widgets/#missing-attachments). Your current study response remains
 local while sync works in the background. See [Sync timing](../sync-reminders-widgets/#set-up-icloud-sync).
 
+An item's source never affects which cards are due or the order they are
+shown in.
+
 ## Card interactions
 
 Every ordinary review interaction ends with self-grading. Automatic feedback is

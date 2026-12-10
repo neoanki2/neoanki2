@@ -1,7 +1,7 @@
 import Foundation
 
 enum Schema {
-    static let version = 41
+    static let version = 42
 
     static let allDecksStudyExclusionIndex = """
         CREATE INDEX IF NOT EXISTS idx_decks_excluded_from_all_study
@@ -178,7 +178,8 @@ enum Schema {
             tags BLOB NOT NULL,
             deck_id TEXT,
             created_at REAL NOT NULL,
-            updated_at REAL NOT NULL
+            updated_at REAL NOT NULL,
+            source BLOB
         );
         """,
         """

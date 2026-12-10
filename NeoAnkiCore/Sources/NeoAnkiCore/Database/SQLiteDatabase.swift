@@ -814,6 +814,12 @@ actor SQLiteDatabase {
                 try migrateNotesToItemsSchemaIfNeeded()
             }
 
+            // Every later step that reads items selects the source column, so
+            // it exists before any of them run (schema 42).
+            if current < 42, try tableExists("items"), try !columnExists("source", in: "items") {
+                try execute("ALTER TABLE items ADD COLUMN source BLOB;")
+            }
+
             if current < 30, try tableExists("cards"), !(try columnExists("occlusion_group", in: "cards")) {
                 try execute("ALTER TABLE cards ADD COLUMN occlusion_group INTEGER;")
             }
@@ -1126,6 +1132,9 @@ actor SQLiteDatabase {
             }
             if current < 41, try tableExists("items") {
                 try execute(Schema.itemCreationOrderIndexStatement)
+            }
+            if current < 42, try tableExists("items"), try !columnExists("source", in: "items") {
+                try execute("ALTER TABLE items ADD COLUMN source BLOB;")
             }
 
             try execute(
@@ -2723,7 +2732,7 @@ actor SQLiteDatabase {
     func fetchItems(deckID: UUID) throws -> [PersistedItem] {
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             WHERE deck_id = ?
             ORDER BY created_at DESC;
@@ -2738,7 +2747,7 @@ actor SQLiteDatabase {
         let placeholders = Array(repeating: "?", count: deckIDs.count).joined(separator: ", ")
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             WHERE deck_id IN (\(placeholders))
             ORDER BY created_at DESC;
@@ -2751,7 +2760,7 @@ actor SQLiteDatabase {
     func fetchUnassignedItems() throws -> [PersistedItem] {
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             WHERE deck_id IS NULL
             ORDER BY created_at DESC;
@@ -2995,8 +3004,8 @@ actor SQLiteDatabase {
             }
             let itemStatement = try prepareStatement(
                 """
-                INSERT INTO items (id, item_type_id, fields, tags, deck_id, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?);
+                INSERT INTO items (id, item_type_id, fields, tags, deck_id, created_at, updated_at, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
                 """
             )
             let cardStatement = try prepareStatement(Self.cardInsertSQL + ";")
@@ -3046,6 +3055,7 @@ actor SQLiteDatabase {
                         entry.item.deckID.map { .text($0.uuidString) } ?? .null,
                         .double(entry.createdAt.timeIntervalSince1970),
                         .double(entry.updatedAt.timeIntervalSince1970),
+                        try encodedSource(entry.item.source),
                     ]
                 )
                 let cards = CardGenerator.cards(
@@ -3097,23 +3107,28 @@ actor SQLiteDatabase {
         _ item: Item,
         desiredCards: [Card],
         updatedAt: Date,
-        mediaDescriptors: [String: MediaAssetDescriptor]
+        mediaDescriptors: [String: MediaAssetDescriptor],
+        replacingSource: Bool = false
     ) throws {
         try inTransaction(recordNativeCommand: true, affectedCount: 1) {
             try updateItemWithMediaWithoutTransaction(
                 item,
                 desiredCards: desiredCards,
                 updatedAt: updatedAt,
-                mediaDescriptors: mediaDescriptors
+                mediaDescriptors: mediaDescriptors,
+                replacingSource: replacingSource
             )
         }
     }
 
+    /// `replacingSource` writes `item.source` exactly, so `nil` clears it.
+    /// Otherwise a `nil` source keeps the stored one (see ADR 0011).
     func updateItemWithMediaWithoutTransaction(
         _ item: Item,
         desiredCards: [Card],
         updatedAt: Date,
-        mediaDescriptors: [String: MediaAssetDescriptor]
+        mediaDescriptors: [String: MediaAssetDescriptor],
+        replacingSource: Bool = false
     ) throws {
         guard let previous = try fetchItem(id: item.id) else {
             throw DatabaseError.invalidMediaAsset("The item being edited no longer exists.")
@@ -3130,7 +3145,8 @@ actor SQLiteDatabase {
         try execute(
             """
             UPDATE items
-            SET item_type_id = ?, fields = ?, tags = ?, deck_id = ?, updated_at = ?
+            SET item_type_id = ?, fields = ?, tags = ?, deck_id = ?, updated_at = ?,
+                source = \(replacingSource ? "?" : "COALESCE(?, source)")
             WHERE id = ?;
             """,
             bindings: [
@@ -3139,6 +3155,7 @@ actor SQLiteDatabase {
                 .blob(tags),
                 item.deckID.map { .text($0.uuidString) } ?? .null,
                 .double(updatedAt.timeIntervalSince1970),
+                try encodedSource(item.source),
                 .text(item.id.uuidString),
             ]
         )
@@ -3448,8 +3465,8 @@ actor SQLiteDatabase {
         let tags = try encode(item.tags)
         try execute(
             """
-            INSERT INTO items (id, item_type_id, fields, tags, deck_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?);
+            INSERT INTO items (id, item_type_id, fields, tags, deck_id, created_at, updated_at, source)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?);
             """,
             bindings: [
                 .text(item.id.uuidString),
@@ -3459,8 +3476,30 @@ actor SQLiteDatabase {
                 item.deckID.map { .text($0.uuidString) } ?? .null,
                 .double(createdAt.timeIntervalSince1970),
                 .double(updatedAt.timeIntervalSince1970),
+                try encodedSource(item.source),
             ]
         )
+    }
+
+    private func encodedSource(_ source: ItemSource?) throws -> Binding {
+        try source.map { .blob(try encode($0)) } ?? .null
+    }
+
+    /// Replaces or clears an item's source without touching its fields or
+    /// cards. Ordinary updates keep the stored source when they pass `nil`.
+    func setItemSource(_ source: ItemSource?, itemID: UUID, updatedAt: Date) throws -> Bool {
+        try inTransaction(recordNativeCommand: true, affectedCount: 1) {
+            guard try fetchItem(id: itemID) != nil else { return false }
+            try execute(
+                "UPDATE items SET source = ?, updated_at = ? WHERE id = ?;",
+                bindings: [
+                    try encodedSource(source),
+                    .double(updatedAt.timeIntervalSince1970),
+                    .text(itemID.uuidString),
+                ]
+            )
+            return true
+        }
     }
 
     private static let cardInsertSQL = """
@@ -6231,7 +6270,7 @@ actor SQLiteDatabase {
     func fetchItem(id: UUID) throws -> PersistedItem? {
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             WHERE id = ?
             LIMIT 1;
@@ -6262,7 +6301,7 @@ actor SQLiteDatabase {
                 .joined(separator: ", ")
             let rows = try query(
                 """
-                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
                 FROM items
                 WHERE id IN (\(placeholders));
                 """,
@@ -6286,7 +6325,7 @@ actor SQLiteDatabase {
     func fetchItems() throws -> [PersistedItem] {
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             ORDER BY created_at DESC;
             """
@@ -6297,7 +6336,7 @@ actor SQLiteDatabase {
     func fetchItemsPage(offset: Int, limit: Int) throws -> [PersistedItem] {
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             ORDER BY created_at ASC, id ASC
             LIMIT ? OFFSET ?;
@@ -6319,7 +6358,7 @@ actor SQLiteDatabase {
         if let cursor {
             rows = try query(
                 """
-                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
                 FROM items
                 WHERE (created_at > ?1 OR (created_at = ?1 AND id > ?2)) AND \(filter)
                 ORDER BY created_at ASC, id ASC
@@ -6330,7 +6369,7 @@ actor SQLiteDatabase {
         } else {
             rows = try query(
                 """
-                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
                 FROM items WHERE \(filter)
                 ORDER BY created_at ASC, id ASC
                 LIMIT ?;
@@ -6465,7 +6504,7 @@ actor SQLiteDatabase {
     func fetchItems(itemTypeID: UUID) throws -> [PersistedItem] {
         let rows = try query(
             """
-            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+            SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             WHERE item_type_id = ?
             ORDER BY created_at DESC;
@@ -8064,6 +8103,7 @@ actor SQLiteDatabase {
         let fields = try decode([FieldValue].self, from: fieldsData)
         let tags = try decode([String].self, from: tagsData)
         let deckID = (row["deck_id"] as? String).flatMap(UUID.init(uuidString:))
+        let source = try payload(row, "source").map { try decode(ItemSource.self, from: $0) }
 
         return PersistedItem(
             item: Item(
@@ -8071,7 +8111,8 @@ actor SQLiteDatabase {
                 itemTypeID: itemTypeID,
                 fields: fields,
                 tags: tags,
-                deckID: deckID
+                deckID: deckID,
+                source: source
             ),
             createdAt: Date(timeIntervalSince1970: createdAt),
             updatedAt: Date(timeIntervalSince1970: updatedAt)
@@ -8665,13 +8706,13 @@ actor SQLiteDatabase {
                     try validateSynchronizedItem(item, against: itemType)
                     try execute(
                         """
-                        INSERT INTO items (id, item_type_id, fields, tags, deck_id, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO items (id, item_type_id, fields, tags, deck_id, created_at, updated_at, source)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(id) DO UPDATE SET item_type_id = excluded.item_type_id,
                             fields = excluded.fields, tags = excluded.tags, deck_id = excluded.deck_id,
-                            updated_at = excluded.updated_at;
+                            updated_at = excluded.updated_at, source = excluded.source;
                         """,
-                        bindings: [.text(item.id.uuidString), .text(item.itemTypeID.uuidString), .blob(try encode(item.fields)), .blob(try encode(item.tags)), item.deckID.map { .text($0.uuidString) } ?? .null, .double(createdAt.timeIntervalSince1970), .double(updatedAt.timeIntervalSince1970)]
+                        bindings: [.text(item.id.uuidString), .text(item.itemTypeID.uuidString), .blob(try encode(item.fields)), .blob(try encode(item.tags)), item.deckID.map { .text($0.uuidString) } ?? .null, .double(createdAt.timeIntervalSince1970), .double(updatedAt.timeIntervalSince1970), try encodedSource(item.source)]
                     )
                     try updateCardsDeck(itemID: item.id, deckID: item.deckID)
                     try upsertBrowseProjection(item, itemType: itemType, createdAt: createdAt)

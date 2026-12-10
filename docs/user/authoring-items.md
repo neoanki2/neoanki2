@@ -346,6 +346,20 @@ A successful save can finish before counts, badges, reminders, or widgets
 refresh. A refresh warning does not mean the stored edit failed; reopen the
 item to inspect the saved content instead of creating another copy.
 
+## Keep an item's source
+
+An item can record where its content came from. The source is stored on the
+item, not in a field. It holds the page or document title, an http or https
+link, the original excerpt, and the excerpt's position: the surrounding text
+on a page, a page number, or a time in a recording. Sources never change
+which cards an item creates or how they are scheduled.
+
+Editing an item's fields keeps its source. Removing a source is a separate
+action that leaves the fields and cards unchanged.
+
+A source title can contain at most 1,000 characters, a link at most 2,048 bytes, and an excerpt at most 10,000 characters.
+Text kept around an excerpt to find it again is limited to 256 characters on each side.
+
 ## Delete an item
 
 1. Open item detail.

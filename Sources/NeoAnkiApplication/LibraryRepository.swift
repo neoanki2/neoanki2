@@ -47,6 +47,9 @@ public protocol LibraryItemMutating: Sendable {
     func deleteItem(id: UUID, asOf: Date) async throws -> Bool
     func deleteAllUnassignedItems(asOf: Date) async throws -> Int
     func moveItem(id: UUID, to deckID: UUID?) async throws -> Bool
+    /// Replaces or removes an item's source provenance. Returns `false` when
+    /// the item no longer exists.
+    func setItemSource(_ source: ItemSource?, itemID: UUID, asOf: Date) async throws -> Bool
     func acknowledgeRepeatedLapses(itemIDs: Set<UUID>, asOf: Date) async throws -> Int
     func performBulkItemOperations(_ operations: [ItemBulkOperation], asOf: Date) async throws -> [ItemBulkOperationResult]
     func reserveMedia(data: Data, kind: MediaKind, altText: String, asOf: Date) async throws -> ReservedMediaAsset
@@ -568,6 +571,12 @@ public extension LibraryBrowsing {
 }
 
 public extension LibraryItemMutating {
+    /// Libraries that predate source provenance keep compiling; they report
+    /// the operation as unsupported instead of silently dropping the change.
+    func setItemSource(_ source: ItemSource?, itemID: UUID, asOf: Date) async throws -> Bool {
+        throw DatabaseError.invalidItem("This library cannot change item sources.")
+    }
+
     func createItem(_ item: Item, asOf: Date = .now) async throws -> SavedItemSummary {
         try await createItem(item, asOf: asOf)
     }
@@ -742,6 +751,9 @@ public actor SQLiteLibraryRepository:
     }
     public func updateItem(_ item: Item, asOf: Date) async throws -> SavedItemSummary {
         try await store.updateItem(item, now: asOf)
+    }
+    public func setItemSource(_ source: ItemSource?, itemID: UUID, asOf: Date) async throws -> Bool {
+        try await store.setItemSource(source, itemID: itemID, now: asOf)
     }
     public func reconcileItemTypeAndItems(
         expectedItemType: ItemType,

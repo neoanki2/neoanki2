@@ -15,6 +15,7 @@ import Testing
     #expect(try columnExists("memory_before", in: "review_logs", at: url))
     #expect(try columnExists("sequence", in: "review_logs", at: url))
     #expect(try columnExists("cloze_group", in: "cards", at: url))
+    #expect(try columnExists("source", in: "items", at: url))
     #expect(try tableExists("media_reservations", at: url))
     #expect(try tableExists("portable_item_type_mappings", at: url))
     #expect(try tableExists("new_card_introductions", at: url))
