@@ -114,7 +114,7 @@
       "name": "First launch and local library",
       "article": "user/getting-started.md",
       "sources": ["Sources/NeoAnki2/NeoAnki2App.swift", "Sources/NeoAnki2/AppDatabase.swift", "Sources/NeoAnki2/MacCloudSyncSettings.swift"],
-      "tests": ["UITests/NeoAnki2UITests/LibraryUITests.swift", "UITests/NeoAnki2UITests/MacStoreProductionReviewJourneyTests.swift", "Tests/NeoAnki2Tests/AppDatabaseTests.swift", "Tests/NeoAnki2Tests/AppStartupPerformanceTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryLifecycleTests.swift"],
+      "tests": ["UITests/NeoAnki2UITests/LibraryUITests.swift", "UITests/NeoAnki2UITests/MacStoreProductionReviewJourneyTests.swift", "Tests/NeoAnki2Tests/AppDatabaseTests.swift", "Tests/NeoAnki2Tests/AppStartupPerformanceTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryLifecycleTests.swift", "Tests/NeoAnki2Tests/MacStoreReviewJourneyTests.swift"],
       "screenshot": "assets/screenshots/library-empty.png"
     },
     {
@@ -122,7 +122,7 @@
       "name": "Split navigation and focus modes",
       "article": "user/getting-started.md",
       "sources": ["Sources/NeoAnki2/ContentView.swift"],
-      "tests": ["UITests/NeoAnki2UITests/NavigationGatingUITests.swift", "Tests/NeoAnki2Tests/ContentLayoutPolicyTests.swift"],
+      "tests": ["UITests/NeoAnki2UITests/NavigationGatingUITests.swift", "Tests/NeoAnki2Tests/ContentLayoutPolicyTests.swift", "Tests/NeoAnki2Tests/MacLaunchGatingJourneyTests.swift"],
       "screenshot": "assets/screenshots/library-populated.png"
     },
     {
@@ -281,7 +281,7 @@
       "name": "Add vocabulary with remembered dictionary–deck setups",
       "article": "user/authoring-items.md",
       "sources": ["Sources/NeoAnkiFeatures/WordCaptureModel.swift", "Sources/NeoAnkiFeatures/VocabularyDeckConfiguration.swift", "Sources/NeoAnkiSharedUI/WordCaptureView.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/WordCaptureTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "UITests/NeoAnki2UITests/VocabularyUITests.swift"]
+      "tests": ["Tests/NeoAnkiFeaturesTests/WordCaptureTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "UITests/NeoAnki2UITests/VocabularyUITests.swift", "Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift"]
     },
     {
       "id": "item-dictionary-lookup",
@@ -466,7 +466,7 @@
       "name": "Import JSON and CSV items",
       "article": "user/import-export.md",
       "sources": ["Sources/NeoAnki2/ImportView.swift", "Sources/NeoAnki2/ImportModel.swift", "Sources/NeoAnkiSharedUI/ImportIssueList.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Import/ImportAdapter.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Import/ImportLimits.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemStore.swift"],
-      "tests": ["UITests/NeoAnki2UITests/ImportExportUITests.swift", "Tests/NeoAnki2Tests/ImportModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportAdapterTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportRowIssueTests.swift"],
+      "tests": ["UITests/NeoAnki2UITests/ImportExportUITests.swift", "Tests/NeoAnki2Tests/ImportModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportAdapterTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImportRowIssueTests.swift", "Tests/NeoAnki2Tests/MacImportJourneyTests.swift"],
       "screenshot": "assets/screenshots/import-sheet.png"
     },
     {
@@ -481,7 +481,7 @@
       "name": "Import and export portable decks",
       "article": "user/import-export.md",
       "sources": ["Sources/NeoAnki2/PortableDeckTransferModel.swift", "Sources/NeoAnki2/PortableDeckExportFile.swift", "Sources/NeoAnki2/PortableDeckImportPanel.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableDeck.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/DeckImportOrdering.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableItemTypeIdentity.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/ItemStore+PortableDeck.swift"],
-      "tests": ["UITests/NeoAnki2UITests/PortableDeckUITests.swift", "Tests/NeoAnki2Tests/PortableDeckTransferModelTests.swift", "Tests/NeoAnki2Tests/PortableDeckExportFileTests.swift", "Tests/NeoAnki2Tests/PortableDeckImportSelectionTests.swift", "Tests/NeoAnki2Tests/TemplateDefinitionMigratorTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/AtomicLibraryCommandsTests.swift"],
+      "tests": ["UITests/NeoAnki2UITests/PortableDeckUITests.swift", "Tests/NeoAnki2Tests/PortableDeckTransferModelTests.swift", "Tests/NeoAnki2Tests/PortableDeckExportFileTests.swift", "Tests/NeoAnki2Tests/PortableDeckImportSelectionTests.swift", "Tests/NeoAnki2Tests/TemplateDefinitionMigratorTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/AtomicLibraryCommandsTests.swift", "Tests/NeoAnki2Tests/MacPortableDeckJourneyTests.swift"],
       "screenshot": "assets/screenshots/portable-conflict.png"
     },
     {
