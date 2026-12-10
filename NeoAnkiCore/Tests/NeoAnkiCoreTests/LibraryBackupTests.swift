@@ -212,6 +212,54 @@ private struct LibraryObservation: Equatable {
     #expect(result.restored.counts == manifest.counts)
 }
 
+/// A library switches to WAL once statistics open a concurrent reader, and
+/// real libraries stay in WAL. Its backup snapshot used to inherit the WAL
+/// header, so the read-only inspection could not open it and verification
+/// reported "The embedded library could not be read."
+@Test func backupOfAWALModeLibraryVerifiesAndRestores() async throws {
+    let fixture = try await BackupFixture.make()
+    defer { fixture.cleanup() }
+    try await fixture.store.database.enableConcurrentStatisticsReads()
+    let databaseURL = fixture.libraryRoot.appendingPathComponent("neoanki2.sqlite")
+    #expect(try sqliteHeaderJournalVersions(databaseURL) == [2, 2])
+    let original = try await LibraryObservation.capture(fixture)
+
+    let archive = fixture.root.appendingPathComponent("WAL.neobackup")
+    let manifest = try await fixture.store.createLibraryBackup(at: archive, now: fixture.reviewedAt)
+    #expect(manifest.counts.items == 5)
+    let verification = try await LibraryBackup.verify(at: archive)
+    #expect(verification.manifest == manifest)
+
+    // The archived database is a single rollback-journal file.
+    let extracted = fixture.root.appendingPathComponent("extracted", isDirectory: true)
+    _ = try LibraryBackup.verifyAndExtract(at: archive, into: extracted)
+    #expect(try sqliteHeaderJournalVersions(extracted.appendingPathComponent(LibraryBackup.databaseEntryName)) == [1, 1])
+
+    _ = try await fixture.store.createItem(Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
+        FieldValue(fieldID: BuiltInItemTypes.frontFieldID, value: .text("After backup")),
+        FieldValue(fieldID: BuiltInItemTypes.backFieldID, value: .text("Lost on restore")),
+    ]), now: fixture.reviewedAt.addingTimeInterval(20))
+    let result = try await fixture.store.restoreLibraryBackup(
+        from: archive, safetyCopy: fixture.root.appendingPathComponent("wal-safety.neobackup"))
+    #expect(result.restored == manifest)
+    #expect(try await LibraryObservation.capture(fixture) == original)
+    _ = try await LibraryBackup.verify(at: fixture.root.appendingPathComponent("wal-safety.neobackup"))
+
+    // A fresh connection reads the restored library intact.
+    let reopened = try ItemStore(databaseURL: databaseURL, mediaStore: fixture.media)
+    try await reopened.bootstrap()
+    #expect(try await reopened.libraryBackupCounts() == manifest.counts)
+    let integrity = try BackupDatabaseInspection.inspect(databaseURL)
+    #expect(integrity.counts == manifest.counts)
+}
+
+private func sqliteHeaderJournalVersions(_ url: URL) throws -> [UInt8] {
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    try handle.seek(toOffset: 18)
+    return Array(try handle.read(upToCount: 2) ?? Data())
+}
+
 private func tamperManifestCounts(at url: URL) throws {
     let archive = try BackupArchive.openForReading(url)
     var manifest = try archive.readManifest()

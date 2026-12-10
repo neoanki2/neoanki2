@@ -185,8 +185,12 @@ struct PortableDeckTypeMapping: Sendable {
 public enum PortableDeck {
     public static let fileExtension = "neodeck"
     public static let applicationID: Int32 = 0x4E44454B // "NDEK"
-    public static let version = 10
+    public static let version = 11
     fileprivate static let supportedVersions = 1...version
+    /// Media formats the library accepts that version 11 added to the
+    /// portable format. Earlier readers reject their MIME types, so a deck
+    /// that contains one is written as version 11.
+    static let version11MediaExtensions: Set<String> = ["aac", "caf", "heic", "tiff", "m4v"]
 
     public static func export(
         deckID: UUID,
@@ -500,10 +504,11 @@ private final class PortableDeckDatabase {
                 }
             }
             for record in package.media {
-                let mimeType = Self.mimeType(record.descriptor.fileExtension)
+                let mimeType = Self.mimeType(record.descriptor.fileExtension, formatVersion: package.formatVersion)
                 guard mimeType != "application/octet-stream" else {
                     throw PortableDeckError.invalidPackage(
-                        "A media format is not supported by this portable deck version."
+                        "Portable decks can't contain .\(record.descriptor.fileExtension) \(record.descriptor.kind.rawValue) files. "
+                            + "Convert the attachment to a supported format, such as PNG, JPEG, or M4A, and export again."
                     )
                 }
                 try execute(
@@ -744,6 +749,15 @@ private final class PortableDeckDatabase {
         return date
     }
 
+    /// The MIME type `formatVersion` records for `ext`, or
+    /// `application/octet-stream` when that version cannot carry it.
+    static func mimeType(_ ext: String, formatVersion: Int) -> String {
+        if formatVersion < 11, PortableDeck.version11MediaExtensions.contains(ext) {
+            return "application/octet-stream"
+        }
+        return mimeType(ext)
+    }
+
     private static func mimeType(_ ext: String) -> String {
         switch ext {
         case "jpg": "image/jpeg"
@@ -757,6 +771,11 @@ private final class PortableDeckDatabase {
         case "mp4": "video/mp4"
         case "mov": "video/quicktime"
         case "webm": "video/webm"
+        case "aac": "audio/aac"
+        case "caf": "audio/x-caf"
+        case "heic": "image/heic"
+        case "tiff": "image/tiff"
+        case "m4v": "video/x-m4v"
         default: "application/octet-stream"
         }
     }
@@ -1093,7 +1112,7 @@ private final class PortableDeckDatabase {
             let hash = row.blob(1).hex
             guard isDigest(hash), let kindText = row.text(2),
                   let kind = MediaKind(rawValue: kindText), let mime = row.text(3),
-                  let ext = row.text(4), mime == Self.mimeType(ext),
+                  let ext = row.text(4), mime == Self.mimeType(ext, formatVersion: formatVersion),
                   let byteSize = row.integer(5), byteSize >= 0,
                   byteSize <= Int64(MediaValidation.maxBytes(for: kind))
             else { throw PortableDeckError.invalidPackage("Media metadata is invalid.") }

@@ -48,7 +48,7 @@ Readers MUST inspect `application_id` and `user_version` before reading
 application data. A reader MUST reject a file with a different
 `application_id`. A version-6 reader MUST reject `user_version > 6`; it MUST
 NOT guess at a newer schema. A reader MAY support older versions through an
-explicit compatibility path. The schema below describes the version 6 baseline. NeoAnki reads versions 1 through 9 and writes version 9.
+explicit compatibility path. The schema below describes the version 6 baseline. NeoAnki reads versions 1 through 11. It writes the oldest version that can represent the exported deck: version 9, version 10 when rich text uses furigana or language tags, or version 11 when the deck contains a media format that version 11 added.
 
 The schema uses only portable SQLite storage classes and features available in
 SQLite 3.24 or later. UUIDs and timestamps are text, JSON is UTF-8 text, and
@@ -463,6 +463,18 @@ Allowed version-1 through version-3 combinations are:
   `audio/ogg`/`ogg`;
 - video: `video/mp4`/`mp4`, `video/quicktime`/`mov`,
   `video/webm`/`webm`.
+
+Version 11 additionally allows:
+
+- image: `image/heic`/`heic`, `image/tiff`/`tiff`;
+- audio: `audio/aac`/`aac`, `audio/x-caf`/`caf`;
+- video: `video/x-m4v`/`m4v`.
+
+These are formats a NeoAnki library accepts as attachments. A reader MUST
+reject them in a file whose `user_version` is below 11, and a writer that
+includes one MUST write version 11. Writers MUST reject media that no
+supported version can carry with an error that names the format, rather than
+writing an unreadable package.
 
 Extensions are lowercase ASCII without a leading period. Executable or active
 content, including HTML, SVG, scripts, and playlist files, is forbidden.

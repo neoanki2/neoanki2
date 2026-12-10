@@ -49,7 +49,7 @@
   "portableDeck": {
     "article": "user/import-export.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableDeck.swift",
-    "formatVersion": 10,
+    "formatVersion": 11,
     "maximumFileBytes": 512000000,
     "maximumDecks": 1000,
     "maximumItemTypes": 256,

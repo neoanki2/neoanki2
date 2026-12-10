@@ -409,6 +409,17 @@ public extension ItemStore {
         return result
     }
 
+    /// Items with at least one attachment field, in creation order after
+    /// `cursor`. Items without attachments are skipped inside SQLite and are
+    /// never decoded, so a whole-library attachment scan costs only the items
+    /// that can reference a file.
+    func itemsReferencingMediaPage(
+        after cursor: ItemCreationCursor?, limit: Int
+    ) async throws -> (items: [Item], next: ItemCreationCursor?) {
+        let page = try await database.fetchItemsReferencingMedia(after: cursor, limit: max(1, limit))
+        return (page.map(\.item), page.count < max(1, limit) ? nil : page.last?.cursor)
+    }
+
     func itemRecordsPage(offset: Int, limit: Int) async throws -> [LibraryItemRecord] {
         let persisted = try await database.fetchItemsPage(offset: offset, limit: limit)
         let cardIDs = try await database.fetchCardIDs(forItemIDs: persisted.map(\.item.id))
