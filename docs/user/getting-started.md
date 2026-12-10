@@ -139,6 +139,9 @@ find them through the deck's settings or the explicit **Use another type…** ac
 The global Item Types screen contains **Available Everywhere** and a secondary
 **Needs Organization** list for types whose destination is still undecided.
 
+On later launches, Home appears with due counts as soon as the library opens;
+the new, learning, and mature breakdown follows a moment later.
+
 The starter types define how items generate cards. They do not add sample
 items or decks, so a new library opens to **All Decks** with an empty state.
 Beside **Add Item**, the empty state offers **Try a Sample Deck**, which creates
