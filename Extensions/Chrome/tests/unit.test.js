@@ -275,7 +275,7 @@ test('snapshot states mirror VocabularySnapshot.state(of:lemmas:)', () => {
 });
 
 test('English Reading Mode recognizes inflections of known words', () => {
-  const known = 'be have go day fish take tell catch order parent boy run stop city happy big nice agree box go'.split(' ');
+  const known = 'be have go day fish take tell catch order parent boy run stop city happy big nice agree box go you i we do can will say'.split(' ');
   const snapshot = { language: 'en', expressions: model.record({ glass: 'known', mile: 'learning', grass: 'ignored', ban: 'unfamiliar' }),
     lemmas: model.record(Object.fromEntries(known.map(word => [word, 'known']))) };
   // Irregular forms come from a pack with morphology.
@@ -288,6 +288,14 @@ test('English Reading Mode recognizes inflections of known words', () => {
     ['agreed'], ['boxes'], ['goes'], ['Days'], ['glasses']]) {
     assert.equal(model.stateFor(snapshot, word, forms), 'known', word);
   }
+  // A form a pack lists under several entries is known when any entry is known.
+  assert.equal(model.stateFor(snapshot, 'said', ['said', 'say']), 'known', 'said: the adjective and "say"');
+  assert.equal(model.stateFor(snapshot, 'banned', ['ban', 'say']), 'unassessed', 'A not-known entry blocks the others');
+  // Contractions follow their first word.
+  for (const word of ['You’re', "you're", "I'm", "we've", "don't", "can't", "won't", "you'll", "I'd"]) {
+    assert.equal(model.stateFor(snapshot, word), 'known', word);
+  }
+  assert.equal(model.stateFor(snapshot, "they're"), 'unassessed', 'An unknown first word stays unassessed');
   assert.equal(model.stateFor(snapshot, 'miles'), 'learning', 'A learning base makes the form learning');
   assert.equal(model.stateFor(snapshot, 'grasses'), 'unassessed', 'A rule never makes a word ignored');
   assert.equal(model.stateFor(snapshot, 'bans'), 'unassessed', 'A rule never makes a word not known');

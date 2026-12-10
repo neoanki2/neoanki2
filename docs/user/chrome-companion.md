@@ -200,7 +200,10 @@ Reading Mode recognizes other forms of a word you know. If you know *книжк�
 then *книжку* on a page counts as known too. It uses the selected pack's forms
 when that pack covers the page language, and otherwise another installed pack
 for that language. On English pages it also recognizes regular inflections of
-words you know: plurals, *-ed*, *-ing*, comparatives, and possessives. Words
+words you know: plurals, *-ed*, *-ing*, comparatives, possessives, and
+contractions such as *you're* and *don't*. An English word a pack lists under
+several dictionary forms, such as *said*, counts as known when you know one of
+them and none is marked **Not known**. Words
 you mark are saved with their dictionary form when the packs agree on exactly
 one. Without a pack for the language, only the same spelling matches, apart
 from English inflections.

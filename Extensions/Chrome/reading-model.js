@@ -98,6 +98,20 @@ globalThis.NeoAnkiReadingModel = (() => {
       }
     }
     const key = String(word);
+    // Contractions: you're → you, we've → we, don't → do, can't → can, won't → will.
+    const negative = /^(.+)n['\u2019]t$/u.exec(key);
+    if (negative) {
+      const irregular = { ca: 'can', wo: 'will', sha: 'shall' }[negative[1]];
+      if (irregular) bases.add(irregular);
+      else add(negative[1]);
+      return [...bases];
+    }
+    const contraction = /^(.+)['\u2019](?:re|ve|ll|d|m)$/u.exec(key);
+    if (contraction) {
+      add(contraction[1]);
+      if (contraction[1] === 'i') bases.add('i');
+      return [...bases];
+    }
     const possessive = /^(.+)['\u2019]s$/u.exec(key) || /^(.+s)['\u2019]$/u.exec(key);
     if (possessive) {
       add(possessive[1]);
@@ -138,6 +152,9 @@ globalThis.NeoAnkiReadingModel = (() => {
     }
     if (states.has('learning')) return 'learning';
     if (primaryLanguage(language) !== 'en' || states.has('unfamiliar')) return 'unassessed';
+    // An English form a pack lists under several entries (said: the adjective and "say") is
+    // known when any of them is known and none is marked not known.
+    if (states.has('known')) return 'known';
     const bases = new Set(englishBases(key).map(base => stateOfKey(snapshot, base)));
     return bases.has('known') ? 'known' : bases.has('learning') ? 'learning' : 'unassessed';
   }
