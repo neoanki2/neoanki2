@@ -1,7 +1,8 @@
 import './reading-model.js';
-import { apiBase, batchKeys, hasCapabilities, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, revokeClient, READING_SCOPES, SCOPES,
+import { allPages, apiBase, batchKeys, hasCapabilities, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, revokeClient, READING_SCOPES, SCOPES,
   undoJudgmentBatches } from './core.js';
-import { readState, writeState } from './storage.js';
+import { deckLabels, normalizedTags, pinnedDefaults, textFields } from './creator-model.js';
+import { readState, storageReady, writeState } from './storage.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.NeoAnkiReadingModel;
@@ -12,6 +13,10 @@ let busy = true;
 let packs = [];
 let placement = null;
 let placementBusy = false;
+// Card Creator defaults: loaded once connected; `null` until the library is read.
+const REMEMBER = 'remember';
+let creatorLibrary = null;
+let creatorBusy = false;
 function status(message, error = false) {
   $('status').textContent = message;
   $('status').classList.toggle('error', error);
@@ -23,6 +28,42 @@ function controls() {
   $('pack').disabled = busy || !config?.token;
   $('connect').textContent = busy ? 'Waiting…' : config?.token ? 'Reconnect' : 'Connect';
   $('disconnect').hidden = !config?.token;
+  creatorControls();
+}
+function creatorStatus(message, error = false) {
+  $('creator-status').textContent = message;
+  $('creator-status').classList.toggle('error', error);
+}
+function creatorControls() {
+  const disabled = busy || creatorBusy || !config?.token || !creatorLibrary;
+  for (const id of ['creator-deck', 'creator-type', 'creator-tags', 'creator-save']) $(id).disabled = disabled;
+}
+// Pins have their own key; the Card Creator writes only its remembered choices.
+const PINNED = 'creatorPinned';
+async function storedPinned() {
+  await storageReady;
+  return pinnedDefaults((await chrome.storage.local.get(PINNED))[PINNED]);
+}
+// Shows the pinned deck, card setup, and tags. A pin whose deck or setup no
+// longer exists shows as "Remember", which is what the Card Creator does then.
+async function creatorDefaults() {
+  const api = makeAPI(config);
+  const [decks, types] = await Promise.all([allPages(api, '/v1/decks'), allPages(api, '/v1/item-types')]);
+  creatorLibrary = { decks, types: types.filter(type => textFields(type).length).sort((a, b) => a.name.localeCompare(b.name)) };
+  $('creator-deck').replaceChildren(new Option('Remember the last one used', REMEMBER), new Option('Unassigned', ''),
+    ...deckLabels(decks).map(deck => new Option(deck.label, deck.id)));
+  $('creator-type').replaceChildren(new Option('Remember the last one used', REMEMBER),
+    ...creatorLibrary.types.map(type => new Option(type.name, type.id)));
+  const pinned = await storedPinned();
+  const deckMissing = pinned.deckId != null && pinned.deckId !== '' && !decks.some(deck => deck.id === pinned.deckId);
+  const typeMissing = pinned.itemTypeId != null && !creatorLibrary.types.some(type => type.id === pinned.itemTypeId);
+  $('creator-deck').value = pinned.deckId == null || deckMissing ? REMEMBER : pinned.deckId;
+  $('creator-type').value = pinned.itemTypeId == null || typeMissing ? REMEMBER : pinned.itemTypeId;
+  $('creator-tags').value = (pinned.tags || []).join(', ');
+  const missing = [deckMissing && 'deck', typeMissing && 'card setup'].filter(Boolean);
+  creatorStatus(missing.length ? `The pinned ${missing.join(' and ')} no longer ${missing.length > 1 ? 'exist' : 'exists'} in NeoAnki2, `
+    + 'so the Card Creator uses the last one used instead. Save to choose again.' : '');
+  creatorControls();
 }
 async function dictionaries() {
   packs = (await makeAPI(config)('/v1/vocabulary-packs')).data;
@@ -34,6 +75,7 @@ async function dictionaries() {
   config.packId = chosen;
   await writeState({ config });
   $('dictionary-status').textContent = packs.length ? '' : 'No vocabulary packs installed. Add one in NeoAnki2, then reconnect to refresh this list.';
+  await creatorDefaults().catch(error => creatorStatus(error.message, true));
   await showPlacement().catch(error => placementStatus(error.message, true));
 }
 
@@ -181,6 +223,26 @@ $('pack').addEventListener('change', async () => {
   catch { status('The dictionary choice could not be saved. Try again.', true); }
   await showPlacement().catch(error => placementStatus(error.message, true));
 });
+$('creator-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (creatorBusy || !creatorLibrary) return;
+  creatorBusy = true; creatorControls();
+  const deckId = $('creator-deck').value;
+  const itemTypeId = $('creator-type').value;
+  const tags = normalizedTags($('creator-tags').value);
+  const pinned = {
+    ...(deckId !== REMEMBER ? { deckId } : {}),
+    ...(itemTypeId !== REMEMBER ? { itemTypeId } : {}),
+    ...(tags.length ? { tags } : {}),
+  };
+  try {
+    await writeState({ [PINNED]: pinned });
+    $('creator-tags').value = tags.join(', ');
+    creatorStatus(Object.keys(pinned).length ? 'Saved. New cards start with these defaults.'
+      : 'Saved. The Card Creator remembers your last choices.');
+  } catch { creatorStatus('The Card Creator defaults could not be saved. Try again.', true); }
+  finally { creatorBusy = false; creatorControls(); }
+});
 $('placement-language').addEventListener('change', resetPlacement);
 $('placement-start').addEventListener('click', async () => {
   if (placementBusy || !placement?.allowed) return;
@@ -255,7 +317,11 @@ async function init() {
   config = (await readState()).config;
   $('port').value = config.port;
   controls();
-  if (!config.token) { status('Connect once and approve access in NeoAnki2.'); return; }
+  if (!config.token) {
+    status('Connect once and approve access in NeoAnki2.');
+    creatorStatus('Connect to NeoAnki2 to choose Card Creator defaults.');
+    return;
+  }
   await makeAPI(config)('/v1/clients/current');
   status('Connected to NeoAnki2.');
   await dictionaries();

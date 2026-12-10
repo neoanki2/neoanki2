@@ -24,7 +24,7 @@ await once(portProbe, 'listening');
 const port = portProbe.address().port;
 await new Promise(resolve => portProbe.close(resolve));
 const base = `http://127.0.0.1:${port}`;
-let fixture, context, sourceServer, reviewInFixture;
+let fixture, context, sourceServer, fixtureControl, reviewInFixture;
 const failures = [];
 const BASIC_TYPE = 'a2000001-0000-4000-8000-000000000001';
 const BACK_FIELD = 'a2000001-0002-4000-8000-000000000001';
@@ -44,28 +44,34 @@ try {
       if (output.includes('CHROME_FIXTURE_READY')) { clearTimeout(timer); resolve(); }
     });
   });
-  // Records one Good review in the fixture library and waits for its acknowledgement.
-  reviewInFixture = cardId => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { fixture.stdout.off('data', heard); reject(new Error(`No review acknowledgement for ${cardId}.`)); }, 10000);
+  // Sends one test-only command to the fixture and waits for its acknowledgement line;
+  // a failure or unknown-command line rejects with the fixture's own message.
+  fixtureControl = (command, success, failure, timeout = 10000) => new Promise((resolve, reject) => {
+    let heardText = '';
+    const timer = setTimeout(() => { fixture.stdout.off('data', heard); reject(new Error(`No acknowledgement for ${command}.`)); }, timeout);
     function heard(bytes) {
-      const text = bytes.toString();
-      if (!text.includes(`CHROME_FIXTURE_REVIEWED ${cardId}`) && !text.includes('CHROME_FIXTURE_REVIEW_FAILED')) return;
+      heardText += bytes.toString();
+      const lines = heardText.split('\n');
+      const failed = lines.find(line => line.startsWith(failure) || line.startsWith('CHROME_FIXTURE_UNKNOWN_COMMAND'));
+      if (!failed && !lines.includes(success)) return;
       clearTimeout(timer); fixture.stdout.off('data', heard);
-      if (text.includes('CHROME_FIXTURE_REVIEW_FAILED')) reject(new Error(text.trim())); else resolve();
+      if (failed) reject(new Error(failed)); else resolve();
     }
     fixture.stdout.on('data', heard);
-    fixture.stdin.write(`review ${cardId}\n`);
+    fixture.stdin.write(`${command}\n`);
   });
+  // Records one Good review in the fixture library and waits for its acknowledgement.
+  reviewInFixture = cardId => fixtureControl(`review ${cardId}`, `CHROME_FIXTURE_REVIEWED ${cardId}`, 'CHROME_FIXTURE_REVIEW_FAILED');
   sourceServer = http.createServer((request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (request.url.startsWith('/creator')) {
       response.end(`<!doctype html><html lang="en"><title>Photosynthesis notes</title><main>
-        <p id="science">In the thylakoid membrane of every leaf, <span id="pigment">chlorophyll</span> absorbs mostly blue and red light. Green light is reflected.</p>
+        <p id="science">In the <span id="organelle">thylakoid</span> membrane of every leaf, <span id="pigment">chlorophyll</span> absorbs mostly blue and red light. Green light is reflected.</p>
         <p id="spanish" lang="es">Por la mañana, la <em id="luz">luz</em> del sol entra por la ventana.</p>
       </main></html>`);
       return;
     }
-    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
+    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
   });
   sourceServer.listen(0, '127.0.0.1'); await once(sourceServer, 'listening');
   const sourceURL = `http://127.0.0.1:${sourceServer.address().port}/watch?v=fixture`;
@@ -368,6 +374,38 @@ try {
   await underlined('42', false);
   assert.match(await badgeText(), /\d+% known · \d+ new/, 'The badge shows page coverage.');
 
+  // "Create card" opens the in-page Card Creator with the word, its sentence, and the panel's meaning.
+  async function sourceValue(role, name) {
+    const { object: { objectId } } = await sourceCDP.send('DOM.resolveNode', { backendNodeId: await axElement(role, name) });
+    return (await sourceCDP.send('Runtime.callFunctionOn', { objectId, returnByValue: true,
+      functionDeclaration: 'function () { return this.value; }' })).result.value;
+  }
+  await source.keyboard.press('Escape');
+  await source.locator('#fortunate em').click();
+  const fortunate = 'Happening by a fortunate chance.';
+  await axElement('StaticText', fortunate);
+  const itemsBeforeCreator = (await apiCall(settings, '/v1/items?limit=200')).data;
+  await tap('button', 'Create card');
+  await axElement('dialog', 'Card Creator');
+  assert.equal(await sourceValue('textbox', 'Selection'), 'serendipitous');
+  assert.equal(await sourceValue('textbox', 'Sentence'), 'A serendipitous meeting changed her plans.');
+  assert.equal(await sourceValue('textbox', 'Meaning'), fortunate);
+  await tap('button', 'Create card');
+  await axElement('StaticText', 'Added to Unassigned.');
+  const readingCards = (await apiCall(settings, '/v1/items?limit=200')).data
+    .filter(item => !itemsBeforeCreator.some(earlier => earlier.id === item.id));
+  assert.equal(readingCards.length, 1, 'Create card adds exactly one item.');
+  const [readingCard] = readingCards;
+  assert.equal(readingCard.itemTypeId, BASIC_TYPE);
+  assert.equal(readingCard.cardIds.length, 1);
+  assert.deepEqual(readingCard.fields.map(field => field.value.text), ['serendipitous', fortunate]);
+  assert.equal(readingCard.source.title, 'Vocabulary reading');
+  assert.equal(readingCard.source.url, sourceURL);
+  assert.deepEqual(readingCard.source.locator, { kind: 'textQuote', prefix: 'A ', exact: 'serendipitous',
+    suffix: ' meeting changed her plans. Then she left.'.slice(0, 32) });
+  await tap('button', 'Dismiss');
+  await underlined('serendipitous', true, ['neoanki-unassessed']);
+
   // A word with several meanings is known as a whole; choosing a meaning is only for card sets.
   await source.keyboard.press('Escape');
   await source.locator('#bank').click({ position: { x: 10, y: 10 } });
@@ -562,7 +600,7 @@ try {
   assert.equal(await composerDeck(), deckId, 'Returning to English restores its own deck.');
   await readingAction('neoankiReadingStop');
   await reading.close();
-  console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Cloze set, navigation, and cleanup');
+  console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Create card, Cloze set, navigation, and cleanup');
 
   {
   // Card Creator release conditions (Milestone 1). Everything runs headless
@@ -572,9 +610,9 @@ try {
   await settings.locator('#pack').selectOption('companion-fixture');
   await waitForStored(settings, 'config', 'packId', 'companion-fixture');
   const creatorURL = `${new URL(sourceURL).origin}/creator`;
-  const creator = await context.newPage();
+  let creator = await context.newPage();
   await creator.goto(creatorURL);
-  const creatorCDP = await context.newCDPSession(creator);
+  let creatorCDP = await context.newCDPSession(creator);
   async function creatorNode(role, name, { present = true } = {}) {
     const end = Date.now() + 8000;
     for (;;) {
@@ -592,6 +630,11 @@ try {
   async function creatorTap(name) {
     await creatorCDP.send('DOM.focus', { backendNodeId: await creatorNode('button', name) });
     await creator.keyboard.press('Enter');
+  }
+  // Cancel and Close hide the panel; wait until it is gone before the next step.
+  async function closeCreator(name = 'Cancel') {
+    await creatorTap(name);
+    await creatorNode('dialog', 'Card Creator', { present: false });
   }
   async function creatorValue(role, name, value = null) {
     const { object: { objectId } } = await creatorCDP.send('DOM.resolveNode', { backendNodeId: await creatorNode(role, name) });
@@ -624,7 +667,17 @@ try {
     if (result.error) throw new Error(result.error);
     return result.value;
   }, { command, creatorURL });
-  const allItems = async () => (await apiCall(settings, '/v1/items?limit=200')).data;
+  // Every item, paging past 200, so new items are found by id rather than by count.
+  const allItems = () => settings.evaluate(async () => {
+    const { allPages, makeAPI } = await import('./core.js');
+    const { readState } = await import('./storage.js');
+    return allPages(makeAPI((await readState()).config), '/v1/items');
+  });
+  const added = (before, after) => after.filter(item => !before.some(earlier => earlier.id === item.id));
+  const sameIds = (a, b) => assert.deepEqual(a.map(item => item.id).sort(), b.map(item => item.id).sort());
+  const storedPending = () => settings.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+    .filter(([key]) => key.startsWith('creator-pending:'))
+    .map(([key, value]) => ({ id: key.slice('creator-pending:'.length), method: value.method, itemId: value.body?.id, title: value.title })));
   const decks = await apiCall(settings, '/v1/decks?limit=200');
   const scienceDeck = decks.data.find(deck => deck.name === 'Wonders of science');
   const spanishDeck = decks.data.find(deck => deck.name === 'Vida en español');
@@ -639,17 +692,17 @@ try {
   assert.equal(await creatorValue('textbox', 'Sentence'), 'In the thylakoid membrane of every leaf, chlorophyll absorbs mostly blue and red light.');
   assert.equal(await creatorValue('combobox', 'Card setup'), BASIC_TYPE);
   await creatorValue('combobox', 'Deck', scienceDeck.id);
-  await creatorTap('Cancel');
-  await creatorNode('dialog', 'Card Creator', { present: false });
-  let before = (await allItems()).length;
+  await closeCreator();
+  let before = await allItems();
   await selectInCreator('#pigment');
   await creatorCommand('open-card-creator');
   await creatorValue('combobox', 'Deck', scienceDeck.id);
   await creatorTap('Create card');
   await creatorNode('StaticText', 'Added to Wonders of science.');
-  let items = await allItems();
-  assert.equal(items.length, before + 1);
-  let created = items.find(item => item.fields.some(field => field.value.text === 'chlorophyll'));
+  let fresh = added(before, await allItems());
+  assert.equal(fresh.length, 1);
+  const [created] = fresh;
+  assert.ok(created.fields.some(field => field.value.text === 'chlorophyll'));
   assert.equal(created.deckId, scienceDeck.id);
   assert.equal(created.cardIds.length, 1);
   assert.equal(created.fields.find(field => field.value.text === 'chlorophyll').value.lang, 'en');
@@ -660,18 +713,67 @@ try {
   assert.ok(!created.fields.some(field => field.value.text?.includes('Source:')), 'The page is the source, not field text.');
 
   // A second One-Click on the same passage warns about the duplicate and can be undone.
+  before = await allItems();
   await selectInCreator('#pigment');
   await creatorCommand('one-click-card');
   await creatorNode('StaticText', 'Possible duplicate.');
-  assert.equal((await allItems()).length, before + 2, 'One-Click creates immediately, without a panel.');
+  fresh = added(before, await allItems());
+  assert.equal(fresh.length, 1, 'One-Click creates immediately, without a panel.');
   await creatorTap('Undo');
   await creatorNode('StaticText', 'Card removed.');
-  assert.equal((await allItems()).length, before + 1);
+  sameIds(await allItems(), before);
   await selectInCreator('#pigment');
   await creatorCommand('open-card-creator');
   await creatorNode('StaticText', 'Possible duplicate: a similar item already exists.');
-  await creatorTap('Cancel');
-  console.log('PASS: science Card Creator, remembered deck, One-Click, duplicate warning, source, and Undo');
+  await closeCreator();
+
+  // Undo, Edit, Retry, and Discard are refused outside a creator tab: here from the
+  // extension's own Settings page, which has no creator session.
+  const fromSettings = message => settings.evaluate(value => chrome.runtime.sendMessage(value), message);
+  for (const message of [{ type: 'neoankiCreatorUndo', itemId: created.id }, { type: 'neoankiCreatorEdit', itemId: created.id },
+    { type: 'neoankiCreatorRetry', pendingId: crypto.randomUUID() }, { type: 'neoankiCreatorDiscard', pendingId: crypto.randomUUID() }]) {
+    const reply = await fromSettings(message);
+    assert.ok(reply?.error, `${message.type} from Settings is refused.`);
+    assert.equal(reply.value, undefined);
+  }
+  assert.equal((await apiCall(settings, `/v1/items/${created.id}`)).id, created.id, 'A refused Undo leaves the card in NeoAnki2.');
+
+  // One-Click on a dictionary word: no panel at all, the remembered science deck, and the page as source.
+  before = await allItems();
+  assert.equal(await selectInCreator('#organelle'), 'thylakoid');
+  await creatorCommand('one-click-card');
+  await creatorNode('StaticText', 'Added to Wonders of science.');
+  await creatorNode('dialog', 'Card Creator', { present: false });
+  fresh = added(before, await allItems());
+  assert.equal(fresh.length, 1, 'One-Click creates exactly one item.');
+  const [oneClick] = fresh;
+  assert.equal(oneClick.deckId, scienceDeck.id, 'One-Click uses the deck remembered for English pages.');
+  assert.equal(oneClick.cardIds.length, 1);
+  assert.deepEqual(oneClick.fields.map(field => field.value.text),
+    ['thylakoid', 'A membrane sac inside a chloroplast where light is captured.']);
+  assert.equal(oneClick.source.title, 'Photosynthesis notes');
+  assert.equal(oneClick.source.url, creatorURL);
+  assert.equal(oneClick.source.excerpt, 'thylakoid');
+  assert.deepEqual(oneClick.source.locator, { kind: 'textQuote', prefix: 'In the ', exact: 'thylakoid',
+    suffix: ' membrane of every leaf, chlorophyll absorbs'.slice(0, 32) });
+  // Edit replaces only the revision it opened: a change made in NeoAnki2 meanwhile is not overwritten.
+  await creatorTap('Edit');
+  await creatorNode('dialog', 'Card Creator');
+  const opened = await apiCall(settings, `/v1/items/${oneClick.id}`);
+  await apiCall(settings, `/v1/items/${oneClick.id}`, { method: 'PUT', ifMatch: `"revision-${opened.revision}"`,
+    body: { itemTypeId: opened.itemTypeId, deckId: opened.deckId, tags: ['changed-in-app'], fields: opened.fields } });
+  await creatorValue('textbox', 'Meaning', 'Overwrites the app change');
+  await creatorTap('Save changes');
+  await creatorNode('StaticText', 'This card changed in NeoAnki2 since you opened it. Close and edit it again.');
+  await closeCreator();
+  const kept = await apiCall(settings, `/v1/items/${oneClick.id}`);
+  assert.deepEqual(kept.tags, ['changed-in-app']);
+  assert.equal(kept.fields.find(field => field.fieldId === BACK_FIELD).value.text, oneClick.fields[1].value.text);
+  assert.deepEqual(await storedPending(), [], 'A conflicting edit leaves nothing to retry.');
+  // Studying the card keeps its source.
+  await reviewInFixture(oneClick.cardIds[0]);
+  assert.deepEqual((await apiCall(settings, `/v1/items/${oneClick.id}`)).source, oneClick.source, 'A review keeps the source.');
+  console.log('PASS: science Card Creator, remembered deck, One-Click without a panel, duplicate warning, source, Undo, refused actions, and edit conflicts');
 
   // Spanish with dictionary fill, edited first: map Sentence and Meaning onto Back.
   await selectInCreator('#luz');
@@ -684,13 +786,14 @@ try {
   await creatorValue('combobox', 'Sentence field', BACK_FIELD);
   await creatorValue('textbox', 'Meaning', 'light (sunlight)');
   await creatorValue('textbox', 'Tags', 'spanish, nouns');
-  before = (await allItems()).length;
+  before = await allItems();
   await creatorCDP.send('DOM.focus', { backendNodeId: await creatorNode('textbox', 'Meaning') });
   await creator.keyboard.press('Control+Enter');
   await creatorNode('StaticText', 'Added to Vida en español.');
-  items = await allItems();
-  assert.equal(items.length, before + 1);
-  const spanish = items.find(item => item.fields.some(field => field.value.text === 'luz'));
+  fresh = added(before, await allItems());
+  assert.equal(fresh.length, 1);
+  const [spanish] = fresh;
+  assert.ok(spanish.fields.some(field => field.value.text === 'luz'));
   assert.equal(spanish.deckId, spanishDeck.id);
   assert.deepEqual(spanish.tags, ['spanish', 'nouns']);
   assert.equal(spanish.fields.find(field => field.value.text === 'luz').value.lang, 'es');
@@ -700,6 +803,7 @@ try {
   assert.equal(spanish.source.locator.prefix, 'Por la mañana, la ');
 
   // Edit after creation keeps the source; the Spanish deck and mapping are remembered for Spanish pages.
+  const remembered = await settings.evaluate(async () => chrome.storage.local.get(['creatorDefaults', 'creatorMappings']));
   await creatorTap('Edit');
   await creatorNode('dialog', 'Card Creator');
   await creatorValue('textbox', 'Meaning', 'light');
@@ -709,62 +813,167 @@ try {
   assert.equal(edited.fields.find(field => field.fieldId === BACK_FIELD).value.text, 'Por la mañana, la luz del sol entra por la ventana.\n\nlight');
   assert.deepEqual(edited.source, spanish.source);
   assert.deepEqual(edited.cardIds, spanish.cardIds, 'Editing keeps the card and its history.');
+  assert.deepEqual(await settings.evaluate(async () => chrome.storage.local.get(['creatorDefaults', 'creatorMappings'])), remembered,
+    'Edit does not change the remembered choices.');
+  await reviewInFixture(edited.cardIds[0]);
+  assert.deepEqual((await apiCall(settings, `/v1/items/${spanish.id}`)).source, spanish.source, 'A review after Edit keeps the source.');
   await selectInCreator('#luz');
   await creatorCommand('open-card-creator');
   assert.equal(await creatorValue('combobox', 'Deck'), spanishDeck.id);
   await openCreatorFields();
   assert.equal(await creatorValue('combobox', 'Sentence field'), BACK_FIELD);
-  await creatorTap('Cancel');
+  await closeCreator();
   await selectInCreator('#pigment');
   await creatorCommand('open-card-creator');
   assert.equal(await creatorValue('combobox', 'Deck'), scienceDeck.id, 'English pages keep their own deck.');
-  await creatorTap('Cancel');
+  await closeCreator();
   console.log('PASS: Spanish Card Creator with dictionary fill, field roles, tags, Edit, and per-language defaults');
 
   // A lost response after commit: Retry finishes the same save, creating one item.
-  await selectInCreator('#luz');
   const dropped = deferred();
+  let committedId;
   const dropCreatorCommit = async route => {
     if (route.request().method() !== 'POST') { await route.continue(); return; }
     const response = await route.fetch();
     assert.equal(response.status(), 201);
+    committedId = (await response.json()).id;
     dropped.resolve();
     await route.abort('failed');
   };
   await context.route(base + '/v1/items', dropCreatorCommit);
-  before = (await allItems()).length;
+  before = await allItems();
   await selectInCreator('#luz');
   await creatorCommand('open-card-creator');
   await creatorValue('textbox', 'Notes', 'lost response');
   await openCreatorFields();
   await creatorValue('combobox', 'Notes field', BACK_FIELD);
   await creatorTap('Create card');
-  await dropped.promise;
+  let droppedTimer;
+  await Promise.race([dropped.promise, new Promise((_, reject) => {
+    droppedTimer = setTimeout(() => reject(new Error('The Card Creator POST never reached the lost-response route.')), 10000);
+  })]).finally(() => clearTimeout(droppedTimer));
   await creatorNode('button', 'Retry');
-  assert.equal((await allItems()).length, before + 1, 'The server committed once.');
+  fresh = added(before, await allItems());
+  assert.deepEqual(fresh.map(item => item.id), [committedId], 'The server committed once.');
   await context.unroute(base + '/v1/items', dropCreatorCommit);
   await creatorTap('Retry');
   await creatorNode('StaticText', 'Added to Vida en español.');
-  assert.equal((await allItems()).length, before + 1, 'Retry after a lost response must not duplicate the item.');
+  fresh = added(before, await allItems());
+  assert.deepEqual(fresh.map(item => item.id), [committedId], 'Retry after a lost response finishes the committed item, without a duplicate.');
+  assert.deepEqual(await storedPending(), []);
+  await creatorTap('Dismiss');
 
-  // App unavailable: nothing reaches NeoAnki2, then Retry creates exactly one item.
-  const unreachable = route => (route.request().method() === 'POST' ? route.abort('connectionrefused') : route.continue());
-  await context.route(base + '/v1/items', unreachable);
-  before = (await allItems()).length;
+  // App unavailable: NeoAnki2's local API really stops while a One-Click save is on
+  // its way. The route only holds that POST until the server is down, then lets the
+  // browser send it for real, so the failure is a genuine refused connection. The
+  // save is kept through a closed tab and a restarted service worker, and Retry from
+  // a new tab creates exactly that one item once the app is back.
+  before = await allItems();
+  const postHeld = deferred();
+  const releasePost = deferred();
+  const holdPost = async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    postHeld.resolve();
+    await releasePost.promise;
+    await route.continue().catch(() => {});
+  };
+  await context.route(base + '/v1/items', holdPost);
+  await selectInCreator('#luz');
+  const oneClickDone = creatorCommand('one-click-card');
+  oneClickDone.catch(() => {});
+  let heldTimer;
+  await Promise.race([postHeld.promise, new Promise((_, reject) => {
+    heldTimer = setTimeout(() => reject(new Error('The One-Click POST never reached NeoAnki2.')), 10000);
+  })]).finally(() => clearTimeout(heldTimer));
+  await fixtureControl('stop-server', 'CHROME_FIXTURE_SERVER_STOPPED', 'CHROME_FIXTURE_SERVER_STOP_FAILED');
+  for (const end = Date.now() + 5000; ;) {
+    const reachable = await fetch(`${base}/v1/meta`).then(() => true, () => false);
+    if (!reachable) break;
+    assert.ok(Date.now() < end, 'The fixture API still answers after stop-server.');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  releasePost.resolve();
+  await oneClickDone;
+  await creatorNode('button', 'Retry');
+  await context.unroute(base + '/v1/items', holdPost);
+  const [unsent, ...others] = await storedPending();
+  assert.equal(others.length, 0, 'Exactly one unfinished save is kept.');
+  assert.equal(unsent.method, 'POST');
+  assert.equal(unsent.title, 'Photosynthesis notes');
+  await closeCreator('Close');
+  // While the app is down, One-Click reports it and saves nothing more.
   await selectInCreator('#luz');
   await creatorCommand('one-click-card');
-  await creatorNode('button', 'Retry');
-  assert.equal((await allItems()).length, before);
-  await selectInCreator('#luz');
+  await creatorNode('StaticText', 'Could not reach NeoAnki2. Keep the app running, enable Local API, and check the port in Settings.');
+  await closeCreator('Close');
+  assert.deepEqual((await storedPending()).map(entry => entry.id), [unsent.id]);
+  // Stop the extension service worker; the unfinished save is durable storage, not worker memory.
+  const workerTargets = async () => (await browserCDP.send('Target.getTargets', { filter: [{ type: 'service_worker' }] }))
+    .targetInfos.filter(target => target.url.startsWith(origin));
+  assert.ok((await workerTargets()).length, 'The extension service worker is running before it is stopped.');
+  const workerCDP = await context.newCDPSession(settings);
+  await workerCDP.send('ServiceWorker.enable');
+  await workerCDP.send('ServiceWorker.stopAllWorkers');
+  for (const end = Date.now() + 5000; (await workerTargets()).length;) {
+    assert.ok(Date.now() < end, 'The extension service worker did not stop.');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  await workerCDP.detach();
+  await fixtureControl('start-server', 'CHROME_FIXTURE_SERVER_STARTED', 'CHROME_FIXTURE_SERVER_START_FAILED', 70000);
+  assert.deepEqual(added(before, await allItems()), [], 'Nothing reached NeoAnki2 while it was stopped.');
+  await creator.close();
+  creator = await context.newPage();
+  await creator.goto(creatorURL);
+  creatorCDP = await context.newCDPSession(creator);
+  await selectInCreator('#pigment');
   await creatorCommand('open-card-creator');
-  await creatorNode('StaticText', 'A card from this tab may not have finished saving. Retry to finish it, or discard it after checking NeoAnki2.');
-  await context.unroute(base + '/v1/items', unreachable);
+  await creatorNode('StaticText', `A card from “Photosynthesis notes” on ${new URL(sourceURL).host} may not have finished saving. `
+    + 'Retry to finish it, or discard it after checking NeoAnki2.');
   await creatorTap('Retry');
   await creatorNode('StaticText', 'Added to Vida en español.');
-  assert.equal((await allItems()).length, before + 1);
+  fresh = added(before, await allItems());
+  assert.deepEqual(fresh.map(item => item.id), [unsent.itemId], 'Retry creates exactly the kept item, once.');
+  assert.equal(fresh[0].deckId, spanishDeck.id);
+  assert.deepEqual(await storedPending(), []);
   await creatorTap('Dismiss');
+  console.log('PASS: Card Creator retry after a lost response and after NeoAnki2 stops (closed tab, restarted worker) creates one item each');
+
+  // Pinned defaults from Settings override the per-language memory until reset to "remember".
+  const storedCreatorState = () => settings.evaluate(async () => chrome.storage.local.get(['creatorDefaults', 'creatorPinned']));
+  await settings.bringToFront();
+  await settings.locator(`#creator-deck option[value="${scienceDeck.id}"]`).waitFor({ state: 'attached' });
+  assert.equal(await settings.locator('#creator-deck').inputValue(), 'remember');
+  assert.equal(await settings.locator('#creator-type').inputValue(), 'remember');
+  await settings.getByLabel('Deck', { exact: true }).selectOption(scienceDeck.id);
+  await settings.getByLabel('Default tags').fill('pinned, science');
+  await settings.getByRole('button', { name: 'Save defaults' }).click();
+  await settings.locator('#creator-status').filter({ hasText: 'New cards start with these defaults.' }).waitFor();
+  let creatorState = await storedCreatorState();
+  assert.deepEqual(creatorState.creatorPinned, { deckId: scienceDeck.id, tags: ['pinned', 'science'] });
+  assert.equal(creatorState.creatorDefaults.pinned, undefined, 'Pins have their own storage key.');
+  assert.equal(creatorState.creatorDefaults.languages.es.deckId, spanishDeck.id, 'Pinning keeps the per-language memory.');
+  await selectInCreator('#luz');
+  await creatorCommand('open-card-creator');
+  await creatorNode('dialog', 'Card Creator');
+  assert.equal(await creatorValue('combobox', 'Deck'), scienceDeck.id, 'A pinned deck wins over the Spanish deck.');
+  assert.equal(await creatorValue('textbox', 'Tags'), 'pinned, science');
+  await closeCreator();
+  await settings.bringToFront();
+  await settings.getByLabel('Deck', { exact: true }).selectOption('remember');
+  await settings.getByLabel('Default tags').fill('');
+  await settings.getByRole('button', { name: 'Save defaults' }).click();
+  await settings.locator('#creator-status').filter({ hasText: 'The Card Creator remembers your last choices.' }).waitFor();
+  creatorState = await storedCreatorState();
+  assert.deepEqual(creatorState.creatorPinned, {});
+  assert.equal(creatorState.creatorDefaults.languages.es.deckId, spanishDeck.id);
+  await selectInCreator('#luz');
+  await creatorCommand('open-card-creator');
+  await creatorNode('dialog', 'Card Creator');
+  assert.equal(await creatorValue('combobox', 'Deck'), spanishDeck.id, 'Without a pin, Spanish pages use their remembered deck.');
+  assert.equal(await creatorValue('textbox', 'Tags'), '');
+  await closeCreator();
   await creator.close();
-  console.log('PASS: Card Creator retry after a lost response and while NeoAnki2 is unreachable creates one item each');
+  console.log('PASS: pinned Card Creator deck and tags from Settings override per-language defaults until reset');
   }
 
   await settings.evaluate(async () => { window.fixtureConfig = (await chrome.storage.local.get('config')).config; });

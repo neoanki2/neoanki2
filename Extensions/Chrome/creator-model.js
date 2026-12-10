@@ -13,6 +13,9 @@ const NAME_HINTS = {
   notes: /(notes?|extra|usage|comment|remarks?)$/i,
 };
 
+const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+export const isUUID = value => typeof value === 'string' && UUID_PATTERN.test(value);
+
 export const textFields = type => (type?.fields || []).filter(field => TEXT_TYPES.has(field.type));
 
 /// Suggests which field each role fills, from field names first, then order.
@@ -150,34 +153,74 @@ export function valuesForEdit(item, type, mapping, saved) {
 
 export const primaryLanguage = value => String(value || '').trim().toLowerCase().split(/[-_]/)[0];
 
-/// Remembered choices: per page language first, then the last used anywhere.
-export function rememberedDefaults(state, language) {
-  const byLanguage = state.creatorDefaults?.languages?.[primaryLanguage(language)] || {};
-  const last = state.creatorDefaults?.last || {};
-  const pinned = state.creatorDefaults?.pinned || {};
+/// Pinned defaults as Settings stores them under `creatorPinned`, keeping only
+/// well-formed values: a deck id ('' is Unassigned), a setup id, and tags. A
+/// missing key means "remember" for that choice.
+export function pinnedDefaults(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return {
-    deckId: pinned.deckId ?? byLanguage.deckId ?? last.deckId ?? '',
-    itemTypeId: pinned.itemTypeId ?? byLanguage.itemTypeId ?? last.itemTypeId ?? '',
-    tags: pinned.tags ?? [],
+    ...(typeof value.deckId === 'string' ? { deckId: value.deckId } : {}),
+    ...(typeof value.itemTypeId === 'string' && value.itemTypeId ? { itemTypeId: value.itemTypeId } : {}),
+    ...(Array.isArray(value.tags) && normalizedTags(value.tags).length ? { tags: normalizedTags(value.tags) } : {}),
   };
 }
 
+/// Choices the creator starts with: pinned defaults from Settings
+/// (`state.creatorPinned`) first, then per page language, then the last used
+/// anywhere. A pinned Unassigned deck is `deckId: ''`; a missing key means
+/// "remember". When something is pinned, `fallback` holds the remembered
+/// choice for a pin that no longer exists.
+export function rememberedDefaults(state, language) {
+  const byLanguage = state.creatorDefaults?.languages?.[primaryLanguage(language)] || {};
+  const last = state.creatorDefaults?.last || {};
+  const pinned = pinnedDefaults(state.creatorPinned);
+  const remembered = {
+    deckId: byLanguage.deckId ?? last.deckId ?? '',
+    itemTypeId: byLanguage.itemTypeId ?? last.itemTypeId ?? '',
+  };
+  const isPinned = pinned.deckId != null || pinned.itemTypeId != null;
+  return {
+    deckId: pinned.deckId ?? remembered.deckId,
+    itemTypeId: pinned.itemTypeId ?? remembered.itemTypeId,
+    tags: pinned.tags ?? [],
+    ...(isPinned ? { fallback: remembered } : {}),
+  };
+}
+
+/// Remembers a new card's deck and setup. Pins live under their own key, so
+/// this never touches them.
 export function rememberDefaults(state, language, { deckId, itemTypeId }) {
   const defaults = structuredClone(state.creatorDefaults || {});
+  delete defaults.pinned;
   defaults.last = { deckId, itemTypeId };
   const code = primaryLanguage(language);
   if (code) defaults.languages = { ...(defaults.languages || {}), [code]: { deckId, itemTypeId } };
   return defaults;
 }
 
-/// The deck and setup to use now: remembered values that still exist, else
-/// Unassigned and Basic (or the first type with a text field).
+/// The deck and setup to use now: pinned or remembered values that still
+/// exist, then the remembered fallback for a deleted pin, else Unassigned and
+/// Basic (or the first type with a text field).
 export function resolveChoice(defaults, decks, types, basicId) {
-  const deckId = decks.some(deck => deck.id === defaults.deckId) ? defaults.deckId : '';
+  const deckExists = id => id === '' || decks.some(deck => deck.id === id);
+  const deckId = [defaults.deckId, defaults.fallback?.deckId].find(id => id != null && deckExists(id)) ?? '';
   const usable = types.filter(type => textFields(type).length);
   const type = usable.find(value => value.id === defaults.itemTypeId)
+    || usable.find(value => value.id === defaults.fallback?.itemTypeId)
     || usable.find(value => value.id === basicId) || usable[0];
   return { deckId, itemTypeId: type?.id || '' };
+}
+
+/// Deck choices labelled with their parent path ("Languages / Spanish"), sorted by label.
+export function deckLabels(decks) {
+  const byID = new Map(decks.map(deck => [deck.id, deck]));
+  return decks.map(deck => {
+    const names = [deck.name];
+    const seen = new Set([deck.id]);
+    let parent = byID.get(deck.parentId);
+    while (parent && !seen.has(parent.id)) { seen.add(parent.id); names.unshift(parent.name); parent = byID.get(parent.parentId); }
+    return { id: deck.id, label: names.join(' / ') };
+  }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /// A short meaning from a dictionary entry: up to three distinct definitions.
@@ -186,4 +229,56 @@ export function meaningFromEntry(entry) {
   const definitions = [...new Set((entry.senses || []).flatMap(sense => (sense.definitions || [])
     .map(definition => definition.text?.value?.trim()).filter(Boolean)))];
   return definitions.slice(0, 3).join('; ');
+}
+
+/// The capture for "Create card" from a Reading Mode word. The page supplies
+/// only the word, its sentence, 32 characters of context, and the chosen
+/// meaning; the worker supplies the tab's title, link, and learning language.
+/// Returns null when the message is malformed.
+export function readingCapture(message, { title, url, language }) {
+  const strings = ['text', 'sentence', 'prefix', 'suffix', 'meaning'];
+  if (!message || typeof message !== 'object'
+    || strings.some(key => message[key] != null && typeof message[key] !== 'string')) return null;
+  const text = (message.text || '').replace(/\s+/g, ' ').trim();
+  if (!text || text.length > LIMITS.excerpt) return null;
+  const sentence = (message.sentence || '').replace(/\s+/g, ' ').trim();
+  return {
+    capture: {
+      title: clip(title, LIMITS.title), url: safeURL(url) || '', text,
+      // A sentence that doesn't contain the word is not its sentence.
+      sentence: sentence.length <= LIMITS.excerpt && sentence.includes(text) ? sentence : '',
+      prefix: (message.prefix || '').slice(-LIMITS.contextShown), suffix: clip(message.suffix, LIMITS.contextShown),
+      language: String(language || ''),
+    },
+    meaning: clip((message.meaning || '').trim(), LIMITS.field),
+  };
+}
+
+/// Unfinished saves are stored one per key, `creator-pending:<uuid>`, so a
+/// closed tab or a reused tab id never hides or overwrites one.
+export const PENDING_PREFIX = 'creator-pending:';
+export const pendingKey = id => `${PENDING_PREFIX}${id}`;
+
+/// The oldest unfinished save in a storage snapshot, as `{ id, ...entry }`, or null.
+export function oldestPending(stored) {
+  const entries = Object.entries(stored || {})
+    .filter(([key, value]) => key.startsWith(PENDING_PREFIX) && isUUID(key.slice(PENDING_PREFIX.length))
+      && value && typeof value === 'object' && ['POST', 'PUT'].includes(value.method) && value.body)
+    .map(([key, value]) => ({ ...value, id: key.slice(PENDING_PREFIX.length) }));
+  const time = entry => Date.parse(entry.createdAt) || 0;
+  entries.sort((a, b) => time(a) - time(b) || a.id.localeCompare(b.id));
+  return entries[0] || null;
+}
+
+/// Where an unfinished save came from: the page title and host it was started on.
+export function pendingSource(entry) {
+  let host = '';
+  try { host = entry?.origin ? new URL(entry.origin).host : ''; } catch { host = ''; }
+  return { title: clip(typeof entry?.title === 'string' ? entry.title.trim() : '', LIMITS.title), host };
+}
+
+export function pendingMessage(entry) {
+  const { title, host } = pendingSource(entry);
+  const from = title && host ? `“${title}” on ${host}` : title ? `“${title}”` : host || 'an earlier page';
+  return `A card from ${from} may not have finished saving. Retry to finish it, or discard it after checking NeoAnki2.`;
 }

@@ -37,6 +37,21 @@
       <div class="actions"><button id="placement-mark" type="button" hidden></button><button id="placement-undo" class="secondary" type="button" hidden>Undo</button></div>
       <p id="placement-status" class="hint" role="status" aria-live="polite"></p>
     </section>
+    <section aria-labelledby="creator-heading">
+      <h2 id="creator-heading">Card Creator defaults</h2>
+      <p>The Card Creator remembers the deck and card setup you last used on pages in each language. Pin a choice to use it on every page instead.</p>
+      <form id="creator-form">
+        <label for="creator-deck">Deck</label>
+        <select id="creator-deck" disabled><option value="remember">Remember the last one used</option></select>
+        <label for="creator-type">Card setup</label>
+        <select id="creator-type" disabled><option value="remember">Remember the last one used</option></select>
+        <label for="creator-tags">Default tags</label>
+        <input id="creator-tags" type="text" aria-describedby="creator-tags-hint" disabled>
+        <p id="creator-tags-hint" class="hint">Separate tags with commas. New cards start with these tags; you can still edit them.</p>
+        <div class="actions"><button id="creator-save" type="submit" disabled>Save defaults</button></div>
+      </form>
+      <p id="creator-status" class="hint" role="status" aria-live="polite"></p>
+    </section>
     <section aria-labelledby="capture-heading">
       <h2 id="capture-heading">Add your first card</h2>
       <p>Pin this extension in Chrome. Highlight a word or phrase, then click its toolbar icon. Review the answer, choose a deck, and save.</p>

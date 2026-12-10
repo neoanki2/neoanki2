@@ -3,18 +3,48 @@
 // the token; it only sends the learner's choices back.
 import { allPages, APIError, BASIC_ID, makeAPI, readCapture } from './core.js';
 import {
-  effectiveRoles, initialDraft, itemBody, meaningFromEntry, missingRequired, normalizedTags, primaryLanguage,
-  rememberDefaults, rememberedDefaults, resolveChoice, sourceFor, textFields, valuesForEdit,
+  effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
+  pendingKey, pendingMessage, pendingSource, primaryLanguage, rememberDefaults, rememberedDefaults, resolveChoice,
+  sourceFor, textFields, valuesForEdit,
 } from './creator-model.js';
 import { readState, storageReady, writeState } from './storage.js';
 
 export const COMMANDS = ['open-card-creator', 'one-click-card'];
 const sessionKey = tabId => `creator:${tabId}`;
-const pendingKey = tabId => `creator-pending:${tabId}`;
 const MAPPINGS = 'creatorMappings';
 const DEFAULTS = 'creatorDefaults';
-// Session only: the role values behind a card just created, for Edit from its confirmation.
+// Written only by Settings, so card saves and Settings never overwrite each other.
+const PINNED = 'creatorPinned';
+// Session only: marks an item this extension created in this browser session
+// (Undo and Edit are allowed only for these) and keeps the role values behind
+// it for Edit from its confirmation.
 const savedKey = itemId => `creator-saved:${itemId}`;
+const itemPath = itemId => `/v1/items/${encodeURIComponent(itemId)}`;
+const NOT_CREATED_HERE = "This card wasn't created here. Edit it in NeoAnki2.";
+const CHANGED = 'This card changed in NeoAnki2 since you opened it. Close and edit it again.';
+
+async function unfinished() {
+  await storageReady;
+  return oldestPending(await chrome.storage.local.get(null));
+}
+
+async function pendingEntry(pendingId) {
+  if (!isUUID(pendingId)) throw new Error('There is nothing left to retry.');
+  const entry = (await local(pendingKey(pendingId)))[pendingKey(pendingId)];
+  if (!entry) throw new Error('There is nothing left to retry.');
+  return { ...entry, id: pendingId };
+}
+
+async function createdHere(itemId) {
+  if (!isUUID(itemId)) throw new Error(NOT_CREATED_HERE);
+  const record = (await chrome.storage.session.get(savedKey(itemId)))[savedKey(itemId)];
+  if (!record) throw new Error(NOT_CREATED_HERE);
+  return record;
+}
+
+function pendingView(entry) {
+  return { mode: 'create', pending: true, pendingId: entry.id, error: pendingMessage(entry), source: pendingSource(entry) };
+}
 
 async function local(keys) {
   await storageReady;
@@ -84,13 +114,25 @@ async function context(tabId) {
   return (await chrome.storage.session.get(sessionKey(tabId)))[sessionKey(tabId)];
 }
 
+async function pageOrigin(tabId) {
+  const origin = originOf((await chrome.tabs.get(tabId)).url);
+  if (!origin) throw new Error('The Card Creator works on ordinary web pages.');
+  return origin;
+}
+
 /// Entry point for the keyboard commands and the popup button.
 export async function runCommand(command, tabId) {
   if (!COMMANDS.includes(command)) throw new Error('Unknown Card Creator command.');
-  const tab = await chrome.tabs.get(tabId);
-  const origin = originOf(tab.url);
-  if (!origin) throw new Error('The Card Creator works on ordinary web pages.');
+  const origin = await pageOrigin(tabId);
   const [{ result: capture }] = await chrome.scripting.executeScript({ target: { tabId }, func: readCapture });
+  return openCreator(tabId, capture, { origin, oneClick: command === 'one-click-card' });
+}
+
+/// Opens the creator in `tabId` for a capture: from the selection (commands)
+/// or from a Reading Mode word. A non-empty `meaning` replaces the dictionary
+/// lookup. One-Click saves at once when nothing required is missing.
+export async function openCreator(tabId, capture, { origin, oneClick = false, meaning = '' } = {}) {
+  origin ??= await pageOrigin(tabId);
   await chrome.storage.session.set({ [sessionKey(tabId)]: { origin, capture } });
   const { config } = await readState();
   if (!config.token) {
@@ -104,11 +146,17 @@ export async function runCommand(command, tabId) {
       error: error.message, needsConnection: error instanceof APIError && [401, 403].includes(error.status) } });
     return { opened: true };
   }
-  const stored = await local([MAPPINGS, DEFAULTS]);
-  const defaults = rememberedDefaults({ creatorDefaults: stored[DEFAULTS] }, capture.language);
+  // Never start a second card over an uncertain save, from any tab; offer Retry instead.
+  const waiting = await unfinished();
+  if (waiting) {
+    await show(tabId, { type: 'neoankiCreatorShow', view: pendingView(waiting) });
+    return { opened: true };
+  }
+  const stored = await local([MAPPINGS, DEFAULTS, PINNED]);
+  const defaults = rememberedDefaults({ creatorDefaults: stored[DEFAULTS], creatorPinned: stored[PINNED] }, capture.language);
   const choice = resolveChoice(defaults, lib.decks, lib.types, BASIC_ID);
-  const meaning = await lookUpMeaning(api, config, capture.text, capture.language);
-  const draft = initialDraft(capture, { meaning, ...choice, tags: defaults.tags });
+  const filled = meaning.trim() ? meaning : await lookUpMeaning(api, config, capture.text, capture.language);
+  const draft = initialDraft(capture, { meaning: filled, ...choice, tags: defaults.tags });
   const types = viewTypes(lib.types, stored[MAPPINGS] || {});
   const type = lib.types.find(value => value.id === draft.itemTypeId);
   const mapping = types.find(value => value.id === draft.itemTypeId)?.mapping || {};
@@ -120,15 +168,7 @@ export async function runCommand(command, tabId) {
     mode: 'create', draft, decks: deckLabels(lib.decks), types, duplicateCount,
     source: source ? { title: source.title || '', host: source.url ? new URL(source.url).hostname : '' } : null,
   };
-  const unfinished = (await local(pendingKey(tabId)))[pendingKey(tabId)];
-  if (unfinished) {
-    // Never start a second card over an uncertain save; offer Retry instead.
-    view.pending = true;
-    view.error = 'A card from this tab may not have finished saving. Retry to finish it, or discard it after checking NeoAnki2.';
-    await show(tabId, { type: 'neoankiCreatorShow', view });
-    return { opened: true };
-  }
-  if (command === 'one-click-card' && type) {
+  if (oneClick && type) {
     const missing = missingRequired(type, mapping, draft.values);
     if (!missing.length && draft.values.selection) {
       try {
@@ -138,6 +178,7 @@ export async function runCommand(command, tabId) {
       } catch (error) {
         view.error = error.message;
         view.pending = error.retryable === true;
+        if (view.pending) view.pendingId = error.pendingId;
       }
     } else {
       view.notice = draft.values.selection ? `Fill ${missing.join(', ')} to create this card.` : 'Select text on the page first.';
@@ -147,107 +188,144 @@ export async function runCommand(command, tabId) {
   return { opened: true };
 }
 
-/// Sends a saved request. A lost or uncertain response keeps the exact body and
-/// key so a retry replays it; a definite rejection is released only after a
-/// read confirms the item does not exist.
-async function sendPending(api, tabId, pending) {
+const sameFields = (a, b) => JSON.stringify([...a].sort((x, y) => x.fieldId.localeCompare(y.fieldId)))
+  === JSON.stringify([...b].sort((x, y) => x.fieldId.localeCompare(y.fieldId)));
+
+/// Sends a saved request. A lost or uncertain response keeps the exact body,
+/// key, and If-Match revision so a retry replays it; a definite rejection is
+/// released only after a read confirms the item does not exist.
+async function sendPending(api, pending) {
+  const release = () => chrome.storage.local.remove(pendingKey(pending.id));
   try {
     if (pending.method === 'PUT') {
-      const current = await api(`/v1/items/${pending.body.id}`);
       const { id, ...replacement } = pending.body;
-      return await api(`/v1/items/${id}`, { method: 'PUT', body: replacement, ifMatch: `"revision-${current.revision}"` });
+      return await api(itemPath(id), { method: 'PUT', body: replacement, ifMatch: `"revision-${pending.revision}"` });
     }
     return await api('/v1/items', { method: 'POST', body: pending.body, key: pending.key });
   } catch (error) {
+    if (error instanceof APIError && error.status === 412 && pending.method === 'PUT') {
+      // A lost response to this same PUT also moves the revision on; it is finished if the item holds exactly these changes.
+      const current = await api(itemPath(pending.body.id)).catch(() => null);
+      if (current && current.revision === pending.revision + 1 && (current.deckId ?? null) === (pending.body.deckId ?? null)
+        && JSON.stringify(current.tags) === JSON.stringify(pending.body.tags) && sameFields(current.fields, pending.body.fields)) {
+        return current;
+      }
+      await release();
+      throw new Error(CHANGED);
+    }
     if (error instanceof APIError && [400, 404, 409, 413, 422].includes(error.status) && pending.method !== 'PUT') {
-      try { return await api(`/v1/items/${pending.body.id}`); }
+      try { return await api(itemPath(pending.body.id)); }
       catch (probe) {
-        if (probe instanceof APIError && probe.status === 404) await chrome.storage.local.remove(pendingKey(tabId));
+        if (probe instanceof APIError && probe.status === 404) await release();
       }
       throw error;
     }
     if (error instanceof APIError && error.status < 500) {
-      await chrome.storage.local.remove(pendingKey(tabId));
+      await release();
       throw error;
     }
-    throw Object.assign(new Error(`${error.message} Your card is kept; choose Retry to finish saving it.`), { retryable: true });
+    throw Object.assign(new Error(`${error.message} Your card is kept; choose Retry to finish saving it.`),
+      { retryable: true, pendingId: pending.id });
   }
 }
 
-async function finish(tabId, saved, pending, { duplicateCount = 0 } = {}) {
-  await chrome.storage.local.remove(pendingKey(tabId));
+async function finish(saved, pending, { duplicateCount = 0 } = {}) {
+  await chrome.storage.local.remove(pendingKey(pending.id));
   if (!saved.cardIds?.length) throw new Error('NeoAnki2 saved the item without a study card. Check its card setup in NeoAnki2.');
   const { decks } = await library(makeAPI((await readState()).config)).catch(() => ({ decks: [] }));
   const deck = decks.find(value => value.id === saved.deckId);
   return { itemId: saved.id, deck: deck?.name || 'Unassigned', duplicateCount, edited: pending.method === 'PUT' };
 }
 
-async function submit(tabId, { draft, mapping, itemId }, extra = {}) {
+async function submit(tabId, { draft, mapping, itemId, revision }, extra = {}) {
   const { config } = await readState();
   const api = makeAPI(config);
   const session = await context(tabId);
+  if (itemId !== undefined) {
+    await createdHere(itemId);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error(CHANGED);
+  } else if (await unfinished()) {
+    throw new Error('Another card has not finished saving. Close this panel and open the Card Creator again to retry it.');
+  }
   const { types } = await library(api);
   const type = types.find(value => value.id === draft.itemTypeId);
   if (!type) throw new Error('Choose a card setup from the list.');
   const effective = effectiveRoles(type, mapping);
   const missing = missingRequired(type, effective, draft.values);
   if (missing.length) throw new Error(`Fill ${missing.join(', ')} before creating the card.`);
+  const origin = { port: Number(config.port), clientId: config.clientId, origin: session.origin,
+    title: session.capture?.title || '', createdAt: new Date().toISOString() };
   let pending;
-  if (itemId) {
-    const existing = await api(`/v1/items/${itemId}`);
+  if (itemId !== undefined) {
+    const existing = await api(itemPath(itemId));
+    // Edit replaces exactly the revision the learner opened; anything newer is theirs to resolve in NeoAnki2.
+    if (existing.revision !== revision) throw new Error(CHANGED);
     const body = itemBody({ id: itemId, type, mapping: effective, values: draft.values, deckId: draft.deckId, tags: draft.tags,
       language: primaryLanguage(session?.capture?.language) });
     const mapped = new Set(Object.values(effective));
     const fields = [...existing.fields.filter(field => !mapped.has(field.fieldId)), ...body.fields];
-    pending = { method: 'PUT', body: { id: itemId, itemTypeId: existing.itemTypeId, deckId: body.deckId, tags: body.tags, fields } };
+    pending = { method: 'PUT', revision, ...origin,
+      body: { id: itemId, itemTypeId: existing.itemTypeId, deckId: body.deckId, tags: body.tags, fields } };
   } else {
-    pending = { method: 'POST', key: crypto.randomUUID(), port: Number(config.port), clientId: config.clientId,
+    pending = { method: 'POST', key: crypto.randomUUID(), ...origin,
       body: itemBody({ id: crypto.randomUUID(), type, mapping: effective, values: draft.values, deckId: draft.deckId,
         tags: draft.tags, source: sourceFor(session?.capture), language: primaryLanguage(session?.capture?.language) }) };
   }
-  // Durable before sending, so a closed tab or lost response can be retried.
-  await chrome.storage.local.set({ [pendingKey(tabId)]: pending });
-  const stored = await local([MAPPINGS, DEFAULTS]);
-  await writeState({
-    [MAPPINGS]: { ...(stored[MAPPINGS] || {}), [type.id]: effective },
-    [DEFAULTS]: rememberDefaults({ creatorDefaults: stored[DEFAULTS] }, session?.capture?.language,
-      { deckId: draft.deckId, itemTypeId: type.id }),
-  });
-  const saved = await sendPending(api, tabId, pending);
+  const id = crypto.randomUUID();
+  // Durable before sending, so a closed tab, restarted worker, or lost response can be retried.
+  await chrome.storage.local.set({ [pendingKey(id)]: { ...pending, values: draft.values } });
+  pending.id = id;
+  if (pending.method === 'POST') {
+    // Only new cards update the remembered choices; Edit leaves them alone.
+    const stored = await local([MAPPINGS, DEFAULTS]);
+    await writeState({
+      [MAPPINGS]: { ...(stored[MAPPINGS] || {}), [type.id]: effective },
+      [DEFAULTS]: rememberDefaults({ creatorDefaults: stored[DEFAULTS] }, session?.capture?.language,
+        { deckId: draft.deckId, itemTypeId: type.id }),
+    });
+  }
+  const saved = await sendPending(api, pending);
   await chrome.storage.session.set({ [savedKey(saved.id)]: { values: draft.values, itemTypeId: type.id } });
-  return finish(tabId, saved, pending, extra);
+  return finish(saved, pending, extra);
 }
 
-async function retry(tabId) {
-  const pending = (await local(pendingKey(tabId)))[pendingKey(tabId)];
-  if (!pending) throw new Error('There is nothing left to retry.');
+async function retry(pendingId) {
+  const pending = await pendingEntry(pendingId);
   const { config } = await readState();
-  if (pending.method === 'POST' && (pending.port !== Number(config.port) || pending.clientId !== config.clientId)) {
+  if (pending.port !== Number(config.port) || pending.clientId !== config.clientId) {
     throw new Error('This card was started with another connection. Check NeoAnki2 for it before discarding it.');
   }
-  const saved = await sendPending(makeAPI(config), tabId, pending);
-  return finish(tabId, saved, pending);
+  const saved = await sendPending(makeAPI(config), pending);
+  await chrome.storage.session.set({ [savedKey(saved.id)]: { values: pending.values, itemTypeId: saved.itemTypeId } });
+  return finish(saved, pending);
+}
+
+async function discard(pendingId) {
+  const pending = await pendingEntry(pendingId);
+  await chrome.storage.local.remove(pendingKey(pending.id));
+  return null;
 }
 
 async function undo(itemId) {
+  await createdHere(itemId);
   const api = makeAPI((await readState()).config);
-  const current = await api(`/v1/items/${itemId}`);
-  await api(`/v1/items/${itemId}`, { method: 'DELETE', ifMatch: `"revision-${current.revision}"` });
+  const current = await api(itemPath(itemId));
+  await api(itemPath(itemId), { method: 'DELETE', ifMatch: `"revision-${current.revision}"` });
   await chrome.storage.session.remove(savedKey(itemId));
   return { removed: true };
 }
 
-async function edit(tabId, itemId) {
+async function edit(itemId) {
+  const saved = await createdHere(itemId);
   const api = makeAPI((await readState()).config);
-  const [item, lib, stored, session] = await Promise.all([api(`/v1/items/${itemId}`), library(api), local([MAPPINGS]),
-    chrome.storage.session.get(savedKey(itemId))]);
+  const [item, lib, stored] = await Promise.all([api(itemPath(itemId)), library(api), local([MAPPINGS])]);
   const type = lib.types.find(value => value.id === item.itemTypeId);
   if (!type) throw new Error('This card setup has no text fields to edit here. Open the item in NeoAnki2.');
   const types = viewTypes([type], stored[MAPPINGS] || {});
   const mapping = types[0].mapping;
   return {
-    mode: 'edit', itemId, decks: deckLabels(lib.decks), types,
-    draft: { values: valuesForEdit(item, type, mapping, session[savedKey(itemId)]), deckId: item.deckId || '', itemTypeId: item.itemTypeId, tags: item.tags },
+    mode: 'edit', itemId, revision: item.revision, decks: deckLabels(lib.decks), types,
+    draft: { values: valuesForEdit(item, type, mapping, saved), deckId: item.deckId || '', itemTypeId: item.itemTypeId, tags: item.tags },
     source: item.source ? { title: item.source.title || '', host: item.source.url ? new URL(item.source.url).hostname : '' } : null,
   };
 }
@@ -275,12 +353,12 @@ async function handle(message, sender) {
   switch (message.type) {
   case 'neoankiCreatorSubmit':
     return submit(tabId, { draft: { ...message.draft, tags: normalizedTags(message.draft?.tags) },
-      mapping: message.mapping, itemId: message.itemId });
-  case 'neoankiCreatorRetry': return retry(tabId);
-  case 'neoankiCreatorDiscard': await chrome.storage.local.remove(pendingKey(tabId)); return null;
+      mapping: message.mapping, itemId: message.itemId, revision: message.revision });
+  case 'neoankiCreatorRetry': return retry(message.pendingId);
+  case 'neoankiCreatorDiscard': return discard(message.pendingId);
   case 'neoankiCreatorCheck': return check(tabId, message);
   case 'neoankiCreatorUndo': return undo(message.itemId);
-  case 'neoankiCreatorEdit': return edit(tabId, message.itemId);
+  case 'neoankiCreatorEdit': return edit(message.itemId);
   case 'neoankiCreatorSettings': await chrome.runtime.openOptionsPage(); return null;
   default: throw new Error('Unknown Card Creator action.');
   }
@@ -289,7 +367,8 @@ async function handle(message, sender) {
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (!message?.type?.startsWith('neoankiCreator')) return;
   handle(message, sender).then(value => respond({ value }),
-    error => respond({ error: error.message, status: error.status, retryable: error.retryable === true }));
+    error => respond({ error: error.message, status: error.status, retryable: error.retryable === true,
+      ...(error.pendingId ? { pendingId: error.pendingId } : {}) }));
   return true;
 });
 
