@@ -434,6 +434,9 @@ A [library backup](../troubleshooting/#back-up-and-restore-your-library)
 includes every item type and Card setup. Verifying it opens the embedded
 library copy read-only to confirm those definitions can be restored.
 
+When a save adds or retires cards, deck due counts refresh right away and
+count new cards the same way Study admits them.
+
 ## Save a mobile Studio draft
 
 On iPhone and iPad, Studio keeps field reordering and Card setup changes in one

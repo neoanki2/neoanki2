@@ -97,6 +97,8 @@ for due cards. **Checking due cards…** appears while the first count is loadin
 The displayed count stays visible during later refreshes, including while
 iCloud downloads media. Counts also update when the next cards become due
 while the app is open. If a check fails, choose **Try Again**.
+After you add, edit, or organize items, the counts settle within a fraction of a
+second, using the same daily new-card limits and sibling spacing as Study.
 
 The Home Screen app icon shows the due-card count across All Decks, even when
 you are browsing a single deck. NeoAnki2 asks for badge permission when cards
