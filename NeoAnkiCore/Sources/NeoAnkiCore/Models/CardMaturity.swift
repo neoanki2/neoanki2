@@ -39,8 +39,12 @@ struct CardMaturityEvidence: Sendable {
     private var previousReviewAt: Date?
 
     mutating func observe(_ review: ReviewLog) {
-        let gap = previousReviewAt.map { review.reviewedAt.timeIntervalSince($0) / 86_400 }
-        switch review.rating {
+        observe(reviewedAt: review.reviewedAt, rating: review.rating)
+    }
+
+    mutating func observe(reviewedAt: Date, rating: ReviewRating) {
+        let gap = previousReviewAt.map { reviewedAt.timeIntervalSince($0) / 86_400 }
+        switch rating {
         case .again:
             spacedSuccesses = 0
         case .good, .easy:
@@ -51,7 +55,7 @@ struct CardMaturityEvidence: Sendable {
         case .hard:
             break
         }
-        previousReviewAt = review.reviewedAt
+        previousReviewAt = reviewedAt
     }
 }
 

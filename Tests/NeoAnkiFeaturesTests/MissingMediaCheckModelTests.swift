@@ -1,7 +1,7 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiFeatures
+@testable import NeoAnkiFeatures
 import Testing
 
 private actor MediaRequestRecorder {
@@ -87,5 +87,53 @@ struct MissingMediaCheckModelTests {
         await model.requestFile(hash: image.assetHash)
         #expect(model.entries.first?.availability == .notInCloud)
         #expect(model.requestMessage?.contains("Open the device that added it") == true)
+    }
+
+    /// The attachment-only scan with a directory listing reports the same
+    /// entries, in the same order, as resolving every reference of every item.
+    @Test func attachmentScanMatchesResolvingEveryItemRecord() async throws {
+        let (repository, directory, _, _) = try await makeLibrary()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try #require(await repository.mediaStore())
+        let caption = FieldDef(name: "Caption", type: .text, isRequired: true)
+        let picture = FieldDef(name: "Picture", type: .image)
+        let type = try await repository.createItemType(ItemType(name: "Picture", fields: [caption, picture], templates: [
+            Template(name: "Recall", prompt: Side(slots: [.init(source: .field(caption.id))]),
+                     answer: Side(slots: [.init(source: .field(picture.id))]),
+                     interaction: .reveal, skill: Skill(input: .text, output: .image, operation: .recall)),
+        ]))
+        var removed = 0
+        for index in 0..<25 {
+            let ref = try await repository.reserveMedia(data: png + Data([UInt8(index)]), kind: .image,
+                altText: nil, reservationID: UUID(), asOf: .now).reference
+            _ = try await repository.createItem(Item(itemTypeID: type.id, fields: [
+                .init(fieldID: caption.id, value: .text("Picture \(index)")),
+                .init(fieldID: picture.id, value: .media(ref)),
+            ]), asOf: .now.addingTimeInterval(Double(index)))
+            if index % 3 == 0 {
+                try FileManager.default.removeItem(at: try await store.resolve(ref))
+                removed += 1
+            }
+        }
+        var expected: [MissingMediaEntry] = []
+        var references = 0
+        for record in try await repository.itemRecordsPage(offset: 0, limit: 1_000) {
+            for field in record.item.fields {
+                guard let ref = field.value.mediaReference else { continue }
+                references += 1
+                if (try? await store.resolve(ref)) == nil {
+                    expected.append(MissingMediaEntry(itemID: record.item.id,
+                        itemTitle: MissingMediaCheckModel.title(for: record.item), kind: ref.kind,
+                        assetHash: ref.assetHash, availability: .syncUnavailable))
+                }
+            }
+        }
+        let model = MissingMediaCheckModel(library: repository, availability: { _ in [:] },
+                                           request: { SyncMediaRequestReport(unavailable: $0) }, pageSize: 4)
+        await model.check()
+        #expect(model.phase == .finished)
+        #expect(model.entries == expected)
+        #expect(model.entries.count == removed)
+        #expect(model.checkedFileCount == references)
     }
 }

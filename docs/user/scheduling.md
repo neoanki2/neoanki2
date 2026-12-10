@@ -97,6 +97,9 @@ reviews on their normal schedule.
 The cards of a sample deck are ordinary new cards. They follow the same
 daily new-card allowance as any other deck.
 
+At launch, Home shows how many new cards today's allowance admits before the
+maturity breakdown finishes loading.
+
 To see which items still wait to be introduced, search Browse or Library for
 `is:new`; `is:due` lists items with a studied card due now.
 

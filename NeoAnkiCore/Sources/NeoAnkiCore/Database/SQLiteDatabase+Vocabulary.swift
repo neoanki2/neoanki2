@@ -178,8 +178,21 @@ extension SQLiteDatabase {
         }
     }
 
+    /// Reading Mode asks for a snapshot every time a page opens. It is
+    /// derived only from the statuses, so it is reused until they change.
     func vocabularySnapshot(language: String) throws -> VocabularySnapshot {
-        VocabularySnapshot(language: language, statuses: try allVocabularyStatuses())
+        let statuses = try allVocabularyStatuses()
+        guard let token = vocabularyStatusCache?.token else {
+            return VocabularySnapshot(language: language, statuses: statuses)
+        }
+        if let cached = vocabularySnapshotCache, cached.token == token, let snapshot = cached.snapshots[language] {
+            return snapshot
+        }
+        let snapshot = VocabularySnapshot(language: language, statuses: statuses)
+        var snapshots = vocabularySnapshotCache?.token == token ? vocabularySnapshotCache?.snapshots ?? [:] : [:]
+        snapshots[language] = snapshot
+        vocabularySnapshotCache = (token, snapshots)
+        return snapshot
     }
 
     /// Every status, computed in a few bounded queries and reused until the database changes.

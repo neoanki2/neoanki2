@@ -56,7 +56,10 @@ A saved dictionary form or an unambiguous match in an installed pack can group
 forms such as *пагорків* and *пагорок*. You can find the row by searching either
 its headword or a saved form. On Mac, open the filter menu to switch between
 **Known**, **Learning**, **Not known**, and **Ignored**. The menu counts headwords
-for the selected language.
+for the selected language. The first time a language opens, NeoAnki2 looks up
+dictionary forms in the installed packs and remembers them on this device, so
+the list opens quickly afterwards. Reading Mode reuses the same word states
+until you change a word or study its cards.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
 phrase you already understand. You can also mark words from

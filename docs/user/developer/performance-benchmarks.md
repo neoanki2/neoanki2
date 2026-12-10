@@ -77,8 +77,10 @@ are the first valid measurements.
 
 | Interaction | Platform | Code path | Before median / p95 (ms) | After median / p95 (ms) | Target (ms) | Status |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| Cold open to Home ready (Mac) | mac | `SQLiteLibraryRepository.bootstrap + coldHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot` | 1166 / 1692 | 992 / 1089 | 1000 | over |
-| Cold open to Home ready (iOS) | ios | `LibraryFeatureModel.bootstrap + awaitReadModels` | 1526 / 2284 | 1396 / 1518 | 1000 | over |
+| Cold open to Home ready (Mac) | mac | `SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot` | 1166 / 1692 | 645 / 695 | 1000 | at-risk-iphone |
+| Cold open, maturity filled in (Mac) | mac | `initial Home apply + DecksModel/ItemsModel.refreshCounts` | new row | 1781 / 2771 | 1000 | over (off the first paint) |
+| Cold open to Home ready (iOS) | ios | `LibraryFeatureModel.bootstrap + awaitReadModels` | 1526 / 2284 | 2190 / 3266 (load 12; see round 2) | 1000 | over (off the first paint) |
+| Cold open to Home counts (iOS) | ios | `LibraryFeatureModel.bootstrap (initial Home projection)` | new row | 1041 / 1185 | 1000 | over |
 | Due counts refresh | mac+ios | `LibraryDueCountsModel.refresh(asOf:)` | 0.04 / 0.05 | 0.04 / 0.05 | 200 | ok |
 | Home refresh (iOS) | ios | `LibraryFeatureModel.refresh(asOf:)` | 5.5 / 6.0 | 4.9 / 5.2 | 200 | ok |
 | Home scope switch (Mac) | mac | `ItemsModel.loadHome(scope:) + courseProgress(in:)` | 17.9 / 174 | 15.5 / 56.1 | 200 | ok |
@@ -154,9 +156,9 @@ are the first valid measurements.
 | Save item type (unchanged) | mac+ios | `ItemTypesFeatureModel.prepareSave + commitSave` | 52.8 / 1954 | 47.0 / 862 | 200 | over |
 | Type chooser for deck | mac+ios | `LibraryFeatureFactory.authoring.choices(for:)` | 3.7 / 18.0 | 2.6 / 46.6 | 200 | ok |
 | Known words list | mac+ios | `PersonalVocabulary.vocabularyStatuses(language:)` | 0.01 / 0.02 | 0.02 / 0.03 | 200 | ok |
-| Known words first rows (largest language) | mac+ios | `KnownWordsIndex.cachedGroups(for:language:packRoot:)` | new row | 509 / 525 | 200 | over |
-| Known words grouping (largest language) | mac+ios | `KnownWordsIndex.groups(for:language:packRoot:)` | 875 / 1460 | 773 / 813 | 200 | over |
-| Reading highlight snapshot | mac+ios | `PersonalVocabulary.vocabularySnapshot(language:)` | 535 / 687 | 441 / 455 | 200 | over |
+| Known words first rows (largest language) | mac+ios | `KnownWordsIndex.cachedGroups(for:language:packRoot:)` | new row | 141 / 146 | 200 | at-risk-iphone |
+| Known words grouping (largest language) | mac+ios | `KnownWordsIndex.groups(for:language:packRoot:)` | 875 / 1460 | 186 / 194 | 200 | at-risk-iphone |
+| Reading highlight snapshot | mac+ios | `PersonalVocabulary.vocabularySnapshot(language:)` | 535 / 687 | 0.02 / 0.04 | 200 | ok |
 | Open word capture | mac+ios | `WordCaptureModel.start(deckID:)` | 11.0 / 13.4 | 8.8 / 9.3 | 200 | ok |
 | Dictionary lookup (debounce excluded) | mac+ios | `DictionaryLookupModel.lookup(query:packURL:)` | 0.12 / 0.37 | 0.09 / 0.17 | 200 | ok |
 | Import preview, CSV (select file) | mac | `ImportModel.selectFile(_:)` | 0.03 / 0.07 | 0.02 / 0.03 | 50 | ok |
@@ -164,14 +166,84 @@ are the first valid measurements.
 | Import commit, JSON 500 rows | mac | `ImportModel.importSelected(scope:)` | 2837 / 3710 | 872 / 938 | 2000 | at-risk-iphone |
 | Import preview, JSON 500 rows (iOS) | ios | `ImportView.preparePreview: copy + JSONImportAdapter.parseCollectingRowIssues (main actor)` | 6.3 / 11.1 | 5.8 / 7.5 | 50 | ok |
 | Import preview, CSV 500 rows (iOS) | ios | `ImportView.preparePreview: copy + CSVImportAdapter.parseCollectingRowIssues (main actor)` | 0.72 / 0.73 | 0.79 / 0.80 | 50 | ok |
-| Export portable deck (largest) | mac+ios | `PortableDeckTransferModel.exportDeck(id:to:)` | not comparable (0.08 / 1.3) | 5554 / 5764 | 10000 | at-risk-iphone |
-| Backup create + verify | mac+ios | `LibraryBackupFeatureModel.prepareBackup()` | 1824 / 1824 | 1815 / 1815 | 30000 | ok |
-| Missing media check | mac+ios | `MissingMediaCheckModel.check()` | 9960 / 12311 | 2175 / 2382 | 2000 | over |
+| Export portable deck (largest) | mac+ios | `PortableDeckTransferModel.exportDeck(id:to:)` | not comparable (0.08 / 1.3) | 6218 / 6650 | 10000 | at-risk-iphone |
+| Import portable deck (largest, fresh library) | mac+ios | `NativeLibraryCommands.importDeck → importPortableDeck` | not reached (export failed) | 33935 / 33935 | 15000 | over |
+| Backup create + verify | mac+ios | `LibraryBackupFeatureModel.prepareBackup()` | not comparable (failed, 1824) | 60442 / 60442 | 30000 | over |
+| Backup verify (Restore review) | mac+ios | `LibraryBackupFeatureModel.reviewRestore(from:)` | not reached (backup failed) | 5325 / 5325 | 30000 | ok |
+| Restore backup | mac+ios | `LibraryBackupFeatureModel.confirmRestore()` | not reached (backup failed) | 58902 / 58902 | 60000 | at-risk-iphone |
+| Missing media check | mac+ios | `MissingMediaCheckModel.check()` | 9960 / 12311 | 686 / 697 | 2000 | ok |
 | Sync status refresh | mac+ios | `LibraryFeatureModel.refreshSyncStatus()` | 0.01 / 0.01 | 0.01 / 0.01 | 50 | ok |
 
 
+### Round 2: cold open, media, vocabulary, backup, and portable decks
+
+Measured with media and vocabulary packs on a shared machine. Other benchmark
+and build jobs held the load average between 11 and 22, so every row runs
+slower than on an idle Mac. "Before" is `perf/interaction-benchmarks` at
+`ec9c0b0`, measured in the same session. Where load made wall-clock comparison
+unreliable, the cold maturity read was also compared in one process. The new
+read took 720 ms against 910 ms for the previous one.
+
+| Interaction | Before median / p95 (ms) | After median / p95 (ms) |
+| --- | ---: | ---: |
+| Cold open to Home ready (Mac) | 1083 / 1692 | 645 / 695 |
+| Cold open to Home ready (iOS, maturity settled) | 1553 / 2040 | 2190 / 3266 |
+| Cold open to Home counts (iOS) | new row | 1041 / 1185 |
+| Known words first rows (largest language) | 535 / 546 | 141 / 146 |
+| Known words grouping (largest language) | 1041 / 1231 | 186 / 194 |
+| Reading highlight snapshot | 457 / 467 | 0.02 / 0.04 |
+| Missing media check | 2397 / 3407 | 686 / 697 |
+| Export portable deck (largest) | failed: unsupported media format | 6218 / 6650 |
+| Backup create + verify | failed: embedded library unreadable | 60442 / 60442 |
+| Restore backup | not reached | 58902 / 58902 |
+
+The iOS "maturity settled" row shows no gain because it waits for the full
+Home refresh. That refresh runs the same due-count queries as the initial
+projection, and load inflated it the most. The rows that set first paint are
+"Home ready (Mac)" and "Home counts (iOS)".
+
 ## What changed
 
+- **Cold open.** The Mac now opens like iOS. Home shows the counts from a
+  projection that reads no maturity evidence (`initialHomeSnapshot`). Then
+  `DecksModel.refreshCounts` and `ItemsModel.refreshCounts` fill in the
+  new/learning/mature breakdown in place. Until then, `ScopeCardCountsView`
+  shows new, learning, and review counts. The cold maturity read now decodes
+  only the review fields maturity uses and skips the scheduling audit. It
+  orders each card's reviews in memory instead of having SQLite sort every log
+  blob. Guards: `coldMaturityTotalsMatchPerCardEvaluationFromFullReviewLogs`
+  and `launchHomeProjectionSkipsMaturityAndAgreesWithTheFullRead` (no review
+  decoded before Home).
+- **Missing media check.** The check pages through only the items whose fields
+  contain an attachment. It uses keyset paging on `(created_at, id)` with a
+  byte prefilter on the stored fields. Files are confirmed against one
+  directory listing. Unconfirmed references still go through
+  `MediaStore.resolve`, so symlinks, invalid names, and unreadable files are
+  reported as before. Guards: `MediaReferencePagingTests` and
+  `attachmentScanMatchesResolvingEveryItemRecord`.
+- **Known words and reading highlight.** Match keys normalize Unicode and
+  dominated both passes. Grouping computes each status's key once and reuses
+  it for the dictionary lookups. A bounded, process-wide memo
+  (`MatchKeyTable`) keeps the keys between passes. The decoded headword
+  projection stays in memory while its file is unchanged. Reading snapshots
+  are cached per language under the vocabulary cache token. Guards:
+  `memoizedMatchKeysAreExactAndReusedAcrossGroupingPasses` (no key computed
+  twice), `knownWordGroupingMatchesRecomputingKeysForEveryLookup`,
+  `memoizedHeadwordProjectionFollowsTheFileOnDisk`, and
+  `VocabularySnapshotEquivalenceTests`.
+- **Backup verification failed on real libraries.** A library is in WAL mode
+  once statistics open a concurrent reader. The SQLite backup API copies the
+  WAL flag in the header, so the snapshot was WAL-marked too. The read-only
+  inspection could not create its `-shm` file and reported that the embedded
+  library could not be read. Test libraries never entered WAL, which is why
+  the unit tests passed. The snapshot is now switched to
+  `journal_mode = DELETE` before archiving. Guard:
+  `backupOfAWALModeLibraryVerifiesAndRestores`.
+- **Portable export rejected TIFF images.** Portable format version 11 adds
+  TIFF, HEIC, AAC, CAF, and M4V media. A deck is written in version 11 only
+  when it contains one of these formats, so older readers still open other
+  decks. Any other unsupported format now gives an error that names the
+  extension and suggests a conversion. Guards: `PortableDeckMediaFormatTests`.
 - **Saving, creating, moving, tagging, and importing items.** After any item
   change, the study-relation projection (sibling families and ordered works)
   decoded and recomputed every item in the library. That took about 2 s per
@@ -225,23 +297,29 @@ are the first valid measurements.
 - **Grades, about 48–57 ms p95.** This is one durable review write
   (`submitReview`) plus the queue advance. It is within reach of 50 ms on the
   Mac and at risk on the iPhone.
-- **Cold open, about 1.0 s on the Mac and 1.4 s on iOS.** Not yet profiled in
-  detail. The cold scope summary, which takes 150–300 ms on its own, and the
-  first repository reads are known contributors.
+- **Cold open on iOS, about 1.0–1.2 s to Home counts.** Bootstrap and
+  migrations take about 25 ms. The time goes to the due-count reads that open
+  before the initial projection: `dueSnapshot`, `countDueCardsGroupedByDeck`,
+  and `cardScheduleTotals`. The counts work owns these. On the Mac, the
+  maturity breakdown now fills in after first paint, about 1.1 s later. That
+  pass repeats the count queries.
 - **Browse sort by title, about 330 ms.** A locale-aware
   `localizedStandard` comparison over 17,000 rows. It runs detached, and the
   table keeps its previous order until the sort finishes.
-- **Known words, about 500–800 ms, and reading highlight snapshot, about
-  440 ms.** These are the form cache load plus match-key grouping and the
-  vocabulary projection.
+- **Known words, first open after launch.** The match-key memo starts
+  empty, so the first grouping in a session costs about 400 ms. Later opens
+  take about 150–190 ms. Building a headword projection for a newly
+  installed pack still reads every pack once. That took about 7 s on the
+  benchmark packs, with progress shown.
 - **First Browse open after launch, about 250 ms p95 on the Mac.** This
   decodes every browse row from SQLite.
-- **Export portable deck.** Failed on the benchmark library because one media
-  format is not supported by the portable format. The time shown is the
-  failing path.
-- **Backup.** Verification of the benchmark copy reports that the embedded
-  library cannot be read. That happens before and after these changes and
-  only for this cloned library; the backup unit tests pass.
+- **Backup create + verify, about 60 s, and restore, about 59 s.** The
+  benchmark library is a 557 MB database plus 442 MB of media. Creating the
+  backup hashes every byte while writing it, and verification hashes it again.
+  Both run off the main actor with progress. These numbers were measured
+  under heavy machine load.
+- **Import portable deck (largest), about 34 s.** This row became measurable
+  only once export succeeded. Item and media ingest dominate it.
 
 ## Profiling one interaction
 

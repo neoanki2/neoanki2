@@ -384,7 +384,10 @@ why instead of a generic "unavailable" message:
 
 To check the whole library, open **Settings → Check Missing Media** on iPhone
 and iPad, or **NeoAnki2 → Settings → iCloud → Check Library…** on Mac. NeoAnki2
-lists each item whose attachment is missing and its status. **Download All
+lists each item whose attachment is missing and its status. The check reads
+only items that have attachments and compares them with one listing of the
+media folder, so the progress count shows items with attachments, and the
+check takes well under a second for thousands of files. **Download All
 from iCloud** requests every file iCloud may still have. A request only queues
 downloads. It never edits items, schedules, or other devices, and every card
 that uses the file updates when it installs.

@@ -127,6 +127,31 @@ import Testing
     #expect(try await store.dictionaryForms(of: ["shared"], language: "en") == ["shared": ["current"]])
 }
 
+/// The decoded projection is kept in memory between reads, but a file that
+/// changed on disk, or was rewritten by `store`, is decoded again.
+@Test func memoizedHeadwordProjectionFollowsTheFileOnDisk() async throws {
+    let workspace = try KnownWordsWorkspace()
+    defer { workspace.cleanup() }
+    let database = workspace.root.appendingPathComponent("pack.sqlite")
+    try Data("db".utf8).write(to: database)
+    let revisions = [try KnownWordFormCache.PackRevision(database: database, digest: "digest")]
+    let cache = KnownWordFormCache()
+    await cache.store(["one": ["first"]], at: workspace.root, language: "en", revisions: revisions)
+    #expect(await cache.load(at: workspace.root, language: "en", revisions: revisions) == ["one": ["first"]])
+    await cache.store(["two": ["second"]], at: workspace.root, language: "en", revisions: revisions)
+    #expect(await cache.load(at: workspace.root, language: "en", revisions: revisions)
+        == ["one": ["first"], "two": ["second"]])
+
+    // Another process replaces the file: the next read decodes it again.
+    let folder = workspace.root.appendingPathComponent(".known-word-forms-v1")
+    let file = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+    struct Projection: Encodable { let revisions: [KnownWordFormCache.PackRevision]; let forms: [String: [String]] }
+    try JSONEncoder().encode(Projection(revisions: revisions, forms: ["three": ["third", "longer"]])).write(to: file)
+    #expect(await cache.load(at: workspace.root, language: "en", revisions: revisions) == ["three": ["third", "longer"]])
+    try FileManager.default.removeItem(at: file)
+    #expect(await cache.load(at: workspace.root, language: "en", revisions: revisions).isEmpty)
+}
+
 private struct KnownWordsWorkspace {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki-known-words-\(UUID().uuidString)", isDirectory: true)

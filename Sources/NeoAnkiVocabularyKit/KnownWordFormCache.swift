@@ -54,6 +54,8 @@ actor KnownWordFormCache {
         }
         guard (try? FileSafety.requireDirectory(folder, label: "headword cache")) != nil else { return }
         let merged = read(at: url, revisions: revisions).merging(forms) { _, latest in latest }
+        // The file is about to change; decode it again on the next read.
+        decoded[url.standardizedFileURL] = nil
         let encoder = JSONEncoder()
         if let data = try? encoder.encode(Projection(revisions: revisions, forms: merged)),
            data.count <= Self.maximumBytes {
@@ -64,14 +66,41 @@ actor KnownWordFormCache {
         }
     }
 
+    /// The last projection decoded from each file, valid while the file's
+    /// size and modification date are unchanged. Reopening Known Words then
+    /// skips reading and decoding a file of up to 32 MB.
+    private struct Decoded {
+        let size: Int
+        let modified: Date
+        let projection: Projection
+    }
+    private var decoded: [URL: Decoded] = [:]
+
     private func read(at url: URL, revisions: [PackRevision]) -> [String: [String]] {
+        let url = url.standardizedFileURL
         guard (try? FileSafety.requireDirectory(url.deletingLastPathComponent(), label: "headword cache")) != nil,
-              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              let values = try? url.resourceValues(forKeys: [
+                  .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
+              ]),
               values.isRegularFile == true, values.isSymbolicLink != true,
-              let size = values.fileSize, size <= Self.maximumBytes,
-              let data = try? Data(contentsOf: url),
-              let projection = try? JSONDecoder().decode(Projection.self, from: data),
-              projection.revisions == revisions else { return [:] }
+              let size = values.fileSize, size <= Self.maximumBytes else {
+            decoded[url] = nil
+            return [:]
+        }
+        let modified = values.contentModificationDate ?? .distantPast
+        let projection: Projection
+        if let memo = decoded[url], memo.size == size, memo.modified == modified {
+            projection = memo.projection
+        } else {
+            guard let data = try? Data(contentsOf: url),
+                  let fresh = try? JSONDecoder().decode(Projection.self, from: data) else {
+                decoded[url] = nil
+                return [:]
+            }
+            projection = fresh
+            decoded[url] = Decoded(size: size, modified: modified, projection: fresh)
+        }
+        guard projection.revisions == revisions else { return [:] }
         return projection.forms
     }
 

@@ -100,6 +100,12 @@ struct PersistedItem: Sendable {
     var updatedAt: Date
 }
 
+/// Position after an item in creation order, for keyset paging.
+public struct ItemCreationCursor: Sendable, Equatable {
+    let createdAt: Double
+    let id: String
+}
+
 struct DatabaseCacheToken: Sendable, Equatable {
     let localRevision: UInt64
     let dataVersion: Int64
@@ -137,6 +143,8 @@ actor SQLiteDatabase {
     var vocabularyObservers: [UUID: AsyncStream<Void>.Continuation] = [:]
     /// Vocabulary statuses for every language, valid while the connection's cache token is unchanged.
     var vocabularyStatusCache: (token: DatabaseCacheToken, statuses: [VocabularyStatus])?
+    /// Highlight snapshots by language, valid for the status cache's token.
+    var vocabularySnapshotCache: (token: DatabaseCacheToken, snapshots: [String: VocabularySnapshot])?
     private var learningTimeObservers: [UUID: AsyncStream<Void>.Continuation] = [:]
     var maturityProjection = MaturityProjection()
     var maturityStatistics = MaturityReadStatistics()
@@ -609,7 +617,14 @@ actor SQLiteDatabase {
             if let destinationHandle { sqlite3_close(destinationHandle) }
             throw DatabaseError.openFailed(String(cString: sqlite3_errstr(openCode)))
         }
-        defer { sqlite3_close(destinationHandle) }
+        defer {
+            sqlite3_close(destinationHandle)
+            // Converting the journal mode below can leave an unused shared
+            // memory file; the snapshot is a single self-contained file.
+            for suffix in ["-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: destination.path(percentEncoded: false) + suffix)
+            }
+        }
         guard let backup = sqlite3_backup_init(destinationHandle, "main", source, "main") else {
             throw DatabaseError.executeFailed("Could not initialize a database snapshot.")
         }
@@ -617,6 +632,15 @@ actor SQLiteDatabase {
         let finishCode = sqlite3_backup_finish(backup)
         guard stepCode == SQLITE_DONE, finishCode == SQLITE_OK else {
             throw DatabaseError.executeFailed("Could not complete a database snapshot.")
+        }
+        // The backup API copies page 1 verbatim, so a snapshot of a WAL-mode
+        // library (WAL is enabled once statistics open a concurrent reader)
+        // is itself marked WAL. A read-only connection cannot create the
+        // missing `-shm` file and fails on its first read, which made backup
+        // verification report the embedded library as unreadable. Convert the
+        // snapshot to a self-contained rollback-journal file.
+        guard sqlite3_exec(destinationHandle, "PRAGMA journal_mode = DELETE;", nil, nil, nil) == SQLITE_OK else {
+            throw DatabaseError.executeFailed("Could not finish a database snapshot.")
         }
     }
 
@@ -655,6 +679,7 @@ actor SQLiteDatabase {
         // Every derived cache describes the replaced contents.
         statisticsCache = StatisticsDatabaseCache()
         vocabularyStatusCache = nil
+        vocabularySnapshotCache = nil
         maturityProjection = MaturityProjection()
         dueSnapshotCache = nil
         localRevision &+= 1
@@ -6166,6 +6191,46 @@ actor SQLiteDatabase {
             bindings: [.int(Int64(limit)), .int(Int64(offset))]
         )
         return try rows.map { try decodePersistedItem(from: $0) }
+    }
+
+    /// Items whose stored fields contain a media reference, in creation order
+    /// after `cursor`. Every encoded `MediaRef` carries an `assetHash` key, so
+    /// the byte search is a superset filter; callers still inspect each
+    /// decoded field. Rows without attachments are never decoded.
+    func fetchItemsReferencingMedia(
+        after cursor: ItemCreationCursor?, limit: Int
+    ) throws -> [(item: Item, cursor: ItemCreationCursor)] {
+        let filter = "instr(fields, CAST('\"assetHash\"' AS BLOB)) > 0"
+        let rows: [[String: Any?]]
+        if let cursor {
+            rows = try query(
+                """
+                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+                FROM items
+                WHERE (created_at > ?1 OR (created_at = ?1 AND id > ?2)) AND \(filter)
+                ORDER BY created_at ASC, id ASC
+                LIMIT ?3;
+                """,
+                bindings: [.double(cursor.createdAt), .text(cursor.id), .int(Int64(limit))]
+            )
+        } else {
+            rows = try query(
+                """
+                SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at
+                FROM items WHERE \(filter)
+                ORDER BY created_at ASC, id ASC
+                LIMIT ?;
+                """,
+                bindings: [.int(Int64(limit))]
+            )
+        }
+        return try rows.map { row in
+            let entry = try decodePersistedItem(from: row)
+            guard let createdAt = row["created_at"] as? Double, let id = row["id"] as? String else {
+                throw DatabaseError.decodingFailed
+            }
+            return (entry.item, ItemCreationCursor(createdAt: createdAt, id: id))
+        }
     }
 
     /// Whether creation-order pages walk the index rather than sorting (tests).

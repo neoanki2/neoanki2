@@ -52,13 +52,31 @@ extension SQLiteDatabase {
                memory_model_version, memory_parameter_set_id, scheduling_history_origin FROM cards
         """
 
-    /// Review history is validated and folded while streaming. Scoped and full
-    /// reads deliberately share reset-origin, revert and append-sequence rules.
+    /// The review fields maturity reads. Every field `ReviewLog` requires is
+    /// still decoded, so a malformed row is rejected as before, but the large
+    /// optional scheduling audit is skipped: maturity never reads it, and
+    /// materializing it was most of the cost of a cold Home load.
+    private struct MaturityReviewFields: Decodable {
+        let id: UUID
+        let cardID: UUID
+        let reviewedAt: Date
+        let rating: ReviewRating
+        let elapsedDays: Double
+        let scheduledDays: Double
+        let phaseBefore: Phase
+        let durationMs: Int
+    }
+
+    /// Review history is validated while streaming and folded per card.
+    /// Scoped and full reads deliberately share reset-origin, revert and
+    /// append-sequence rules. Rows are ordered per card in memory by
+    /// `(reviewed_at, sequence)`, the order SQLite used to produce by sorting
+    /// every log blob; `sequence` is unique, so the order is total.
     private func readMaturityEvidence(ids: Set<UUID>?) throws -> [UUID: CardMaturityEvidence] {
         let ordered = ids?.sorted { $0.uuidString < $1.uuidString }
         let filter = ordered.map { " AND review_logs.card_id IN (\(Array(repeating: "?", count: $0.count).joined(separator: ",")))" } ?? ""
         let sql = """
-            SELECT review_logs.id, review_logs.card_id, review_logs.log, review_logs.sequence
+            SELECT review_logs.id, review_logs.card_id, review_logs.log, review_logs.sequence, review_logs.reviewed_at
             FROM review_logs
             JOIN cards ON cards.id = review_logs.card_id
             LEFT JOIN scheduler_card_history ON scheduler_card_history.card_id = cards.id
@@ -66,19 +84,38 @@ extension SQLiteDatabase {
             WHERE review_reverts.id IS NULL
               AND (COALESCE(scheduler_card_history.history_origin, cards.scheduling_history_origin) IS NULL
                    OR review_logs.reviewed_at >= COALESCE(scheduler_card_history.history_origin, cards.scheduling_history_origin))
-            \(filter)
-            ORDER BY review_logs.reviewed_at, review_logs.sequence;
+            \(filter);
             """
-        var evidence: [UUID: CardMaturityEvidence] = [:]
+        struct Observation {
+            let orderTime: Double
+            let sequence: Int64
+            let reviewedAt: Date
+            let rating: ReviewRating
+        }
+        let decoder = JSONDecoder()
+        var observations: [UUID: [Observation]] = [:]
         try forEachRow(sql, bindings: ordered?.map { .text($0.uuidString) } ?? []) { row in
             let id = (row["id"] as? String).flatMap(UUID.init(uuidString:))
             guard let bytes = payload(row, "log"), let sequence = row["sequence"] as? Int64,
-                  let log = try? JSONDecoder().decode(ReviewLog.self, from: bytes),
+                  let orderTime = row["reviewed_at"] as? Double,
+                  let log = try? decoder.decode(MaturityReviewFields.self, from: bytes),
                   log.id == id, log.cardID == (row["card_id"] as? String).flatMap(UUID.init(uuidString:)) else {
                 throw MaturityReadError.invalidReview(id)
             }
             maturityStatistics.decodedReviews += 1
-            evidence[log.cardID, default: CardMaturityEvidence()].observe(log.withSequence(sequence))
+            observations[log.cardID, default: []].append(Observation(
+                orderTime: orderTime, sequence: sequence, reviewedAt: log.reviewedAt, rating: log.rating))
+        }
+        var evidence: [UUID: CardMaturityEvidence] = [:]
+        evidence.reserveCapacity(observations.count)
+        for (cardID, reviews) in observations {
+            var folded = CardMaturityEvidence()
+            for review in reviews.sorted(by: { left, right in
+                left.orderTime != right.orderTime ? left.orderTime < right.orderTime : left.sequence < right.sequence
+            }) {
+                folded.observe(reviewedAt: review.reviewedAt, rating: review.rating)
+            }
+            evidence[cardID] = folded
         }
         return evidence
     }

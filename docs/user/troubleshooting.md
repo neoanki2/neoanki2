@@ -130,7 +130,10 @@ omits learner progress and is not a complete backup.
 A library backup is one `.neobackup` file containing every deck, item type,
 item, card, review, schedule, and media file. NeoAnki2 checks every part of the
 file before saying it was saved. Study and editing keep working while a backup
-is written.
+is written. The database inside a backup is always a single self-contained
+file. Earlier versions could fail with "The embedded library could not be
+read" when backing up a library that had opened Statistics; back up again with
+this version.
 
 - **Mac:** choose **File → Back Up Library…**, **File → Verify Backup…**, or
   **File → Restore from Backup…**.

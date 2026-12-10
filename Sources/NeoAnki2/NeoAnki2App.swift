@@ -80,7 +80,8 @@ struct NeoAnki2App: App {
                 AppStartupTrace.mark("store_bootstrapped")
                 try await UITestScenarioSeeder.seedIfRequested(store: library)
                 AppStartupTrace.mark("scenario_ready")
-                let snapshot = try? await library.coldHomeSnapshot(
+                // Counts first; maturity evidence is read after Home appears.
+                let snapshot = try? await library.initialHomeSnapshot(
                     scope: .allDecks,
                     asOf: .now
                 )
@@ -304,6 +305,13 @@ struct NeoAnki2App: App {
                 newItemsModel.setCachedScope(.allDecks)
                 newItemsModel.addItemDeckID = newDecksModel.defaultDeckIDForNewItem
                 newItemsModel.applyColdHomeSnapshot(snapshot, scope: .allDecks)
+                if snapshot.lacksMaturity {
+                    // Fills in maturity in place, without a loading state.
+                    Task {
+                        await newDecksModel.refreshCounts()
+                        await newItemsModel.refreshCounts()
+                    }
+                }
             }
             itemsModel = newItemsModel
             decksModel = newDecksModel
@@ -407,7 +415,7 @@ struct NeoAnki2App: App {
             )
         }
         AppStartupTrace.mark("scenario_ready")
-        let snapshot = try? await library.coldHomeSnapshot(
+        let snapshot = try? await library.initialHomeSnapshot(
             scope: .allDecks,
             asOf: .now
         )

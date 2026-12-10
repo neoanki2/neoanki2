@@ -73,33 +73,52 @@ public final class MissingMediaCheckModel: Identifiable {
                 phase = .failed("Attachment storage isn’t available on this device.")
                 return
             }
+            // One directory listing confirms present files; only references it
+            // cannot confirm are resolved one by one.
+            let inventory = try? await store.localInventory()
             var found: [MissingMediaEntry] = []
             var checked = 0
-            var offset = 0
-            while true {
-                try Task.checkCancellation()
-                let page = try await library.itemRecordsPage(offset: offset, limit: pageSize)
-                guard !page.isEmpty else { break }
-                for record in page {
-                    var seen: Set<String> = []
-                    for field in record.item.fields {
-                        guard let reference = field.value.mediaReference,
-                              seen.insert(reference.assetHash).inserted else { continue }
-                        checked += 1
-                        do { _ = try await store.resolve(reference) }
-                        catch MediaError.readFailed {
-                            found.append(MissingMediaEntry(itemID: record.item.id,
-                                itemTitle: Self.title(for: record.item), kind: reference.kind,
-                                assetHash: reference.assetHash, availability: .syncUnavailable))
-                        } catch {
-                            // An invalid stored reference cannot be fetched by hash.
-                            continue
-                        }
+            var itemsChecked = 0
+            func inspect(_ item: Item) async {
+                var seen: Set<String> = []
+                for field in item.fields {
+                    guard let reference = field.value.mediaReference,
+                          seen.insert(reference.assetHash).inserted else { continue }
+                    checked += 1
+                    if inventory?.confirmsPresence(of: reference) == true { continue }
+                    do { _ = try await store.resolve(reference) }
+                    catch MediaError.readFailed {
+                        found.append(MissingMediaEntry(itemID: item.id,
+                            itemTitle: Self.title(for: item), kind: reference.kind,
+                            assetHash: reference.assetHash, availability: .syncUnavailable))
+                    } catch {
+                        // An invalid stored reference cannot be fetched by hash.
+                        continue
                     }
                 }
-                offset += page.count
-                phase = .checking(itemsChecked: offset)
-                if page.count < pageSize { break }
+            }
+            if let scanner = library as? any LibraryMediaReferenceScanning {
+                // Only items with attachment fields are read and decoded.
+                var cursor: ItemCreationCursor?
+                repeat {
+                    try Task.checkCancellation()
+                    let page = try await scanner.itemsReferencingMediaPage(after: cursor, limit: pageSize)
+                    for item in page.items { await inspect(item) }
+                    itemsChecked += page.items.count
+                    phase = .checking(itemsChecked: itemsChecked)
+                    cursor = page.next
+                } while cursor != nil
+            } else {
+                var offset = 0
+                while true {
+                    try Task.checkCancellation()
+                    let page = try await library.itemRecordsPage(offset: offset, limit: pageSize)
+                    guard !page.isEmpty else { break }
+                    for record in page { await inspect(record.item) }
+                    offset += page.count
+                    phase = .checking(itemsChecked: offset)
+                    if page.count < pageSize { break }
+                }
             }
             checkedFileCount = checked
             entries = found

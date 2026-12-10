@@ -272,6 +272,8 @@ and normal learned-before-new queue priority. Choosing a different static
 Layout alone does not change queue order.
 Card maturity is shown in the library as a separate progress signal. Becoming
 Maintaining does not move a card in this queue or alter its due time.
+When the library opens, Home shows due counts first; the new, learning, and
+mature breakdown fills in a moment later without a loading state.
 
 The **Show Answer** control in Item Type Studio is an authoring preview. It
 does not reveal a live study card, write review history, or change scheduling;

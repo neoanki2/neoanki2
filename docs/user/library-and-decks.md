@@ -16,7 +16,8 @@ Moving a selection validates every selected item and its original deck
 assignment before changing any assignments. If an item disappeared or moved
 elsewhere, refresh and select again; the whole move is rejected. Renaming a deck
 preserves progress. If review evidence is damaged, maturity is labeled
-unavailable while items and study remain accessible.
+unavailable while items and study remain accessible. Maturity is computed from each card's
+saved grades and review times, so a large review history loads quickly.
 
 Choose a deck's **Statistics** action to open its activity, learning-time,
 progress, and workload reports. The shared Statistics screen includes subdeck

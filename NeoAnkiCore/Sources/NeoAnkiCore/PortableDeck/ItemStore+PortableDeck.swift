@@ -176,8 +176,13 @@ extension ItemStore {
                 }
             }
         }
+        // Write the oldest version that can represent the deck, so it stays
+        // importable by earlier NeoAnki2 builds whenever possible.
+        let usesVersion11Media = media.contains {
+            PortableDeck.version11MediaExtensions.contains($0.descriptor.fileExtension)
+        }
         return .init(
-            formatVersion: usesExtendedSpans ? PortableDeck.version : 9,
+            formatVersion: usesVersion11Media ? 11 : usesExtendedSpans ? 10 : 9,
             sourceLibraryID: sourceLibraryID,
             rootDeckID: rootDeckID,
             decks: selectedDecks,

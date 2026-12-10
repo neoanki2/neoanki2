@@ -54,6 +54,14 @@ public struct ColdLibraryHomeSnapshot: Sendable, Equatable {
         self.unassignedSummary = unassignedSummary
         self.selectedScopeSummary = selectedScopeSummary
     }
+
+    /// Whether maturity has yet to be read for some active card, as in the
+    /// launch projection built with `includingMaturity: false`. Home then
+    /// shows new, learning and review counts until a full read follows.
+    public var lacksMaturity: Bool {
+        let summary = allDecksSummary
+        return summary.maturity.activeCardCount < summary.newCount + summary.inLearningCount + summary.reviewCount
+    }
 }
 
 /// An item loaded from persistence with summary fields for list display.

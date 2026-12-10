@@ -346,6 +346,11 @@ Version 10 preserves furigana and language tags on rich text, including in
 shared rows and item rows. Decks without these features continue to export
 as version 9. Importing version 10 requires a NeoAnki2 build with furigana support.
 
+Version 11 carries HEIC and TIFF images, AAC and CAF audio, and M4V video.
+A deck with attachments in any of these formats exports as version 11 and
+needs a NeoAnki2 build that reads version 11 to import. Other decks keep their
+older version.
+
 Imported cards start as new, so the destination deck's home counts them as new
 cards rather than overdue reviews. Daily new-card limits are local and are not
 part of the file; set one in Deck Settings, where **Projected Workload**

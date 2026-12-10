@@ -448,6 +448,25 @@ public actor MediaStore {
         }
     }
 
+    /// One directory listing of the regular files in the media folder, for
+    /// checking many references without a filesystem call per reference.
+    public func localInventory() throws -> LocalMediaInventory {
+        let entries = try FileManager.default.contentsOfDirectory(
+            at: mediaDirectory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: []
+        )
+        var names = Set<String>()
+        names.reserveCapacity(entries.count)
+        for entry in entries {
+            // Symbolic links are left to `resolve`, which checks containment.
+            guard let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            names.insert(entry.lastPathComponent)
+        }
+        return LocalMediaInventory(regularFileNames: names)
+    }
+
     /// Resolves a ref to a file URL inside the sandbox. Rejects paths outside mediaDirectory.
     public func resolve(_ ref: MediaRef) throws -> URL {
         guard ref.isValidStoredReference else {
@@ -660,6 +679,21 @@ public actor MediaStore {
 
     private static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Names of the regular files present in a media folder at one moment.
+public struct LocalMediaInventory: Sendable {
+    let regularFileNames: Set<String>
+
+    /// True when the reference's content-addressed file is present as a
+    /// regular file. False means "not confirmed": the caller decides with
+    /// `MediaStore.resolve`, which also rejects invalid references.
+    public func confirmsPresence(of ref: MediaRef) -> Bool {
+        // A valid stored reference is a lowercase hash and lowercase allowed
+        // extension, exactly the file name `resolve` would look up.
+        guard ref.isValidStoredReference else { return false }
+        return regularFileNames.contains("\(ref.assetHash).\(ref.fileExtension)")
     }
 }
 

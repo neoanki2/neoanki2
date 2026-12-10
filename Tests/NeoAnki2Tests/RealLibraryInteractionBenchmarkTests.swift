@@ -233,12 +233,21 @@ private struct RealLibraryInteractionBenchmark {
 
     private func coldOpen() async throws {
         // Mac: `NeoAnki2App.prepareLibrary` then the models' cold Home apply.
+        // Maturity follows through `refreshCounts`, timed separately below.
+        var settling: (DecksModel, ItemsModel)?
         await bench.measure("Cold open to Home ready (Mac)", platform: "mac",
-            path: "SQLiteLibraryRepository.bootstrap + coldHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot",
-            kind: .cold, iterations: max(5, bench.iterations / 2), warmups: 1) { _ in
+            path: "SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot",
+            kind: .cold, iterations: max(5, bench.iterations / 2), warmups: 1,
+            cleanup: { _ in
+                if let (decks, items) = settling {
+                    await decks.refreshCounts()
+                    await items.refreshCounts()
+                }
+                settling = nil
+            }) { _ in
             let library = try SQLiteLibraryRepository(databaseURL: copy.databaseURL)
             try await library.bootstrap()
-            let snapshot = try await library.coldHomeSnapshot(scope: .allDecks, asOf: .now)
+            let snapshot = try await library.initialHomeSnapshot(scope: .allDecks, asOf: .now)
             let reads = NativeLibraryReadCoordinator(library: library)
             let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
             let decks = DecksModel(library: library, reads: reads)
@@ -246,6 +255,25 @@ private struct RealLibraryInteractionBenchmark {
             items.setCachedScope(.allDecks)
             items.applyColdHomeSnapshot(snapshot, scope: .allDecks)
             #expect(decks.libraryItemCount > 0)
+            settling = (decks, items)
+        }
+        await bench.measure("Cold open, maturity filled in (Mac)", platform: "mac",
+            path: "initial Home apply + DecksModel/ItemsModel.refreshCounts",
+            kind: .cold, iterations: max(5, bench.iterations / 2), warmups: 1) { _ in
+            let library = try SQLiteLibraryRepository(databaseURL: copy.databaseURL)
+            try await library.bootstrap()
+            let snapshot = try await library.initialHomeSnapshot(scope: .allDecks, asOf: .now)
+            let reads = NativeLibraryReadCoordinator(library: library)
+            let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+            let decks = DecksModel(library: library, reads: reads)
+            decks.applyColdHomeSnapshot(snapshot)
+            items.setCachedScope(.allDecks)
+            items.applyColdHomeSnapshot(snapshot, scope: .allDecks)
+            #expect(snapshot.lacksMaturity)
+            await decks.refreshCounts()
+            await items.refreshCounts()
+            #expect(items.scopeSummary(for: .allDecks).map { !ColdLibraryHomeSnapshot(itemTypes: snapshot.itemTypes,
+                deckSummaries: [], allDecksSummary: $0, unassignedSummary: $0, selectedScopeSummary: $0).lacksMaturity } == true)
         }
         // iOS: `LibraryFeatureModel.bootstrap` through settled read models.
         await bench.measure("Cold open to Home ready (iOS)", platform: "ios",
@@ -256,6 +284,23 @@ private struct RealLibraryInteractionBenchmark {
             await model.bootstrap(startSync: false)
             await model.awaitReadModels()
             #expect(model.loadState == .ready)
+        }
+        // iOS: Home shows its counts when bootstrap publishes the initial
+        // projection; maturity and the full Home refresh follow (untimed here).
+        var pending: LibraryFeatureModel?
+        await bench.measure("Cold open to Home counts (iOS)", platform: "ios",
+            path: "LibraryFeatureModel.bootstrap (initial Home projection)",
+            kind: .cold, iterations: max(5, bench.iterations / 2), warmups: 1,
+            cleanup: { _ in
+                await pending?.awaitReadModels()
+                pending = nil
+            }) { _ in
+            let library = try SQLiteLibraryRepository(databaseURL: copy.databaseURL)
+            let model = LibraryFeatureModel(library: library, sampleDeckMarkers: BenchSampleDeckMarkers())
+            pending = model
+            await model.bootstrap(startSync: false)
+            #expect(model.loadState == .ready)
+            #expect(model.allDecksSummary.cardCount > 0)
         }
     }
 

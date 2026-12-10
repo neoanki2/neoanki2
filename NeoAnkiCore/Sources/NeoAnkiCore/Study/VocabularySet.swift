@@ -243,7 +243,11 @@ public struct VocabularyStatus: Codable, Equatable, Identifiable, Sendable {
     /// The state of a dictionary form: a judgment written on the dictionary form itself wins;
     /// otherwise the best-supported state among its forms applies. Ignoring a form never hides others.
     public static func lemmaState(of statuses: [VocabularyStatus]) -> VocabularyReadingState {
-        let own = statuses.filter { $0.term.matchKey == $0.term.lemmaKey }
+        lemmaState(of: statuses, own: statuses.filter { $0.term.matchKey == $0.term.lemmaKey })
+    }
+
+    /// `own` holds the members whose spelling is the dictionary form itself.
+    public static func lemmaState(of statuses: [VocabularyStatus], own: [VocabularyStatus]) -> VocabularyReadingState {
         if latestGeneral(in: own)?.explicitJudgment != nil {
             return combinedState(of: own)
         }
@@ -308,9 +312,21 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
     /// reader would see changes, and never matches another language's snapshot.
     public init(language: String, statuses: [VocabularyStatus]) {
         self.language = language
-        let rows = statuses.filter { $0.term.language == language }
-        expressions = Dictionary(grouping: rows, by: \.term.matchKey).mapValues(VocabularyStatus.combinedState(of:))
-        lemmas = Dictionary(grouping: rows, by: \.term.lemmaKey).mapValues(VocabularyStatus.lemmaState(of:))
+        // Match keys normalize Unicode and are the dominant cost; compute
+        // each row's two keys once instead of once per grouping and test.
+        var byExpression: [String: [VocabularyStatus]] = [:]
+        var byLemma: [String: [(status: VocabularyStatus, isOwn: Bool)]] = [:]
+        for status in statuses where status.term.language == language {
+            let expressionKey = status.term.matchKey
+            let lemmaKey = status.term.lemma.map { VocabularyTerm.matchKey($0, language: status.term.language) }
+                ?? expressionKey
+            byExpression[expressionKey, default: []].append(status)
+            byLemma[lemmaKey, default: []].append((status, expressionKey == lemmaKey))
+        }
+        expressions = byExpression.mapValues(VocabularyStatus.combinedState(of:))
+        lemmas = byLemma.mapValues { members in
+            VocabularyStatus.lemmaState(of: members.map(\.status), own: members.filter(\.isOwn).map(\.status))
+        }
         var digest = SHA256()
         digest.update(data: Data("v1\u{1F}\(language)".utf8))
         for (name, map) in [("e", expressions), ("l", lemmas)] {
