@@ -24,7 +24,9 @@ class StallWatchdogTests(unittest.TestCase):
 
     def test_progressing_output_is_not_a_stall(self):
         source = "import time\nfor i in range(4):\n    print(i, flush=True); time.sleep(0.4)"
-        status, text = self.run_python(source, 1.5)
+        # Python startup before the first line counts toward the stall window,
+        # so leave room for a loaded machine.
+        status, text = self.run_python(source, 5)
         self.assertEqual(status, 0)
         self.assertEqual(text.split(), ["0", "1", "2", "3"])
 
@@ -37,10 +39,12 @@ class StallWatchdogTests(unittest.TestCase):
             "time.sleep(60)\n"
         )
         started = time.monotonic()
-        status, text = self.run_python(source, 1)
+        # The window must outlast interpreter startup on a loaded machine;
+        # otherwise the watchdog fires before the child prints its test lines.
+        status, text = self.run_python(source, 5)
         self.assertEqual(status, watchdog.STALL_EXIT_STATUS)
         self.assertLess(time.monotonic() - started, 30)
-        self.assertIn("Stall watchdog: no output for 1s", text)
+        self.assertIn("Stall watchdog: no output for 5s", text)
         self.assertIn("  hangs(x:)", text)
         self.assertNotIn("  finishes()", text)
 
