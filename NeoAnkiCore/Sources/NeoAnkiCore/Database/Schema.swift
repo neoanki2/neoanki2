@@ -1,7 +1,7 @@
 import Foundation
 
 enum Schema {
-    static let version = 40
+    static let version = 41
 
     static let allDecksStudyExclusionIndex = """
         CREATE INDEX IF NOT EXISTS idx_decks_excluded_from_all_study
@@ -80,17 +80,58 @@ enum Schema {
         "CREATE INDEX IF NOT EXISTS idx_study_work ON study_item_relations(work_key, source_ordinal);",
         "CREATE TABLE IF NOT EXISTS study_relation_state (singleton INTEGER PRIMARY KEY, dirty INTEGER NOT NULL);",
         "INSERT OR IGNORE INTO study_relation_state VALUES (1, 1);",
-    ] + ["items", "item_types"].flatMap { table in
-        ["INSERT", "UPDATE", "DELETE"].map { operation in
-            """
-            CREATE TRIGGER IF NOT EXISTS study_relation_\(table)_\(operation.lowercased())
-            AFTER \(operation) ON \(table)
-            BEGIN
-                UPDATE study_relation_state SET dirty = 1 WHERE singleton = 1 AND dirty = 0;
-            END;
-            """
-        }
-    }
+    ] + ["INSERT", "UPDATE", "DELETE"].map { operation in
+        // An item-type change can alter every item's relation.
+        """
+        CREATE TRIGGER IF NOT EXISTS study_relation_item_types_\(operation.lowercased())
+        AFTER \(operation) ON item_types
+        BEGIN
+            UPDATE study_relation_state SET dirty = 1 WHERE singleton = 1 AND dirty = 0;
+        END;
+        """
+    } + studyRelationChangedItemStatements
+
+    /// Version 41: item content changes are recorded per item, with the deck
+    /// and type before and after, so a save refreshes only what it touched.
+    /// Paged reads in creation order (attachment checks, API listings) walk
+    /// this index instead of sorting every item, fields included, per page.
+    static let itemCreationOrderIndexStatement = """
+        CREATE INDEX IF NOT EXISTS idx_items_created_at_id ON items(created_at, id);
+        """
+
+    static let studyRelationChangedItemStatements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS study_relation_dirty_items (
+            item_id TEXT NOT NULL,
+            deck_id TEXT,
+            item_type_id TEXT NOT NULL
+        );
+        """,
+        "DROP TRIGGER IF EXISTS study_relation_items_insert;",
+        "DROP TRIGGER IF EXISTS study_relation_items_update;",
+        "DROP TRIGGER IF EXISTS study_relation_items_delete;",
+        """
+        CREATE TRIGGER IF NOT EXISTS study_relation_changed_item_insert AFTER INSERT ON items
+        BEGIN
+            INSERT INTO study_relation_dirty_items VALUES (NEW.id, NEW.deck_id, NEW.item_type_id);
+        END;
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS study_relation_changed_item_update AFTER UPDATE ON items
+        BEGIN
+            INSERT INTO study_relation_dirty_items VALUES (NEW.id, NEW.deck_id, NEW.item_type_id);
+            INSERT INTO study_relation_dirty_items
+            SELECT OLD.id, OLD.deck_id, OLD.item_type_id
+            WHERE OLD.deck_id IS NOT NEW.deck_id OR OLD.item_type_id IS NOT NEW.item_type_id;
+        END;
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS study_relation_changed_item_delete AFTER DELETE ON items
+        BEGIN
+            INSERT INTO study_relation_dirty_items VALUES (OLD.id, OLD.deck_id, OLD.item_type_id);
+        END;
+        """,
+    ]
 
     static let createStatements: [String] = statisticsStatements + learningTimeStatements + vocabularyStatements + [
         """
@@ -226,6 +267,7 @@ enum Schema {
         """
         CREATE INDEX IF NOT EXISTS idx_items_deck_id ON items(deck_id);
         """,
+        itemCreationOrderIndexStatement,
         """
         CREATE INDEX IF NOT EXISTS idx_cards_item_id ON cards(item_id);
         """,

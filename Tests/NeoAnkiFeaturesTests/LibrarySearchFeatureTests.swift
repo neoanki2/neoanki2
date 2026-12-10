@@ -42,4 +42,19 @@ import Testing
         let options = LibraryFilterOptions(rows: [], itemTypes: [], decks: [child, parent])
         #expect(options.decks == ["Languages", "Languages::Spanish"])
     }
+
+    /// Library views cache the row scan per load; the menus must not change.
+    @Test func cachedRowFacetsProduceTheSameFilterOptions() {
+        let rows = (0..<300).map { index in
+            SavedItemSummary(id: UUID(), itemTypeID: UUID(), itemTypeName: index.isMultiple(of: 3) ? "Cloze" : "Basic",
+                             title: "Item \(index)", subtitle: "", cardCount: 1, createdAt: .now,
+                             tags: ["tag\(index % 7)", index.isMultiple(of: 2) ? "Verb" : "noun"])
+        }
+        let types = [ItemType(name: "Vocabulary", fields: [], templates: []), ItemType(name: "Basic", fields: [], templates: [])]
+        let deck = DeckSummary(id: UUID(), name: "Deck", parentID: nil, itemCount: 0, dueCount: 0)
+        let direct = LibraryFilterOptions(rows: rows, itemTypes: types, decks: [deck])
+        let cached = LibraryFilterOptions(facets: LibraryFilterRowFacets(rows: rows), itemTypes: types, decks: [deck])
+        #expect(cached == direct)
+        #expect(direct.tags.count == 9 && direct.itemTypes == ["Basic", "Cloze", "Vocabulary"])
+    }
 }

@@ -249,7 +249,7 @@ private struct MobileTabView: View {
         case .create: CreateHubView(model: model, path: navigation.binding(for: .create))
         case .statistics:
             NavigationStack(path: navigation.binding(for: .statistics)) {
-                StatisticsView(model: model.features.makeStatistics(
+                StatisticsView(model: model.statisticsWorkspace.makeReport(
                     scope: model.statisticsScope, sessionID: model.statisticsSessionID, section: model.statisticsSection))
                     .id(model.statisticsNavigationID)
             }

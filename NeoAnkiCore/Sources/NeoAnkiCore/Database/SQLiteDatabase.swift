@@ -213,9 +213,19 @@ actor SQLiteDatabase {
         }
     }
 
+    /// Content triggers record each changed item (and its previous deck and
+    /// type) in `study_relation_dirty_items`; item-type changes set the global
+    /// dirty flag. An ordinary edit therefore refreshes only the changed items
+    /// and the ordered works (poems, prose) they belong to, instead of decoding
+    /// the whole library after every save.
     func refreshStudyRelationsIfNeeded() throws {
         guard studyRelationsReady,
-              try query("SELECT dirty FROM study_relation_state WHERE singleton = 1;").first?["dirty"] as? Int64 == 1 else { return }
+              let state = try query("""
+                SELECT (SELECT dirty FROM study_relation_state WHERE singleton = 1) AS dirty,
+                       EXISTS(SELECT 1 FROM study_relation_dirty_items) AS changed;
+                """).first else { return }
+        let fullRebuild = state["dirty"] as? Int64 == 1
+        guard fullRebuild || state["changed"] as? Int64 == 1 else { return }
         // Foreground readers must never upgrade a shared read lock to a write
         // lock while the application's writer is committing an edit or sync.
         if availabilityReader { throw DueProjectionNeedsRefresh() }
@@ -224,57 +234,131 @@ actor SQLiteDatabase {
         try executeTransactionControl("SAVEPOINT refresh_study_relations;")
         do {
             let types = Dictionary(uniqueKeysWithValues: try fetchAllItemTypes().map { ($0.id, $0) })
-            try execute("DELETE FROM study_valid_templates;")
-            for type in types.values {
-                for template in type.templates {
-                    try execute("INSERT INTO study_valid_templates(item_type_id, template_id) VALUES (?, ?);",
-                                bindings: [.text(type.id.uuidString), .text(template.id.uuidString)])
-                }
+            if try fullRebuild || !refreshChangedStudyRelations(types: types) {
+                try rebuildAllStudyRelations(types: types)
             }
-            let records = try fetchItems()
-            var relations = Dictionary(uniqueKeysWithValues: records.map {
-                ($0.item.id, StudyCardRelation(family: StudyCardRelation.family(for: $0.item)))
-            })
-            let works = Dictionary(grouping: records.filter {
-                guard let type = types[$0.item.itemTypeID] else { return false }
-                return type.name.caseInsensitiveCompare("Poem Line") == .orderedSame
-                    || type.name.caseInsensitiveCompare("Prose Unit") == .orderedSame
-            }, by: { "\($0.item.deckID?.uuidString ?? "unassigned")|\($0.item.itemTypeID.uuidString)" })
-            for (key, entries) in works {
-                guard let first = entries.first, let type = types[first.item.itemTypeID], type.templates.count == 1 else { continue }
-                let ordered: [UUID]
-                if type.name.caseInsensitiveCompare("Poem Line") == .orderedSame {
-                    guard let sequence = try? PoemSequenceResolver.resolve(records: entries.map {
-                        PoemDeckItemRecord(item: $0.item, itemType: type, createdAt: $0.createdAt)
-                    }) else { continue }
-                    ordered = (sequence.openingRecord.map { [$0.item.id] } ?? []) + sequence.orderedRecords.map { $0.item.id }
-                } else {
-                    guard let field = type.fields.first(where: { $0.name == "Order" && $0.type == .text }),
-                          ["Front", "Back", "Attribution", "Separator"].allSatisfy({ name in type.fields.contains { $0.name == name } }) else { continue }
-                    let values = entries.compactMap { record -> (UUID, Int)? in
-                        guard case let .text(value, _)? = record.item.value(for: field.id), let ordinal = Int(value), ordinal >= 0 else { return nil }
-                        return (record.item.id, ordinal)
-                    }
-                    guard values.count == entries.count, Set(values.map { $0.1 }).count == values.count else { continue }
-                    ordered = values.sorted { $0.1 < $1.1 }.map { $0.0 }
-                }
-                for (ordinal, id) in ordered.enumerated() {
-                    relations[id] = StudyCardRelation(family: "item:\(id.uuidString)", work: key, ordinal: ordinal)
-                }
-            }
-            try execute("DELETE FROM study_item_relations;")
-            for (id, relation) in relations {
-                try execute("INSERT INTO study_item_relations(item_id, family_key, work_key, source_ordinal) VALUES (?, ?, ?, ?);",
-                            bindings: [.text(id.uuidString), .text(relation.family), relation.work.map(Binding.text) ?? .null,
-                                       relation.ordinal.map { .int(Int64($0)) } ?? .null])
-            }
-            try execute("UPDATE study_relation_state SET dirty = 0 WHERE singleton = 1;")
+            try execute("DELETE FROM study_relation_dirty_items;")
+            try execute("UPDATE study_relation_state SET dirty = 0 WHERE singleton = 1 AND dirty = 1;")
             try executeTransactionControl("RELEASE refresh_study_relations;")
         } catch {
             try? executeTransactionControl("ROLLBACK TO refresh_study_relations;")
             try? executeTransactionControl("RELEASE refresh_study_relations;")
             throw error
         }
+    }
+
+    /// Changes above this size (a sync or import batch) rebuild in one pass.
+    static let incrementalStudyRelationLimit = 2_000
+    /// Work counters for regression tests: full rebuilds, and items decoded by
+    /// the latest incremental refresh.
+    private(set) var studyRelationFullRebuildCount = 0
+    private(set) var lastStudyRelationRefreshItemCount = 0
+
+    private func rebuildAllStudyRelations(types: [UUID: ItemType]) throws {
+        try execute("DELETE FROM study_valid_templates;")
+        for type in types.values {
+            for template in type.templates {
+                try execute("INSERT INTO study_valid_templates(item_type_id, template_id) VALUES (?, ?);",
+                            bindings: [.text(type.id.uuidString), .text(template.id.uuidString)])
+            }
+        }
+        studyRelationFullRebuildCount += 1
+        let records = try fetchItems()
+        lastStudyRelationRefreshItemCount = records.count
+        let relations = Self.studyRelations(for: records, types: types)
+        try execute("DELETE FROM study_item_relations;")
+        try insertStudyRelations(relations)
+    }
+
+    /// Refreshes the changed items and every ordered work they left or joined.
+    /// Returns false when the change set is large enough for a full rebuild.
+    private func refreshChangedStudyRelations(types: [UUID: ItemType]) throws -> Bool {
+        let rows = try query("""
+            SELECT DISTINCT item_id, deck_id, item_type_id FROM study_relation_dirty_items
+            LIMIT \(Self.incrementalStudyRelationLimit + 1);
+            """)
+        guard rows.count <= Self.incrementalStudyRelationLimit else { return false }
+        var changedIDs: Set<UUID> = []
+        var works: Set<StudyWorkGroup> = []
+        for row in rows {
+            guard let id = (row["item_id"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
+            changedIDs.insert(id)
+            guard let typeID = (row["item_type_id"] as? String).flatMap(UUID.init(uuidString:)),
+                  let type = types[typeID], Self.isOrderedWorkType(type) else { continue }
+            works.insert(StudyWorkGroup(deckID: (row["deck_id"] as? String).flatMap(UUID.init(uuidString:)),
+                                        itemTypeID: typeID))
+        }
+        var records = try fetchItems(ids: changedIDs)
+        var included = Set(records.map(\.item.id))
+        for work in works {
+            for record in try fetchItems(itemTypeID: work.itemTypeID) where record.item.deckID == work.deckID {
+                if included.insert(record.item.id).inserted { records.append(record) }
+            }
+        }
+        lastStudyRelationRefreshItemCount = records.count
+        let relations = Self.studyRelations(for: records, types: types)
+        let stale = Array(changedIDs.union(included))
+        for start in stride(from: 0, to: stale.count, by: 500) {
+            let chunk = stale[start..<min(start + 500, stale.count)]
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+            try execute("DELETE FROM study_item_relations WHERE item_id IN (\(placeholders));",
+                        bindings: chunk.map { .text($0.uuidString) })
+        }
+        try insertStudyRelations(relations)
+        return true
+    }
+
+    private struct StudyWorkGroup: Hashable {
+        let deckID: UUID?
+        let itemTypeID: UUID
+    }
+
+    private static func isOrderedWorkType(_ type: ItemType) -> Bool {
+        type.name.caseInsensitiveCompare("Poem Line") == .orderedSame
+            || type.name.caseInsensitiveCompare("Prose Unit") == .orderedSame
+    }
+
+    private func insertStudyRelations(_ relations: [UUID: StudyCardRelation]) throws {
+        for (id, relation) in relations {
+            try execute("INSERT INTO study_item_relations(item_id, family_key, work_key, source_ordinal) VALUES (?, ?, ?, ?);",
+                        bindings: [.text(id.uuidString), .text(relation.family), relation.work.map(Binding.text) ?? .null,
+                                   relation.ordinal.map { .int(Int64($0)) } ?? .null])
+        }
+    }
+
+    /// Relations for `records`. Ordered works are resolved from the records of
+    /// each deck and type, so callers include every member of a work.
+    static func studyRelations(for records: [PersistedItem], types: [UUID: ItemType]) -> [UUID: StudyCardRelation] {
+        var relations = Dictionary(uniqueKeysWithValues: records.map {
+            ($0.item.id, StudyCardRelation(family: StudyCardRelation.family(for: $0.item)))
+        })
+        let works = Dictionary(grouping: records.filter {
+            guard let type = types[$0.item.itemTypeID] else { return false }
+            return isOrderedWorkType(type)
+        }, by: { "\($0.item.deckID?.uuidString ?? "unassigned")|\($0.item.itemTypeID.uuidString)" })
+        for (key, entries) in works {
+            guard let first = entries.first, let type = types[first.item.itemTypeID], type.templates.count == 1 else { continue }
+            let ordered: [UUID]
+            if type.name.caseInsensitiveCompare("Poem Line") == .orderedSame {
+                guard let sequence = try? PoemSequenceResolver.resolve(records: entries.map {
+                    PoemDeckItemRecord(item: $0.item, itemType: type, createdAt: $0.createdAt)
+                }) else { continue }
+                ordered = (sequence.openingRecord.map { [$0.item.id] } ?? []) + sequence.orderedRecords.map { $0.item.id }
+            } else {
+                guard let field = type.fields.first(where: { $0.name == "Order" && $0.type == .text }),
+                      ["Front", "Back", "Attribution", "Separator"].allSatisfy({ name in type.fields.contains { $0.name == name } }) else { continue }
+                let values = entries.compactMap { record -> (UUID, Int)? in
+                    guard case let .text(value, _)? = record.item.value(for: field.id), let ordinal = Int(value), ordinal >= 0 else { return nil }
+                    return (record.item.id, ordinal)
+                }
+                guard values.count == entries.count, Set(values.map { $0.1 }).count == values.count else { continue }
+                ordered = values.sorted { $0.1 < $1.1 }.map { $0.0 }
+            }
+            for (ordinal, id) in ordered.enumerated() {
+                relations[id] = StudyCardRelation(family: "item:\(id.uuidString)", work: key, ordinal: ordinal)
+            }
+        }
+        return relations
     }
 
     func studyRelations(itemIDs: Set<UUID>) throws -> [UUID: StudyCardRelation] {
@@ -947,6 +1031,13 @@ actor SQLiteDatabase {
                 for sql in Schema.itemSearchIndexStatements { try execute(sql) }
                 itemSearchIndexReady = true
                 try backfillItemSearchIndex()
+            }
+
+            if current < 41, try tableExists("study_relation_state"), try tableExists("items") {
+                for sql in Schema.studyRelationChangedItemStatements { try execute(sql) }
+            }
+            if current < 41, try tableExists("items") {
+                try execute(Schema.itemCreationOrderIndexStatement)
             }
 
             try execute(
@@ -6077,6 +6168,12 @@ actor SQLiteDatabase {
         return try rows.map { try decodePersistedItem(from: $0) }
     }
 
+    /// Whether creation-order pages walk the index rather than sorting (tests).
+    func itemsPageUsesCreationOrderIndex() throws -> Bool {
+        try query("EXPLAIN QUERY PLAN SELECT id FROM items ORDER BY created_at ASC, id ASC LIMIT 1 OFFSET 1;")
+            .contains { ($0["detail"] as? String)?.contains("idx_items_created_at_id") == true }
+    }
+
     func fetchBrowseRows(scope: CardScope) throws -> [SavedItemSummary] {
         guard let handle else {
             throw DatabaseError.queryFailed("Database is closed.")
@@ -6242,6 +6339,26 @@ actor SQLiteDatabase {
             try saveDeckTypeSettings(settings)
         }
         try execute("DELETE FROM item_types WHERE id = ?;", bindings: [.text(id.uuidString)])
+    }
+
+    /// Card identifiers for many items in a few queries, for callers that only
+    /// need to list them (a per-item card fetch cost a query and a decode each).
+    func fetchCardIDs(forItemIDs itemIDs: [UUID]) throws -> [UUID: [UUID]] {
+        var result: [UUID: [UUID]] = [:]
+        for start in stride(from: 0, to: itemIDs.count, by: 500) {
+            let chunk = itemIDs[start..<min(start + 500, itemIDs.count)]
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+            let rows = try query(
+                "SELECT id, item_id FROM cards WHERE item_id IN (\(placeholders));",
+                bindings: chunk.map { .text($0.uuidString) }
+            )
+            for row in rows {
+                guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)),
+                      let itemID = (row["item_id"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
+                result[itemID, default: []].append(id)
+            }
+        }
+        return result
     }
 
     func fetchCards(for itemID: UUID) throws -> [Card] {

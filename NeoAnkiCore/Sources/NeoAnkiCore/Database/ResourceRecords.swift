@@ -411,18 +411,15 @@ public extension ItemStore {
 
     func itemRecordsPage(offset: Int, limit: Int) async throws -> [LibraryItemRecord] {
         let persisted = try await database.fetchItemsPage(offset: offset, limit: limit)
-        var result: [LibraryItemRecord] = []
-        result.reserveCapacity(persisted.count)
-        for entry in persisted {
-            let cards = try await database.fetchCards(for: entry.item.id)
-            result.append(LibraryItemRecord(
+        let cardIDs = try await database.fetchCardIDs(forItemIDs: persisted.map(\.item.id))
+        return persisted.map { entry in
+            LibraryItemRecord(
                 item: entry.item,
                 createdAt: entry.createdAt,
                 updatedAt: entry.updatedAt,
-                cardIDs: cards.map(\.id).sorted { $0.uuidString < $1.uuidString }
-            ))
+                cardIDs: (cardIDs[entry.item.id] ?? []).sorted { $0.uuidString < $1.uuidString }
+            )
         }
-        return result
     }
 
     func cards() async throws -> [Card] {
