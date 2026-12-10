@@ -1,7 +1,8 @@
 // In-page Card Creator: the worker captures the selection, talks to NeoAnki2,
 // and drives a panel injected into the active tab. The page never receives
 // the token; it only sends the learner's choices back.
-import { allPages, APIError, BASIC_ID, makeAPI, readCapture } from './core.js';
+import './reading-model.js';
+import { allPages, APIError, BASIC_ID, lookupSpellings, makeAPI, rankedEntries, readCapture } from './core.js';
 import {
   effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
   pendingKey, pendingMessage, pendingSource, primaryLanguage, rememberDefaults, rememberedDefaults, resolveChoice,
@@ -83,15 +84,20 @@ async function library(api) {
   return { decks, types: types.filter(type => textFields(type).length) };
 }
 
-// Dictionary meaning for a short selection (a word or phrase), from the chosen pack.
+// Dictionary meaning for a short selection (a word or phrase), from the chosen pack: the best
+// ranked entry for the selection, else for its regular English base form ("animals" → animal).
 async function lookUpMeaning(api, config, text, language) {
   if (!config.packId || !text || text.split(/\s+/).length > 4) return '';
-  const query = new URLSearchParams({ query: text, mode: 'exact', limit: '5',
-    ...(primaryLanguage(language) ? { language: primaryLanguage(language) } : {}) });
-  try {
-    const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`);
-    return meaningFromEntry(data[0]);
-  } catch { return ''; }
+  for (const spelling of lookupSpellings(text, language, globalThis.NeoAnkiReadingModel?.englishBases)) {
+    const query = new URLSearchParams({ query: spelling, mode: 'exact', limit: '5',
+      ...(primaryLanguage(language) ? { language: primaryLanguage(language) } : {}) });
+    try {
+      const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`);
+      const meaning = meaningFromEntry(rankedEntries(data, spelling)[0]);
+      if (meaning) return meaning;
+    } catch { return ''; }
+  }
+  return '';
 }
 
 async function duplicates(api, body) {

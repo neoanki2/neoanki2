@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Build the reader scenario tests' vocabulary packs from real open dictionaries.
+
+Each pack holds the real entries of one open dictionary whose headword or listed forms
+occur in the committed reading corpus (Extensions/Chrome/tests/corpus), so the tests see
+what a reader would get from the full dictionary for those words, at a fraction of its size:
+
+- English: Open English WordNet 2025 (CC BY 4.0).
+- Japanese: JMdict example edition (EDRDG, CC BY-SA 4.0) with Tatoeba sentence attribution.
+- Ukrainian: Kaikki.org's extraction of English Wiktionary (CC BY-SA 4.0 and GFDL).
+
+The entries are normalized by the same adapters as full packs
+(Tools/VocabularySources/normalize_learning_dictionaries.py and normalize_kaikki.py).
+Outputs: Extensions/Chrome/tests/corpus/packs/<file>.jsonl, manifest.json, and corpus-words.json
+(each corpus word key with its count, for the Swift scenario tests).
+
+Network access happens only here, when a source is not already present. Downloads go to
+.build/reading-corpus-cache/sources/; existing copies under .local/vocab-sources/ are reused.
+Rerunning with the same inputs writes the same bytes. Tests never download anything.
+
+Usage: python3 Scripts/build-reading-fixture-packs.py
+Then refresh the recorded dictionary forms:
+  NEOANKI_RECORD_READING_FORMS=1 swift test --filter ReaderScenario
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import importlib.util
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import unicodedata
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / "Extensions/Chrome/tests/corpus/packs"
+CACHE = ROOT / ".build/reading-corpus-cache/sources"
+LOCAL = ROOT / ".local/vocab-sources"
+USER_AGENT = "NeoAnki2-corpus-fetch"
+# Examples kept per sense. Real senses can list many; one keeps the fixture small and still
+# exercise example choice and attribution.
+EXAMPLES_PER_SENSE = 1
+# Senses kept per entry, in dictionary order. Common words list dozens (make: 49 in OEWN).
+SENSES_PER_ENTRY = 6
+
+SOURCES = {
+    "oewn": dict(url="https://en-word.net/static/english-wordnet-2025.xml.gz", local="english/english-wordnet-2025.xml.gz",
+                 sha256="9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"),
+    "jmdict": dict(url="https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz", local="japanese/JMdict_e_examp.gz"),
+    "tatoeba-details": dict(url="https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2",
+                            local="japanese/jpn_sentences_detailed.tsv.bz2"),
+    "tatoeba-cc0": dict(url="https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2",
+                        local="japanese/jpn_sentences_CC0.tsv.bz2"),
+    "kaikki-uk": dict(url="https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
+                      local="ukrainian/archives/kaikki.org-dictionary-Ukrainian.jsonl.gz"),
+}
+
+PACKS = [
+    dict(id="fixture.oewn.en", file="oewn-en", title="English → English — Open English WordNet 2025 (corpus extract)",
+         languages=["en"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
+         provenance=dict(sourceID="open-english-wordnet", sourceName="Open English WordNet",
+                         attribution="Open English WordNet Community, derived from Princeton WordNet",
+                         license="CC BY 4.0", sourceURL="https://en-word.net/downloads"),
+         exampleProvenance=dict(sourceID="open-english-wordnet", sourceName="Open English WordNet",
+                                attribution="Open English WordNet Community, derived from Princeton WordNet",
+                                license="CC BY 4.0", sourceURL="https://en-word.net/id/{recordID}"), sources=["oewn"]),
+    dict(id="fixture.jmdict.ja-en", file="jmdict-ja", title="Japanese → English — JMdict with examples (corpus extract)",
+         languages=["ja"], capabilities=["lexicon", "corpus", "morphology"],
+         provenance=dict(sourceID="edrdg-jmdict", sourceName="JMdict and Tatoeba",
+                         attribution="Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors",
+                         license="JMdict CC BY-SA 4.0; Tatoeba sentences CC BY 2.0 FR or CC0 per sentence",
+                         sourceURL="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project"),
+         exampleProvenance=dict(sourceID="tatoeba", sourceName="Tatoeba via JMdict",
+                                license="CC BY 2.0 FR (Tatoeba default)",
+                                sourceURL="https://tatoeba.org/en/sentences/show/{recordID}"),
+         sources=["jmdict", "tatoeba-details", "tatoeba-cc0"]),
+    dict(id="fixture.kaikki.uk", file="kaikki-uk", title="Kaikki / English Wiktionary — Ukrainian (corpus extract)",
+         languages=["uk"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
+         provenance=dict(sourceID="kaikki-wiktionary", sourceName="Kaikki.org extraction of Wiktionary",
+                         attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+                         license="CC BY-SA 4.0 and GFDL", sourceURL="https://kaikki.org/dictionary/Ukrainian/"),
+         exampleProvenance=dict(sourceID="kaikki-wiktionary", sourceName="Kaikki.org extraction of Wiktionary",
+                                attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+                                license="CC BY-SA 4.0 and GFDL", sourceURL="https://en.wiktionary.org/wiki"),
+         sources=["kaikki-uk"]),
+]
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "Tools/VocabularySources" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def source(name: str) -> pathlib.Path:
+    info = SOURCES[name]
+    for path in (LOCAL / info["local"], CACHE / pathlib.Path(info["local"]).name):
+        if path.is_file():
+            return path
+    CACHE.mkdir(parents=True, exist_ok=True)
+    target = CACHE / pathlib.Path(info["local"]).name
+    print(f"Downloading {info['url']}", file=sys.stderr)
+    request = urllib.request.Request(info["url"], headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=300) as response, open(f"{target}.part", "wb") as output:
+        while chunk := response.read(1 << 20):
+            output.write(chunk)
+    pathlib.Path(f"{target}.part").rename(target)
+    return target
+
+
+def digest(path: pathlib.Path) -> str:
+    value = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def match_key(text: str, language: str) -> str:
+    """VocabularyTerm.matchKey: NFC, lowercase, single spaces; uk/ru/be drop stress; uk/be fold apostrophes."""
+    value = " ".join(unicodedata.normalize("NFC", text).lower().split()).replace("\u03c2", "\u03c3")
+    if language in {"uk", "ru", "be"}:
+        value = unicodedata.normalize("NFC", re.sub("[\u0300\u0301]", "", unicodedata.normalize("NFD", value)))
+    if language in {"uk", "be"}:
+        value = value.replace("\u2019", "'").replace("\u02bc", "'")
+    return value
+
+
+def spellings(entry: dict) -> list[str]:
+    return [entry["canonicalForm"]["text"]["value"], *(form["text"]["value"] for form in entry.get("forms", []))]
+
+
+def encode(entry: dict, pack: dict) -> dict:
+    """A compact line for one real entry; tests expand it back to a LexicalEntry.
+
+    The fixture keeps what lookups, dictionary forms, meanings, and card attribution use:
+    spellings with their kind and language, part of speech, IPA, definitions, labels, and
+    examples with their exact target and source record. Provenance that repeats the pack's
+    source is written once in the manifest. Each entry keeps its first SENSES_PER_ENTRY senses
+    (dictionary order), EXAMPLES_PER_SENSE examples in each, and lists a spelling once per kind.
+    Format, by key: id; w/k/g canonical text, kind, traits; f forms (a string is an inflected
+    form in the pack language, otherwise {t, k, l}); ipa [[value, label]]; s senses
+    {d definitions, dl their language, l labels, x examples {t, e target, o its scalar offset, r record, a attribution,
+    lic license}}; r/u the entry's source record and URL.
+    """
+    language = pack["languages"][0]
+    canonical = entry["canonicalForm"]
+    line = {"id": entry["id"], "w": canonical["text"]["value"]}
+    if canonical.get("kind") not in (None, "lemma"):
+        line["k"] = canonical["kind"]
+    if canonical.get("grammaticalFeatures"):
+        line["g"] = [[trait["name"], trait["value"]] for trait in canonical["grammaticalFeatures"]]
+    forms, seen = [], set()
+    for form in entry.get("forms", []):
+        text, kind, form_language = form["text"]["value"], form.get("kind"), form["text"].get("language")
+        if (text, kind) in seen:
+            continue
+        seen.add((text, kind))
+        forms.append(text if kind == "inflected" and form_language == language else {"t": text, "k": kind, "l": form_language})
+    if forms:
+        line["f"] = forms
+    ipa = [[representation["text"]["_0"]["value"], pronunciation.get("label")]
+           for pronunciation in entry.get("pronunciations", []) if pronunciation.get("scheme") == "ipa"
+           for representation in pronunciation.get("representations", []) if "text" in representation]
+    if ipa:
+        line["ipa"] = ipa[:4]
+    defaults = pack["exampleProvenance"]
+    senses = []
+    for sense in entry.get("senses", [])[:SENSES_PER_ENTRY]:
+        definitions = sense.get("definitions", [])
+        value = {"d": [definition["text"]["value"] for definition in definitions]}
+        languages = {definition["text"].get("language") for definition in definitions}
+        if languages and languages != {"en"}:
+            value["dl"] = sorted(languages, key=str)[0]
+        if sense.get("labels"):
+            value["l"] = sense["labels"]
+        examples = []
+        for example in sense.get("examples", [])[:EXAMPLES_PER_SENSE]:
+            item = {"t": example["text"]["value"]}
+            if example.get("target"):
+                item["e"] = example["target"]["exactText"]
+                if example["target"].get("scalarRange"):
+                    item["o"] = example["target"]["scalarRange"]["location"]
+            provenance = example.get("provenance") or {}
+            if provenance.get("recordID"):
+                item["r"] = provenance["recordID"]
+            for key, short in (("attribution", "a"), ("license", "lic")):
+                if provenance.get(key) and provenance[key] != defaults.get(key):
+                    item[short] = provenance[key]
+            url = defaults["sourceURL"].replace("{recordID}", provenance.get("recordID", ""))
+            if provenance.get("sourceURL") and provenance["sourceURL"] != url:
+                item["u"] = provenance["sourceURL"]
+            examples.append(item)
+        if examples:
+            value["x"] = examples
+        senses.append(value)
+    line["s"] = senses
+    provenance = entry.get("provenance") or {}
+    if provenance.get("recordID"):
+        line["r"] = provenance["recordID"]
+    if provenance.get("sourceURL") and provenance["sourceURL"] != pack["provenance"]["sourceURL"]:
+        line["u"] = provenance["sourceURL"]
+    return line
+
+
+def entries(pack: dict, paths: dict[str, pathlib.Path]):
+    if pack["file"] == "oewn-en":
+        yield from load("normalize_learning_dictionaries").wordnet_entries(paths["oewn"])
+    elif pack["file"] == "jmdict-ja":
+        module = load("normalize_learning_dictionaries")
+        owners, open_ids = module.tatoeba_metadata(paths["tatoeba-details"], paths["tatoeba-cc0"])
+        yield from module.jmdict_entries(paths["jmdict"], owners, open_ids)
+    else:
+        module = load("normalize_kaikki")
+        with gzip.open(paths["kaikki-uk"], "rt", encoding="utf-8") as raw:
+            yield from module.normalized_records(
+                raw, stripped_codepoints=frozenset({0x301}), language="uk", definition_language="en",
+                source_id="kaikki-wiktionary", source_name="Kaikki.org extraction of Wiktionary",
+                attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+                license_name="CC BY-SA 4.0 and GFDL", wiktionary_base_url="https://en.wiktionary.org/wiki")
+
+
+def main() -> int:
+    keys = json.loads(subprocess.run(["node", "tests/corpus.mjs", "--keys"], cwd=ROOT / "Extensions/Chrome",
+                                     check=True, capture_output=True, text=True).stdout)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    words = subprocess.run(["node", "tests/corpus.mjs", "--words"], cwd=ROOT / "Extensions/Chrome",
+                           check=True, capture_output=True, text=True).stdout
+    target = OUTPUT / "corpus-words.json"
+    if not target.exists() or target.read_text(encoding="utf-8") != words:
+        target.write_text(words, encoding="utf-8")
+    manifest = []
+    for pack in PACKS:
+        language = pack["languages"][0]
+        wanted = set(keys[language])
+        paths = {name: source(name) for name in pack["sources"]}
+        kept = [encode(entry, pack) for entry in entries(pack, paths)
+                if any(match_key(spelling, language) in wanted for spelling in spellings(entry))]
+        kept.sort(key=lambda entry: entry["id"])
+        body = "".join(json.dumps(entry, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n" for entry in kept)
+        target = OUTPUT / f"{pack['file']}.jsonl"
+        if not target.exists() or target.read_text(encoding="utf-8") != body:
+            target.write_text(body, encoding="utf-8")
+        manifest.append({
+            "id": pack["id"], "file": target.name, "title": pack["title"], "languages": pack["languages"],
+            "capabilities": pack["capabilities"], "provenance": pack["provenance"],
+            "exampleProvenance": pack["exampleProvenance"], "entries": len(kept),
+            "bytes": len(body.encode()),
+            "inputs": [{"url": SOURCES[name]["url"], "sha256": digest(paths[name])} for name in pack["sources"]],
+            "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three "
+                         "(Japanese: four) adjacent corpus words; English also adds regular-inflection bases. "
+                         f"Encoded compactly (see encode()): first {SENSES_PER_ENTRY} senses, {EXAMPLES_PER_SENSE} examples "
+                         "per sense, each spelling once per kind, shared provenance in exampleProvenance.",
+        })
+        print(f"{pack['id']}: {len(kept)} entries, {len(body.encode())} bytes", file=sys.stderr)
+    content = json.dumps({"packs": manifest}, ensure_ascii=False, indent=2) + "\n"
+    target = OUTPUT / "manifest.json"
+    if not target.exists() or target.read_text(encoding="utf-8") != content:
+        target.write_text(content, encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

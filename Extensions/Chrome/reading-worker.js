@@ -1,7 +1,8 @@
 import './reading-model.js';
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
-import { allPages, APIError, hasCapabilities, isUkrainianDefinition, makeAPI, postJudgmentBatches, READING_CAPABILITIES, requireCapabilities, safeSource,
+import { allPages, APIError, hasCapabilities, lookupSpellings, makeAPI, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
+  requireCapabilities, safeSource,
   undoJudgmentBatches } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
 
@@ -105,34 +106,6 @@ async function dictionaryForms(message, mode) {
 const termFor = (term, mode) => ({ language: mode.language, expression: String(term?.expression || ''),
   ...(term?.lemma ? { lemma: String(term.lemma) } : {}) });
 
-function definitionsFor(entries, mode) {
-  const meanings = new Map();
-  const meaningLanguage = model.primaryLanguage(mode.meaningLanguage);
-  for (const entry of entries) {
-    for (const sense of entry.senses || []) {
-      const definitions = (sense.definitions || []).filter(definition => {
-        const language = model.primaryLanguage(definition.text.language) || meaningLanguage;
-        return language !== 'uk' || isUkrainianDefinition(definition.text.value);
-      });
-      const gloss = definitions.find(definition => model.primaryLanguage(definition.text.language) === meaningLanguage)
-        || definitions.find(definition => !definition.text.language);
-      const meaning = gloss?.text?.value?.trim();
-      if (!meaning || meanings.has(meaning)) continue;
-      const examples = (sense.examples || []).filter(value => value.target?.exactText &&
-        (!value.text.language || model.primaryLanguage(value.text.language) === model.primaryLanguage(mode.language)))
-        .map(value => ({
-          sentence: value.text.value,
-          form: value.target.exactText,
-          source: [value.provenance?.sourceName || value.provenance?.sourceID,
-            value.provenance?.attribution, value.provenance?.sourceURL].filter(Boolean).join(' · '),
-        }));
-      meanings.set(meaning, { meaning, language: languageCode(gloss.text.language) || mode.meaningLanguage,
-        examples });
-    }
-  }
-  return [...meanings.values()];
-}
-
 const ukrainianReference = /^(?:Те саме, що|Див\.)\s+([\p{L}\p{M}'’ʼ-]+)\.?$/iu;
 
 async function lookUpMeanings(api, packId, expression, mode) {
@@ -142,33 +115,45 @@ async function lookUpMeanings(api, packId, expression, mode) {
     return data;
   }
 
-  const entries = await search(expression);
-  const meanings = (await Promise.all(definitionsFor(entries, mode).map(async gloss => {
+  const entries = rankedEntries(await search(expression), expression);
+  const meanings = (await Promise.all(readingDefinitions(entries, mode).map(async gloss => {
     const reference = model.primaryLanguage(gloss.language) === 'uk' && ukrainianReference.exec(gloss.meaning)?.[1];
     if (!reference) return gloss;
     // Follow one dictionary cross-reference and keep the original entry's example for the card.
     const referred = await search(model.withoutStress(reference, mode.language)).catch(() => []);
-    const definition = definitionsFor(referred, mode).find(value => !ukrainianReference.test(value.meaning));
+    const definition = readingDefinitions(referred, mode).find(value => !ukrainianReference.test(value.meaning));
     return definition ? { ...gloss, meaning: `${reference} — ${definition.meaning.replace(/^\)\.\s+/u, '')}` } : null;
   }))).filter(Boolean);
   return { meanings, lemma: model.lemmaFromEntries(entries, mode.language) };
 }
 
+// The selected pack first, then other installed packs for the language. A word without
+// meanings of its own is then looked up by its regular English base forms ("animals" → animal).
 async function readingDictionary(api, selectedPack, expression, mode) {
   const empty = { meanings: [] };
   if (!selectedPack) return empty;
-  const lookup = packId => lookUpMeanings(api, packId, expression, mode).catch(() => empty);
-  const selected = await lookup(selectedPack);
-  if (selected.meanings.length) return selected;
-
-  const { data: packs } = await api('/v1/vocabulary-packs').catch(() => ({ data: [] }));
-  const language = model.primaryLanguage(mode.language);
-  for (const pack of packs) {
-    if (pack.id === selectedPack || !pack.languages.some(code => model.primaryLanguage(code) === language)) continue;
-    const fallback = await lookup(pack.id);
-    if (fallback.meanings.length) return fallback;
+  let packs;
+  async function inPacks(word) {
+    const lookup = packId => lookUpMeanings(api, packId, word, mode).catch(() => empty);
+    const selected = await lookup(selectedPack);
+    if (selected.meanings.length) return selected;
+    packs ??= (await api('/v1/vocabulary-packs').catch(() => ({ data: [] }))).data;
+    const language = model.primaryLanguage(mode.language);
+    for (const pack of packs) {
+      if (pack.id === selectedPack || !pack.languages.some(code => model.primaryLanguage(code) === language)) continue;
+      const fallback = await lookup(pack.id);
+      if (fallback.meanings.length) return fallback;
+    }
+    return selected;
   }
-  return selected;
+  const [word, ...bases] = lookupSpellings(expression, mode.language, model.englishBases);
+  const own = await inPacks(word);
+  if (own.meanings.length) return own;
+  for (const base of bases) {
+    const found = await inPacks(base);
+    if (found.meanings.length) return found;
+  }
+  return own;
 }
 
 async function captureOptions(message, mode) {

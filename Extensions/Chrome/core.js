@@ -214,6 +214,76 @@ export function isUkrainianDefinition(text) {
   return !(/[.,;:]|^[-–]/u.test(plain) && words.every(word => ukrainianGrammar.has(word)));
 }
 
+const primaryCode = language => String(language || '').trim().replaceAll('_', '-').toLowerCase().split('-')[0];
+const languageTag = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
+
+// A sense that only names a grammatical form of another word, such as Wiktionary's
+// "genitive of м'я́со (mʺjáso)", labelled `form-of` by the Kaikki adapter.
+const isFormOf = sense => Array.isArray(sense?.labels) && sense.labels.includes('form-of');
+
+// Exact-lookup entries in the order a reader expects: entries with a meaning of their own
+// before entries that only name a form of another word ("м'яса": meat before "genitive of
+// м'ясо"); among those, entries spelled exactly as the selection, then entries with its
+// capitalization pattern ("it": a lowercase entry before the acronym "IT"), then the rest.
+export function rankedEntries(entries, text) {
+  const word = String(text || '').trim();
+  const lower = word === word.toLowerCase();
+  const rank = entry => {
+    const canonical = entry?.canonicalForm?.text?.value?.trim() || '';
+    const senses = entry?.senses || [];
+    const formOnly = senses.length > 0 && senses.every(isFormOf) ? 3 : 0;
+    if (canonical === word) return formOnly;
+    if (lower && canonical === canonical.toLowerCase()) return formOnly + 1;
+    return formOnly + 2;
+  };
+  return (entries || []).map((entry, index) => ({ entry, index, rank: rank(entry) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index).map(value => value.entry);
+}
+
+// Meanings Reading Mode shows for exact-lookup entries in `mode.meaningLanguage`, each once,
+// with the examples of its sense that are in the learning language and mark their target.
+// Form-of senses ("genitive of м'я́со") are shown only when no entry gives a meaning.
+export function readingDefinitions(entries, mode) {
+  const meanings = new Map();
+  const meaningLanguage = primaryCode(mode.meaningLanguage);
+  const glossed = (entries || []).some(entry => (entry.senses || []).some(sense => !isFormOf(sense)
+    && (sense.definitions || []).some(definition => definition.text?.value?.trim())));
+  for (const entry of entries) {
+    for (const sense of entry.senses || []) {
+      if (glossed && isFormOf(sense)) continue;
+      const definitions = (sense.definitions || []).filter(definition => {
+        const language = primaryCode(definition.text.language) || meaningLanguage;
+        return language !== 'uk' || isUkrainianDefinition(definition.text.value);
+      });
+      const gloss = definitions.find(definition => primaryCode(definition.text.language) === meaningLanguage)
+        || definitions.find(definition => !definition.text.language);
+      const meaning = gloss?.text?.value?.trim();
+      if (!meaning || meanings.has(meaning)) continue;
+      const examples = (sense.examples || []).filter(value => value.target?.exactText &&
+        (!value.text.language || primaryCode(value.text.language) === primaryCode(mode.language)))
+        .map(value => ({
+          sentence: value.text.value,
+          form: value.target.exactText,
+          source: [value.provenance?.sourceName || value.provenance?.sourceID,
+            value.provenance?.attribution, value.provenance?.sourceURL].filter(Boolean).join(' · '),
+        }));
+      meanings.set(meaning, { meaning, language: languageTag(gloss.text.language) || mode.meaningLanguage, examples });
+    }
+  }
+  return [...meanings.values()];
+}
+
+// Words to look up, in order, for a selection: the selection itself, then for one English word
+// its regular base forms (dictionaries such as Open English WordNet list only irregular forms,
+// so "animals" and "looked" have no entry of their own). `bases` is the reading model's
+// `englishBases`; contractions and possessives keep their own spelling only.
+export function lookupSpellings(text, language, bases) {
+  const word = String(text || '').trim();
+  if (!word) return [];
+  if (primaryCode(language) !== 'en' || typeof bases !== 'function' || !/^[A-Za-z]+$/.test(word)) return [word];
+  return [word, ...bases(word.toLowerCase())];
+}
+
 export function renderEntry(entry) {
   const seen = new Set();
   const unique = values => values.filter(value => {
