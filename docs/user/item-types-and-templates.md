@@ -430,6 +430,10 @@ Delete is available only when no items use the selected editable type. The
 confirmation removes the type and all of its Card setups. Included read-only
 types must first be unlocked or duplicated according to the outcome you want.
 
+A [library backup](../troubleshooting/#back-up-and-restore-your-library)
+includes every item type and Card setup. Verifying it opens the embedded
+library copy read-only to confirm those definitions can be restored.
+
 ## Save a mobile Studio draft
 
 On iPhone and iPad, Studio keeps field reordering and Card setup changes in one

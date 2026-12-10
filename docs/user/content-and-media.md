@@ -218,6 +218,8 @@ downloaded yet, or not in iCloud, and offer **Download from iCloud** or **Retry
 Download** where sync can fetch it. The view refreshes automatically when the
 verified file arrives. To find every affected item, use **Check Missing Media**;
 see [Missing attachments](../sync-reminders-widgets/#missing-attachments).
+The check reads only items that have attachment fields and compares them with a
+single listing of the media folder, so it finishes quickly in a large library.
 
 Stored attachment size limits are:
 
