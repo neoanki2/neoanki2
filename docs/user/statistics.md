@@ -14,9 +14,6 @@ loaded report with a full-screen spinner.
 Mac, iPhone, and iPad use the same screen and calculations.
 Session completion offers **View Session Statistics**, filtered to that session.
 Home and deck screens retain due counts and study actions; reports live here.
-Active learning time appears in the Overview totals, and card progress appears
-in Memory. At accessibility text sizes, the charts and legend in Activity by
-deck stack in one column.
 Editing an item does not add a review to these totals. After correcting a card,
 refresh the report to inspect its current content and memory state; recorded
 review history remains separate from the edit.
