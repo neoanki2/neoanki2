@@ -16,52 +16,15 @@ enum LibraryCommandShortcut {
     static let toggleAnswerColumn = KeyboardShortcut("a", modifiers: [.command, .option])
 }
 
-/// Which library commands the window can run in its current route.
-struct LibraryCommandAvailability: Equatable {
-    var route: AppRoute
-    var presentation: AppPresentation?
-    var hasItemTypes: Bool
-    var scopeItemCount: Int
-
+/// Menu titles for the library commands; availability lives in
+/// `LibraryCommandAvailability` (LibraryShellPolicy.swift).
+extension LibraryCommandAvailability {
     static let newItemTitle = "New Item"
     static let browseItemsTitle = "Browse Items"
 
     static func answerColumnTitle(isVisible: Bool) -> String {
         isVisible ? "Hide Answer Column" : "Show Answer Column"
     }
-
-    private var isStudying: Bool {
-        if case .study = route { return true }
-        return false
-    }
-
-    /// Modal work that owns the window until it finishes.
-    private var presentsBlockingSheet: Bool {
-        switch presentation {
-        case .importItems, .deckBuilder, .vocabularyPacks, .wordCapture: true
-        default: false
-        }
-    }
-
-    var canAddItem: Bool {
-        hasItemTypes
-            && !isStudying
-            && route != .itemTypes
-            && route != .addItem
-            && !presentsBlockingSheet
-    }
-
-    /// A scope with no items has nothing to browse.
-    var canBrowse: Bool {
-        route != .browse
-            && !isStudying
-            && route != .itemTypes
-            && route != .addItem
-            && scopeItemCount > 0
-    }
-
-    /// The answer column exists only in browse mode.
-    var canToggleAnswerColumn: Bool { route == .browse }
 }
 
 extension AppPreferences {

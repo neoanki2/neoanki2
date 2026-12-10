@@ -357,7 +357,9 @@ are preserved with each item type. Older portable files that omit this setting r
 
 NeoAnki2 validates the entire portable database—including its format version,
 schema, limits, item-type digests, and media—before changing the library.
-Imported decks, items, and cards receive fresh local identifiers. Media and
+Each item-type digest is checked the way the version that wrote the file
+computed it, so files exported by earlier versions import, while a file whose
+item types were edited after export is rejected. Imported decks, items, and cards receive fresh local identifiers. Media and
 exactly matching item-type schemas are reused when safe. A portable deck can
 add compatible Vocabulary Set fields and setups for Japanese Academy or
 Context Examples while preserving existing local cards. Re-importing a

@@ -171,6 +171,14 @@ final class ImportModel {
         mediaDirectoryURL?.lastPathComponent ?? ""
     }
 
+    /// The count to report when the import sheet closes. Nil while the sheet
+    /// must stay open: after a failure, so the problem can be fixed and
+    /// retried, or after skipped rows, so they can be reviewed first.
+    var finishedImportCount: Int? {
+        guard !isImporting, rowFailure == nil, skippedReport == nil else { return nil }
+        return importedCount
+    }
+
     var needsItemTypeSelection: Bool {
         format == .csv
     }

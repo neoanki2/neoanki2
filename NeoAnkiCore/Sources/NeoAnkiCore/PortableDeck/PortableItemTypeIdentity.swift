@@ -282,6 +282,92 @@ public enum PortableItemTypeIdentity {
             .joined()
     }
 
+    /// The prompt and answer sides a template stored before format 5.
+    public struct StoredTemplateSides: Sendable, Equatable {
+        public let prompt: Side
+        public let answer: Side
+
+        public init(prompt: Side, answer: Side) {
+            self.prompt = prompt
+            self.answer = answer
+        }
+    }
+
+    /// Before format 5 (adaptive compositions), templates were canonicalized
+    /// as prompt and answer sides without a layout.
+    private struct CanonicalTemplateV1: Encodable {
+        let name: String
+        let prompt: CanonicalSide
+        let answer: CanonicalSide
+        let interaction: Interaction
+        let skill: Skill
+        let generateWhen: CanonicalSlotCondition?
+    }
+
+    /// Formats 5 through 7 canonicalized compositions, but had no
+    /// `fitStudyArea`, card creation, response override, or lists.
+    private struct CanonicalTemplateV5: Encodable {
+        let name: String
+        let layout: CardLayoutID
+        let components: [CanonicalComponent]
+        let interaction: Interaction
+        let skill: Skill
+        let generateWhen: CanonicalSlotCondition?
+    }
+
+    private struct LegacyCanonicalItemType<Template: Encodable>: Encodable {
+        let name: String
+        let fields: [CanonicalField]
+        let templates: [Template]
+    }
+
+    /// The digest an exporter of `formatVersion` wrote for `itemType`, when
+    /// that exporter canonicalized schemas differently from this one.
+    ///
+    /// Format 8 added `fitStudyArea` to the canonical template, which changed
+    /// the digest of every earlier schema. Returns nil for format 8 and later,
+    /// whose digest is `schemaDigest(of:)`. A schema using anything an earlier
+    /// format could not express has no legacy digest, so it cannot verify.
+    public static func legacySchemaDigest(
+        of itemType: ItemType,
+        formatVersion: Int,
+        storedSides: [StoredTemplateSides]? = nil
+    ) throws -> String? {
+        guard formatVersion < 8 else { return nil }
+        guard itemType.lists.isEmpty, itemType.templates.allSatisfy({
+            !$0.fitStudyArea && $0.cardCreation == nil && $0.responseOverride == nil
+        }) else {
+            return ""
+        }
+        let current = try canonicalRepresentation(of: itemType)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data: Data
+        if formatVersion < 5 {
+            guard let storedSides, storedSides.count == itemType.templates.count else { return "" }
+            var ordinals: [UUID: Int] = [:]
+            for (ordinal, field) in itemType.fields.enumerated() { ordinals[field.id] = ordinal }
+            let templates = try zip(current.templates, storedSides).map { template, sides in
+                CanonicalTemplateV1(
+                    name: template.name,
+                    prompt: try canonicalSide(sides.prompt, ordinals: ordinals),
+                    answer: try canonicalSide(sides.answer, ordinals: ordinals),
+                    interaction: template.interaction,
+                    skill: template.skill,
+                    generateWhen: template.generateWhen
+                )
+            }
+            data = try encoder.encode(LegacyCanonicalItemType(name: current.name, fields: current.fields, templates: templates))
+        } else {
+            let templates = current.templates.map {
+                CanonicalTemplateV5(name: $0.name, layout: $0.layout, components: $0.components,
+                                    interaction: $0.interaction, skill: $0.skill, generateWhen: $0.generateWhen)
+            }
+            data = try encoder.encode(LegacyCanonicalItemType(name: current.name, fields: current.fields, templates: templates))
+        }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
     private static func canonicalSide(
         _ side: Side,
         ordinals: [UUID: Int]

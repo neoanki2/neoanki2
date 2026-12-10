@@ -71,12 +71,12 @@ private final class LibraryWindow {
     }
 
     var commands: LibraryCommandAvailability {
-        LibraryCommandAvailability(
+        LibraryCommandAvailability(LibraryShellState(
             route: session.route,
             presentation: session.presentation,
             hasItemTypes: !items.itemTypes.isEmpty,
             scopeItemCount: items.scopeSummary.itemCount
-        )
+        ))
     }
 
     var browseContent: ItemBrowserContent {

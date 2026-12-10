@@ -117,7 +117,14 @@ struct PortableDeckTypeRecord: Sendable {
     let itemType: ItemType
     let originLibraryID: UUID
     let originTypeID: UUID
-    let digest: String
+    var digest: String
+    /// The format version of the package this record was read from; nil
+    /// while exporting. Earlier versions were written with an earlier
+    /// canonicalization of the same schema (see `PortableItemTypeIdentity`).
+    var formatVersion: Int? = nil
+    /// Before format 5, templates stored prompt and answer sides; their
+    /// digest was computed from those sides, not the migrated composition.
+    var storedSides: [PortableItemTypeIdentity.StoredTemplateSides]? = nil
 }
 
 struct PortableDeckMediaRecord: Sendable {
@@ -132,7 +139,7 @@ struct PortableDeckPackage: Sendable {
     let sourceLibraryID: UUID
     let rootDeckID: UUID
     let decks: [Deck]
-    let types: [PortableDeckTypeRecord]
+    var types: [PortableDeckTypeRecord]
     var items: [PortableDeckPersistedItem]
     let media: [PortableDeckMediaRecord]
     let itemTypePolicies: [DeckItemTypePolicyEntry]
@@ -863,6 +870,7 @@ private final class PortableDeckDatabase {
                 throw PortableDeckError.limitExceeded("An item type has too many list columns.")
             }
             let sourceFields = decodedFields + lists.flatMap(\.columns)
+            var storedSides: [PortableItemTypeIdentity.StoredTemplateSides] = []
             let decodedTemplates = try templates.enumerated().map { index, templateRow -> Template in
                 guard let templateID = templateRow.uuid(1), let ordinal = templateRow.integer(2),
                       ordinal == Int64(index), Int(ordinal) < limits.maximumTemplatesPerType,
@@ -904,6 +912,7 @@ private final class PortableDeckDatabase {
                 }
                 let promptSide = try PortableJSON.decodeSide(prompt, fields: decodedFields)
                 let answerSide = try PortableJSON.decodeSide(answer, fields: decodedFields)
+                storedSides.append(.init(prompt: promptSide, answer: answerSide))
                 let composition = TemplateCompositionMigration.map(
                     prompt: promptSide,
                     answer: answerSide,
@@ -930,7 +939,9 @@ private final class PortableDeckDatabase {
             try ItemTypeValidation.validate(type)
             types.append(.init(
                 itemType: type, originLibraryID: originLibraryID,
-                originTypeID: originTypeID, digest: digest
+                originTypeID: originTypeID, digest: digest,
+                formatVersion: formatVersion,
+                storedSides: formatVersion < 5 ? storedSides : nil
             ))
         }
 
