@@ -1,8 +1,27 @@
 {
   "schemaVersion": 1,
-  "diffSHA256": "4e6a3be76bc35acfe22a1a1a0e946937098a8db4b4a9202aec3cc2d49202e121",
+  "diffSHA256": "d9c8aae54d0686027da9b206912cde00df8cf79fe4260850d8a1fdc0b3989ba4",
   "files": [
-    "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase.swift"
+    "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift",
+    "Sources/NeoAnkiFeatures/WordCaptureSetupDefaults.swift",
+    "Sources/NeoAnkiIOS/ClozeSelectionEditor.swift",
+    "Sources/NeoAnkiIOS/ItemTypeStudioMobileRecovery.swift",
+    "Sources/NeoAnkiIOS/ItemTypeStudioMobileView.swift",
+    "Sources/NeoAnkiIOS/LibraryView.swift",
+    "Sources/NeoAnkiIOS/ManagementViews.swift",
+    "Sources/NeoAnkiIOS/MobileAppModel.swift",
+    "Sources/NeoAnkiIOS/MobileImageAttachmentUITestFixture.swift",
+    "Sources/NeoAnkiIOS/MobileImportReview.swift",
+    "Sources/NeoAnkiIOS/MobileItemTypeStudioUITestSeeder.swift",
+    "Sources/NeoAnkiIOS/MobileNavigationCatalog.swift",
+    "Sources/NeoAnkiIOS/MobileNewItemDraft.swift",
+    "Sources/NeoAnkiIOS/MobileRootView.swift",
+    "Sources/NeoAnkiIOS/MobileVocabularyCloudUITestTransport.swift",
+    "Sources/NeoAnkiIOS/MobileVocabularyLibraryModel.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorView.swift",
+    "Sources/NeoAnkiSharedUI/KnownWordsView.swift",
+    "Sources/NeoAnkiSharedUI/WordCaptureView.swift",
+    "Sources/PoemDeckBuilder/PoemDeckBuilderView.swift"
   ],
-  "reason": "This corrects internal transaction ownership for received item-type deletions. The existing atomic deletion, attachment cleanup, studying, and Learn in Context behavior is unchanged; no controls or layouts change. The sync troubleshooting guide is updated to explain per-device recovery queues."
+  "reason": "Behavior-preserving refactors for headless journey tests: mobile view strings, row visibility, import review state, New Item draft validation, word-capture setup defaults, example-lookup presentation, Card setup accessibility labels, and UI test fixtures move out of SwiftUI views into small presentation, policy, and model types that the views now use. Labels, identifiers, layouts, and behavior are unchanged, so no user documentation changes."
 }
