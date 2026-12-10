@@ -410,6 +410,36 @@ class Workflow:
         print(f"IPHONE_DEPLOY_ELAPSED_SECONDS={time.monotonic() - self.started:.1f}")
 
 
+def local_version(root, source):
+    """The marketing version and build for a deployment outside a release.
+
+    Uses the newest iOS version recorded in this checkout's release receipts and
+    the source's Git revision count, the same build number local Mac installs
+    use, so the phone shows a real version that a later release still updates.
+    Returns None when either is unknown; the project's own values are kept.
+    """
+    released = []
+    for receipt in (root / ".build/releases").glob("*/release.json"):
+        try:
+            ios = json.loads(receipt.read_text()).get("channels", {}).get("ios", {})
+        except (OSError, ValueError, AttributeError):
+            continue
+        version, build = ios.get("version"), str(ios.get("build", ""))
+        if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+", version) and re.fullmatch(r"[1-9]\d*", build):
+            released.append((tuple(int(part) for part in version.split(".")), version, int(build)))
+    if not released:
+        return None
+    _, version, released_build = max(released)
+    try:
+        count = subprocess.run(["git", "-C", str(source), "rev-list", "--count", "HEAD"], capture_output=True,
+                               text=True, check=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"[1-9]\d*", count):
+        return None
+    return version, str(max(int(count), released_build))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", help="paired iPhone name, CoreDevice identifier, or UDID")
@@ -431,6 +461,10 @@ def main(argv=None):
         parser.error("--version and --build must be supplied together")
     if args.version and (not re.fullmatch(r"\d+\.\d+\.\d+", args.version) or not re.fullmatch(r"[1-9]\d*", args.build)):
         parser.error("expected a three-part marketing version and a positive build number")
+    if not args.version and not args.resume:
+        local = local_version(ROOT, args.source_dir.expanduser().resolve())
+        if local:
+            args.version, args.build = local
     base = ROOT / ".build/iphone-deploy"
     base.mkdir(parents=True, exist_ok=True)
     with (base / "workflow.lock").open("w") as lock:

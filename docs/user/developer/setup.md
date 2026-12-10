@@ -68,7 +68,10 @@ To deploy current local changes directly to a paired physical iPhone:
 The command uses saved signing material in
 `~/Library/Application Support/NeoAnki2 Signing/`, builds Release, signs the app
 and widget in a disposable Keychain, installs as an update, and verifies the
-device-reported version. It does not launch the app as an installation gate.
+device-reported version. Outside a release it uses the newest iOS version in
+this checkout's release receipts and the Git revision count as the build, as
+local Mac installs do, so the phone shows a real version that the next release
+still updates. It does not launch the app as an installation gate.
 It leaves existing Keychains and app data intact and does not publish a release.
 Use `--device NAME_OR_IDENTIFIER` when multiple iPhones are available, or
 `--prepare-only` to build and sign without a connected phone. It waits for a
