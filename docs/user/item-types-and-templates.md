@@ -316,6 +316,9 @@ cleanup. Multiple items can share that file; removing one reference leaves
 the others available. If that file hasn't reached a device, the occlusion card
 offers to download it from iCloud instead of showing a blank image.
 
+Saving an item type also recomputes how its items' cards are spaced in study,
+so a large type can take a moment longer to save than a single item.
+
 Save validates the complete candidate and summarizes consequences before
 changing the library:
 

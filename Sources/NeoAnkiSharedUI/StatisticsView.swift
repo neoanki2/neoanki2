@@ -81,13 +81,15 @@ public struct StatisticsView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Export CSV", systemImage: "square.and.arrow.up") {
-                    exportText = nil
+                    // Built on demand: the full report CSV is too large to
+                    // rebuild on every body evaluation.
+                    exportText = model.snapshot?.csv
                     exporting = true
                 }.disabled(model.snapshot == nil)
             }
         }
         .fileExporter(
-            isPresented: $exporting, document: StatisticsCSV(exportText ?? model.snapshot?.csv ?? ""),
+            isPresented: $exporting, document: StatisticsCSV(exportText ?? ""),
             contentType: .commaSeparatedText, defaultFilename: "NeoAnki-Statistics"
         ) { _ in }
         .task { await model.observe() }

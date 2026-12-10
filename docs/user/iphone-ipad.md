@@ -215,6 +215,8 @@ item of the same type, a non-blocking **Possible duplicate** notice links to it.
 In Library, **Filter** adds tag, item type, deck, or state filters as chips and
 saves named searches on this device; the search field accepts the same
 [search syntax](../library-and-decks/#search-syntax) as the Mac. The
+**Filter** menu lists the tags, item types, and decks found when Library loads,
+so it opens instantly in a large library; new tags appear after the next load. The
 Library supports item detail, editing, multi-selection, bulk move, and bulk
 delete. In an empty library, **Add First Item** has a 44-point touch target even
 at the largest accessibility text size in landscape. **Home** also offers

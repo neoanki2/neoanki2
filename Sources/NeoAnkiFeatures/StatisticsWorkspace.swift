@@ -80,6 +80,16 @@ public final class StatisticsWorkspace {
         model(for: Key(scope: scope, sessionID: sessionID, home: false))
     }
 
+    /// A fresh report (default period and section) that still shares this
+    /// workspace's evidence, so opening it after Home does not reload the library.
+    public func makeReport(
+        scope: DeckScope = .allDecks, sessionID: UUID? = nil, section: StatisticsSection? = nil
+    ) -> StatisticsFeatureModel {
+        let model = StatisticsFeatureModel(scope: scope, sessionID: sessionID, reads: reads)
+        if let section { model.section = section }
+        return model
+    }
+
     public func home(scope: DeckScope = .allDecks) -> StatisticsFeatureModel {
         model(for: Key(scope: scope, sessionID: nil, home: true))
     }

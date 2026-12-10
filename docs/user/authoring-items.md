@@ -43,6 +43,10 @@ Moving an item also moves its generated cards on other devices once the item
 change arrives. Later scheduling updates preserve that deck assignment and the
 cards' review history.
 
+Saving an item also refreshes the sibling and ordered-work links that spread
+related cards apart in study. NeoAnki2 derives those links on each device and
+refreshes only the items you changed, so a save stays quick in a large library.
+
 ## Known Words and vocabulary card sets
 
 Open **Library → Known Words**. The **Learning language** menu lists languages

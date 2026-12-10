@@ -40,6 +40,7 @@ struct LibraryView: View {
     @State private var showForgetConfirmation = false
 
     @State private var arrangedItems: [SavedItemSummary] = []
+    @State private var rowFacets = LibraryFilterRowFacets()
     @State private var itemsRevision = 0
 
     private struct BrowseArrangement: Equatable {
@@ -340,7 +341,7 @@ struct LibraryView: View {
         return schedule.suspendedCardCount >= item.cardCount
     }
     private var filterOptions: LibraryFilterOptions {
-        LibraryFilterOptions(rows: items, itemTypes: model.itemTypes, decks: model.decks)
+        LibraryFilterOptions(facets: rowFacets, itemTypes: model.itemTypes, decks: model.decks)
     }
     private func selectedTags(_ ids: Set<UUID>) -> [String] {
         Array(Set(items.filter { ids.contains($0.id) }.flatMap(\.tags)))
@@ -371,6 +372,9 @@ struct LibraryView: View {
             if items != rows {
                 items = rows
                 itemsRevision &+= 1
+                let facets = await Task.detached(priority: .userInitiated) { LibraryFilterRowFacets(rows: rows) }.value
+                guard generation == loadGeneration else { return }
+                rowFacets = facets
             }
         } catch {
             if generation == loadGeneration { errorMessage = MobileAppModel.message(for: error) }

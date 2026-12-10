@@ -96,9 +96,32 @@ public struct LibraryFilterOptions: Sendable, Equatable {
     }
 
     public init(rows: [SavedItemSummary], itemTypes: [ItemType], decks: [DeckSummary]) {
+        self.init(facets: LibraryFilterRowFacets(rows: rows), itemTypes: itemTypes, decks: decks)
+    }
+
+    /// Cheap enough for a view body: the row scan happened in `facets`.
+    public init(facets: LibraryFilterRowFacets, itemTypes: [ItemType], decks: [DeckSummary]) {
         let order: (String, String) -> Bool = { $0.localizedStandardCompare($1) == .orderedAscending }
-        tags = Array(Set(rows.flatMap(\.tags))).sorted(by: order)
-        self.itemTypes = Array(Set(itemTypes.map(\.name) + rows.map(\.itemTypeName))).sorted(by: order)
+        tags = facets.tags
+        self.itemTypes = Array(facets.itemTypeNames.union(itemTypes.map(\.name))).sorted(by: order)
         self.decks = LibrarySearchExecution.deckPaths(decks)
+    }
+}
+
+/// The part of the filter menus that depends on every loaded row. Computing it
+/// scans and sorts the whole library, so views derive it once per load, off
+/// the main actor, instead of on every body evaluation.
+public struct LibraryFilterRowFacets: Sendable, Equatable {
+    public var tags: [String]
+    public var itemTypeNames: Set<String>
+
+    public init(tags: [String] = [], itemTypeNames: Set<String> = []) {
+        self.tags = tags
+        self.itemTypeNames = itemTypeNames
+    }
+
+    public init(rows: [SavedItemSummary]) {
+        tags = Array(Set(rows.lazy.flatMap(\.tags))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        itemTypeNames = Set(rows.lazy.map(\.itemTypeName))
     }
 }

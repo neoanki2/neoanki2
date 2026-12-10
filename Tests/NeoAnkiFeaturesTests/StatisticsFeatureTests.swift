@@ -336,4 +336,23 @@ private final class LoadingChanges: @unchecked Sendable {
         await model.refresh(now: rollover, calendar: calendar, force: false)
         #expect(model.forecast == nil)
     }
+
+    /// iOS opens Statistics as a fresh report; it must reuse the evidence Home
+    /// already loaded rather than reading every card and review again.
+    @Test func freshReportsShareEvidenceWithHomeButStartAtDefaults() async throws {
+        let (root, library, capability) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = StatisticsWorkspace(library: library, statistics: capability)
+        await workspace.home().refresh(now: now, calendar: calendar, force: false)
+        #expect(await capability.sourceReads == 1)
+        let first = workspace.makeReport(section: .workload)
+        first.query.period = .year
+        await first.refresh(now: now, calendar: calendar, force: false)
+        let second = workspace.makeReport()
+        await second.refresh(now: now, calendar: calendar, force: false)
+        #expect(first !== second)
+        #expect(second.query.period == StatisticsQuery().period && second.section == .overview)
+        #expect(first.section == .workload && first.snapshot != nil && second.snapshot != nil)
+        #expect(await capability.sourceReads == 1, "Opening Statistics after Home reads no new evidence")
+    }
 }

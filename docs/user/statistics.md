@@ -53,7 +53,9 @@ Select a time bucket, calendar day, grade, or memory histogram category to
 inspect details. Hovering keeps following charts in place: the detail line has
 reserved space before a value is selected. Chart data tables expose exact values without relying on
 color or pointer hover. Chart Export actions save their underlying data as CSV;
-the toolbar exports the report's aggregate data.
+the toolbar exports the report's aggregate data, as shown when you choose
+Export. On iPhone and iPad, Statistics opens from the data Home already loaded,
+so switching tabs doesn't read the library again.
 
 ## What the numbers mean
 

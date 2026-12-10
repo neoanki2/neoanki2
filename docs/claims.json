@@ -96,7 +96,8 @@
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/Database/Schema.swift",
     "reviewLogRetention": "survives-item-and-card-deletion",
     "derivedSearchIndex": "device-local-rebuilt-from-items",
-    "cardDeckAssignmentRepairPreservesReviewHistory": true
+    "cardDeckAssignmentRepairPreservesReviewHistory": true,
+    "derivedStudyRelations": "device-local-refreshed-for-changed-items"
   },
   "compatibility": {
     "article": "user/getting-started.md",

@@ -233,6 +233,8 @@ until the next study day. These deferrals are applied before daily deck limits;
 undoing a review restores the corresponding eligibility.
 Home due counts and the study queue use these same eligibility rules, including
 after grading or undoing a review.
+Editing an item updates these relations for that item right away, so a new
+example or a moved line is spaced correctly in the next session.
 
 New cards from a deck export start in creation order. Reviews still take
 priority, and daily limits apply across each selected deck and its subdecks.

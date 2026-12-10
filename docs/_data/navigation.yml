@@ -110,6 +110,8 @@ primary:
         url: /user/developer/setup/
       - title: Tests and validation
         url: /user/developer/testing/
+      - title: Performance benchmarks
+        url: /user/developer/performance-benchmarks/
       - title: Local API development
         url: /user/developer/api-development/
       - title: Documentation development
