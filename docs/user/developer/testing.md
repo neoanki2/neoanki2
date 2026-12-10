@@ -65,8 +65,9 @@ The hook uses Apple Silicon and the exact Xcode build pinned for the app CI
 job in `Config/app-unit-xcode-build.txt`. Set `DEVELOPER_DIR` to that Xcode
 installation's `Contents/Developer` directory if another Xcode is selected.
 The hosted Intel Core and Linux Chrome jobs verify their platforms separately.
-**CI Gate** also requires the Chrome companion integration job, which runs
-`./Scripts/test-chrome-integration.sh` on the pinned app Xcode runner.
+The app job then runs `./Scripts/test-chrome-integration.sh` on the same pinned
+Xcode runner, so **CI Gate** also covers the Chrome companion integration checks
+while each run needs only one runner of that type.
 Documentation publishing runs after integration.
 
 ## Focused suites

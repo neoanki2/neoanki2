@@ -17,8 +17,9 @@ jobs:
   swift-unit:
     name: Unit tests (${{ matrix.package }})
     runs-on: ${{ matrix.runner }}
-    # Keep the cold-build budget when the app lane first populates its arm64 cache.
-    timeout-minutes: 30
+    # Keep the cold-build budget when the app lane first populates its arm64
+    # cache, plus the headless Chromium checks that share the app runner.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +82,13 @@ jobs:
           else
             ./Scripts/test-unit.sh "$UNIT_PACKAGE"
           fi
+      # Keep one xcode-27 job per run. A second concurrent job on that runner
+      # type was repeatedly never acquired (December 10, 2026), so the Card
+      # Creator's headless Chromium checks run here after the app unit tests.
+      # The fixture uses Network.framework and the app's pinned Xcode.
+      - name: Run the Card Creator release checks in headless Chromium
+        if: matrix.package == 'app'
+        run: ./Scripts/test-chrome-integration.sh
 
   tooling-unit:
     name: Tooling unit tests
@@ -105,24 +113,10 @@ jobs:
           persist-credentials: false
       - run: ./Scripts/test-unit.sh chrome
 
-  chrome-integration:
-    name: Chrome companion integration (headless)
-    # The fixture uses Network.framework, so it runs on the app's pinned Xcode.
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Run the Card Creator release checks in headless Chromium
-        run: ./Scripts/test-chrome-integration.sh
-
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [swift-unit, tooling-unit, chrome-unit, chrome-integration]
+    needs: [swift-unit, tooling-unit, chrome-unit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -139,8 +133,7 @@ jobs:
           echo "$RESULTS" | jq -e '
             .["swift-unit"].result == "success" and
             .["tooling-unit"].result == "success" and
-            .["chrome-unit"].result == "success" and
-            .["chrome-integration"].result == "success"
+            .["chrome-unit"].result == "success"
           ' >/dev/null
       - name: Record the Git tree tested by all unit jobs
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
