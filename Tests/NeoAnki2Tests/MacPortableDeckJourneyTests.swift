@@ -8,7 +8,8 @@ import Testing
 
 // Headless counterparts of UITests/NeoAnki2UITests/PortableDeckUITests.swift.
 // Each test drives PortableDeckTransferModel over a real SQLite library seeded
-// with the UI test's scenario and the same UITests/Fixtures decks, then
+// with the UI test's scenario and the unmodified UITests/Fixtures decks
+// (written by a format 5 exporter), then
 // refreshes the projections the way ContentView.refreshAfterPortableDeckImport
 // does. The open and save panels are represented by the URL they return.
 
@@ -39,7 +40,7 @@ private extension ImportLaunchJourneyLibrary {
 /// PortableDeckUITests.testImportPortableDeckSucceeds: importing
 /// minimal.neodeck reports success, shows its item, and adds its deck row.
 @Test @MainActor func portableDeckImportShowsItsItemAndDeck() async throws {
-    let journey = try await ImportLaunchJourneyLibrary(regeneratesPortableDecks: true)
+    let journey = try await ImportLaunchJourneyLibrary()
     #expect(journey.commands.canImportPortableDeck)
     let transfer = journey.makeTransfer()
 
@@ -93,7 +94,7 @@ private extension ImportLaunchJourneyLibrary {
 /// item type revision differs from the local one stops for a decision instead
 /// of importing; the dialog offers use-local, import-new, and cancel.
 @Test @MainActor func portableDeckTypeConflictAsksForAResolution() async throws {
-    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local", regeneratesPortableDecks: true)
+    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local")
     let transfer = journey.makeTransfer()
     let source = journey.fixture("conflict.neodeck")
 
@@ -110,7 +111,7 @@ private extension ImportLaunchJourneyLibrary {
 /// PortableDeckUITests.testImportConflictUseMatchingLocalType: choosing the
 /// matching local type closes the dialog and imports the deck's item.
 @Test @MainActor func portableDeckConflictUsingTheLocalTypeImportsTheItem() async throws {
-    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local", regeneratesPortableDecks: true)
+    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local")
     let transfer = journey.makeTransfer()
     let seeded = journey.items.items.filter { $0.title == "Conflict Q" }.count
     #expect(await transfer.importDeck(from: journey.fixture("conflict.neodeck")) == nil)
@@ -127,7 +128,7 @@ private extension ImportLaunchJourneyLibrary {
 /// type closes the dialog, and Item Types lists the deck's own revision under
 /// its included deck group.
 @Test @MainActor func portableDeckConflictImportedAsANewTypeIsIncludedWithItsDeck() async throws {
-    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local", regeneratesPortableDecks: true)
+    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local")
     let transfer = journey.makeTransfer()
     #expect(await transfer.importDeck(from: journey.fixture("conflict.neodeck")) == nil)
 
@@ -149,7 +150,7 @@ private extension ImportLaunchJourneyLibrary {
 /// PortableDeckUITests.testImportConflictCancel: Cancel closes the dialog,
 /// imports nothing, and leaves the library ready.
 @Test @MainActor func portableDeckConflictCancelImportsNothing() async throws {
-    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local", regeneratesPortableDecks: true)
+    let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local")
     let transfer = journey.makeTransfer()
     let itemsBefore = journey.items.items.map(\.title).sorted()
     let decksBefore = journey.decks.summaries.map(\.name).sorted()

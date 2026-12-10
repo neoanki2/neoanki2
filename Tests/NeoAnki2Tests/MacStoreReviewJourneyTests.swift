@@ -21,11 +21,10 @@ import Testing
 /// Not covered headlessly: the signed sandboxed Store build, native open/save
 /// panels and file grants, real microphone capture and its consent prompt
 /// (a recorded file stands in for the capture), and the Settings window. The
-/// UI journey imports its image and voice decks as an authored
-/// `Store Review.neoanki` bundle through File > Import Deck…; that panel only
-/// accepts `.neodeck` files, and the transfer rejects anything else ("Portable
-/// deck must use the .neodeck extension."), so this test creates the same
-/// decks, item types, and items directly. The Local API steps are covered by
+/// UI journey imports its image and voice decks as an authored `.neoanki`
+/// bundle, a format the product deliberately no longer imports; this test
+/// imports the same decks as a `.neodeck` file through the Import Deck
+/// transfer instead. The Local API steps are covered by
 /// APIControlModelTests (off until opted in), NeoAnkiAPIServiceTests (health
 /// is public, /v1/decks requires authorization), and APIHTTPServerTests (the
 /// loopback listener serves and stops).
@@ -63,11 +62,20 @@ import Testing
     launch = try await StoreReviewLaunch(databaseURL: databaseURL)
     #expect(launch.items.items.map(\.title) == [question])
 
-    // The review's image and voice decks.
+    // Import Deck: the review's image and voice decks arrive as a portable
+    // deck written by another library, through the File > Import Deck path.
     let image = try Data(contentsOf: ImportLaunchJourneyLibrary.repositoryFixtures.appendingPathComponent("media/cover.png"))
-    let decks = try await createStoreReviewDecks(in: launch.library, image: image)
+    let reviewDeck = try await writeStoreReviewDeck(in: root.appendingPathComponent("Authoring"), image: image)
+    let importer = PortableDeckTransferModel(library: launch.library)
+    let imported = try #require(await importer.importDeck(from: reviewDeck))
+    #expect(importer.notice?.title == "Deck Imported")
+    #expect(imported.itemCount == 2)
     await launch.decks.load()
-    #expect(Set(launch.decks.summaries.map(\.name)).isSuperset(of: ["Store Import", "Images", "Voice"]))
+    func deckID(_ name: String) throws -> UUID {
+        try #require(launch.decks.summaries.first { $0.name == name }).id
+    }
+    let decks = (root: try deckID("Store Import"), images: try deckID("Images"), voice: try deckID("Voice"))
+    #expect(imported.deckIDs.first == decks.root)
 
     // Study Images: the revealed answer is the imported image with its description.
     let imageStudy = StudyModel(library: launch.library)
@@ -151,12 +159,14 @@ private func answerMedia(of card: DueCard) -> MediaRef? {
     }.first
 }
 
-/// The records of the review's `Store Review.neoanki` bundle.
+/// Exports `Store Review.neodeck` with the records of the review's deck: a
+/// Store Import deck whose Images and Voice subdecks hold an image card and a
+/// spoken-response card.
 @MainActor
-private func createStoreReviewDecks(
-    in library: SQLiteLibraryRepository,
-    image: Data
-) async throws -> (root: UUID, images: UUID, voice: UUID) {
+private func writeStoreReviewDeck(in directory: URL, image: Data) async throws -> URL {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let library = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("authoring.sqlite"))
+    try await library.bootstrap()
     let prompt = FieldDef(name: "Prompt", type: .text, isRequired: true)
     let picture = FieldDef(name: "Image", type: .image, isRequired: true)
     let imageType = try await library.createItemType(ItemType(name: "Store Image", fields: [prompt, picture], templates: [
@@ -181,7 +191,9 @@ private func createStoreReviewDecks(
     _ = try await library.createItem(Item(itemTypeID: voiceType.id, fields: [
         FieldValue(fieldID: voicePrompt.id, value: .text("Describe what you learned today")),
     ], deckID: voice.id), asOf: .now)
-    return (root.id, images.id, voice.id)
+    let package = directory.appendingPathComponent("Store Review.neodeck")
+    try await library.exportPortableDeck(id: root.id, to: package)
+    return package
 }
 
 /// The export holds both items and the selected image's exact bytes.

@@ -26,13 +26,7 @@ final class ImportLaunchJourneyLibrary {
     let decks: DecksModel
     let session = AppSession()
 
-    /// - Parameter regeneratesPortableDecks: Replaces the copied `.neodeck`
-    ///   fixtures with decks of the same content exported by the current
-    ///   build. The checked-in files carry item type digests that this build
-    ///   rejects ("An item type digest is invalid."), so the UI journeys that
-    ///   import them fail before reaching their assertions.
-    init(scenario: String? = nil, databaseDirectoryName: String = "Library",
-         regeneratesPortableDecks: Bool = false) async throws {
+    init(scenario: String? = nil, databaseDirectoryName: String = "Library") async throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("neoanki2-import-launch-\(UUID().uuidString)", isDirectory: true)
         fixtures = root.appendingPathComponent("Fixtures", isDirectory: true)
@@ -40,9 +34,6 @@ final class ImportLaunchJourneyLibrary {
         // The seeder writes into its fixture directory; a copy keeps the
         // checked-in fixtures untouched.
         try FileManager.default.copyItem(at: Self.repositoryFixtures, to: fixtures)
-        if regeneratesPortableDecks {
-            try await Self.writePortableDecks(into: fixtures, scratch: root.appendingPathComponent("Sources"))
-        }
         let libraryDirectory = root.appendingPathComponent(databaseDirectoryName, isDirectory: true)
         try FileManager.default.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
         databaseURL = libraryDirectory.appendingPathComponent("test.sqlite")
@@ -70,53 +61,6 @@ final class ImportLaunchJourneyLibrary {
     }
 
     func fixture(_ name: String) -> URL { fixtures.appendingPathComponent(name) }
-
-    /// Exports minimal.neodeck, conflict-first.neodeck, and conflict.neodeck
-    /// with the same decks, item types, and items as the UI fixtures:
-    /// conflict.neodeck is conflict-first.neodeck after its item type was
-    /// renamed "Portable Custom Revised" in the source library.
-    static func writePortableDecks(into directory: URL, scratch: URL) async throws {
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        func openLibrary(_ name: String) async throws -> SQLiteLibraryRepository {
-            let library = try SQLiteLibraryRepository(databaseURL: scratch.appendingPathComponent("\(name).sqlite"))
-            try await library.bootstrap()
-            return library
-        }
-        func replace(_ name: String, from library: SQLiteLibraryRepository, deck: Deck) async throws {
-            let destination = directory.appendingPathComponent(name)
-            try? FileManager.default.removeItem(at: destination)
-            try await library.exportPortableDeck(id: deck.id, to: destination)
-        }
-
-        let minimal = try await openLibrary("minimal")
-        let portableImport = try await minimal.createDeck(Deck(name: "Portable Import"))
-        _ = try await minimal.createItem(Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
-            FieldValue(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Imported Front")),
-            FieldValue(fieldID: BuiltInItemTypes.backFieldID, value: .text("Imported Back")),
-        ], deckID: portableImport.id))
-        try await replace("minimal.neodeck", from: minimal, deck: portableImport)
-
-        let source = try await openLibrary("conflict")
-        let prompt = FieldDef(name: "Prompt", type: .text, isRequired: true)
-        let answer = FieldDef(name: "Answer", type: .text, isRequired: true)
-        var custom = ItemType(name: "Portable Custom", fields: [prompt, answer], templates: [Template(
-            name: "Card",
-            prompt: Side(slots: [Slot(source: .field(prompt.id))]),
-            answer: Side(slots: [Slot(source: .field(answer.id))]),
-            interaction: .reveal,
-            skill: Skill(input: .text, output: .text, operation: .recall)
-        )])
-        custom = try await source.createItemType(custom)
-        let conflictDeck = try await source.createDeck(Deck(name: "Conflict Deck"))
-        _ = try await source.createItem(Item(itemTypeID: custom.id, fields: [
-            FieldValue(fieldID: prompt.id, value: .text("Conflict Q")),
-            FieldValue(fieldID: answer.id, value: .text("Conflict A")),
-        ], deckID: conflictDeck.id))
-        try await replace("conflict-first.neodeck", from: source, deck: conflictDeck)
-        custom.name = "Portable Custom Revised"
-        _ = try await source.updateItemType(custom)
-        try await replace("conflict.neodeck", from: source, deck: conflictDeck)
-    }
 
     func write(_ name: String, _ contents: String) throws -> URL {
         let url = root.appendingPathComponent(name)

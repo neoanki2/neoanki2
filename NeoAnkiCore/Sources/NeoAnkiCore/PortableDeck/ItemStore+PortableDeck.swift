@@ -210,16 +210,34 @@ extension ItemStore {
         var expandedVocabularyPreset: ItemType?
         var expectedVocabularyPreset: ItemType?
         var reusedCount = 0
-        for record in package.types {
-            // Recompute instead of trusting the package's claimed digest.
+        // Recompute instead of trusting the package's claimed digest. Packages
+        // written by earlier format versions are verified against the
+        // canonicalization their exporter used, then carry the current digest
+        // so matching against local types compares like with like.
+        var claimedDigests: [UUID: String] = [:]
+        for index in package.types.indices {
+            let record = package.types[index]
             let actualDigest = try resolver.digest(for: record.itemType)
-            guard actualDigest == record.digest else {
+            let expectedDigest = try record.formatVersion.flatMap { version in
+                try PortableItemTypeIdentity.legacySchemaDigest(
+                    of: record.itemType, formatVersion: version, storedSides: record.storedSides
+                )
+            } ?? actualDigest
+            guard expectedDigest == record.digest else {
                 throw PortableDeckError.invalidPackage("An item type digest is invalid.")
             }
+            claimedDigests[record.itemType.id] = record.digest
+            package.types[index].digest = actualDigest
+        }
+        for record in package.types {
+            let claimedDigest = claimedDigests[record.itemType.id] ?? record.digest
             let originKey =
                 "\(record.originLibraryID.uuidString.lowercased())/\(record.originTypeID.uuidString.lowercased())"
             let originMappings = mappingsByOrigin[originKey] ?? []
-            if let exactMapping = originMappings.first(where: { $0.digest == record.digest }),
+            // A library that imported this legacy package earlier recorded its claimed digest.
+            if let exactMapping = originMappings.first(where: {
+                $0.digest == record.digest || $0.digest == claimedDigest
+            }),
                let existing = existingTypes.first(where: {
                    $0.id == exactMapping.localTypeID && existingDigests[$0.id] == record.digest
                }) {
