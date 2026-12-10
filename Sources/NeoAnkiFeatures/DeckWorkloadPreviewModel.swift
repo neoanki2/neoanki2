@@ -4,8 +4,10 @@ import NeoAnkiCore
 import Observation
 
 /// Deck Settings' read-only projection of how a new-card limit shapes the
-/// coming weeks. Evidence loads once; each limit change is debounced and
-/// simulated off the main actor, and a newer edit cancels the older run.
+/// coming weeks. Evidence loads once; the first projection starts at once,
+/// later limit changes are briefly debounced, each run is simulated off the
+/// main actor while the previous preview stays visible, and a newer edit
+/// cancels the older run.
 @MainActor @Observable
 public final class DeckWorkloadPreviewModel {
     public private(set) var preview: DeckWorkloadPreview?
@@ -34,7 +36,7 @@ public final class DeckWorkloadPreviewModel {
     private var generation = 0
 
     public init(
-        statistics: (any LibraryStatistics)?, deckID: UUID, debounce: Duration = .milliseconds(350),
+        statistics: (any LibraryStatistics)?, deckID: UUID, debounce: Duration = .milliseconds(100),
         clock: @escaping @Sendable () -> Date = { .now }
     ) {
         self.statistics = statistics
@@ -50,6 +52,8 @@ public final class DeckWorkloadPreviewModel {
         projection?.cancel()
         cancelSuggestion()
         isProjecting = true
+        // Nothing is shown yet, so the first projection is not delayed.
+        let debounce = preview == nil ? .zero : debounce
         projection = Task { [debounce, deckID] in
             if debounce > .zero {
                 do { try await Task.sleep(for: debounce) } catch { return }

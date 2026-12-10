@@ -161,6 +161,10 @@ public struct StatisticsEvent: Codable, Sendable, Equatable, Identifiable {
         get { storage.payload.log }
         set { update(\.log, newValue) }
     }
+    // Read in place from the shared payload without copying the whole log.
+    var logID: UUID? { storage.payload.log?.id }
+    var logRating: ReviewRating? { storage.payload.log?.rating }
+    var logReviewedAt: Date? { storage.payload.log?.reviewedAt }
     public var memoryBefore: MemoryState? {
         get { storage.payload.memoryBefore }
         set { update(\.memoryBefore, newValue) }

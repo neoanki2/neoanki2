@@ -80,6 +80,8 @@ overdue backlog chart under **Statistics → Workload** for the same scope. When
 nothing is overdue, the line says so. To list the items behind a count, search
 Browse or Library with `is:due`, `is:learning`, or `is:new`. These numbers appear only on the scope
 home, never on the study screen.
+The **Workload** scenarios that **View Backlog** opens run their simulations
+in parallel, so they appear quickly even for large decks.
 
 [![A card prompt before reveal]({{ site.baseurl }}/assets/screenshots/study-prompt.png)]({{ site.baseurl }}/assets/screenshots/study-prompt.png)
 

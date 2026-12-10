@@ -70,6 +70,12 @@ These are release builds on an Apple silicon Mac, measured against a library
 with 27,022 cards, 17,131 items, 37 decks, and 20,735 reviews. "Before" is the
 `origin/main` base of `perf/interaction-benchmarks`.
 
+The Statistics, forecast, and workload rows were measured again for
+`perf/round2-statistics`. Their "Before" is the end of
+`perf/interaction-benchmarks`, and their "After" is that branch. Other agents
+were benchmarking on the same Mac at the time, so the parallel forecast in
+particular varied between about 410 and 680 ms.
+
 Cells marked "not comparable" come from the first harness version, which
 exhausted the study queue, measured freshly constructed models, or used the
 wrong export extension. Those rows measured almost nothing. Their after values
@@ -136,8 +142,9 @@ are the first valid measurements.
 | Refresh after study (Mac) | mac | `DecksModel.refreshCounts + ItemsModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance` | not comparable (1355 / 3341) | 423 / 2017 | 200 | over |
 | Grade and settle Home (iOS) | ios | `StudyFeatureModel.grade → onMutation → LibraryFeatureModel read models` | 199 / 251 | 115 / 129 | 200 | at-risk-iphone |
 | End study session (iOS) | ios | `LibraryFeatureModel.endStudy()` | 203 / 203 | 47.1 / 47.1 | 200 | ok |
-| Open Statistics (cold evidence) | mac+ios | `StatisticsFeatureModel.refresh with an empty source cache (iOS before this change)` | 1854 / 2822 | 1664 / 2397 | 200 | over |
-| Open Statistics from Home (iOS) | ios | `StatisticsWorkspace.makeReport(…).refresh (evidence shared with Home)` | 757 / 6630 | 759 / 6546 | 200 | over |
+| Open Statistics (first after launch) | mac+ios | `StatisticsWorkspace.report().refresh on a newly opened library` | new row | 1938 / 2342 | 200 | over |
+| Open Statistics (cold evidence) | mac+ios | `StatisticsFeatureModel.refresh with an empty source cache (iOS before this change)` | 1808 / 2035 | 234 / 236 | 200 | over |
+| Open Statistics from Home (iOS) | ios | `StatisticsWorkspace.makeReport(…).refresh (evidence shared with Home)` | 791 / 821 | 218 / 225 | 200 | over |
 | Open Statistics (retained) | mac+ios | `StatisticsWorkspace.report().refresh(force: false)` | 0.02 / 0.04 | 0.02 / 0.04 | 200 | ok |
 | Statistics period Today | mac+ios | `StatisticsFeatureModel.query.period → refresh` | 0.03 / 0.04 | 0.03 / 0.04 | 200 | ok |
 | Statistics period 7 Days | mac+ios | `StatisticsFeatureModel.query.period → refresh` | 0.02 / 0.03 | 0.03 / 0.03 | 200 | ok |
@@ -146,12 +153,12 @@ are the first valid measurements.
 | Statistics period Year | mac+ios | `StatisticsFeatureModel.query.period → refresh` | 0.03 / 0.04 | 0.03 / 0.06 | 200 | ok |
 | Statistics period All Time | mac+ios | `StatisticsFeatureModel.query.period → refresh` | 0.03 / 0.03 | 0.03 / 0.04 | 200 | ok |
 | Statistics period Custom | mac+ios | `StatisticsFeatureModel.query.period → refresh` | 0.03 / 0.04 | 0.03 / 0.05 | 200 | ok |
-| Statistics deck filter | mac+ios | `StatisticsFeatureModel.query.scope → refresh` | 335 / 760 | 340 / 765 | 200 | over |
-| Statistics after a grade | mac+ios | `StatisticsFeatureModel.refresh after one review commit` | not comparable (0.08 / 0.11) | 3468 / 3882 | 200 | over |
+| Statistics deck filter | mac+ios | `StatisticsFeatureModel.query.scope → refresh` | 557 / 1765 | 139 / 219 | 200 | over |
+| Statistics after a grade | mac+ios | `StatisticsFeatureModel.refresh after one review commit` | 3776 / 3978 | 265 / 276 | 200 | over |
 | Statistics section derivations (All Time) | mac+ios | `StatisticsView section bodies: series filters, review splits, years` | 0.38 / 0.56 | 0.36 / 0.38 | 50 | ok |
 | Statistics body export document (All Time) | mac+ios | `StatisticsView.body → StatisticsCSV(snapshot.csv)` | 3.6 / 4.0 | 3.6 / 3.7 | 50 | ok |
-| Forecast simulation | mac+ios | `StatisticsFeatureModel.simulate()` | 1973 / 1998 | 2166 / 2185 | 1000 | over |
-| Workload preview (deck limit edit) | mac+ios | `DeckWorkloadPreviewModel.update(limit:) + settle` | 1725 / 2656 | 1737 / 1771 | 200 | over |
+| Forecast simulation | mac+ios | `StatisticsFeatureModel.simulate()` | 2249 / 2250 | 679 / 689 | 1000 | at-risk-iphone |
+| Workload preview (deck limit edit) | mac+ios | `DeckWorkloadPreviewModel.update(limit:) + settle` | 1684 / 1738 | 168 / 176 | 200 | at-risk-iphone |
 | Open item type studio | mac+ios | `ItemTypesFeatureModel.load + select + beginEditing` | 2.9 / 3.1 | 2.8 / 2.9 | 200 | ok |
 | Save item type (unchanged) | mac+ios | `ItemTypesFeatureModel.prepareSave + commitSave` | 52.8 / 1954 | 47.0 / 862 | 200 | over |
 | Type chooser for deck | mac+ios | `LibraryFeatureFactory.authoring.choices(for:)` | 3.7 / 18.0 | 2.6 / 46.6 | 200 | ok |
@@ -271,22 +278,65 @@ projection, and load inflated it the most. The rows that set first paint are
   `freshReportsShareEvidenceWithHomeButStartAtDefaults`.
 - **Statistics export.** The CSV was built on every Statistics body evaluation.
   It is now built when Export is chosen.
+- **Statistics after a grade, cold evidence, and the deck filter.** Every
+  review changed the statistics revision, and the reader then decoded every
+  card and review log and re-evaluated maturity for every card. The reader now
+  keeps a `StatisticsLibraryProjection` and patches it from the `api_changes`
+  journal. A grade re-reads one card, its active review history, and its
+  introductions. A missing or rewritten anchor row, gaps, item-type or library
+  changes, unresolvable reviews, and batches of more than 2,000 cards rebuild
+  it from scratch. Tables outside the journal are checked by fingerprint:
+  scheduler assignments, parameter sets, and new-card introductions. Guards:
+  `NeoAnkiCore/Tests/NeoAnkiCoreTests/StatisticsIncrementalSourceTests.swift`.
+  They compare a patched source with a fresh read across grades, reverts,
+  suspends, edits, moves, deletes, creates, and deck limits, check that one
+  grade decodes one card and two logs, and check that a replaced journal
+  rebuilds.
+- **Statistics engine.** `StatisticsEngine.snapshot` went from about 500 ms to
+  about 100–220 ms per query on the benchmark library. Study-day boundaries,
+  including the next rollover, come from one cached interval table. The
+  maturity history is replayed card by card instead of sorting all 176,000
+  evidence events. Evidence is classified in single passes, a shared
+  retrievability engine is built once per parameter set, and skill names are
+  formatted only for a skill filter. A temporary oracle compared all 53
+  benchmark queries with the previous engine on the real library. Only weekly
+  "Active minutes" differed, in the last floating-point bit, because both
+  engines sum a dictionary in its iteration order. Guard:
+  `perCardMaturityReplayEqualsTheLibraryWideReplay`.
+- **First Statistics visit after launch.** The first read decodes all evidence
+  events and review logs as JSON. Both are now decoded across cores in
+  20,000-row batches, in their original order, and the event read can be
+  cancelled between batches. Guard:
+  `parallelPayloadDecodingMatchesASequentialDecodeInOrder`.
+- **Forecast and workload simulation.** The 32 seeded runs are independent,
+  so they now run in parallel. Each run checks for cancellation. Schedulers,
+  day boundaries, deck-limit chains, interval-variation keys, and each card's
+  starting retrievability are prepared once per forecast instead of once per
+  run and day. The results are bit-identical. Deck Settings now starts its
+  first workload projection at once and debounces later edits by 100 ms
+  instead of 350 ms. Guards:
+  `NeoAnkiCore/Tests/NeoAnkiCoreTests/StatisticsForecastEquivalenceTests.swift`
+  checks the forecast and the deck projection against a copy of the
+  sequential simulator, and checks that cancellation stops the runs. Also
+  `workloadPreviewStartsAtOnceAndDebouncesOnlyLaterEdits`.
 
 ## Remaining over target
 
-- **Statistics after a grade, about 3.5 s, and cold evidence, about 1.7 s.**
-  Any review changes the statistics revision, so `StatisticsSourceCache`
-  reloads the whole source. That means decoding every card and review log as
-  JSON, evaluating maturity for every card, and then a full `StatisticsEngine`
-  projection of about 300 ms. The previous snapshot stays visible while this
-  runs off the main actor. The fix is to patch the cached source incrementally
-  from the review-log and card changes since its revision.
-- **Statistics deck filter, about 340 ms.** This is a full engine projection
-  per scope. A per-scope projection cache or an incremental engine would fix it.
-- **Forecast simulation, about 2.2 s, and workload preview, about 1.7 s.** Both
-  are Monte Carlo or day-by-day simulations over every card. They run detached
-  with progress. Reducing them needs fewer simulated days or cards rather than
-  query work.
+- **Statistics after a grade, about 270 ms, cold evidence, about 235 ms, and
+  the deck filter, about 220 ms p95.** About 80 % of this is one
+  `StatisticsEngine.snapshot` for the default All Time report. It is a full
+  projection over 20,000 reviews and 27,000 cards; the source read is now
+  incremental. The previous report stays visible while it runs off the main
+  actor. Getting under 200 ms needs an engine that patches its own
+  aggregates, or a per-scope snapshot cache.
+- **First Statistics visit after launch, about 1.9 s.** Most of this is SQLite
+  reading about 107 MB of evidence-event JSON. A profile shows `pread` waiting
+  for the disk, then the parallel JSON decode. It runs off the main actor, and
+  the event read can be cancelled between batches. A compact evidence format,
+  or a persisted decoded cache, would be needed to go further.
+- **Forecast simulation, about 680 ms.** This is within the 1 s heavy-operation
+  bound on the Mac and at risk on the iPhone. It runs detached with progress
+  and can be cancelled.
 - **Home counts settling after a write, about 160 ms of the 420 ms, plus the
   browse reload of about 100 ms.** The edited row appears within 3 ms
   (`Save item edit, row updated`). The remaining time is the background scope

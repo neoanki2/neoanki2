@@ -135,8 +135,9 @@ deck** charts in [Statistics](../statistics/).
 **Deck Settings** on Mac, iPhone, and iPad includes **Projected Workload**. As
 you change the new-card limit, it simulates the deck and its subdecks for the
 next four weeks and shows median reviews per day and minutes per day, each with
-the typical range (10th–90th percentile). The simulation runs in the background
-and updates shortly after you stop adjusting the limit. Minutes need timed
+the typical range (10th–90th percentile). The simulation runs in the background.
+It starts as soon as Deck Settings opens and updates shortly after you stop
+adjusting the limit, while the previous preview stays visible. Minutes need timed
 reviews from this deck; without them the preview shows reviews only.
 
 Choose a **Daily time budget**, then **Suggest a Limit** to find the largest

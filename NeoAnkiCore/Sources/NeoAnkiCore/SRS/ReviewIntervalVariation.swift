@@ -10,12 +10,24 @@ public enum ReviewIntervalVariation {
     public static func apply(
         to memory: MemoryState, cardID: UUID, now: Date, maximumIntervalDays: Int
     ) -> MemoryState {
+        apply(to: memory, cardKey: cardKey(cardID), now: now, maximumIntervalDays: maximumIntervalDays)
+    }
+
+    /// The per-card part of the variation signature. Simulations that vary
+    /// one card many times build it once instead of per review.
+    public static func cardKey(_ cardID: UUID) -> String {
+        "\(policyIdentifier)|\(cardID.uuidString.lowercased())|"
+    }
+
+    public static func apply(
+        to memory: MemoryState, cardKey: String, now: Date, maximumIntervalDays: Int
+    ) -> MemoryState {
         guard memory.phase == .review else { return memory }
         let maximum = Double(maximumIntervalDays) * 86_400
         let interval = min(maximum, max(1, memory.due.timeIntervalSince(now)))
         let lower = max(1, ceil(interval * (1 - fraction)))
         let upper = max(lower, min(maximum, floor(interval * (1 + fraction))))
-        let signature = "\(policyIdentifier)|\(cardID.uuidString.lowercased())|\(memory.reps)"
+        let signature = cardKey + String(memory.reps)
         let bytes = SHA256.hash(data: Data(signature.utf8))
         // 53 bits are exactly representable in Double, independent of architecture.
         let bits = bytes.prefix(7).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) } >> 3
