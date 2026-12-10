@@ -35,8 +35,8 @@ its folder may require pairing again.
 
 Highlight a word or phrase and click the extension's toolbar icon. Review Front
 and Back, choose an existing deck or Unassigned, and choose **Save card**. The
-extension remembers the last deck and appends the source page's title and URL
-to Back.
+extension remembers the last deck and keeps the page's title and link as the
+item's source rather than adding them to Back.
 
 A single exact dictionary match fills Back automatically. Multiple matches or
 prefix matches appear as choices. Suggestions never overwrite your edited
@@ -46,6 +46,63 @@ unmatched phrases still allow manual answers.
 Selectable YouTube transcript text works with this same flow. Automatic caption
 capture, AI generation, audio, and bulk imports are outside this version.
 
+## Create cards in context
+
+The Card Creator opens on the page you're reading, so you don't have to leave
+it. Select a word, phrase, or passage, then use one of these:
+
+- **Alt+Shift+A** or **Create card from selection** in the companion popup
+  opens the creator, filled in and ready to edit.
+- **Alt+Shift+S** creates the card right away with your remembered choices
+  (One-Click).
+
+Change either shortcut on `chrome://extensions/shortcuts`.
+
+The creator fills four parts:
+
+- **Selection**: the text you selected.
+- **Sentence**: the sentence around the selection, when it differs from it.
+- **Meaning**: a dictionary meaning from your selected pack, for selections
+  of up to four words.
+- **Notes**: empty, for anything you want to add.
+
+Choose a **Deck**, a **Card setup**, and comma-separated **Tags**, then choose
+**Create card** or press Command-Return (Ctrl+Enter). Escape closes the
+creator without saving.
+
+**Fields** chooses which field of the card setup each part fills. For Basic,
+Selection fills Front and Meaning fills Back. Choose a field for Sentence or
+Notes to include them; parts that share a field are separated by a blank line.
+The extension remembers these choices for each card setup. It also remembers
+the deck and card setup for each page language, so Spanish and English pages
+keep their own decks. A page language you haven't used yet starts with the
+last deck you chose.
+
+Each card keeps its page as its source: the title, link, the text you
+selected, and about 32 characters on either side so the passage can be found
+again. See [Keep an item's source](../authoring-items/#keep-an-items-source).
+
+After a card is created, a confirmation names its deck:
+
+- **Edit** reopens it in the creator and saves your changes to the same
+  item. Its cards, review history, and source are kept.
+- **Undo** deletes the new item.
+
+If a similar item already exists, the creator says "Possible duplicate"
+before you create the card, and One-Click says it in the confirmation. You can
+still create the card. Later fixes use the normal item editor in NeoAnki2.
+
+One-Click opens the creator instead when nothing is selected or a required
+field would be empty.
+
+### If a card doesn't finish saving
+
+If NeoAnki2 can't be reached or the response is lost, the creator keeps the
+card for that tab and offers **Retry**. Retry sends the same request again, so
+it never creates a second item. Opening the creator in that tab offers Retry
+again before you start another card. Choose **Discard** only after checking
+NeoAnki2, because the card may already be saved.
+
 ## Use Reading Mode
 
 Open the companion on a web page, expand **Reading Mode**, and choose your
@@ -54,7 +111,9 @@ learning language and the language you want to use for meanings. Select
 
 - Dotted: words you haven't assessed yet.
 - Dashed: words you marked as not known.
-- Solid: words you're studying with cards.
+- Solid: words you're studying, after the first review of one of their cards.
+
+A new card set leaves its word dashed until you review one of its cards.
 
 Known words, ignored words, and numbers appear as ordinary text. The badge in
 the corner shows how much of the page you know, such as
@@ -148,14 +207,19 @@ change your card setups.
 
 ## Permissions and data
 
-The extension reads selected text when invoked and uses IPv4 loopback
+The extension reads selected text, the sentence around it, and the page's
+title, link, and language only when you invoke it, and uses IPv4 loopback
 (`127.0.0.1`) for the NeoAnki2 API. All dictionary lookups use installed packs
 through this local connection.
 It requests `library.read`, `items.write`, and
 `vocabulary.read`. Reading Mode and **Estimate my level** also use
 `known-words.read` and `known-words.write`. Its token, unfinished draft, and the
 saved copy of your known words are stored locally in Chrome, with access
-restricted to trusted extension contexts, rather than Chrome sync.
+restricted to trusted extension contexts, rather than Chrome sync. The Card
+Creator stores its unfinished cards and remembered choices the same way. The
+panel on the page never receives the token. The creator uses the existing
+`activeTab`, `scripting`, and `storage` permissions; its keyboard shortcuts add
+none.
 Cards saved into NeoAnki2 follow the app's sync settings.
 
 Use **Disconnect** in extension Settings while NeoAnki2 is reachable to revoke

@@ -24,8 +24,10 @@ await once(portProbe, 'listening');
 const port = portProbe.address().port;
 await new Promise(resolve => portProbe.close(resolve));
 const base = `http://127.0.0.1:${port}`;
-let fixture, context, sourceServer;
+let fixture, context, sourceServer, reviewInFixture;
 const failures = [];
+const BASIC_TYPE = 'a2000001-0000-4000-8000-000000000001';
+const BACK_FIELD = 'a2000001-0002-4000-8000-000000000001';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const bulkWords = ('pathway footbridge marketplace hedgerow courtyard neighborhood bookstore lamppost intersection ' +
   'playground observatory riverside allotment cobblestone greenhouse watershed fountain footpath underpass promenade ' +
@@ -42,8 +44,27 @@ try {
       if (output.includes('CHROME_FIXTURE_READY')) { clearTimeout(timer); resolve(); }
     });
   });
+  // Records one Good review in the fixture library and waits for its acknowledgement.
+  reviewInFixture = cardId => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { fixture.stdout.off('data', heard); reject(new Error(`No review acknowledgement for ${cardId}.`)); }, 10000);
+    function heard(bytes) {
+      const text = bytes.toString();
+      if (!text.includes(`CHROME_FIXTURE_REVIEWED ${cardId}`) && !text.includes('CHROME_FIXTURE_REVIEW_FAILED')) return;
+      clearTimeout(timer); fixture.stdout.off('data', heard);
+      if (text.includes('CHROME_FIXTURE_REVIEW_FAILED')) reject(new Error(text.trim())); else resolve();
+    }
+    fixture.stdout.on('data', heard);
+    fixture.stdin.write(`review ${cardId}\n`);
+  });
   sourceServer = http.createServer((request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (request.url.startsWith('/creator')) {
+      response.end(`<!doctype html><html lang="en"><title>Photosynthesis notes</title><main>
+        <p id="science">In the thylakoid membrane of every leaf, <span id="pigment">chlorophyll</span> absorbs mostly blue and red light. Green light is reflected.</p>
+        <p id="spanish" lang="es">Por la mañana, la <em id="luz">luz</em> del sol entra por la ventana.</p>
+      </main></html>`);
+      return;
+    }
     response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
   });
   sourceServer.listen(0, '127.0.0.1'); await once(sourceServer, 'listening');
@@ -178,7 +199,9 @@ try {
   assert.equal(items.length, 1);
   assert.equal(items[0].deckId, deckId);
   assert.equal(items[0].cardIds.length, 1);
-  assert.ok(items[0].fields.some(field => field.value.text?.includes(`Source: Vocabulary reading\n${sourceURL}`)));
+  assert.equal(items[0].source.title, 'Vocabulary reading');
+  assert.equal(items[0].source.url, sourceURL);
+  assert.ok(!items[0].fields.some(field => field.value.text?.includes('Source:')), 'The page is kept as the source, not field text.');
   const studyCard = await apiCall(settings, `/v1/cards/${items[0].cardIds[0]}`);
   assert.equal(studyCard.itemId, items[0].id);
   assert.equal(studyCard.isSuspended, false);
@@ -403,10 +426,13 @@ try {
   await sourceCDP.send('DOM.focus', { backendNodeId: await axElement('textbox', 'Meaning') });
   await source.keyboard.type('a fine distinction');
   await tap('button', 'Create card set');
-  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-learning') || [], String).includes('subtlety'));
+  // A new card set leaves the word Not known; its first review makes it Learning.
+  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-unfamiliar') || [], String).includes('subtlety'));
   const sets = (await apiCall(settings, '/v1/items?limit=200')).data.filter(item => item.cardIds.length === 2);
   assert.equal(sets.length, 1);
   assert.equal(sets[0].deckId, deckId);
+  // Review it now; the next Reading Mode refresh shows it as Learning.
+  await reviewInFixture(sets[0].cardIds[0]);
 
   // Mark the rest as known skips words opened on this page, learning, not-known, and ignored words.
   await source.setViewportSize({ width: 1000, height: 650 });
@@ -495,26 +521,29 @@ try {
   assert.equal(await composerChoice('Dictionary example for Cloze', '0'), '0');
   await axElement('StaticText', 'Cloze preview: […] блищало на сонці.');
   await tap('button', 'Create card set');
-  await underlined('поруччям', true, ['neoanki-learning']);
+  await underlined('поруччям', true, ['neoanki-unfamiliar']); // Not known until its first review.
   const ukrainianSet = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.cardIds.length === 2
     && item.fields.some(field => field.value.text === 'поруччям'));
   assert.ok(ukrainianSet?.fields.some(field => field.value.text === definition && field.value.lang === 'uk'),
     'The local Ukrainian gloss is saved as the Meaning field without manual input.');
   assert.equal(ukrainianSet.deckId, ukrainianDeck.id);
-  const cloze = ukrainianSet.fields.find(field => field.value.type === 'cloze').value;
+  // Context examples are stored as rows inside the set; read their values too.
+  const setValues = item => item.fields.flatMap(field => field.value.type === 'rows'
+    ? field.value.rows.flatMap(row => row.values) : [field]);
+  const cloze = setValues(ukrainianSet).find(field => field.value.type === 'cloze').value;
   const { start, length } = cloze.blanks[0];
   assert.equal(cloze.text.slice(start, start + length), 'Поруччя');
-  assert.ok(ukrainianSet.fields.some(field => field.value.text?.includes(source.url())
+  assert.ok(setValues(ukrainianSet).some(field => field.value.text?.includes(source.url())
     && field.value.text.includes('СУМ-11 · (Тестовий автор, 12)')));
   await source.locator('#dictionary-only em').click();
   await axElement('StaticText', 'Ряд предметів.');
   await tap('button', 'Create card set');
   await axElement('StaticText', 'Cloze preview: Події тяглися […].');
   await tap('button', 'Create card set');
-  await underlined('чередою', true, ['neoanki-learning']);
+  await underlined('чередою', true, ['neoanki-unfamiliar']); // Not known until its first review.
   const dictionarySet = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.cardIds.length === 2
     && item.fields.some(field => field.value.text === 'чередою'));
-  assert.ok(dictionarySet?.fields.some(field => field.value.text === 'СУМ-11 · (Тестовий автор, 19)'));
+  assert.ok(dictionarySet && setValues(dictionarySet).some(field => field.value.text === 'СУМ-11 · (Тестовий автор, 19)'));
   await source.locator('#missing-word em').click();
   await axElement('StaticText', 'No definition found. You can enter one in the card set.');
   await tap('button', 'Create card set');
@@ -534,6 +563,209 @@ try {
   await readingAction('neoankiReadingStop');
   await reading.close();
   console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Cloze set, navigation, and cleanup');
+
+  {
+  // Card Creator release conditions (Milestone 1). Everything runs headless
+  // against the fixture; no keyboard shortcut or desktop interaction is needed:
+  // the popup button and the commands share `neoankiCreatorCommand`.
+  await settings.bringToFront();
+  await settings.locator('#pack').selectOption('companion-fixture');
+  await waitForStored(settings, 'config', 'packId', 'companion-fixture');
+  const creatorURL = `${new URL(sourceURL).origin}/creator`;
+  const creator = await context.newPage();
+  await creator.goto(creatorURL);
+  const creatorCDP = await context.newCDPSession(creator);
+  async function creatorNode(role, name, { present = true } = {}) {
+    const end = Date.now() + 8000;
+    for (;;) {
+      const { nodes } = await creatorCDP.send('Accessibility.getFullAXTree');
+      const found = nodes.find(node => node.role?.value === role && node.name?.value === name
+        && !node.properties?.some(property => property.name === 'disabled' && property.value?.value));
+      if (Boolean(found) === present) return found?.backendDOMNodeId;
+      if (Date.now() >= end) {
+        const shown = nodes.filter(node => node.role?.value === 'StaticText' && node.name?.value).map(node => node.name.value).slice(-40);
+        assert.fail(`${present ? 'Missing' : 'Unexpected'} ${role}: ${name}. Shown: ${shown.join(' | ')}`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  async function creatorTap(name) {
+    await creatorCDP.send('DOM.focus', { backendNodeId: await creatorNode('button', name) });
+    await creator.keyboard.press('Enter');
+  }
+  async function creatorValue(role, name, value = null) {
+    const { object: { objectId } } = await creatorCDP.send('DOM.resolveNode', { backendNodeId: await creatorNode(role, name) });
+    const { result } = await creatorCDP.send('Runtime.callFunctionOn', { objectId, arguments: [{ value }], returnByValue: true,
+      functionDeclaration: `function (value) {
+        if (value !== null) {
+          this.value = value;
+          this.dispatchEvent(new Event('input', { bubbles: true }));
+          this.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return this.value;
+      }` });
+    return result.value;
+  }
+  async function openCreatorFields() {
+    await creatorCDP.send('DOM.focus', { backendNodeId: await creatorNode('DisclosureTriangle', 'Fields') });
+    await creator.keyboard.press('Enter');
+  }
+  async function selectInCreator(selector) {
+    await creator.bringToFront();
+    return creator.locator(selector).evaluate(element => {
+      const range = document.createRange(); range.selectNodeContents(element);
+      window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
+      return window.getSelection().toString();
+    });
+  }
+  const creatorCommand = command => settings.evaluate(async ({ command, creatorURL }) => {
+    const [tab] = await chrome.tabs.query({ url: `${creatorURL}*` });
+    const result = await chrome.runtime.sendMessage({ type: 'neoankiCreatorCommand', command, tabId: tab.id });
+    if (result.error) throw new Error(result.error);
+    return result.value;
+  }, { command, creatorURL });
+  const allItems = async () => (await apiCall(settings, '/v1/items?limit=200')).data;
+  const decks = await apiCall(settings, '/v1/decks?limit=200');
+  const scienceDeck = decks.data.find(deck => deck.name === 'Wonders of science');
+  const spanishDeck = decks.data.find(deck => deck.name === 'Vida en español');
+
+  // Science, Edit first, then One-Click: the creator opens prefilled, remembers
+  // the deck for English pages, and One-Click then creates with no panel.
+  await selectInCreator('#pigment');
+  await creatorCommand('open-card-creator');
+  await creatorNode('dialog', 'Card Creator');
+  assert.equal(await creatorValue('textbox', 'Selection'), 'chlorophyll');
+  assert.equal(await creatorValue('textbox', 'Meaning'), 'The green pigment that lets plants absorb light.');
+  assert.equal(await creatorValue('textbox', 'Sentence'), 'In the thylakoid membrane of every leaf, chlorophyll absorbs mostly blue and red light.');
+  assert.equal(await creatorValue('combobox', 'Card setup'), BASIC_TYPE);
+  await creatorValue('combobox', 'Deck', scienceDeck.id);
+  await creatorTap('Cancel');
+  await creatorNode('dialog', 'Card Creator', { present: false });
+  let before = (await allItems()).length;
+  await selectInCreator('#pigment');
+  await creatorCommand('open-card-creator');
+  await creatorValue('combobox', 'Deck', scienceDeck.id);
+  await creatorTap('Create card');
+  await creatorNode('StaticText', 'Added to Wonders of science.');
+  let items = await allItems();
+  assert.equal(items.length, before + 1);
+  let created = items.find(item => item.fields.some(field => field.value.text === 'chlorophyll'));
+  assert.equal(created.deckId, scienceDeck.id);
+  assert.equal(created.cardIds.length, 1);
+  assert.equal(created.fields.find(field => field.value.text === 'chlorophyll').value.lang, 'en');
+  assert.deepEqual(created.source.locator, { kind: 'textQuote', prefix: 'In the thylakoid membrane of every leaf, '.slice(-32),
+    exact: 'chlorophyll', suffix: ' absorbs mostly blue and red light.'.slice(0, 32) });
+  assert.equal(created.source.title, 'Photosynthesis notes');
+  assert.equal(created.source.url, creatorURL);
+  assert.ok(!created.fields.some(field => field.value.text?.includes('Source:')), 'The page is the source, not field text.');
+
+  // A second One-Click on the same passage warns about the duplicate and can be undone.
+  await selectInCreator('#pigment');
+  await creatorCommand('one-click-card');
+  await creatorNode('StaticText', 'Possible duplicate.');
+  assert.equal((await allItems()).length, before + 2, 'One-Click creates immediately, without a panel.');
+  await creatorTap('Undo');
+  await creatorNode('StaticText', 'Card removed.');
+  assert.equal((await allItems()).length, before + 1);
+  await selectInCreator('#pigment');
+  await creatorCommand('open-card-creator');
+  await creatorNode('StaticText', 'Possible duplicate: a similar item already exists.');
+  await creatorTap('Cancel');
+  console.log('PASS: science Card Creator, remembered deck, One-Click, duplicate warning, source, and Undo');
+
+  // Spanish with dictionary fill, edited first: map Sentence and Meaning onto Back.
+  await selectInCreator('#luz');
+  await creatorCommand('open-card-creator');
+  assert.equal(await creatorValue('textbox', 'Selection'), 'luz');
+  assert.equal(await creatorValue('textbox', 'Meaning'), 'light');
+  assert.equal(await creatorValue('combobox', 'Deck'), scienceDeck.id, 'A new language starts from the last deck used.');
+  await creatorValue('combobox', 'Deck', spanishDeck.id);
+  await openCreatorFields();
+  await creatorValue('combobox', 'Sentence field', BACK_FIELD);
+  await creatorValue('textbox', 'Meaning', 'light (sunlight)');
+  await creatorValue('textbox', 'Tags', 'spanish, nouns');
+  before = (await allItems()).length;
+  await creatorCDP.send('DOM.focus', { backendNodeId: await creatorNode('textbox', 'Meaning') });
+  await creator.keyboard.press('Control+Enter');
+  await creatorNode('StaticText', 'Added to Vida en español.');
+  items = await allItems();
+  assert.equal(items.length, before + 1);
+  const spanish = items.find(item => item.fields.some(field => field.value.text === 'luz'));
+  assert.equal(spanish.deckId, spanishDeck.id);
+  assert.deepEqual(spanish.tags, ['spanish', 'nouns']);
+  assert.equal(spanish.fields.find(field => field.value.text === 'luz').value.lang, 'es');
+  assert.equal(spanish.fields.find(field => field.fieldId === BACK_FIELD).value.text,
+    'Por la mañana, la luz del sol entra por la ventana.\n\nlight (sunlight)');
+  assert.equal(spanish.source.locator.exact, 'luz');
+  assert.equal(spanish.source.locator.prefix, 'Por la mañana, la ');
+
+  // Edit after creation keeps the source; the Spanish deck and mapping are remembered for Spanish pages.
+  await creatorTap('Edit');
+  await creatorNode('dialog', 'Card Creator');
+  await creatorValue('textbox', 'Meaning', 'light');
+  await creatorTap('Save changes');
+  await creatorNode('StaticText', 'Saved changes in Vida en español.');
+  const edited = await apiCall(settings, `/v1/items/${spanish.id}`);
+  assert.equal(edited.fields.find(field => field.fieldId === BACK_FIELD).value.text, 'Por la mañana, la luz del sol entra por la ventana.\n\nlight');
+  assert.deepEqual(edited.source, spanish.source);
+  assert.deepEqual(edited.cardIds, spanish.cardIds, 'Editing keeps the card and its history.');
+  await selectInCreator('#luz');
+  await creatorCommand('open-card-creator');
+  assert.equal(await creatorValue('combobox', 'Deck'), spanishDeck.id);
+  await openCreatorFields();
+  assert.equal(await creatorValue('combobox', 'Sentence field'), BACK_FIELD);
+  await creatorTap('Cancel');
+  await selectInCreator('#pigment');
+  await creatorCommand('open-card-creator');
+  assert.equal(await creatorValue('combobox', 'Deck'), scienceDeck.id, 'English pages keep their own deck.');
+  await creatorTap('Cancel');
+  console.log('PASS: Spanish Card Creator with dictionary fill, field roles, tags, Edit, and per-language defaults');
+
+  // A lost response after commit: Retry finishes the same save, creating one item.
+  await selectInCreator('#luz');
+  const dropped = deferred();
+  const dropCreatorCommit = async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    const response = await route.fetch();
+    assert.equal(response.status(), 201);
+    dropped.resolve();
+    await route.abort('failed');
+  };
+  await context.route(base + '/v1/items', dropCreatorCommit);
+  before = (await allItems()).length;
+  await selectInCreator('#luz');
+  await creatorCommand('open-card-creator');
+  await creatorValue('textbox', 'Notes', 'lost response');
+  await openCreatorFields();
+  await creatorValue('combobox', 'Notes field', BACK_FIELD);
+  await creatorTap('Create card');
+  await dropped.promise;
+  await creatorNode('button', 'Retry');
+  assert.equal((await allItems()).length, before + 1, 'The server committed once.');
+  await context.unroute(base + '/v1/items', dropCreatorCommit);
+  await creatorTap('Retry');
+  await creatorNode('StaticText', 'Added to Vida en español.');
+  assert.equal((await allItems()).length, before + 1, 'Retry after a lost response must not duplicate the item.');
+
+  // App unavailable: nothing reaches NeoAnki2, then Retry creates exactly one item.
+  const unreachable = route => (route.request().method() === 'POST' ? route.abort('connectionrefused') : route.continue());
+  await context.route(base + '/v1/items', unreachable);
+  before = (await allItems()).length;
+  await selectInCreator('#luz');
+  await creatorCommand('one-click-card');
+  await creatorNode('button', 'Retry');
+  assert.equal((await allItems()).length, before);
+  await selectInCreator('#luz');
+  await creatorCommand('open-card-creator');
+  await creatorNode('StaticText', 'A card from this tab may not have finished saving. Retry to finish it, or discard it after checking NeoAnki2.');
+  await context.unroute(base + '/v1/items', unreachable);
+  await creatorTap('Retry');
+  await creatorNode('StaticText', 'Added to Vida en español.');
+  assert.equal((await allItems()).length, before + 1);
+  await creatorTap('Dismiss');
+  await creator.close();
+  console.log('PASS: Card Creator retry after a lost response and while NeoAnki2 is unreachable creates one item each');
+  }
 
   await settings.evaluate(async () => { window.fixtureConfig = (await chrome.storage.local.get('config')).config; });
   await settings.locator('#disconnect').click();

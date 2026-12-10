@@ -159,7 +159,10 @@ test('draft is durable before POST and ambiguous retries reuse the exact identit
   assert.deepEqual(calls[0], calls[1]);
   assert.equal(calls[0].body.fields[0].value.text, 'їжак 🦔');
   assert.equal(calls[0].body.deckId, 'deck-id');
-  assert.equal(calls[0].body.fields[1].value.text, 'A hedgehog.\n\nSource: Page\nhttps://example.org/watch?v=1');
+  assert.equal(calls[0].body.fields[1].value.text, 'A hedgehog.', 'The page is the item source, not part of the answer.');
+  assert.equal(calls[0].body.source.title, 'Page');
+  assert.equal(calls[0].body.source.url, 'https://example.org/watch?v=1');
+  assert.ok(!Number.isNaN(Date.parse(calls[0].body.source.capturedAt)));
 });
 
 test('no POST occurs if storage fails or a pending connection changed', async () => {

@@ -84,6 +84,13 @@ async function capture() {
 }
 
 $('settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
+$('open-creator').addEventListener('click', async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) return;
+  const result = await chrome.runtime.sendMessage({ type: 'neoankiCreatorCommand', command: 'open-card-creator', tabId: tab.id });
+  if (result?.error) status(result.error, true);
+  else window.close();
+});
 $('front').addEventListener('input', () => {
   // A previous suggestion can change with the query; a manually edited answer cannot.
   if (draft.lastAuto !== null && draft.back === draft.lastAuto) draft.back = '';

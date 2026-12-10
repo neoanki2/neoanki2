@@ -63,7 +63,9 @@ until you change a word or study its cards.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
 phrase you already understand. You can also mark words from
-[Chrome Reading Mode](../chrome-companion/#use-reading-mode).
+[Chrome Reading Mode](../chrome-companion/#use-reading-mode). A card set
+created there shows its word as **Not known** until you review one of its
+cards, just as it does here.
 
 Choose **Create Cards** in **Add Word** to practice a term in context. Give it a short
 meaning and a sentence containing the term. **Understand in context** asks
