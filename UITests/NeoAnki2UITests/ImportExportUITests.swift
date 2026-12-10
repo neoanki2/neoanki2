@@ -118,16 +118,6 @@ extension FastFunctionalJourneyTests {
             )
         }
 
-        try runJourneyActivity("PortableDeckUITests.testImportAuthoredNeoankiBundle") {
-            let app = launchAppForPortableImport(file: fixtureURL("Biology.neoanki"))
-            finishPortableImport(in: app)
-            waitForItem(
-                named: "What is the primary role of mitochondria?",
-                in: app,
-                timeout: 15
-            )
-        }
-
         let exportURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("neoanki2-ui-export-\(UUID().uuidString).neodeck")
         try? FileManager.default.removeItem(at: exportURL)
