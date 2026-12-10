@@ -200,6 +200,38 @@ class DeploymentTests(unittest.TestCase):
         command = deploy.Workflow(Path('unused')).build_command(SimpleNamespace(version=None, build=None), Path('derived'))
         self.assertFalse(any(c.startswith(('MARKETING_VERSION=', 'CURRENT_PROJECT_VERSION=')) for c in command))
 
+    def test_local_deployment_uses_latest_released_ios_version_and_revision_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertIsNone(deploy.local_version(root, root), 'Without receipts the project versions are kept.')
+            for version, build in (('1.0.99', '99'), ('1.0.375', '375'), ('1.0.2', '3')):
+                (root / '.build/releases' / version).mkdir(parents=True)
+                (root / '.build/releases' / version / 'release.json').write_text(
+                    json.dumps({'channels': {'ios': {'version': version, 'build': build}}}))
+            (root / '.build/releases/broken').mkdir()
+            (root / '.build/releases/broken/release.json').write_text('{')
+            count = SimpleNamespace(stdout='716\n')
+            with patch.object(deploy.subprocess, 'run', return_value=count) as run:
+                self.assertEqual(deploy.local_version(root, Path('/source')), ('1.0.375', '716'))
+            self.assertEqual(run.call_args.args[0], ['git', '-C', '/source', 'rev-list', '--count', 'HEAD'])
+            with patch.object(deploy.subprocess, 'run', return_value=SimpleNamespace(stdout='12\n')):
+                self.assertEqual(deploy.local_version(root, root), ('1.0.375', '375'),
+                                 'The build never falls below the released build.')
+            with patch.object(deploy.subprocess, 'run', side_effect=subprocess.CalledProcessError(128, 'git')):
+                self.assertIsNone(deploy.local_version(root, root))
+
+    def test_explicit_release_version_is_not_replaced(self):
+        seen = {}
+        def execute(flow, args):
+            seen['version'] = (args.version, args.build)
+        with tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'ROOT', Path(directory)), \
+                patch.object(deploy.Workflow, 'execute', execute), \
+                patch.object(deploy, 'local_version', return_value=('1.0.375', '716')):
+            self.assertEqual(deploy.main(['--version', '1.0.400', '--build', '401', '--output', str(Path(directory) / 'a')]), 0)
+            self.assertEqual(seen['version'], ('1.0.400', '401'))
+            self.assertEqual(deploy.main(['--output', str(Path(directory) / 'b')]), 0)
+            self.assertEqual(seen['version'], ('1.0.375', '716'))
+
     def test_incomplete_or_invalid_release_version_stops_before_device_access(self):
         for args in (['--version', '1.0.400'], ['--build', '401'],
                      ['--version', 'bad', '--build', '401'], ['--version', '1.0.400', '--build', '0']):

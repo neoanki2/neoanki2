@@ -14,7 +14,9 @@ For an authorized iPhone installation, immediately run from the repository:
 The dirty working tree is deployment input. The command builds Release and
 signs the app/widget before contacting the phone. It then detects a paired
 wired/wireless phone, checks device registration, skips an already-current app,
-installs as an update, and verifies the device-reported version/build. It does
+installs as an update, and verifies the device-reported version/build. Without
+`--version`/`--build` it uses the newest iOS release version from
+`.build/releases/*/release.json` and the Git revision count as the build. It does
 not commit, publish, uninstall, reset the library, or enable sync.
 
 Do not ask the user to connect/unlock at the start or keep the phone awake during
