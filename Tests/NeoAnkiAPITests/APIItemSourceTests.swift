@@ -196,3 +196,31 @@ private let passageSource = """
     ))
     #expect(missing.status == 404)
 }
+
+@Test func reviewingASourcedItemKeepsItsSource() async throws {
+    let (api, _) = try await makeAPIAndStore()
+    let token = try await pair(api, scopes: ["library.read", "items.write", "study.review"])
+    let auth = ["Authorization": "Bearer \(token)"]
+    let id = UUID().uuidString.lowercased()
+    let created = await api.handle(request(
+        .post, "/v1/items", headers: auth.merging(["Idempotency-Key": "review-source"]) { _, new in new },
+        body: itemBody(id: id, front: "Chlorophyll", back: "Absorbs blue and red light", source: passageSource)
+    ))
+    #expect(created.status == 201)
+
+    let session = await api.handle(request(.post, "/v1/study-sessions", headers: auth, body: #"{"scope":{"kind":"allDecks"}}"#))
+    let sessionID = try #require(try jsonObject(session)["id"] as? String)
+    let next = await api.handle(request(.post, "/v1/study-sessions/\(sessionID)/next", headers: auth))
+    let cardID = try #require(try jsonObject(next)["id"] as? String)
+    let reviewed = await api.handle(request(
+        .post, "/v1/reviews", headers: auth.merging(["Idempotency-Key": "review-sourced-card"]) { _, new in new },
+        body: #"{"sessionId":"\#(sessionID)","cardId":"\#(cardID)","rating":"good","durationMs":900}"#
+    ))
+    #expect(reviewed.status == 201)
+
+    let fetched = try jsonObject(await api.handle(request(.get, "/v1/items/\(id)", headers: auth)))
+    let source = try #require(fetched["source"] as? [String: Any])
+    #expect(source["title"] as? String == "Photosynthesis")
+    #expect(source["url"] as? String == "https://example.org/biology")
+    #expect((source["locator"] as? [String: Any])?["exact"] as? String == "Chlorophyll absorbs mostly blue and red light.")
+}

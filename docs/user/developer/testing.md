@@ -65,6 +65,8 @@ The hook uses Apple Silicon and the exact Xcode build pinned for the app CI
 job in `Config/app-unit-xcode-build.txt`. Set `DEVELOPER_DIR` to that Xcode
 installation's `Contents/Developer` directory if another Xcode is selected.
 The hosted Intel Core and Linux Chrome jobs verify their platforms separately.
+**CI Gate** also requires the Chrome companion integration job, which runs
+`./Scripts/test-chrome-integration.sh` on the pinned app Xcode runner.
 Documentation publishing runs after integration.
 
 ## Focused suites
@@ -182,8 +184,10 @@ lifetime high-water mark, not memory attributable to an individual flow.
 
 ### Chrome companion
 
-The extension needs no build step. Its JavaScript and packaged-browser checks run
-separately from the Swift fast lane:
+The extension needs no build step. Its unit tests run in the Chrome lane of
+`./Scripts/test-unit.sh`. Its packaged-browser checks run in
+`./Scripts/test-fast.sh` and in CI through `./Scripts/test-chrome-integration.sh`,
+or by hand:
 
 ```bash
 cd Extensions/Chrome
@@ -196,7 +200,12 @@ npm run test:integration
 The integration test loads the production extension into headless Chrome for
 Testing with a disposable profile and a real, isolated NeoAnki2 API server. It
 checks pairing, selection capture, dictionary suggestions, study-card creation,
-and replay after a lost save response. See the extension README for fixture
+replay after a lost save response, Reading Mode, and the Card Creator's
+Milestone 1 release conditions: a One-Click science card with Undo, a Spanish
+card edited before creation with per-language defaults, retry after a lost
+response and while NeoAnki2 is unreachable, and the duplicate warning. The
+fixture accepts a test-only `review <card UUID>` line on standard input to record
+a review deterministically. See the extension README for fixture
 cleanup and the [user guide]({{ '/user/chrome-companion/' | relative_url }}) for local installation.
 
 ### Headless sync regression and stress tests
@@ -440,7 +449,8 @@ Inactive derivatives and signs remain exact; loss parity, independent finite
 differences, and optimizer parity retain their separate checks. This fixture
 tolerance is not an error bound for arbitrary review histories.
 
-Automatic PR CI runs the unit/model suites, isolated tooling tests, and Chrome unit tests.
+Automatic PR CI runs the unit/model suites, isolated tooling tests, Chrome unit
+tests, and the headless Chrome companion integration suite.
 Broader integration/flow tests, platform builds, archives, mutation campaigns,
 architecture scans, and external-link checks are local or manually dispatched.
 This removes continuous PR coverage of those integration and packaging behaviors;
