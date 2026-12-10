@@ -142,6 +142,17 @@ extension SQLiteDatabase {
         let cursor = try currentChangeCursor()
         guard maturityProjection.token != token else { return }
         let previousCursor = maturityProjection.cursor
+        // Writes outside the change journal on this connection (scheduler
+        // bookkeeping, learning time, study sessions) leave maturity alone:
+        // cards, reviews and reverts are journaled by triggers, and a card's
+        // scheduler history origin only changes with its card row. Keep the
+        // projection instead of decoding every review again, which took about
+        // a second after each study session on a 20,000-review library.
+        if let oldToken = maturityProjection.token, oldToken.dataVersion == token.dataVersion,
+           cursor == previousCursor {
+            maturityProjection.token = token
+            return
+        }
         guard let oldToken = maturityProjection.token, oldToken.dataVersion == token.dataVersion,
               previousCursor <= cursor,
               let oldest = try oldestChangeCursor(), oldest <= previousCursor + 1,
