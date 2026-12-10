@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -10,7 +11,7 @@ import Testing
 private let incrementalNow = Date(timeIntervalSince1970: 1_900_000_000)
 
 private func incrementalFixture() async throws -> (ItemStore, URL) {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("statistics-incremental-\(UUID())/library.sqlite")
     let store = try ItemStore(databaseURL: url)
     try await store.bootstrap()

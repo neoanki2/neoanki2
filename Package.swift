@@ -268,6 +268,7 @@ let package = Package(
             dependencies: [
                 "PoemDeckBuilder",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],
             path: "Tests/PoemDeckBuilderTests"
         ),
@@ -277,17 +278,25 @@ let package = Package(
                 "ProseDeckBuilder",
                 "NeoAnkiApplication",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],
             path: "Tests/ProseDeckBuilderTests"
         ),
         .testTarget(
             name: "NeoAnkiVocabularyKitTests",
-            dependencies: ["NeoAnkiVocabularyKit"],
+            dependencies: [
+                "NeoAnkiVocabularyKit",
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
+            ],
             path: "Tests/NeoAnkiVocabularyKitTests"
         ),
         .testTarget(
             name: "NeoAnkiVocabularyCLITests",
-            dependencies: ["NeoAnkiVocabularyCLI", "NeoAnkiVocabularyKit"],
+            dependencies: [
+                "NeoAnkiVocabularyCLI",
+                "NeoAnkiVocabularyKit",
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
+            ],
             path: "Tests/NeoAnkiVocabularyCLITests"
         ),
     ]

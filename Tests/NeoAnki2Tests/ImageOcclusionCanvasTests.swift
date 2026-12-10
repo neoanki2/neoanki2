@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import NeoAnkiTestSupport
 import ImageIO
 import NeoAnkiCore
 import Testing
@@ -18,7 +19,7 @@ import UniformTypeIdentifiers
 }
 
 @Test func occlusionBitmapUsesOrientedPortraitAndLandscapeImagesAndFailsClosed() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let context = try #require(CGContext(data: nil, width: 120, height: 80, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))

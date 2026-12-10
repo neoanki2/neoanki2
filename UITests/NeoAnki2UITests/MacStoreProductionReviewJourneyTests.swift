@@ -93,7 +93,7 @@ final class MacStoreProductionReviewJourneyTests: NeoAnkiUITestCase {
     private func verifySandboxFilesAndRecording(in app: XCUIApplication) throws {
         // These are ordinary external user documents, selected through native
         // panels after the unmodified application's clean-first-launch journey.
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("store-documents-\(UUID().uuidString)")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("store-documents-\(UUID().uuidString)")
         // `neoanki-deck generate-ui-fixtures` builds this deck around the
         // committed cover image, so the export check can compare exact bytes.
         let deckFile = directory.appendingPathComponent("Store Review.neodeck")

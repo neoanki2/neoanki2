@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
 
 @Suite struct MaturityProjectionTests {
     @Test func scopedReadsAndJournalUpdatesDoNotReplayUnrelatedCards() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("maturity-projection-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("maturity-projection-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
@@ -40,7 +41,7 @@ import Testing
     }
 
     @Test func malformedReviewIsExplicitAndDoesNotPoisonUnrelatedScopedReads() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("maturity-corruption-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("maturity-corruption-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("library.sqlite")
         let store = try ItemStore(databaseURL: url)
@@ -59,7 +60,7 @@ import Testing
         #expect(try await store.listItems().count == 2)
     }
     @Test func journalGapAndExternalHistoryOriginRebuildConservatively() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("maturity-recovery-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("maturity-recovery-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("library.sqlite")
         let store = try ItemStore(databaseURL: url)

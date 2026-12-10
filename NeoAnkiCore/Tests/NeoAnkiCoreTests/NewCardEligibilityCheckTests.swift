@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -15,7 +16,7 @@ import Testing
     }
 
     private func fixture(largeDeckCards: Int = 0) async throws -> Fixture {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-new-eligibility-\(UUID().uuidString)", isDirectory: true)
         let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))
         try await store.bootstrap()

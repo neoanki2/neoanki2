@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiFeatures
 import Testing
@@ -12,7 +13,7 @@ private func homeCalendar() -> Calendar {
 @Test func homeUpcomingShowsAnIntradayReviewBeforeItIsDue() async throws {
     let calendar = homeCalendar()
     let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: 12)))
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("home-intraday-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("home-intraday-\(UUID())")
     defer { try? FileManager.default.removeItem(at: directory) }
     // Use real FSRS with high retention to produce a deterministic intraday
     // interval. Again intentionally stays due immediately for repair rounds.

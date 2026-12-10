@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -91,7 +92,7 @@ private func card(stability: Double = 30, phase: Phase = .review) -> Card {
 }
 
 @Test func storedMaturityFollowsRevertResetAndSuspension() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-maturity-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

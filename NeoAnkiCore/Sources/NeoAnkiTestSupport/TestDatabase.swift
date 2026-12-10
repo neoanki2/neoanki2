@@ -4,7 +4,7 @@ import NeoAnkiCore
 public enum TestDatabase {
     /// Creates an isolated SQLite file in a temporary directory.
     public static func makeURL(label: String = UUID().uuidString) -> URL {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-tests-\(label)", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("test.sqlite")

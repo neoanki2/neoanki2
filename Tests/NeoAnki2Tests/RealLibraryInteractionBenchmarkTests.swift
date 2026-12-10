@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -157,7 +158,7 @@ struct BenchLibraryCopy {
     var vocabularyRoot: URL { root.appendingPathComponent("Vocabulary Packs", isDirectory: true) }
 
     static func clone(source: URL, media: URL?, vocabulary: URL? = nil) throws -> BenchLibraryCopy {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-interaction-bench-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = root.appendingPathComponent("neoanki2.sqlite")

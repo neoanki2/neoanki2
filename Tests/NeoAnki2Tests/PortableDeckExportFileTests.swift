@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -6,7 +7,7 @@ import Testing
 @testable import NeoAnki2
 
 private func exportFileTestDirectory() throws -> URL {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("portable-export-file-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory

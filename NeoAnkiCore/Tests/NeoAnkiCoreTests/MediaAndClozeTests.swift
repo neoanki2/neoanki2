@@ -1,9 +1,10 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 @Test func mediaStoreIngestsAndDeduplicatesByHash() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-media-\(UUID().uuidString)", isDirectory: true)
     let store = try MediaStore(rootDirectory: root)
 
@@ -94,7 +95,7 @@ import Testing
 }
 
 @Test func clozeGroupsPersistAndHydrateAsSeparateCards() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-cloze-cards-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))

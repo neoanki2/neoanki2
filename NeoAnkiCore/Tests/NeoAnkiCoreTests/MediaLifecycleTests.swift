@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -16,7 +17,7 @@ private func makeMediaStore() async throws -> (
     firstImage: FieldDef,
     secondImage: FieldDef
 ) {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-media-lifecycle-\(UUID().uuidString)", isDirectory: true)
     let databaseURL = root.appendingPathComponent("test.sqlite")
     let store = try ItemStore(databaseURL: databaseURL)
@@ -202,7 +203,7 @@ private func item(
 }
 
 @Test func failedLaterImportRowRemovesOnlyAssetsCreatedByImport() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-import-rollback-\(UUID().uuidString)", isDirectory: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
@@ -267,7 +268,7 @@ private func item(
 }
 
 @Test func migrationV5BackfillsDuplicateReferences() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-media-migration-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let databaseURL = root.appendingPathComponent("test.sqlite")

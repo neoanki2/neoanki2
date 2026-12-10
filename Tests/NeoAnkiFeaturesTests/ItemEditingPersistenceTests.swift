@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -17,7 +18,7 @@ import Testing
     private let instant = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func fixture() async throws -> Fixture {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("item-edit-contract-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("item-edit-contract-\(UUID())")
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let model = LibraryFeatureModel(library: repository)
         await model.bootstrap(startSync: false)

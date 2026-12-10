@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -277,7 +278,7 @@ private actor ConflictThenThrottleTransport: IncrementalLibraryTransport {
 
 struct OfflineFirstSyncServiceTests {
     @Test func aThrottledUploadLetsQueuedDownloadsProbeCloudKitAfterTheDeadline() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let outgoing = SyncRecordEnvelope(id: "outgoing-card", resourceKind: "card", revision: 1,
             deviceID: "mac", order: 1, isTombstone: false, payload: Data())
@@ -313,7 +314,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func conflictReplacementsStagedByAThrottledUploadApplyWithoutAZoneRead() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let synced = SyncRecordEnvelope(id: "card", resourceKind: "card", revision: 1,
             deviceID: "mac", order: 1, isTombstone: false, payload: Data([1]))
@@ -345,7 +346,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func confirmedProgressAndReadyReviewsSurviveThrottlingPartwayThroughConfirmation() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let limit = CKSyncEngineTransport.confirmationBatchLimit
         let cards = (0...limit).map { index in
@@ -375,7 +376,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func pushesRespectCloudKitRetryAfterInsteadOfRepeatingAThrottledRequest() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let metadata = SyncMetadataStore(directory: directory)
         try await metadata.save(SyncMetadata(didCreateInitialBackup: true, didCompleteInitialMerge: true))
@@ -433,7 +434,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func cancelingABackgroundPushWaitDoesNotCancelTheActiveSync() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let metadata = SyncMetadataStore(directory: directory)
         try await metadata.save(SyncMetadata(didCreateInitialBackup: true, didCompleteInitialMerge: true))
@@ -455,7 +456,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func pushDuringAnInFlightFetchSchedulesOneFollowUpCycle() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let metadata = SyncMetadataStore(directory: directory)
         try await metadata.save(SyncMetadata(didCreateInitialBackup: true, didCompleteInitialMerge: true))
@@ -473,7 +474,7 @@ struct OfflineFirstSyncServiceTests {
 
     @Test(arguments: [false, true])
     func invalidatedCloudClientRestartsWithoutLosingQueuedChanges(failDuringSend: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let outgoing = SyncRecordEnvelope(id: "local", resourceKind: "deck", revision: 1,
             deviceID: "mac", order: 1, isTombstone: false, payload: Data())
@@ -509,7 +510,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func stopWinsOverAnInFlightUploadAndOverlappingSyncIsCoalesced() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let change = LibraryChange(cursor: 1, transactionID: UUID(), sequence: 0, eventType: "updated",
             resourceType: "deck", resourceID: "deck", revision: 1, isTombstone: false, occurredAt: .now)
@@ -532,7 +533,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func retriesPreservedMergeBeforeReportingCurrentWithoutRestart() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-sync-retry-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let metadata = SyncMetadataStore(directory: directory)
@@ -567,7 +568,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func drainsAndCoalescesChangesAcrossJournalPages() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-sync-pages-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -594,7 +595,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func advancesDurableCursorAfterSendingLocalChanges() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-sync-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -631,7 +632,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func networkFailureKeepsOfflineStatusAndDoesNotResendAfterRestart() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-sync-network-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -676,7 +677,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func restartResumesStagedFirstMergeInsteadOfApplyingItAsOrdinaryPull() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-sync-recovery-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -713,7 +714,7 @@ struct OfflineFirstSyncServiceTests {
     }
 
     @Test func accountFailureIsReportedWithoutCreatingRecoveryIssue() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-sync-account-\(UUID().uuidString)", isDirectory: true)
         let service = OfflineFirstSyncService(
             repository: ChangeRepositoryStub(values: []),
@@ -742,7 +743,7 @@ private actor ConflictRecoveryAdapter: LibrarySyncAdapter {
 }
 
 @Test func oldCardConflictAutomaticallyArchivesWithoutDuplicatingAnItem() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let copy = SyncConflictCopy(resourceKind: "card", originalResourceID: "card", sourceDeviceID: "local", payload: Data("preserved state".utf8))
     let issue = SyncIssue(kind: .itemConflict, resourceID: "card", summary: "Old conflict", conflictCopy: copy)
@@ -761,7 +762,7 @@ private actor ConflictRecoveryAdapter: LibrarySyncAdapter {
 }
 
 @Test func failedAutomaticRecoveryRetainsOriginalConflictAndPayloadForRetry() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let copy = SyncConflictCopy(resourceKind: "item", originalResourceID: "item", sourceDeviceID: "local", payload: Data("preserved content".utf8))
     let issue = SyncIssue(kind: .itemConflict, resourceID: "item", summary: "Old conflict", conflictCopy: copy)

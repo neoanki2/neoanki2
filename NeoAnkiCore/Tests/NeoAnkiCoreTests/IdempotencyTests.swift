@@ -1,10 +1,11 @@
 import CryptoKit
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 private func idempotencyDatabaseURL() -> URL {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-idempotency-tests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory.appendingPathComponent("library.sqlite")

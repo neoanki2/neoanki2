@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -40,7 +41,7 @@ private func summary(
 }
 
 @Test @MainActor func workloadPreviewModelKeepsOnlyTheLatestLimit() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("workload-preview-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("workload-preview-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()
@@ -75,7 +76,7 @@ private func summary(
 }
 
 @Test @MainActor func workloadPreviewStartsAtOnceAndDebouncesOnlyLaterEdits() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("workload-debounce-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("workload-debounce-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()

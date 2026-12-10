@@ -1,4 +1,5 @@
 import AppKit
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import SwiftUI
@@ -225,7 +226,7 @@ import Testing
     }
 
     @Test func openingTheFullBridgeEditorHydratesTextAlongsideTheImage() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-editor-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("bridge-editor-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()

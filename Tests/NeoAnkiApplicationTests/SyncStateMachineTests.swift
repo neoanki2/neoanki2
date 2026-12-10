@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -169,7 +170,7 @@ private func textItem(id: UUID, type: ItemType, text: String, deckID: UUID?) -> 
 
 struct SyncStateMachineTests {
     @Test func typeDeletionDoesNotBlockIncomingReviewsAndSurvivesRestart() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         let mac = try await SyncDevice.make(at: root.appendingPathComponent("mac"), cloud: cloud, seed: 301)
@@ -206,7 +207,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func staleServerCardsWithNewerReviewsConvergeToSixDueAcrossRestart() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         let phone = try await SyncDevice.make(at: root.appendingPathComponent("phone"), cloud: cloud, seed: 91)
@@ -256,7 +257,7 @@ struct SyncStateMachineTests {
 
     @Test(.timeLimit(.minutes(3)))
     func committedPhoneReviewUploadsAndRefreshesMacWithRecoveryPollingDeferred() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -307,7 +308,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func phoneOnlyReviewsReachAnIdleMacAfterFetchFailureAndRestart() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         var phone = try await SyncDevice.make(at: root.appendingPathComponent("phone"), cloud: cloud, seed: 101)
@@ -349,7 +350,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func independentEquivalentItemTypesMustConvergeAcrossCloudAndRestart() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         let first = try await SyncDevice.make(at: root.appendingPathComponent("first"), cloud: cloud, seed: 33)
@@ -375,7 +376,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func partialUploadSurvivesRestartWithoutLosingOrDuplicatingResources() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         var device = try await SyncDevice.make(at: root, cloud: cloud, seed: 55)
@@ -399,7 +400,7 @@ struct SyncStateMachineTests {
 
     @Test(arguments: [false, true])
     func offlineConflictAutomaticallyRecoversLosingVersionAcrossRestart(delete: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         let first = try await SyncDevice.make(at: root.appendingPathComponent("first"), cloud: cloud, seed: 66)
@@ -433,7 +434,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func randomMalformedEnvelopesRollBackTheWholeBatch() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try await SyncDevice.make(at: root.appendingPathComponent("source"), cloud: TestCloud(), seed: 77)
         let target = try await SyncDevice.make(at: root.appendingPathComponent("target"), cloud: TestCloud(), seed: 78)
@@ -462,7 +463,7 @@ struct SyncStateMachineTests {
 
     @Test(arguments: ["bytes", "kind", "extension", "signature"])
     func corruptAssetCannotCommitAnAccompanyingDomainChange(mutation: String) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try await SyncDevice.make(at: root.appendingPathComponent("source"), cloud: TestCloud(), seed: 88)
         let target = try await SyncDevice.make(at: root.appendingPathComponent("target"), cloud: TestCloud(), seed: 89)
@@ -495,7 +496,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func firstMergeMustUnionLibrariesBeforePublishingCollidingIDs() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         let first = try await SyncDevice.make(at: root.appendingPathComponent("first"), cloud: cloud, seed: 8)
@@ -510,7 +511,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func emptyCloudCompletesFirstMergeAndCreatesVerifiedBackup() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let device = try await SyncDevice.make(at: root, cloud: TestCloud(), seed: 1)
         await device.service.synchronize()
@@ -519,7 +520,7 @@ struct SyncStateMachineTests {
     }
 
     @Test func remoteEchoMustNotHideAnInterveningLocalEdit() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let device = try await SyncDevice.make(at: root, cloud: TestCloud(), seed: 2)
         let deck = try await device.repository.createDeck(Deck(name: "Imported"))
@@ -534,7 +535,7 @@ struct SyncStateMachineTests {
 
     @Test(arguments: syncFuzzSeeds())
     func randomizedThreeDeviceConvergence(seed: UInt64) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sync-seed-\(seed)-\(UUID().uuidString)")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("sync-seed-\(seed)-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let cloud = TestCloud()
         var random = SyncRandom(state: seed)

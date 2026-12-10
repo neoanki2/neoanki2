@@ -15,7 +15,7 @@ private func requireInteractionScale() -> PerformanceScale? {
 
 @MainActor
 private func makeInteractionStore(label: String) async throws -> (store: ItemStore, directory: URL) {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-interaction-perf-\(label)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))

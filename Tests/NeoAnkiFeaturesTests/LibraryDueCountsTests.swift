@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 @testable import NeoAnkiFeatures
@@ -59,7 +60,7 @@ private actor DueWidgetRecorder: WidgetSnapshotPublishing {
 
 @Suite @MainActor struct LibraryDueCountsTests {
     private func fixture() throws -> (URL, SQLiteLibraryRepository) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("due-model-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("due-model-\(UUID())")
         return (root, try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite")))
     }
 

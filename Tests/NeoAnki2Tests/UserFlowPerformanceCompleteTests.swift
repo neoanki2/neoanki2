@@ -13,7 +13,7 @@ private func requirePerformanceScale(flow: String? = nil) -> PerformanceScale? {
 
 @MainActor
 private func makeAppStore(label: String) async throws -> (store: ItemStore, directory: URL) {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-app-perf-\(label)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))

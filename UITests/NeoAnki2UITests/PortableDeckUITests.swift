@@ -12,7 +12,7 @@ extension FastFunctionalJourneyTests {
     }
 
     func checkPortableDeckUITestsExportPortableDeckSucceeds() throws {
-        let exportURL = FileManager.default.temporaryDirectory
+        let exportURL = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-ui-export-\(UUID().uuidString).neodeck")
         try? FileManager.default.removeItem(at: exportURL)
 

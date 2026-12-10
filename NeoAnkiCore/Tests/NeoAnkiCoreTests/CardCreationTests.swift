@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -96,7 +97,7 @@ import Testing
     }
 
     @Test func appendingAFilteredVocabularyExampleKeepsCardIDsAndReviewHistory() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try ItemStore(databaseURL: root.appendingPathComponent("source.sqlite"), starterItemTypes: [])
         try await source.bootstrap()

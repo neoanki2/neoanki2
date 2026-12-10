@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 @testable import NeoAnkiSharedUI
 import NeoAnkiCore
 import Testing
@@ -15,7 +16,7 @@ import UniformTypeIdentifiers
     }
 
     @Test func fileRepresentationIsCopiedPreparedAndCleanedUp() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("clipboard.png")

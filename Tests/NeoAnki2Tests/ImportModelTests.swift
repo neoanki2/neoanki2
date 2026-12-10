@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiApplication
 import Testing
@@ -39,7 +40,7 @@ private final class ProbeFlag: @unchecked Sendable {
 
 @MainActor
 private func makeImportModel() async throws -> (ImportModel, ItemsModel, URL, ItemStore) {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-import-model-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))

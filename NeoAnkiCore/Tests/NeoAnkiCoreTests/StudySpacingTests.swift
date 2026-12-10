@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 private let spacingNow = Date(timeIntervalSince1970: 1_900_000_000)
 
 private func spacingFixture() async throws -> (ItemStore, URL) {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("spacing-\(UUID())/library.sqlite")
+    let url = TestTemporaryDirectory.url.appendingPathComponent("spacing-\(UUID())/library.sqlite")
     let store = try ItemStore(databaseURL: url)
     try await store.bootstrap()
     return (store, url)

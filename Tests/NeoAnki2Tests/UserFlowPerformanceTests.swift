@@ -17,7 +17,7 @@ private func requirePerformanceScale(flow: String? = nil) -> PerformanceScale? {
 
 @MainActor
 private func makeAppStore(label: String) async throws -> (store: ItemStore, directory: URL) {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-app-perf-\(label)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
@@ -350,7 +350,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     let fsrsCount = scale.fsrsLibraryItemCount
     let libraryCount = max(scale.itemCount, fsrsCount)
 
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-app-perf-scheduling-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

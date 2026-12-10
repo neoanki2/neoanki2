@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 @testable import NeoAnkiFeatures
@@ -7,7 +8,7 @@ import Testing
 
 @Suite @MainActor struct LibraryLifecycleTests {
     private func fixture() throws -> (URL, SQLiteLibraryRepository, HeldNativeLibraryReads, LibraryFeatureModel) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("library-lifecycle-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("library-lifecycle-\(UUID())")
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let reads = HeldNativeLibraryReads(base: repository)
         return (root, repository, reads, LibraryFeatureModel(library: repository,

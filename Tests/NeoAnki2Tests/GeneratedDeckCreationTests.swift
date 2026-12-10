@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiDeckBuilderKit
@@ -184,7 +185,7 @@ private func contentSnapshot(_ store: ItemStore) async throws -> [[String]] {
 }
 
 private func generatedTestRoot() -> URL {
-    FileManager.default.temporaryDirectory.appendingPathComponent("typed-generation-\(UUID())")
+    TestTemporaryDirectory.url.appendingPathComponent("typed-generation-\(UUID())")
 }
 
 private func generatedExecute(_ sql: String, at url: URL) throws {

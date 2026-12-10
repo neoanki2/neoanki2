@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 @testable import NeoAnkiFeatures
@@ -15,7 +16,7 @@ struct MissingMediaCheckModelTests {
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
 
     private func makeLibrary() async throws -> (SQLiteLibraryRepository, URL, MediaRef, Item) {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("missing-media-\(UUID().uuidString)")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("missing-media-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()

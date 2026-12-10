@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -10,7 +11,7 @@ private struct TypeDeletionFixture {
     let type: ItemType
 
     static func make() async throws -> Self {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sync-type-delete-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("sync-type-delete-\(UUID())")
         let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
         let base = try await store.defaultItemType()

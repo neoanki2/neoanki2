@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -16,7 +17,7 @@ private final class BackupHarness {
     private(set) var model: LibraryBackupFeatureModel!
 
     init() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("backup-feature-\(UUID().uuidString)")
+        root = TestTemporaryDirectory.url.appendingPathComponent("backup-feature-\(UUID().uuidString)")
         library = root.appendingPathComponent("Library", isDirectory: true)
         work = root.appendingPathComponent("work", isDirectory: true)
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)

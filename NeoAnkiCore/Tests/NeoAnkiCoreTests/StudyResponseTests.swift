@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -11,7 +12,7 @@ private struct AudioSubmissionFixture {
 }
 
 private func makeAudioSubmissionFixture() async throws -> AudioSubmissionFixture {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-audio-submission-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))

@@ -1,10 +1,11 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
 
 private func learningFixture() async throws -> (ItemStore, URL) {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("learning-time-\(UUID())")
+    let folder = TestTemporaryDirectory.url.appendingPathComponent("learning-time-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: folder.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()

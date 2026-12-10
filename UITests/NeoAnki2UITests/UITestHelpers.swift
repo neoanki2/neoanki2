@@ -33,7 +33,7 @@ class NeoAnkiUITestCase: XCTestCase {
            !configured.isEmpty {
             return URL(fileURLWithPath: configured, isDirectory: true)
         }
-        return FileManager.default.temporaryDirectory
+        return TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-ui-control-\(controlSessionID)", isDirectory: true)
     }()
 
@@ -51,7 +51,8 @@ class NeoAnkiUITestCase: XCTestCase {
         environment: [String: String] = [:],
         waitForLibrary: Bool = true
     ) -> XCUIApplication {
-        let databaseDirectory = NSTemporaryDirectory() + "neoanki2-ui-\(databaseLabel)"
+        let databaseDirectory = TestTemporaryDirectory.url
+            .appendingPathComponent("neoanki2-ui-\(databaseLabel)", isDirectory: true).path
         // Import and portable-import fixtures are one-shot startup actions.
         // Reusing the app can acknowledge the reset after bootstrap but before
         // SwiftUI starts the replacement ContentView's transfer task, leaving
@@ -1500,7 +1501,7 @@ class NeoAnkiUITestCase: XCTestCase {
     }
 
     func makeImportFixture(name: String, contents: String) throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-ui-imports-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(name)

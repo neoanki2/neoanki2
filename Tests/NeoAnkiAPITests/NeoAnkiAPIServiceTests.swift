@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 @testable import NeoAnkiAPI
 import NeoAnkiCore
 import Testing
@@ -400,7 +401,7 @@ private actor BlockingPairingApprover: APIPairingApprover {
 }
 
 @Test func verifierFilePersistsOnlyTokenHashesWithPrivatePermissions() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(
         "neoanki-api-verifiers-\(UUID().uuidString)", isDirectory: true
     )
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -446,7 +447,7 @@ private actor BlockingPairingApprover: APIPairingApprover {
 }
 
 @Test func verifierFileRejectsInsecureOrUnexpectedFiles() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+    let root = TestTemporaryDirectory.url.appendingPathComponent(
         "neoanki-api-verifier-security-\(UUID().uuidString)", isDirectory: true
     )
     let directory = root.appendingPathComponent(".neoanki-api", isDirectory: true)
@@ -626,7 +627,7 @@ private actor BlockingPairingApprover: APIPairingApprover {
     let itemType = ItemType(name: "Spoken", fields: [prompt], templates: [template])
     _ = try await store.createItemType(itemType)
 
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-response-api-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

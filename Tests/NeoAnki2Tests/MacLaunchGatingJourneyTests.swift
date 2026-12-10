@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -208,7 +209,7 @@ private actor TransferGate {
         isTesting: false, environment: [:], arguments: ["-NeoAnkiBootstrapFailure"]) != nil)
 
     // An actual failure to open the library is explained without internals.
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-bootstrap-failure-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

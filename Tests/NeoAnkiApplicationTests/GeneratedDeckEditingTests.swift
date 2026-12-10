@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -13,7 +14,7 @@ import Testing
     }
 
     @Test func loadUsesOnlyDirectDeckItemsInCreationOrder() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("generated-edit-load-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("generated-edit-load-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -32,7 +33,7 @@ import Testing
     }
 
     @Test func mixedTypesAreRejectedBeforeEditing() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("generated-edit-mixed-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("generated-edit-mixed-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -49,7 +50,7 @@ import Testing
 
     @Test(arguments: ["valid", "stale-content", "stale-membership", "invalid-order", "invalid-replacement"])
     func atomicSaveChecksTheWholeSnapshotBeforeChangingAnything(scenario: String) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("generated-edit-save-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("generated-edit-save-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()

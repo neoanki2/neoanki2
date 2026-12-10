@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -7,7 +8,7 @@ import Testing
 @Suite @MainActor struct ItemEditingRoundTripTests {
     @Test(arguments: ["none", "clear-optional"] + FieldType.allCases.map(\.rawValue))
     func editingAnyFieldPreservesEveryOtherContentKind(change: String) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("all-fields-edit-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("all-fields-edit-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()

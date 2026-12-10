@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Observation
@@ -69,7 +70,7 @@ private final class SyncRefreshProbe {
 
 @MainActor
 @Test func macIncomingReviewRefreshesCountsAndBrowseRowsWithoutTheTimer() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))

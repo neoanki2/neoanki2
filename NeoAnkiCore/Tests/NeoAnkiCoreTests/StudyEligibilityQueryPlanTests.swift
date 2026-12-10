@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -302,7 +303,7 @@ func singleLimiterMatchesGeneralFallbackAcrossRandomHierarchies(seed: UInt64) as
 }
 
 private func studyQueryPlanDatabaseURL() -> URL {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-study-query-plan-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory.appendingPathComponent("test.sqlite")

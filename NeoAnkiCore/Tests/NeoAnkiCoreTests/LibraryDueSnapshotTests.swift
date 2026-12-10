@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -6,7 +7,7 @@ import Testing
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func fixture() async throws -> (ItemStore, URL) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("due-snapshot-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("due-snapshot-\(UUID())")
         let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
         return (store, root)

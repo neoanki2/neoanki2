@@ -1,4 +1,5 @@
 import AppKit
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -398,7 +399,7 @@ private func paintedTextBounds<V: View>(_ view: V) throws -> CGRect {
 }
 
 @Test @MainActor func structuredGrammarCardRendersPromptAndFeedbackTogether() async throws {
-    let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("grammar-layout-\(UUID())")
+    let scratch = TestTemporaryDirectory.url.appendingPathComponent("grammar-layout-\(UUID())")
     try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: scratch) }
     let exercise = StudyExercise(mode: .target, parts: ["Then I opened ", " file from another folder."],
@@ -426,7 +427,7 @@ private func paintedTextBounds<V: View>(_ view: V) throws -> CGRect {
 }
 
 @Test @MainActor func structuredRewriteAndChoiceRenderBeforeAndAfterChecking() async throws {
-    let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("exercise-layout-\(UUID())")
+    let scratch = TestTemporaryDirectory.url.appendingPathComponent("exercise-layout-\(UUID())")
     try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: scratch) }
     let exercises = [

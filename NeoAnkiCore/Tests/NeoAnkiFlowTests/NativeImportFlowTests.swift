@@ -116,7 +116,7 @@ import Testing
         let fixture = ItemTypeFixtures.capitals()
         _ = try await ctx.store.createItemType(fixture.type)
 
-        let importDirectory = FileManager.default.temporaryDirectory
+        let importDirectory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-media-import-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: importDirectory, withIntermediateDirectories: true)
         let pngData = Data([

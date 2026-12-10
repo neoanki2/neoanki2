@@ -1,9 +1,10 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 @Test func itemCardSnapshotIncludesFutureCardsAndTracksDeletion() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("item-card-snapshot-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("item-card-snapshot-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()

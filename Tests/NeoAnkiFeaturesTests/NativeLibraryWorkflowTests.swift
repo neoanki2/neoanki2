@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -16,7 +17,7 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
 
 @Suite @MainActor struct NativeLibraryWorkflowTests {
     @Test func committedImportRecoversItsReceiptWithoutRepeatingWrites() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("native-workflow-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("native-workflow-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -39,7 +40,7 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
     }
 
     @Test func homeDemandDoesNotPopulateBrowseAndSelectionRejectsMissingRows() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("native-demand-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("native-demand-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let model = LibraryFeatureModel(library: repository)
@@ -76,7 +77,7 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
     }
     @Test(.timeLimit(.minutes(2)))
     func mediaWritesKeepProjectionRevisionWhileMediaStillReachesSync() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("native-media-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("native-media-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -109,7 +110,7 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
     }
 
     @Test func damagedMaturityDoesNotPreventNativeBrowsingOrStudy() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("native-recovery-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("native-recovery-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("library.sqlite")
         let store = try ItemStore(databaseURL: url)
@@ -134,7 +135,7 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
     }
 
     @Test func portableImportRecoversExactResultAcrossConnections() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("native-portable-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("native-portable-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try ItemStore(databaseURL: root.appendingPathComponent("source.sqlite"))
         try await source.bootstrap()
@@ -159,7 +160,7 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
     }
 
     @Test func devicePublicationFailureKeepsTheSavedCommandSuccessful() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("native-device-warning-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("native-device-warning-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let badge = FailingNativeBadgePublisher()

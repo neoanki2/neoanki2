@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 @testable import NeoAnkiAPI
 import NeoAnkiCore
 import NeoAnkiVocabularyKit
@@ -11,7 +12,7 @@ private struct VocabularyAPIFixtureFile {
 }
 
 private func vocabularyTestDirectory(_ label: String) throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+    let url = TestTemporaryDirectory.url.appendingPathComponent(
         "neoanki-vocabulary-api-\(label)-\(UUID().uuidString)", isDirectory: true
     )
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

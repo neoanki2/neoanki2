@@ -1,10 +1,11 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 
 @testable import NeoAnki2
 
 @Test func appDatabaseUsesTestDirectoryWhenEnvSet() {
-    let testDir = FileManager.default.temporaryDirectory
+    let testDir = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-appdb-tests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: testDir, withIntermediateDirectories: true)
 

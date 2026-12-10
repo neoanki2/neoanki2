@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnki2
 @testable import NeoAnkiCore
 
 @MainActor
 @Test func schedulingModelStaysSilentWhenHistoryIsTooShort() async throws {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-scheduling-model-\(UUID().uuidString)")
         .appendingPathComponent("test.sqlite")
     let store = try ItemStore(databaseURL: url)
@@ -23,7 +24,7 @@ import Testing
 
 @MainActor
 @Test func schedulingModelDoesNotOptimizeAnIneligibleSingleCardHistory() async throws {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-scheduling-auto-\(UUID().uuidString)")
         .appendingPathComponent("test.sqlite")
     let store = try ItemStore(databaseURL: url)
@@ -57,7 +58,7 @@ import Testing
 
 @MainActor
 @Test func schedulingModelLoadsAndSavesRollover() async throws {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-scheduling-settings-\(UUID().uuidString)")
         .appendingPathComponent("test.sqlite")
     let store = try ItemStore(databaseURL: url)

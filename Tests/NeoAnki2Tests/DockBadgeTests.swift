@@ -1,4 +1,5 @@
 import AppKit
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -103,7 +104,7 @@ import Testing
 }
 
 @Test @MainActor func dockBadgePublishesColdSnapshotAndRefreshWithoutAView() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-dock-badge-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

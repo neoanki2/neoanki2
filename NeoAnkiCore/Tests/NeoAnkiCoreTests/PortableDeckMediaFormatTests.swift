@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -7,7 +8,7 @@ import Testing
 // HEIC, CAF, AAC, M4V) made a whole-deck export fail. Version 11 carries them.
 
 private func mediaFormatDirectory() throws -> URL {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("portable-media-format-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url

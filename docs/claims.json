@@ -240,6 +240,12 @@
         "A source title can contain at most 1,000 characters, a link at most 2,048 bytes, and an excerpt at most 10,000 characters.",
         "Text kept around an excerpt to find it again is limited to 256 characters on each side."
       ]
+    },
+    {
+      "article": "user/getting-started.md",
+      "contains": [
+        "Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app."
+      ]
     }
   ]
 }

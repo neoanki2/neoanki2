@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -32,7 +33,7 @@ private final class MacStudyJourney {
     private let directory: URL
 
     init(scenario: String? = nil) async throws {
-        directory = FileManager.default.temporaryDirectory
+        directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-study-journey-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))

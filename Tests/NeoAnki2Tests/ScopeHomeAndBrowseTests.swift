@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiApplication
 import Testing
@@ -8,7 +9,7 @@ import SQLite3
 
 @MainActor
 private func makeModels() async throws -> (ItemsModel, DecksModel, ItemStore) {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-scope-home-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: url.appendingPathComponent("test.sqlite"))
@@ -582,7 +583,7 @@ private func addItem(
 }
 
 @Test @MainActor func saveKeepsMaturityUnavailableWhenExistingReviewEvidenceIsDamaged() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("save-maturity-warning-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("save-maturity-warning-\(UUID())")
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appendingPathComponent("library.sqlite")
     let store = try ItemStore(databaseURL: url)

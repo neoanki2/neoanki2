@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -19,7 +20,7 @@ private struct RecoveryLibrary {
     let directory: URL
 
     static func make() async throws -> RecoveryLibrary {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-study-recovery-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))

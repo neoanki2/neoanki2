@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 @testable import NeoAnkiAPI
 import NeoAnkiCore
 import Testing
@@ -27,7 +28,7 @@ struct ConfiguredAPIFaultInjector: APIFaultInjector {
 }
 
 func apiTestDatabaseURL() -> URL {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-api-tests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory.appendingPathComponent("library.sqlite")

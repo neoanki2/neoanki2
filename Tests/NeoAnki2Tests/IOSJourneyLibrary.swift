@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -12,7 +13,7 @@ final class IOSJourneyLibrary {
     private(set) var model: LibraryFeatureModel
 
     init() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-journey-\(UUID().uuidString)", isDirectory: true)
+        root = TestTemporaryDirectory.url.appendingPathComponent("ios-journey-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         model = Self.makeModel(repository)

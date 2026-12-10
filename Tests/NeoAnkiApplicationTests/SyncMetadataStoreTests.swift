@@ -1,12 +1,13 @@
 @testable import NeoAnkiCloudSync
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
 
 struct SyncMetadataStoreTests {
     @Test func compactsSavedCardSnapshotsWithoutCrossingDeletesOrDroppingReviews() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let card = record("card", order: 1)
         let edited = record("card", order: 2)
@@ -26,7 +27,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func compactionKeepsTheExactInFlightCardUntilAcknowledged() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         let sending = record("card", order: 1)
@@ -76,7 +77,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func echoesHeldByAQueuedSnapshotAreRetiredWithoutAConfirmationRead() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let uploaded = record("card", order: 1, id: "echo")
         let queued = record("card", order: 2, id: "echo")
@@ -98,7 +99,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func gradesAndUndosMarkTheirCardSnapshotsAndUpgradesDeriveTheMarks() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -160,7 +161,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func exactUploadReceiptKeepsAnEditQueuedDuringTheSend() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let existing = SyncRecordEnvelope(id: "deck", resourceKind: "deck", revision: 1, deviceID: "mac",
             order: 1, isTombstone: false, payload: Data([1]))
@@ -201,7 +202,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func deliveredInboxSurvivesRestartAndStaleBookkeeping() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         try await store.save(SyncMetadata(outboundCursor: 20))
@@ -215,7 +216,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func commitCannotEraseANewerDeliveryForTheSameResource() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         let old = envelope(), new = envelope(payload: "new delivery")
@@ -228,7 +229,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func acknowledgedBaselineCannotBeOverwrittenByAnOldSnapshot() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         try await store.save(SyncMetadata())
@@ -240,7 +241,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func conflictCopiesAreDeduplicatedAcrossRestarts() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let local = envelope(), server = envelope(payload: "server winner")
         for _ in 0..<5 {
@@ -264,7 +265,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func completingOneConflictDoesNotLoseAnotherTransportConflict() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         try await store.preserveConflict(local: envelope(id: "first"), server: envelope(id: "first", payload: "server"))
@@ -278,7 +279,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func conflictBatchStagesServerChangesAndPreservesLosingCopiesAcrossRestart() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         let review = SyncRecordEnvelope(id: "review", resourceKind: "review", revision: 1,
@@ -306,7 +307,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func conflictBatchDoesNotCommitCopiesIfServerAssetStagingFails() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         let delivered = envelope(id: "unrelated")
@@ -327,7 +328,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func legacyMetadataWithoutNewFieldsStillDecodes() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let encoder = PropertyListEncoder()
@@ -346,7 +347,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func stagingDoesNotTrustRemotePathsOrDeleteExternalFiles() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = root.appendingPathComponent("source.png")
@@ -364,7 +365,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func partialAssetStagingFailureCleansOnlyNewFiles() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = root.appendingPathComponent("present.png")
@@ -383,7 +384,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func repeatedDeliveryReusesTheDurableStagedFile() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = root.appendingPathComponent("transient.png")
@@ -406,7 +407,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func outboundAssetsSurviveDeletionOfTheTransientSource() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let source = root.appendingPathComponent("transient.png")
@@ -427,7 +428,7 @@ struct SyncMetadataStoreTests {
 
     @Test(arguments: [false, true])
     func queuedAssetsSurviveContainerRelocation(legacyAbsoluteURLs: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let oldContainer = root.appendingPathComponent("old-container")
         let directory = oldContainer.appendingPathComponent("sync")
@@ -490,7 +491,7 @@ struct SyncMetadataStoreTests {
     }
 
     @Test func corruptedMetadataDoesNotSilentlyResetTheCursor() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let file = root.appendingPathComponent("cloud-sync-metadata.plist")

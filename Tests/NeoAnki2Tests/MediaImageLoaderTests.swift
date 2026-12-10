@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Testing
 
@@ -22,7 +23,7 @@ private final class RetainedThumbnailCache: NSCache<NSString, NSImage> {
     let png = try #require(Data(base64Encoded:
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
     ))
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-thumbnail-\(UUID().uuidString).png")
     try png.write(to: url, options: .atomic)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -35,7 +36,7 @@ private final class RetainedThumbnailCache: NSCache<NSString, NSImage> {
 }
 
 @Test @MainActor func mediaImageLoaderReturnsNilForInvalidImage() async throws {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-invalid-image-\(UUID().uuidString).png")
     try Data("not an image".utf8).write(to: url, options: .atomic)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -49,7 +50,7 @@ private final class RetainedThumbnailCache: NSCache<NSString, NSImage> {
     let png = try #require(Data(base64Encoded:
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
     ))
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-cached-thumbnail-\(UUID().uuidString).png")
     try png.write(to: url, options: .atomic)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -71,7 +72,7 @@ private final class RetainedThumbnailCache: NSCache<NSString, NSImage> {
 
 @Test @MainActor func mediaImageLoaderLoadsGIFData() async throws {
     let gif = try #require(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="))
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-animation-\(UUID().uuidString).gif")
     try gif.write(to: url, options: .atomic)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -82,7 +83,7 @@ private final class RetainedThumbnailCache: NSCache<NSString, NSImage> {
 }
 
 @Test @MainActor func mediaImageLoaderReturnsNilForMissingFile() async {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-missing-\(UUID().uuidString).png")
 
     let image = await MediaImageLoader.shared.image(for: url, kind: .image, maxPixelSize: 64)

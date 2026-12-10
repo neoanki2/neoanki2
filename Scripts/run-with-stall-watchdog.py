@@ -19,6 +19,7 @@ import selectors
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 DEFAULT_STALL_SECONDS = 900
@@ -62,11 +63,23 @@ def terminate_group(process: subprocess.Popen[bytes], grace_seconds: float = 10)
 
 def run(command: list[str], stall_seconds: float, output=None) -> int:
     output = output or sys.stdout.buffer
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               start_new_session=True)
+    # Own the outer directory so a stalled test cannot strand its fixtures,
+    # even if it is killed before its process-exit cleanup runs.
+    with tempfile.TemporaryDirectory(prefix="neoanki2-test-run-") as directory:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   start_new_session=True, env=dict(os.environ, TMPDIR=directory))
+        try:
+            with selectors.DefaultSelector() as selector:
+                return monitor(command, process, stall_seconds, output, selector)
+        finally:
+            if process.poll() is None:
+                terminate_group(process)
+            process.stdout.close()
+
+
+def monitor(command, process, stall_seconds, output, selector) -> int:
     assert process.stdout is not None
     os.set_blocking(process.stdout.fileno(), False)
-    selector = selectors.DefaultSelector()
     selector.register(process.stdout, selectors.EVENT_READ)
     lines: list[str] = []
     pending = b""

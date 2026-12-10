@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Observation
 import Testing
@@ -8,7 +9,7 @@ import Testing
 private func makeStudyModel(
     scheduler: (any Scheduler)? = nil
 ) async throws -> (StudyModel, ItemStore) {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-study-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")
@@ -71,7 +72,7 @@ private final class StudyObservationProbe: @unchecked Sendable {
 }
 
 @Test @MainActor func itemsModelLoadsDueCount() async throws {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-app-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")

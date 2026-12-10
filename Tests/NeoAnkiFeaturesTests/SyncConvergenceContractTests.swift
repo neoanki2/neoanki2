@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -446,7 +447,7 @@ private final class ContractFixture {
 
 @MainActor
 private func runContract(_ plan: ContractPlan) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("sync-contract-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("sync-contract-\(UUID().uuidString)")
     var fixture: ContractFixture?
     do {
         if let failure = plan.failure { throw SyncContractFailure(marker: "SYNC_CONTRACT_REPLAY", detail: failure) }

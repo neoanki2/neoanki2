@@ -359,7 +359,7 @@ func perfPortableDeckExportImport() async throws {
     let scale = try #require(requirePerformanceScale())
     let itemCount = scale.itemCount
 
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("portable-perf-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -469,7 +469,7 @@ func perfUpdateItemsSample() async throws {
 func perfPortableDeckStressImport() async throws {
     let scale = try #require(requirePerformanceScale())
 
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("portable-stress-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

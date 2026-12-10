@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 @testable import NeoAnki2
 import NeoAnkiCore
 import Testing
@@ -6,7 +7,7 @@ import Testing
 /// Mac item detail removes a source through the native command path.
 @MainActor
 @Test func macItemsModelRemovesASourceWithoutTouchingContent() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-mac-source-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

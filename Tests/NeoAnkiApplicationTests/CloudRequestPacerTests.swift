@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -103,7 +104,7 @@ struct CloudRequestPacerTests {
     }
 
     @Test func aRelaunchedServiceHonorsTheSavedCloudKitDeadline() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let clock = OSAllocatedUnfairLock(initialState: start)
         let timing = SyncTiming(now: { clock.withLock { $0 } }, sleep: { _, _ in try await Task.sleep(for: .seconds(86_400)) })

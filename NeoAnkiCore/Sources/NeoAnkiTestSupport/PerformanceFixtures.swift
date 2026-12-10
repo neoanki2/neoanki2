@@ -13,7 +13,7 @@ public enum PerformanceFixtures {
         label: String = UUID().uuidString,
         scheduler: any Scheduler = FSRSScheduler()
     ) async throws -> (store: ItemStore, directory: URL) {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-perf-\(label)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let store = try ItemStore(

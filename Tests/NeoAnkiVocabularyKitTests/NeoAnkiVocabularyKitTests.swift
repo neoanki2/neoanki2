@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiVocabularyKit
 import Testing
 
@@ -618,7 +619,7 @@ private struct TestWorkspace {
     let root: URL
 
     init() throws {
-        root = FileManager.default.temporaryDirectory
+        root = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-vocabulary-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     }

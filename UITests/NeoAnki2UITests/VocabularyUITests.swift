@@ -109,7 +109,7 @@ extension FastFunctionalJourneyTests {
     }
 
     private func makeVocabularyPackFixture() throws -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        let root = TestTemporaryDirectory.url.appendingPathComponent(
             "neoanki2-ui-vocabulary-\(UUID().uuidString)",
             isDirectory: true
         )

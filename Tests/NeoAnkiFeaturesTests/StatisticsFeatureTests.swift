@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -27,7 +28,7 @@ private actor StatisticsCapability: LibraryStatistics {
 }
 
 @Test @MainActor func statisticsWithoutRevisionSupportReloadRatherThanReusingStaleEvidence() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("statistics-unversioned-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("statistics-unversioned-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()
@@ -40,7 +41,7 @@ private actor StatisticsCapability: LibraryStatistics {
     #expect(await capability.sourceReads == 2)
 }
 @Test @MainActor func statisticsFeatureKeepsLastSuccessfulSnapshotOnFailure() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(
         "statistics-feature-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -63,7 +64,7 @@ private actor StatisticsCapability: LibraryStatistics {
     #expect(model.error == nil)
 }
 @Test @MainActor func statisticsSessionNavigationUsesTheSharedFeatureOnAllPlatforms() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(
         "statistics-navigation-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -141,7 +142,7 @@ private final class LoadingChanges: @unchecked Sendable {
         return value
     }
     private func fixture() async throws -> (URL, SQLiteLibraryRepository, NavigationStatistics) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("statistics-workspace-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("statistics-workspace-\(UUID())")
         let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await library.bootstrap()
         return (root, library, NavigationStatistics(try await library.statisticsSource()))

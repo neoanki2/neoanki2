@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -67,7 +68,7 @@ private final class NoSampleDeckMarkers: SampleDeckMarkerStoring, @unchecked Sen
 /// adds the recovered deck beside the synced one, and Dismiss clears the rest.
 @MainActor
 @Test func iosSyncConflictRecoveryRestoresValidCopyAndDismissesTheRest() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ios-sync-recovery-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("ios-sync-recovery-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -23,7 +24,7 @@ private let formatOneFixture = repositoryRoot
     .appendingPathComponent("NeoAnkiCore/Tests/Fixtures/PortableDeck/minimal-format1.neodeck")
 
 private func legacyTestDirectory() throws -> URL {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("portable-legacy-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url

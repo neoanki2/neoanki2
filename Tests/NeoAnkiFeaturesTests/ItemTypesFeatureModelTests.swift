@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -421,7 +422,7 @@ private actor LegacyLibraryRepositoryConformer:
 }
 
 private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFeatureFixture {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-item-type-studio-feature-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -501,7 +502,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func itemTypesFeatureCreatesOneCompleteItemTypeAndReloadsSelection() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-item-type-studio-create-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -645,7 +646,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func retainedClozeInteractionRetirementRequiresConfirmationWithoutResponses() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-item-type-studio-cloze-impact-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -1078,7 +1079,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func itemTypesFeatureKeepsDeckProvidedTypesReadOnlyUntilUnlock() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-item-type-studio-included-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -1116,7 +1117,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func legacyLibraryFeatureItemTypeMethodsRemainForwardingCompatible() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-library-feature-item-type-compat-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -1164,7 +1165,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func legacyLibraryFeatureSafeguardMethodsRemainForwardingCompatible() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-library-feature-safeguard-compat-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -1198,7 +1199,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func libraryFeatureAcceptsLegacyAggregateWithoutOfferingPartialStudio() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-legacy-library-aggregate-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let sqlite = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -1215,7 +1216,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func sqliteLibraryOffersCompileTimeSafeStudioProjection() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-studio-library-projection-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let sqlite = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -1229,7 +1230,7 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 }
 
 @Test @MainActor func creatingForCurrentDeckDoesNotChangeTheGlobalCatalogContext() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("scoped-studio-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("scoped-studio-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await repository.bootstrap()

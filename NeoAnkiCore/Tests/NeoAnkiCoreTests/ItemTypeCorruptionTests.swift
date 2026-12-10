@@ -1,9 +1,10 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 @Test func malformedItemTypeDoesNotHideGoodRowsAndCanBeArchivedBeforeRepair() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-corrupt-type-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let database = try SQLiteDatabase(path: directory.appendingPathComponent("test.sqlite"))
@@ -44,7 +45,7 @@ import Testing
 }
 
 @Test func corruptItemTypeOnlyQuarantinesItsLinkedItemsAndDueCards() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-corrupt-linked-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let databaseURL = directory.appendingPathComponent("test.sqlite")

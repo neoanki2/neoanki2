@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -98,7 +99,7 @@ struct SyncMediaRecoveryTests {
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
 
     @Test func requestingALostAttachmentDownloadsItAgainWithoutTouchingItems() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("media-recovery-\(UUID().uuidString)")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("media-recovery-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let sourceDirectory = root.appendingPathComponent("source"), destinationDirectory = root.appendingPathComponent("destination")
         try FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)

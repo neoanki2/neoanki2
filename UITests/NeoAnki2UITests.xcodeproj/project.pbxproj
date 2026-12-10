@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10000000000000000000011 /* TestTemporaryDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* TestTemporaryDirectory.swift */; };
 		A10000000000000000000001 /* UITestHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* UITestHelpers.swift */; };
 		A10000000000000000000002 /* LibraryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* LibraryUITests.swift */; };
 		A10000000000000000000003 /* DeckUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* DeckUITests.swift */; };
@@ -26,6 +27,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A20000000000000000000016 /* TestTemporaryDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../NeoAnkiCore/Sources/NeoAnkiTestSupport/TestTemporaryDirectory.swift"; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000001 /* UITestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestHelpers.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* LibraryUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryUITests.swift; sourceTree = "<group>"; };
 		A20000000000000000000006 /* DeckUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckUITests.swift; sourceTree = "<group>"; };
@@ -64,6 +66,7 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000001 /* UITestHelpers.swift */,
+				A20000000000000000000016 /* TestTemporaryDirectory.swift */,
 				A20000000000000000000010 /* FastFunctionalJourneyTests.swift */,
 				A20000000000000000000015 /* MacStoreProductionReviewJourneyTests.swift */,
 				A20000000000000000000013 /* ScopeHomeAndBrowseUITests.swift */,
@@ -176,6 +179,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* UITestHelpers.swift in Sources */,
+				A10000000000000000000011 /* TestTemporaryDirectory.swift in Sources */,
 				A10000000000000000000002 /* LibraryUITests.swift in Sources */,
 				A10000000000000000000003 /* DeckUITests.swift in Sources */,
 				A10000000000000000000004 /* StudyUITests.swift in Sources */,
