@@ -78,9 +78,11 @@ cannot diverge.
 The version-1 transport is HTTP/1.1 with JSON over loopback. The default
 authority is `http://127.0.0.1:8766`. The application MAY allow the user to
 choose another port, but it MUST NOT silently bind a non-loopback address.
-The API is disabled by default. If the configured port is unavailable, NeoAnki
-MUST leave the API disabled, show a local diagnostic, and MUST NOT scan for or
-silently select another port.
+The API is disabled by default. Only the user's own choice changes whether it
+is enabled. If the configured port is unavailable, NeoAnki MUST NOT listen,
+MUST show a local diagnostic, and MUST NOT scan for or silently select another
+port. It MUST keep the user's choice saved and retry the same port until it is
+free, so a busy port at launch never turns the API off.
 
 All versioned routes begin with `/v1`. A breaking contract change requires a
 new URL major version. Additive response members and capabilities do not require

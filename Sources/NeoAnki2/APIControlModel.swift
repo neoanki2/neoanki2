@@ -31,6 +31,12 @@ final class APIControlModel {
     private let authorization: APIAuthorizationStore
     private var server: NeoAnkiLocalAPIServer?
     private var pairingContinuation: CheckedContinuation<Bool, Never>?
+    private var retryTask: Task<Void, Never>?
+    /// Delays between attempts to bind a busy port: quick at first, so a
+    /// previous copy of the app that is still quitting is picked up within
+    /// seconds, then a steady slower retry until the port is free.
+    private let retryDelays: [Duration]
+    private let defaults: UserDefaults
 
     var isEnabled = false
     var port = 8_766
@@ -40,8 +46,15 @@ final class APIControlModel {
     private(set) var clients: [APIClientGrant] = []
     var pendingPairing: APIPairingPrompt?
 
-    init(library: any LocalAPILibrary, vocabularyRootURL: URL) {
+    init(
+        library: any LocalAPILibrary,
+        vocabularyRootURL: URL,
+        retryDelays: [Duration] = Array(repeating: .seconds(2), count: 15) + [.seconds(30)],
+        defaults: UserDefaults = .standard
+    ) {
+        self.defaults = defaults
         self.library = library
+        self.retryDelays = retryDelays.isEmpty ? [.seconds(30)] : retryDelays
         self.vocabularyRootURL = vocabularyRootURL
         authorization = APIAuthorizationStore(
             persistence: VerifierFileAPICredentialPersistence(
@@ -54,9 +67,9 @@ final class APIControlModel {
                     )
             )
         )
-        port = UserDefaults.standard.object(forKey: AppPreferences.localAPIPort) as? Int
+        port = defaults.object(forKey: AppPreferences.localAPIPort) as? Int
             ?? 8_766
-        isEnabled = UserDefaults.standard.bool(forKey: AppPreferences.localAPIEnabled)
+        isEnabled = defaults.bool(forKey: AppPreferences.localAPIEnabled)
     }
 
     func restore() async {
@@ -78,7 +91,7 @@ final class APIControlModel {
         let wasEnabled = isEnabled
         if isRunning { await stop(persistDisabled: false) }
         port = value
-        UserDefaults.standard.set(value, forKey: AppPreferences.localAPIPort)
+        defaults.set(value, forKey: AppPreferences.localAPIPort)
         if wasEnabled { await start() }
     }
 
@@ -102,7 +115,6 @@ final class APIControlModel {
         guard !isChangingState, !isRunning else { return }
         guard (1_024 ... 65_535).contains(port), let endpointPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
             diagnostic = "Choose a port from 1024 through 65535."
-            isEnabled = false
             return
         }
         isChangingState = true
@@ -131,19 +143,43 @@ final class APIControlModel {
             service: service,
             configuration: .init(host: "127.0.0.1", port: endpointPort)
         )
+        // Turning the API on is the learner's choice and is saved before the
+        // first attempt. Only turning it off saves `false`: a busy port at
+        // launch (for example, a previous copy still quitting) must not
+        // silently switch the API off for every later launch.
+        isEnabled = true
+        defaults.set(true, forKey: AppPreferences.localAPIEnabled)
         do {
             try await candidate.start()
             server = candidate
             isRunning = true
-            isEnabled = true
-            UserDefaults.standard.set(true, forKey: AppPreferences.localAPIEnabled)
+            retryTask?.cancel()
+            retryTask = nil
         } catch {
             await candidate.stop()
             server = nil
             isRunning = false
-            isEnabled = false
-            UserDefaults.standard.set(false, forKey: AppPreferences.localAPIEnabled)
-            diagnostic = "Port \(port) is unavailable. NeoAnki did not try another port."
+            diagnostic = "Port \(port) is unavailable. NeoAnki will keep trying this port and did not try another one."
+            scheduleRetry()
+        }
+    }
+
+    /// Retries the same port while the API stays enabled and is not running.
+    private func scheduleRetry() {
+        guard retryTask == nil else { return }
+        let delays = retryDelays
+        retryTask = Task { [weak self] in
+            var attempt = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: delays[min(attempt, delays.count - 1)])
+                attempt += 1
+                guard let self, !Task.isCancelled else { return }
+                guard self.isEnabled, !self.isRunning else { break }
+                if self.isChangingState { continue }
+                await self.start()
+                if self.isRunning { break }
+            }
+            self?.retryTask = nil
         }
     }
 
@@ -151,6 +187,8 @@ final class APIControlModel {
         guard !isChangingState else { return }
         isChangingState = true
         defer { isChangingState = false }
+        retryTask?.cancel()
+        retryTask = nil
         await server?.stop()
         server = nil
         isRunning = false
@@ -158,7 +196,7 @@ final class APIControlModel {
         diagnostic = nil
         resolvePairing(approved: false)
         if persistDisabled {
-            UserDefaults.standard.set(false, forKey: AppPreferences.localAPIEnabled)
+            defaults.set(false, forKey: AppPreferences.localAPIEnabled)
         }
     }
 
