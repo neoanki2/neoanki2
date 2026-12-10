@@ -54,7 +54,7 @@ final class JourneyUnitCoverageTests: XCTestCase {
         XCTAssertLessThanOrEqual(pending.count, Self.pendingAllowance, "Pending: \(pending.sorted())")
     }
 
-    static let pendingAllowance = 185
+    static let pendingAllowance = 0
 
     private struct Row { let check: String; let tests: [String] }
 

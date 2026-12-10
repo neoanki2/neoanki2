@@ -124,9 +124,11 @@ public struct WordCaptureView: View {
     // remains reachable. Normal capture keeps the query and pair controls fixed.
     private var scrollsHeader: Bool {
 #if os(iOS)
-        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+        WordCaptureLayout.scrollsHeader(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                        isVerticallyCompact: verticalSizeClass == .compact)
 #else
-        dynamicTypeSize.isAccessibilitySize
+        WordCaptureLayout.scrollsHeader(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                        isVerticallyCompact: false)
 #endif
     }
 
@@ -494,12 +496,7 @@ private struct WordCaptureSetupView: View {
     }
 
     private func resetBindings() {
-        bindings = type?.fields.enumerated().map { index, field in
-            if let existing = model.configuration?.bindings.first(where: { $0.fieldID == field.id && $0.fieldType == field.type }) { return existing }
-            let source: VocabularyFieldSource = [.text, .richText].contains(field.type)
-                ? (index == 0 ? .typedWord : index == 1 ? .meaning : .manual) : (field.type == .audio ? .pronunciationAudio : .manual)
-            return .init(fieldID: field.id, fieldType: field.type, source: source)
-        } ?? []
+        bindings = type.map { VocabularyDeckConfiguration.suggestedBindings(for: $0, existing: model.configuration) } ?? []
     }
     private func sourceBinding(_ field: FieldDef) -> Binding<VocabularyFieldSource> {
         Binding(get: { bindings.first { $0.fieldID == field.id }?.source ?? .manual }, set: { value in

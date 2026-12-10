@@ -54,12 +54,7 @@ struct StudyExerciseControls: View {
 
     private func targetInput(_ index: Int) -> some View {
         let target = exercise.targets[index]
-        let label: String
-        if exercise.targets.count > 1 {
-            label = "Gap \(index + 1)"
-        } else {
-            label = target.original == nil ? "Missing word or phrase" : "Replacement"
-        }
+        let label = Self.targetLabel(exercise, index: index)
         return VStack(alignment: .leading, spacing: 6) {
             if !target.choices.isEmpty {
                 Text(target.choices.joined(separator: "  /  "))
@@ -100,6 +95,12 @@ struct StudyExerciseControls: View {
         ))
         .toggleStyle(.button)
         .accessibilityLabel(exercise.targets.count == 1 ? "No word" : "No word for gap \(index + 1)")
+    }
+
+    /// The placeholder and accessibility label of a target field.
+    static func targetLabel(_ exercise: StudyExercise, index: Int) -> String {
+        if exercise.targets.count > 1 { return "Gap \(index + 1)" }
+        return exercise.targets[index].original == nil ? "Missing word or phrase" : "Replacement"
     }
 
     private var checkAnswer: some View {

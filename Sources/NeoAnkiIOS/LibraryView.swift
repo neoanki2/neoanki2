@@ -9,10 +9,6 @@ import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
 
-private func mediaDescriptionPrompt(_ type: FieldType) -> String {
-    if type == .audio { return "Audio description (optional)" }
-    return "Visual description (optional)"
-}
 // Mobile direction: calm native lists, prompt-led browsing, deliberate selection,
 // focused authoring, and a single blue forward action. Native toolbar sizing is
 // retained; reading content stays within a comfortable iPad measure.
@@ -64,7 +60,7 @@ struct LibraryView: View {
 
     private func arrangeRows(_ request: BrowseArrangement) async {
         guard !request.usesReadingOrder else { return }
-        let rows = request.attentionOnly ? items.filter { $0.schedule?.needsAttention == true } : items
+        let rows = MobileLibraryRowPresentation.rows(items, attentionOnly: request.attentionOnly)
         // Field-aware search resolves through the library, off the main actor.
         guard let matched = await model.search(rows, query: LibrarySearchQuery(parsing: request.search)),
               !Task.isCancelled else { return }
@@ -189,7 +185,7 @@ struct LibraryView: View {
                 }
             }
             Section {
-                if items.isEmpty {
+                if libraryPresentation.showsAddFirstItem {
                     VStack(alignment: .leading, spacing: 16) {
                         Image(systemName: "rectangle.stack.badge.plus").font(.largeTitle).foregroundStyle(.blue).accessibilityHidden(true)
                         Text("Build Your Library").font(.title2.weight(.semibold))
@@ -216,7 +212,7 @@ struct LibraryView: View {
                     .accessibilityIdentifier("emptyLibraryScroll")
                     .listRowBackground(Color.clear)
                 } else if visibleItems.isEmpty {
-                    ContentUnavailableView(attentionOnly ? "Nothing Needs Attention" : "No Matching Items",
+                    ContentUnavailableView(MobileLibraryRowPresentation.emptyTitle(attentionOnly: attentionOnly),
                                            systemImage: attentionOnly ? "checkmark.circle" : "magnifyingglass")
                 } else {
                     ForEach(visibleItems) { item in
@@ -234,12 +230,14 @@ struct LibraryView: View {
                                 .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
                                 .accessibilityIdentifier("library-select-\(item.id)")
                             } else {
-                                NavigationLink { ItemDetailView(model: model, itemID: item.id) } label: { itemRow(item) }
+                                // A value link records the detail in this tab's path, so
+                                // it survives tab switches and rotation.
+                                NavigationLink(value: item.id) { itemRow(item) }
                             }
                         }
                         .swipeActions {
                             Button("Delete", role: .destructive) { requestDeletion([item.id]) }
-                            if item.schedule?.needsAttention == true {
+                            if MobileLibraryRowPresentation.offersMarkOK(item) {
                                 Button("Mark OK") { Task { await markOK([item.id]) } }
                             }
                         }
@@ -269,7 +267,7 @@ struct LibraryView: View {
                     Button(selecting ? "Done Selecting" : "Select Items") { selecting.toggle(); selection = [] }
                 }
             }
-            if !items.isEmpty {
+            if libraryPresentation.showsAddItemToolbarButton {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add Item", systemImage: "plus") { isAddingItem = true }
                 }
@@ -324,15 +322,18 @@ struct LibraryView: View {
 
     private func itemRow(_ item: SavedItemSummary) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(item.title.isEmpty ? "Untitled Item" : item.title).font(.body.weight(.medium)).lineLimit(3)
-            if !model.concealsAnswers, !item.subtitle.isEmpty {
-                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            Text(libraryPresentation.title(for: item)).font(.body.weight(.medium)).lineLimit(3)
+            if let subtitle = libraryPresentation.subtitle(for: item) {
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Text(item.itemTypeName + (isSuspended(item) ? " · Suspended" : "")
                  + (item.schedule?.needsAttention == true ? " · Needs attention" : ""))
                 .font(.caption).foregroundStyle(.secondary)
             ItemTagsLine(tags: item.tags).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.vertical, 4)
+    }
+    private var libraryPresentation: MobileLibraryPresentation {
+        MobileLibraryPresentation(itemCount: items.count, concealsAnswers: model.concealsAnswers)
     }
     private func isSuspended(_ item: SavedItemSummary) -> Bool {
         guard let schedule = item.schedule, item.cardCount > 0 else { return false }
@@ -436,13 +437,8 @@ struct AddItemView: View {
     @State private var typeLoadGeneration = 0
     @State private var selectedTypeID: UUID?
     @State private var selectedDeckID: UUID?
-    @State private var values: [UUID: String] = [:]
-    @State private var richValues: [UUID: [Span]] = [:]
-    @State private var mediaValues: [UUID: MediaRef] = [:]
-    @State private var mediaDescriptions: [UUID: String] = [:]
+    @State private var draft = MobileNewItemDraft()
     @State private var occlusionDraftReferences: [MediaRef] = []
-    @State private var occlusions: [UUID: ImageOcclusionContent] = [:]
-    @State private var clozeBlanks: [UUID: [ClozeSpan]] = [:]
     @State private var selectedMediaField: FieldDef?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var isImportingMediaFile = false
@@ -457,39 +453,16 @@ struct AddItemView: View {
     private func closeEditor() {
         isEditorActive = false
         mediaImportTask?.cancel()
-        let refs = occlusionDraftReferences + occlusions.values.map(\.image)
+        let refs = occlusionDraftReferences + draft.occlusions.values.map(\.image)
         Task { for ref in refs { try? await model.mediaStore?.discardDraftReference(ref) } }
         dismiss()
     }
 
-    @State private var listRows: [UUID: [ItemListRow]] = [:]
-    @State private var tags: [String] = []
     @State private var tagUsage: [TagUsage] = []
     @State private var duplicates: [ItemDuplicateMatch] = []
 
     private func completeDraft(for itemType: ItemType) throws -> [FieldValue] {
-        var snapshot = ItemEditorState.empty(for: itemType)
-        snapshot.listRows = listRows
-        snapshot.fieldText = values
-        snapshot.fieldMedia = mediaValues
-        snapshot.fieldMediaAltText = mediaDescriptions
-        snapshot.fieldClozeBlanks = clozeBlanks
-        snapshot.fieldOcclusions = occlusions
-        for field in itemType.fields {
-            if field.type == .text {
-                let input = values[field.id] ?? ""
-                snapshot.fieldSpans[field.id] = input.isEmpty ? [] : [Span(input)]
-            } else if field.type == .richText {
-                snapshot.fieldSpans[field.id] = richValues[field.id]
-            } else if field.type == .number, let raw = values[field.id], !raw.isEmpty {
-                let formatter = NumberFormatter()
-                formatter.locale = .current
-                formatter.numberStyle = .decimal
-                guard let number = formatter.number(from: raw) else { throw ItemDraftError.invalidNumber(field.name) }
-                snapshot.fieldText[field.id] = String(number.doubleValue)
-            }
-        }
-        return try ItemEditorState.fields(from: snapshot, itemType: itemType)
+        try draft.fields(for: itemType)
     }
 
     /// The draft this item would save, used only to look for duplicates.
@@ -500,7 +473,7 @@ struct AddItemView: View {
     }
 
     private var hasChanges: Bool {
-        !tags.isEmpty || listRows.values.contains { !$0.isEmpty } || !occlusions.isEmpty || values.values.contains { !$0.isEmpty } || !richValues.isEmpty || !mediaValues.isEmpty || !clozeBlanks.isEmpty || mediaDescriptions.values.contains { !$0.isEmpty }
+        draft.hasChanges
     }
 
     private var selectedType: ItemType? {
@@ -554,8 +527,8 @@ struct AddItemView: View {
                         ForEach(selectedType.lists.filter { $0.sharedRows == nil }) { list in
                             Section(list.name) {
                                 ItemListRowsEditor(list: VocabularySet.authoringList(list, in: selectedType), rows: Binding(
-                                    get: { listRows[list.id, default: []] },
-                                    set: { listRows[list.id] = $0 }
+                                    get: { draft.listRows[list.id, default: []] },
+                                    set: { draft.listRows[list.id] = $0 }
                                 ), richTextEditor: RichSpanTextEditor.listCell)
                             }
                         }
@@ -566,7 +539,7 @@ struct AddItemView: View {
                                 }
                             }
                         }
-                        Section("Tags") { ItemTagsEditor(tags: $tags, usage: tagUsage) }
+                        Section("Tags") { ItemTagsEditor(tags: $draft.tags, usage: tagUsage) }
                     }
                 }
             }
@@ -671,12 +644,12 @@ struct AddItemView: View {
 
     @ViewBuilder
     private func fieldEditor(_ field: FieldDef) -> some View {
-        let photoTitle = mediaValues[field.id] == nil ? "Photos" : "Replace from Photos"
+        let photoTitle = draft.mediaValues[field.id] == nil ? "Photos" : "Replace from Photos"
         switch field.type {
         case .checkbox:
             Toggle(field.name, isOn: Binding(
-                get: { values[field.id] == "true" },
-                set: { values[field.id] = String($0) }
+                get: { draft.values[field.id] == "true" },
+                set: { draft.values[field.id] = String($0) }
             ))
         case .studyExercise:
             StudyExerciseFieldEditor(label: field.name, text: valueBinding(for: field.id),
@@ -687,21 +660,15 @@ struct AddItemView: View {
                 .focused($focusedField, equals: field.id)
         case .richText:
             RichSpanTextEditor(spans: Binding(
-                get: { richValues[field.id] ?? [] },
-                set: { richValues[field.id] = $0 }
+                get: { draft.richValues[field.id] ?? [] },
+                set: { draft.richValues[field.id] = $0 }
             ))
             .modifier(MobileTextEditorHeight())
         case .audio, .image, .gif, .video:
             VStack(alignment: .leading, spacing: 8) {
                 TextField(mediaDescriptionPrompt(field.type), text: Binding(
-                    get: { mediaDescriptions[field.id] ?? "" },
-                    set: { description in
-                        mediaDescriptions[field.id] = description
-                        if var reference = mediaValues[field.id] {
-                            reference.altText = description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : description
-                            mediaValues[field.id] = reference
-                        }
-                    }
+                    get: { draft.mediaDescriptions[field.id] ?? "" },
+                    set: { draft.setMediaDescription($0, for: field.id) }
                 ), axis: .vertical)
                 .accessibilityIdentifier("add-card-description-\(field.name.lowercased())")
                 .focused($focusedField, equals: field.id)
@@ -738,8 +705,8 @@ struct AddItemView: View {
                     }
                 }
                 .disabled(processingAttachments > 0)
-                if mediaValues[field.id] != nil {
-                    if [.image, .gif].contains(field.type), let reference = mediaValues[field.id] {
+                if draft.mediaValues[field.id] != nil {
+                    if [.image, .gif].contains(field.type), let reference = draft.mediaValues[field.id] {
                         MobileContentValueView(value: .media(reference), mediaStore: model.mediaStore, isAnswerRevealed: true)
                             .frame(maxHeight: 160)
                             .accessibilityIdentifier("add-card-preview-\(field.name.lowercased())")
@@ -748,19 +715,19 @@ struct AddItemView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(role: .destructive) { mediaValues[field.id] = nil } label: { Text("Remove Media").frame(minHeight: 44) }
+                    Button(role: .destructive) { draft.mediaValues[field.id] = nil } label: { Text("Remove Media").frame(minHeight: 44) }
                         .disabled(processingAttachments > 0)
                 }
             }
         case .imageOcclusion:
-            ImageOcclusionFieldEditor(label: field.name, content: Binding(get: { occlusions[field.id] }, set: { value in
+            ImageOcclusionFieldEditor(label: field.name, content: Binding(get: { draft.occlusions[field.id] }, set: { value in
                 if let value { occlusionDraftReferences.append(value.image) }
-                occlusions[field.id] = value
+                draft.occlusions[field.id] = value
             }), mediaStore: model.mediaStore)
         case .cloze:
             ClozeSelectionEditor(text: valueBinding(for: field.id), blanks: Binding(
-                get: { clozeBlanks[field.id] ?? [] },
-                set: { clozeBlanks[field.id] = $0 }
+                get: { draft.clozeBlanks[field.id] ?? [] },
+                set: { draft.clozeBlanks[field.id] = $0 }
             ))
         case .text:
             TextField("Enter \(field.name.lowercased())", text: valueBinding(for: field.id), axis: .vertical)
@@ -770,27 +737,11 @@ struct AddItemView: View {
         }
     }
 
-    private func validationIssue(_ field: FieldDef) -> String? {
-        let value = (values[field.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if field.type == .imageOcclusion, let content = occlusions[field.id] {
-            do { try ImageOcclusionValidation.validate(content) } catch { return error.localizedDescription }
-        }
-        if field.type == .number, !value.isEmpty {
-            let formatter = NumberFormatter(); formatter.locale = .current; formatter.numberStyle = .decimal
-            if formatter.number(from: value) == nil { return "Enter a valid number." }
-        }
-        return nil
-    }
+    private func validationIssue(_ field: FieldDef) -> String? { draft.validationIssue(for: field) }
 
     private var canSave: Bool {
         guard let selectedType else { return false }
-        var text = values
-        for (id, spans) in richValues { text[id] = spans.map(\.text).joined() }
-        return selectedType.fields.allSatisfy { validationIssue($0) == nil }
-            && ItemDraftValidation.canSave(
-                ItemDraftContent(text: text, media: mediaValues, mediaDescriptions: mediaDescriptions, clozeBlanks: clozeBlanks, occlusions: occlusions),
-                itemType: selectedType
-            )
+        return draft.canSave(for: selectedType)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -799,8 +750,8 @@ struct AddItemView: View {
 
     private func valueBinding(for fieldID: UUID) -> Binding<String> {
         Binding(
-            get: { values[fieldID] ?? "" },
-            set: { values[fieldID] = $0 }
+            get: { draft.values[fieldID] ?? "" },
+            set: { draft.values[fieldID] = $0 }
         )
     }
 
@@ -828,8 +779,7 @@ struct AddItemView: View {
         })
     }
     private func clearFields() {
-        listRows = [:]
-        values = [:]; richValues = [:]; mediaValues = [:]; mediaDescriptions = [:]; occlusions = [:]; clozeBlanks = [:]
+        draft.clearContent()
     }
     private func loadChoices(resolve: Bool = true) async {
         typeLoadGeneration += 1
@@ -856,7 +806,7 @@ struct AddItemView: View {
                 let fields = try completeDraft(for: selectedType)
                 let content = Dictionary(uniqueKeysWithValues: fields.map { ($0.fieldID, $0.value) })
                 let libraryID = try await model.libraryIdentity()
-                try await model.createItem(itemType: selectedType, deckID: selectedDeckID, values: content, tags: tags)
+                try await model.createItem(itemType: selectedType, deckID: selectedDeckID, values: content, tags: draft.tags)
                 UserDefaults.standard.set(selectedType.id.uuidString, forKey: "authoring.type.\(libraryID).\(selectedDeckID?.uuidString ?? "unassigned")")
                 closeEditor()
             } catch {
@@ -923,11 +873,9 @@ struct AddItemView: View {
     private func ingestData(_ data: Data, for field: FieldDef) async throws {
         let kind: MediaKind = switch field.type { case .audio: .audio; case .image: .image; case .gif: .gif; case .video: .video; default: .image }
         guard isEditorActive, !Task.isCancelled else { return }
-        var reference = try await model.reserveMedia(data: data, kind: kind, altText: mediaDescriptions[field.id] ?? "")
+        let reference = try await model.reserveMedia(data: data, kind: kind, altText: draft.mediaDescriptions[field.id] ?? "")
         guard isEditorActive, !Task.isCancelled else { try? await model.mediaStore?.discardDraftReference(reference); return }
-        let description = (mediaDescriptions[field.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        reference.altText = description.isEmpty ? nil : description
-        mediaValues[field.id] = reference
+        draft.attachMedia(reference, for: field.id)
     }
 }
 

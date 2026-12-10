@@ -36,7 +36,8 @@ struct ContentView: View {
     @State private var appSession = AppSession()
     /// Persisted per user, not per browse session: whether you want to see
     /// answers is a standing preference, not something to rediscover.
-    @AppStorage(AppPreferences.browseShowsAnswerColumn) private var browseShowsAnswerColumn = false
+    @AppStorage(AppPreferences.browseShowsAnswerColumn)
+    private var browseShowsAnswerColumn = AppPreferences.browseShowsAnswerColumnDefault
     @State private var itemBrowserFilter: ItemBrowserFilter = .all
     @State private var studyModel: StudyModel?
     @State private var studyScope: StudyScope = .allDecks
@@ -230,7 +231,7 @@ struct ContentView: View {
         .tint(DesignSystem.accent)
         .navigationTitle(windowTitle)
         .toolbar {
-            if portableDeckTransfer.isBusy || testingForcePortableBusy {
+            if commandAvailability.showsPortableTransferBusy {
                 ToolbarItem(placement: .status) {
                     ProgressView("Transferring deck…")
                         .controlSize(.small)
@@ -254,11 +255,11 @@ struct ContentView: View {
                 }
             }
         }
-        .onChange(of: isManagingTemplates) { _, managing in
-            setTemplatesFocus(managing)
+        .onChange(of: isManagingTemplates) { _, _ in
+            updateSidebarFocus()
         }
-        .onChange(of: isAddingItem) { _, adding in
-            setAddItemFocus(adding)
+        .onChange(of: isAddingItem) { _, _ in
+            updateSidebarFocus()
         }
         .onChange(of: decksModel.selectedScope) { _, _ in
             if case .statistics = appSession.route { appSession.route = .statistics(decksModel.studyScope.filter) }
@@ -545,8 +546,29 @@ struct ContentView: View {
         }
     }
 
+    private var commandAvailability: LibraryCommandAvailability {
+        LibraryCommandAvailability(LibraryShellState(
+            route: appSession.route,
+            presentation: appSession.presentation,
+            isLoadingItems: itemsModel.isLoading,
+            isLoadingDecks: decksModel.isLoading,
+            hasItemTypes: !itemsModel.itemTypes.isEmpty,
+            scopeItemCount: itemsModel.scopeSummary.itemCount,
+            selectedDeckID: decksModel.selectedDeckID,
+            isPortableTransferBusy: portableDeckTransfer.isBusy,
+            forcesPortableTransferBusy: testingForcePortableBusy,
+            isCreatingGeneratedDeck: isCreatingGeneratedDeck,
+            hasPendingFinderDeck: finderDeckSource != nil,
+            isVocabularyImporting: vocabularyLibraryModel.isImporting,
+            hasLibraryDirectory: libraryDirectory != nil,
+            isLibraryBackupOpen: libraryBackupRequest != nil,
+            hasDeckBuilders: !deckBuilderRegistry.features.isEmpty
+        ))
+    }
+
     private var libraryCommandHandlers: LibraryCommandHandlers {
-        LibraryCommandHandlers(
+        let availability = commandAvailability
+        return LibraryCommandHandlers(
             openAddItem: { openAddItem() },
             openImport: { openImport() },
             openPortableDeckImport: openPortableDeckImport,
@@ -560,54 +582,22 @@ struct ContentView: View {
             toggleAnswerColumn: { browseShowsAnswerColumn.toggle() },
             showSidebar: { columnVisibility = .all },
             isAnswerColumnVisible: browseShowsAnswerColumn,
-            canToggleAnswerColumn: isBrowsing,
-            canAddItem: !itemsModel.itemTypes.isEmpty
-                && !isStudying
-                && !isManagingTemplates
-                && !isAddingItem
-                && !isShowingImport
-                && !isShowingDeckBuilder
-                && !isShowingVocabularyPacks
-                && !isAddingFromVocabulary,
-            canImport: !itemsModel.isLoading
-                && !itemsModel.itemTypes.isEmpty
-                && !isStudying
-                && !isManagingTemplates
-                && !isAddingItem
-                && !isShowingImport
-                && !isShowingDeckBuilder
-                && !isShowingVocabularyPacks
-                && !isAddingFromVocabulary,
-            canImportPortableDeck: canTransferPortableDeck,
-            canExportPortableDeck: canTransferPortableDeck && decksModel.selectedDeckID != nil,
-            canManageLibraryBackup: libraryDirectory != nil && libraryBackupRequest == nil
-                && !isStudying && !isShowingImport && !portableDeckTransfer.isBusy,
-            canOpenVocabularyPacks: canUseVocabularyUI,
-            canAddFromVocabulary: canUseVocabularyUI,
-            canOpenDeckBuilder: canTransferPortableDeck && !deckBuilderRegistry.features.isEmpty,
-            canOpenTemplates: !isStudying && !isManagingTemplates && !isAddingItem,
-            canBrowse: !isBrowsing
-                && !isStudying
-                && !isManagingTemplates
-                && !isAddingItem
-                && itemsModel.scopeSummary.itemCount > 0
+            canToggleAnswerColumn: availability.canToggleAnswerColumn,
+            canAddItem: availability.canAddItem,
+            canImport: availability.canImport,
+            canImportPortableDeck: availability.canImportPortableDeck,
+            canExportPortableDeck: availability.canExportPortableDeck,
+            canManageLibraryBackup: availability.canManageLibraryBackup,
+            canOpenVocabularyPacks: availability.canUseVocabularyUI,
+            canAddFromVocabulary: availability.canUseVocabularyUI,
+            canOpenDeckBuilder: availability.canOpenDeckBuilder,
+            canOpenTemplates: availability.canOpenTemplates,
+            canBrowse: availability.canBrowse
         )
     }
 
     private var canTransferPortableDeck: Bool {
-        !portableDeckTransfer.isBusy
-            && !testingForcePortableBusy
-            && !isCreatingGeneratedDeck
-            && finderDeckSource == nil
-            && !itemsModel.isLoading
-            && !decksModel.isLoading
-            && !isStudying
-            && !isManagingTemplates
-            && !isAddingItem
-            && !isShowingImport
-            && !isShowingDeckBuilder
-            && !isShowingVocabularyPacks
-            && !isAddingFromVocabulary
+        commandAvailability.canTransferPortableDeck
     }
 
     private var nextFinderDeckSource: URL? {
@@ -622,19 +612,6 @@ struct ContentView: View {
               portableDeckTransfer.conflictingSource == nil,
               vocabularyLibraryModel.notice == nil else { return nil }
         return portableDeckOpenRequests.next
-    }
-
-    private var canUseVocabularyUI: Bool {
-        !vocabularyLibraryModel.isImporting
-            && !itemsModel.isLoading
-            && !decksModel.isLoading
-            && !isStudying
-            && !isManagingTemplates
-            && !isAddingItem
-            && !isShowingImport
-            && !isShowingDeckBuilder
-            && !isShowingVocabularyPacks
-            && !isAddingFromVocabulary
     }
 
     private var testingForcePortableBusy: Bool {
@@ -659,54 +636,14 @@ struct ContentView: View {
 
     private var studyCommandHandlers: StudyCommandHandlers {
         if isStudying, let studyModel {
-            return StudyCommandHandlers(
-                startStudy: nil,
+            return .studying(
+                studyModel,
+                isEditingCard: isEditingStudyCard,
                 endSession: { endSessionTrigger = true },
-                editCurrentCard: { isEditingStudyCard = true },
-                grade: { rating in
-                    Task { await studyModel.grade(rating) }
-                },
-                undoLastGrade: {
-                    Task { await studyModel.undoLastGrade() }
-                },
-                changeLastGrade: { rating in
-                    Task { await studyModel.changeLastGrade(to: rating) }
-                },
-                lastGradeRating: studyModel.pendingGradeUndo?.rating,
-                canStartStudy: false,
-                canEndSession: !isEditingStudyCard,
-                canEditCurrentCard: studyModel.currentCard != nil
-                    && !studyModel.isGrading
-                    && !studyModel.isPreparingQueue
-                    && !isEditingStudyCard,
-                canGrade: studyModelCanGrade(studyModel),
-                canUndoLastGrade: studyModel.canUndoLastGrade
-                    && !studyModel.isGrading
-                    && !isEditingStudyCard
+                editCurrentCard: { isEditingStudyCard = true }
             )
         }
-
-        return StudyCommandHandlers(
-            startStudy: { startStudy() },
-            endSession: nil,
-            editCurrentCard: nil,
-            grade: nil,
-            undoLastGrade: nil,
-            canStartStudy: itemsModel.dueCount > 0 && !isStudying,
-            canEndSession: false,
-            canEditCurrentCard: false,
-            canGrade: false,
-            canUndoLastGrade: false
-        )
-    }
-
-    private func studyModelCanGrade(_ studyModel: StudyModel) -> Bool {
-        guard let card = studyModel.currentCard else { return false }
-        return studyModel.isAnswerRevealed
-            && !studyModel.isGrading
-            && !studyModel.isPreparingQueue
-            && !isEditingStudyCard
-            && StudySupport.isSupportedInteraction(card.template.interaction)
+        return .library(dueCount: itemsModel.dueCount, isStudying: isStudying, startStudy: { startStudy() })
     }
 
     @ViewBuilder
@@ -849,21 +786,15 @@ struct ContentView: View {
         // Clear browse-only state while the table is not mounted. Doing this
         // from Done made SwiftUI rebuild the full table before dismissing it.
         itemBrowserFilter = filter
-        itemsModel.searchText = ""
         let scope = decksModel.studyScope
-        guard itemsModel.needsBrowseLoad else {
-            isBrowsing = true
-            return
-        }
-        itemsModel.beginBrowseLoad()
-        isBrowsing = true
+        guard BrowseModeNavigation.open(appSession, itemsModel: itemsModel) else { return }
         Task {
             await itemsModel.load(scope: scope)
         }
     }
 
     private func closeBrowse() {
-        isBrowsing = false
+        BrowseModeNavigation.close(appSession)
     }
 
     /// Creates the sample deck only on request, then opens its first session.
@@ -1033,9 +964,10 @@ struct ContentView: View {
     }
 
     private func handleImportFile(_ result: Result<[URL], Error>) {
-        switch result {
-        case let .success(urls):
-            guard let url = urls.first else { return }
+        switch ImportFilePickerOutcome(result) {
+        case .cancelled:
+            return
+        case let .selected(url):
             Task {
                 guard let importModel, await importModel.selectFile(url) else {
                     importNotice = ImportNotice(
@@ -1046,14 +978,8 @@ struct ContentView: View {
                 }
                 isShowingImport = true
             }
-        case let .failure(error):
-            if let cocoaError = error as? CocoaError, cocoaError.code == .userCancelled {
-                return
-            }
-            importNotice = ImportNotice(
-                title: "Could Not Open File",
-                message: "NeoAnki2 couldn’t open the selected file. Try choosing it again."
-            )
+        case let .failed(title, message):
+            importNotice = ImportNotice(title: title, message: message)
         }
     }
 
@@ -1245,13 +1171,10 @@ struct ContentView: View {
     }
 
     private func refreshAfterStudy(studiedItemIDs: Set<UUID>) async {
-        let now = Date.now
-        await decksModel.refreshCounts(asOf: now)
-        await itemsModel.refreshSchedules(for: studiedItemIDs, asOf: now)
-        // Last, and only after the visible surfaces are true: fitting is the
-        // one thing here the learner is not waiting to see. New parameters
-        // affect grades from here on, not any due time already on screen.
-        await schedulingModel.requestAutomaticMaintenance()
+        await StudySessionExit.refreshLibrary(
+            studiedItemIDs: studiedItemIDs, decksModel: decksModel,
+            itemsModel: itemsModel, schedulingModel: schedulingModel
+        )
     }
 
     /// Re-reads only what is due, on both surfaces, against one instant. This is
@@ -1337,25 +1260,13 @@ struct ContentView: View {
         selectedItemID = nil
         isEditingTemplate = false
         isManagingTemplates = true
-        setTemplatesFocus(true)
+        updateSidebarFocus()
     }
 
-    private func setAddItemFocus(_ focused: Bool) {
+    /// Collapses the sidebar for the focused editors and restores it after.
+    private func updateSidebarFocus() {
         let update = {
-            columnVisibility = focused ? .detailOnly : .all
-        }
-        if reduceMotion || AppDatabase.isTesting {
-            update()
-        } else {
-            withAnimation(.easeOut(duration: DesignSystem.revealDuration)) {
-                update()
-            }
-        }
-    }
-
-    private func setTemplatesFocus(_ focused: Bool) {
-        let update = {
-            columnVisibility = focused ? .detailOnly : .all
+            columnVisibility = ContentLayoutPolicy.collapsesSidebar(for: appSession.route) ? .detailOnly : .all
         }
         if reduceMotion || AppDatabase.isTesting {
             update()

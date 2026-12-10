@@ -39,6 +39,66 @@ enum MacItemTypeStudioDraftBindingPolicy {
     }
 }
 
+/// Document-level decisions of the macOS Studio shell, kept outside the view
+/// so they can be exercised headlessly.
+enum MacItemTypeStudioPolicy {
+    static let saveShortcut = KeyboardShortcut("s", modifiers: .command)
+    static let addFieldShortcut = KeyboardShortcut("f", modifiers: [.command, .shift])
+    static let dividerWidth: CGFloat = 1
+
+    /// A pristine creation draft is still unsaved work: dismissing it loses
+    /// the new stable identity, fields, and prefilled Card setup together.
+    static func requiresDiscardConfirmation(_ draft: ItemTypeStudioDraft?) -> Bool {
+        guard let draft else { return false }
+        return draft.originalSnapshot == nil || draft.isDirty
+    }
+
+    /// The outline rail and the Card setup editor share the proposed width
+    /// without overlapping: the editor starts after the outline and divider.
+    static func columnWidths(totalWidth: CGFloat) -> (outline: CGFloat, editor: CGFloat) {
+        let outline = min(272, max(232, totalWidth * 0.25))
+        return (outline, max(0, totalWidth - outline - dividerWidth))
+    }
+
+    /// Appends an optional text field and returns its identity for focus.
+    @discardableResult
+    static func addField(to draft: inout ItemTypeStudioDraft) -> UUID {
+        let field = ItemTypeFieldDraft(
+            name: "Field \(draft.fields.count + 1)",
+            type: .text,
+            isRequired: false
+        )
+        draft.fields.append(field)
+        return field.id
+    }
+
+    static func fieldCountValue(_ count: Int) -> String {
+        count == 1 ? "1 field" : "\(count) fields"
+    }
+
+    static func canMoveField(
+        _ id: UUID,
+        _ direction: ItemTypeStudioFieldMoveDirection,
+        in fields: [ItemTypeFieldDraft]
+    ) -> Bool {
+        guard let index = fields.firstIndex(where: { $0.id == id }) else { return false }
+        switch direction {
+        case .up: return index > fields.startIndex
+        case .down: return index < fields.index(before: fields.endIndex)
+        }
+    }
+
+    /// commitSave rebases edits made while persistence was awaiting the
+    /// repository. Close only the clean saved draft; retain any newer or
+    /// different draft so a reentrant edit is never erased.
+    static func closesAfterSave(active: ItemTypeStudioDraft?, saved: ItemType) -> Bool {
+        guard let active else { return false }
+        return active.id == saved.id
+            && active.originalSnapshot == saved
+            && active.isDirty == false
+    }
+}
+
 /// macOS shell for the shared Item Type Studio authoring state and Card setup
 /// editor. The shell owns document-level actions and confirmations only.
 struct MacItemTypeStudioView: View {
@@ -88,9 +148,10 @@ struct MacItemTypeStudioView: View {
 
             if model.studioDraft != nil {
                 GeometryReader { geometry in
-                    let dividerWidth: CGFloat = 1
-                    let outlineWidth = min(272, max(232, geometry.size.width * 0.25))
-                    let editorWidth = max(0, geometry.size.width - outlineWidth - dividerWidth)
+                    let dividerWidth = MacItemTypeStudioPolicy.dividerWidth
+                    let columns = MacItemTypeStudioPolicy.columnWidths(totalWidth: geometry.size.width)
+                    let outlineWidth = columns.outline
+                    let editorWidth = columns.editor
 
                     HStack(spacing: 0) {
                         studioOutline
@@ -213,7 +274,7 @@ struct MacItemTypeStudioView: View {
                 .disabled(isSaving)
                 .accessibilityIdentifier("cancelItemTypeStudio")
             Button("Save") { Task { await prepareSave() } }
-                .keyboardShortcut("s", modifiers: .command)
+                .keyboardShortcut(MacItemTypeStudioPolicy.saveShortcut)
                 .buttonStyle(.borderedProminent)
                 .disabled(isSaving)
                 .accessibilityHint("Validates and saves all fields and Card setups together")
@@ -254,12 +315,10 @@ struct MacItemTypeStudioView: View {
                             alignment: .leading
                         )
                         .contentShape(Rectangle())
-                        .keyboardShortcut("f", modifiers: [.command, .shift])
+                        .keyboardShortcut(MacItemTypeStudioPolicy.addFieldShortcut)
                         .accessibilityIdentifier("addStudioField")
                         .accessibilityValue(
-                            draft.wrappedValue.fields.count == 1
-                                ? "1 field"
-                                : "\(draft.wrappedValue.fields.count) fields"
+                            MacItemTypeStudioPolicy.fieldCountValue(draft.wrappedValue.fields.count)
                         )
 
                     ForEach(draft.wrappedValue.fields) { field in
@@ -408,26 +467,17 @@ struct MacItemTypeStudioView: View {
 
     private func addField() {
         guard var current = model.studioDraft else { return }
-        let field = ItemTypeFieldDraft(
-            name: "Field \(current.fields.count + 1)",
-            type: .text,
-            isRequired: false
-        )
-        current.fields.append(field)
+        let fieldID = MacItemTypeStudioPolicy.addField(to: &current)
         model.studioDraft = current
-        focusedFieldID = field.id
+        focusedFieldID = fieldID
     }
 
     private func canMoveField(
         _ id: UUID,
         _ direction: ItemTypeStudioFieldMoveDirection
     ) -> Bool {
-        guard let fields = model.studioDraft?.fields,
-              let index = fields.firstIndex(where: { $0.id == id }) else { return false }
-        switch direction {
-        case .up: return index > fields.startIndex
-        case .down: return index < fields.index(before: fields.endIndex)
-        }
+        guard let fields = model.studioDraft?.fields else { return false }
+        return MacItemTypeStudioPolicy.canMoveField(id, direction, in: fields)
     }
 
     private func moveField(
@@ -487,11 +537,8 @@ struct MacItemTypeStudioView: View {
         }
     }
 
-    /// A pristine creation draft is still unsaved work: dismissing it loses
-    /// the new stable identity, fields, and prefilled Card setup together.
     private var hasUnsavedStudioChanges: Bool {
-        guard let draft = model.studioDraft else { return false }
-        return draft.originalSnapshot == nil || draft.isDirty
+        MacItemTypeStudioPolicy.requiresDiscardConfirmation(model.studioDraft)
     }
 
     private func prepareSave() async {
@@ -551,13 +598,7 @@ struct MacItemTypeStudioView: View {
         do {
             let saved = try await model.commitSave(preparation)
             errorMessage = nil
-            // commitSave rebases edits made while persistence was awaiting the
-            // repository. Close only the clean saved draft; retain any newer
-            // or different draft so a reentrant edit is never erased.
-            if let activeDraft = model.studioDraft,
-               activeDraft.id == saved.id,
-               activeDraft.originalSnapshot == saved,
-               activeDraft.isDirty == false {
+            if MacItemTypeStudioPolicy.closesAfterSave(active: model.studioDraft, saved: saved) {
                 model.discardStudioDraft()
             }
             model.requestOwnerRefresh { await onSaved() }

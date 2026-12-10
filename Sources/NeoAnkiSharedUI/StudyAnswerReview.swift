@@ -92,6 +92,73 @@ struct StudyAnswerFeedback {
     static func matches(_ first: String, _ second: String) -> Bool {
         first.split(whereSeparator: \.isWhitespace) == second.split(whereSeparator: \.isWhitespace)
     }
+
+    /// The Correct or Incorrect verdict row, absent for unchecked reveals.
+    static func verdictIdentifier(for evaluation: AnswerEvaluation?) -> String? {
+        switch evaluation {
+        case .correct: "answerCorrect"
+        case .incorrect: "answerIncorrect"
+        default: nil
+        }
+    }
+
+    /// Title above the reference answer: none when it is the only answer shown.
+    func answerTitle(evaluation: AnswerEvaluation?) -> String? {
+        if evaluation == .incorrect { return "Expected answer" }
+        return submitted == nil ? nil : "Answer"
+    }
+}
+
+/// What a revealed template card shows below its prompt: verdict, the
+/// learner's response, the reference answer, and collapsed explanation.
+struct StudyAnswerRevealPlan {
+    let hasVerdict: Bool
+    let feedback: StudyAnswerFeedback
+    let answer: [ResolvedTemplateComponent]
+    /// The single plain-text answer that can show a word-level difference.
+    let comparable: ResolvedTemplateComponent?
+    /// Reveal-only notes shown with the answer rather than under Explanation.
+    let inlineSupport: [ResolvedTemplateComponent]
+    /// Notes behind the collapsed Explanation disclosure.
+    let explanation: [ResolvedTemplateComponent]
+    let showInlineComparison: Bool
+    let hasAnswer: Bool
+
+    init(projection: StudyAnswerReviewProjection, response: String?, evaluation: AnswerEvaluation?, inlineAnswer: String?) {
+        let hasVerdict = evaluation == .correct || evaluation == .incorrect
+        self.hasVerdict = hasVerdict
+        // Unchecked cards can use reveal-only supporting fields as their
+        // answer. Keep those fields and playable media immediately visible.
+        let inlineSupport = projection.explanation.filter { component in
+            if !hasVerdict { return true }
+            if case .media = component.value { return true }
+            return false
+        }
+        self.inlineSupport = inlineSupport
+        let supportIDs = Set(inlineSupport.map(\.id))
+        explanation = projection.explanation.filter { !supportIDs.contains($0.id) }
+        let reference = projection.answer.compactMap { component -> String? in
+            switch component.value {
+            case let .cloze(text, _): text
+            case .text, .rich, .number, .checkbox: ItemDisplay.plainText(from: component.value)
+            default: nil
+            }
+        }
+        answer = projection.answer
+        let comparable = projection.answer.count == 1 ? projection.answer.first : nil
+        self.comparable = comparable
+        let plainAnswer: String? = if case let .text(text, _)? = comparable?.value { text } else { nil }
+        feedback = StudyAnswerFeedback(
+            response: response, evaluation: evaluation, reference: reference + [inlineAnswer].compactMap { $0 },
+            comparableAnswer: plainAnswer ?? (projection.answer.isEmpty ? inlineAnswer : nil)
+        )
+        let showInlineComparison = projection.answer.isEmpty && evaluation == .incorrect && inlineAnswer != nil
+        self.showInlineComparison = showInlineComparison
+        hasAnswer = !projection.answer.isEmpty || !inlineSupport.isEmpty || showInlineComparison
+    }
+
+    /// Whether the reveal area renders at all.
+    var isVisible: Bool { hasVerdict || feedback.submitted != nil || hasAnswer || !explanation.isEmpty }
 }
 
 /// The response, reference, and optional explanation use the same hierarchy
@@ -108,7 +175,7 @@ struct StudyAnswerReveal<Answer: View, Explanation: View>: View {
 
     var body: some View {
         VStack(alignment: alignment, spacing: SharedDesignSystem.standardSpacing) {
-            if let evaluation, evaluation != .unavailable {
+            if let verdict = StudyAnswerFeedback.verdictIdentifier(for: evaluation) {
                 let correct = evaluation == .correct
                 Label {
                     Text(correct ? LocalizedStringKey("Correct") : "Incorrect")
@@ -117,7 +184,7 @@ struct StudyAnswerReveal<Answer: View, Explanation: View>: View {
                         .foregroundStyle(correct ? Color.green : Color.secondary)
                 }
                 .font(.headline)
-                .accessibilityIdentifier(correct ? "answerCorrect" : "answerIncorrect")
+                .accessibilityIdentifier(verdict)
             }
 
             if let submitted = feedback.submitted {
@@ -156,8 +223,7 @@ struct StudyAnswerReveal<Answer: View, Explanation: View>: View {
     }
 
     private var answerTitle: LocalizedStringKey? {
-        if evaluation == .incorrect { return "Expected answer" }
-        return feedback.submitted == nil ? nil : "Answer"
+        feedback.answerTitle(evaluation: evaluation).map { LocalizedStringKey($0) }
     }
 
     private func attributed(_ segments: [StudyAnswerDifference.Segment]) -> AttributedString {
@@ -269,57 +335,33 @@ public struct StudyAnswerReview<Content: View>: View {
 
     @ViewBuilder
     private func reveal(_ projection: StudyAnswerReviewProjection) -> some View {
-        let hasVerdict = evaluation == .correct || evaluation == .incorrect
-        // Unchecked cards can use reveal-only supporting fields as their
-        // answer. Keep those fields and playable media immediately visible.
-        let inlineSupport = projection.explanation.filter { component in
-            if !hasVerdict { return true }
-            if case .media = component.value { return true }
-            return false
-        }
-        let supportIDs = Set(inlineSupport.map(\.id))
-        let explanation = projection.explanation.filter { !supportIDs.contains($0.id) }
-        let reference = projection.answer.compactMap { component -> String? in
-            switch component.value {
-            case let .cloze(text, _): text
-            case .text, .rich, .number, .checkbox: ItemDisplay.plainText(from: component.value)
-            default: nil
-            }
-        }
-        let comparable = projection.answer.count == 1 ? projection.answer.first : nil
-        let plainAnswer: String? = if case let .text(text, _)? = comparable?.value { text } else { nil }
-        let feedback = StudyAnswerFeedback(
-            response: response, evaluation: evaluation, reference: reference + [inlineAnswer].compactMap { $0 },
-            comparableAnswer: plainAnswer ?? (projection.answer.isEmpty ? inlineAnswer : nil)
-        )
-        let showInlineComparison = projection.answer.isEmpty && evaluation == .incorrect && inlineAnswer != nil
-        let hasAnswer = !projection.answer.isEmpty || !inlineSupport.isEmpty || showInlineComparison
-
-        if hasVerdict || feedback.submitted != nil || hasAnswer || !explanation.isEmpty {
+        let plan = StudyAnswerRevealPlan(projection: projection, response: response,
+                                         evaluation: evaluation, inlineAnswer: inlineAnswer)
+        if plan.isVisible {
             let alignment: HorizontalAlignment = centersAnswer ? .center : .leading
             StudyAnswerReveal(
-                evaluation: evaluation, feedback: feedback, hasAnswer: hasAnswer,
-                hasExplanation: !explanation.isEmpty, alignment: alignment
+                evaluation: evaluation, feedback: plan.feedback, hasAnswer: plan.hasAnswer,
+                hasExplanation: !plan.explanation.isEmpty, alignment: alignment
             ) { difference in
                 VStack(alignment: alignment, spacing: SharedDesignSystem.compactSpacing) {
-                    if showInlineComparison, let inlineAnswer {
+                    if plan.showInlineComparison, let inlineAnswer {
                         Text(difference ?? AttributedString(inlineAnswer))
                     }
-                    ForEach(projection.answer) { component in
-                        if component.id == comparable?.id, let difference {
+                    ForEach(plan.answer) { component in
+                        if component.id == plan.comparable?.id, let difference {
                             Text(difference)
                         } else {
                             content(component, .answer)
                         }
                     }
-                    ForEach(inlineSupport) { component in
+                    ForEach(plan.inlineSupport) { component in
                         content(component, .context)
                             .font(.body)
                     }
                 }
             } explanation: {
                 VStack(alignment: .leading, spacing: SharedDesignSystem.compactSpacing) {
-                    ForEach(explanation) { component in
+                    ForEach(plan.explanation) { component in
                         content(component, .context)
                     }
                 }

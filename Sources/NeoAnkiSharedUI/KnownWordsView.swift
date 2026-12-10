@@ -375,7 +375,7 @@ public struct KnownWordsView: View {
     private func filterPicker(counted: Bool) -> some View {
         Picker("Show", selection: $filter) {
             ForEach(Self.filters, id: \.self) { state in
-                Text(counted ? "\(Self.title(of: state)) (\((wordList?.counts[state] ?? 0).formatted()))" : Self.title(of: state))
+                Text(counted ? Self.filterLabel(state, in: wordList) : Self.title(of: state))
                     .tag(state)
             }
         }
@@ -383,7 +383,12 @@ public struct KnownWordsView: View {
         .accessibilityIdentifier("known-words-filter")
     }
 
-    private static func title(of state: VocabularyReadingState) -> String {
+    /// A filter choice with the number of words it shows, such as "Known (3)".
+    static func filterLabel(_ state: VocabularyReadingState, in list: WordList?) -> String {
+        "\(title(of: state)) (\((list?.counts[state] ?? 0).formatted()))"
+    }
+
+    static func title(of state: VocabularyReadingState) -> String {
         switch state {
         case .known: "Known"
         case .learning: "Learning"
@@ -394,6 +399,12 @@ public struct KnownWordsView: View {
     }
 
     private var emptyMessage: (title: LocalizedStringKey, image: String, detail: LocalizedStringKey) {
+        Self.emptyMessage(language: language, filter: filter)
+    }
+
+    /// What an empty list says for the opened language and filter.
+    static func emptyMessage(language: String, filter: VocabularyReadingState)
+        -> (title: LocalizedStringKey, image: String, detail: LocalizedStringKey) {
         if language.isEmpty {
             return ("No Vocabulary Words", "text.book.closed", "Add a word or import a word list to get started.")
         }
@@ -806,12 +817,15 @@ public struct VocabularyComposerView: View {
                     if makingCards {
                         Button("Find Examples", systemImage: "text.magnifyingglass", action: findExamples)
                             .accessibilityIdentifier("vocabulary-find-examples")
-                            .disabled(word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                      language.isEmpty || draft.meaningLanguage.isEmpty || lookupStatus != nil)
+                            .disabled(!VocabularyExampleLookupPresentation.canFindExamples(
+                                word: word, language: language, meaningLanguage: draft.meaningLanguage,
+                                isSearching: lookupStatus != nil))
                     }
                 }
                 if makingCards {
-                    if lookupStatus != nil || lookupMessage != nil || !meaningChoices.isEmpty || generationCapability != nil {
+                    if VocabularyExampleLookupPresentation.showsExamples(
+                        isSearching: lookupStatus != nil, message: lookupMessage,
+                        choiceCount: meaningChoices.count, capability: generationCapability) {
                         exampleLookup
                     }
                     Section("Context") {
@@ -979,8 +993,8 @@ public struct VocabularyComposerView: View {
                 LabeledContent("Headword", value: selectedMeaning.headword)
             }
             if let selectedMeaning {
-                if selectedMeaning.examples.isEmpty {
-                    Text("Your dictionaries have no example sentence for this meaning.")
+                if VocabularyExampleLookupPresentation.showsMissingDictionaryExample(for: selectedMeaning) {
+                    Text(VocabularyExampleLookupPresentation.noDictionaryExample)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("vocabulary-dictionary-example-unavailable")
                 } else {
@@ -993,13 +1007,15 @@ public struct VocabularyComposerView: View {
                 }
             }
             if let lookupMessage { Text(lookupMessage).foregroundStyle(.secondary) }
-            if !hasUsableDictionaryExample && (meaningChoices.isEmpty || selectedMeaning != nil) {
-                if generationCapability == .available {
-                    Button("Generate Example", action: generateExample).disabled(lookupStatus != nil)
-                } else if let reason = generationCapability?.reason {
-                    Text("\(reason) Enter an example sentence below.").foregroundStyle(.secondary)
-                        .accessibilityIdentifier("vocabulary-generation-unavailable")
-                }
+            switch VocabularyExampleLookupPresentation.generation(
+                hasUsableDictionaryExample: hasUsableDictionaryExample, choiceCount: meaningChoices.count,
+                hasSelectedMeaning: selectedMeaning != nil, capability: generationCapability) {
+            case .hidden: EmptyView()
+            case .offer:
+                Button("Generate Example", action: generateExample).disabled(lookupStatus != nil)
+            case let .unavailable(explanation):
+                Text(explanation).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("vocabulary-generation-unavailable")
             }
         }
     }
@@ -1048,8 +1064,8 @@ public struct VocabularyComposerView: View {
                 let capability = await lookup.generationAvailability(language: targetLanguage)
                 try Task.checkCancellation()
                 meaningChoices = choices
-                if choices.count == 1 { selectMeaning(choices[0].id) }
-                else if choices.isEmpty { lookupMessage = "No dictionary match. You can enter a meaning and sentence." }
+                if let automatic = VocabularyExampleLookupPresentation.automaticMeaningID(in: choices) { selectMeaning(automatic) }
+                else if let message = VocabularyExampleLookupPresentation.message(for: choices) { lookupMessage = message }
                 generationCapability = capability
                 lookupStatus = nil
             } catch {

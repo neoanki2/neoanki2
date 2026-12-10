@@ -121,8 +121,7 @@ struct ImportView: View {
                         Task {
                             // Skipped rows keep the sheet open so they can be reviewed.
                             if await model.importSelected(scope: scope),
-                               model.skippedReport == nil,
-                               let importedCount = model.importedCount {
+                               let importedCount = model.finishedImportCount {
                                 onImported(importedCount)
                             }
                         }

@@ -81,11 +81,6 @@ struct StudySessionView: View {
                     .id(lesson.id)
                 } else if let card = session.currentCard {
                     studyCard(card)
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            if session.showsUndoBanner, let undo = session.pendingGradeUndo {
-                                gradeUndoBanner(undo)
-                            }
-                        }
                 }
             }
             .navigationTitle(navigationTitle)
@@ -93,7 +88,7 @@ struct StudySessionView: View {
             .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                if !session.isComplete {
+                if chrome.showsEndButton {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("End") {
                             recorder.cleanup()
@@ -103,7 +98,7 @@ struct StudySessionView: View {
                         .accessibilityIdentifier("endStudySession")
                     }
                 }
-                if session.currentCard != nil && !session.isLoading {
+                if chrome.showsCardToolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button("Undo", systemImage: "arrow.uturn.backward") { Task { await session.undoLastGrade() } }.disabled(!session.canUndo)
                         Menu("More", systemImage: "ellipsis.circle") {
@@ -191,12 +186,11 @@ struct StudySessionView: View {
         .onDisappear { recorder.cleanup() }
     }
 
-    private var navigationTitle: String {
-        if session.currentLesson != nil { return "Lesson" }
-        if session.currentCard == nil { return session.title }
-        let remaining = "\(session.remainingCount) left"
-        return session.isExtraStudy ? "Extra Study · \(remaining)" : remaining
+    private var chrome: StudySessionChrome {
+        StudySessionChrome(session: session, gradingMode: gradingMode)
     }
+
+    private var navigationTitle: String { chrome.navigationTitle }
 
     private var completedSession: some View {
         ScrollView {
@@ -205,13 +199,13 @@ struct StudySessionView: View {
                     .font(.largeTitle)
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
-                Text(session.isExtraStudy ? "Extra Session Complete" : "Session Complete")
+                Text(chrome.completionTitle)
                     .font(.title.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 LearningTimeSaveStatusView()
 
                 VStack(alignment: .leading, spacing: 8) {
-                    if case .deck = session.sessionScope, !session.isExtraStudy {
+                    if chrome.offersExtraStudy {
                         ExtraStudyAction(
                             revision: model.libraryRevision,
                             availability: { try await session.extraStudyAvailability() },
@@ -231,7 +225,7 @@ struct StudySessionView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    if session.pendingGradeUndo != nil {
+                    if chrome.offersUndoLastGrade {
                         Button {
                             Task { await session.undoLastGrade() }
                         } label: {
@@ -276,7 +270,7 @@ struct StudySessionView: View {
                 for: card.template,
                 item: card.item
             ),
-            showsFooter: card.standaloneStudyExercise == nil || session.isAnswerRevealed
+            showsFooter: chrome.showsFooter
         ) {
             Group {
                 if let exercise = card.standaloneStudyExercise {
@@ -285,7 +279,7 @@ struct StudySessionView: View {
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .accessibilityFocused($answerFocused)
-                } else if card.template.fitStudyArea && !session.isAnswerRevealed {
+                } else if chrome.fitsPrompt {
                     studyCardContents(card, fitPrompt: true)
                 } else {
                     ScrollView {
@@ -350,11 +344,12 @@ struct StudySessionView: View {
 
     @ViewBuilder
     private var studyActions: some View {
-        if let card = session.currentCard, card.response == .audioSubmission {
-            if session.isCompletingSubmission {
-                ProgressView("Saving response…")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            } else {
+        switch chrome.footer {
+        case .savingSubmission:
+            ProgressView("Saving response…")
+                .frame(maxWidth: .infinity, minHeight: 44)
+        case .audioSubmission:
+            if let card = session.currentCard {
                 Button {
                     guard let draft = recorder.submissionDraft(cardID: card.id) else { return }
                     Task {
@@ -369,47 +364,49 @@ struct StudySessionView: View {
                 .disabled(recorder.submissionDraft(cardID: card.id) == nil)
                 .accessibilityHint("Saves this recording locally and completes the card without grading it")
             }
-        } else if session.isAnswerRevealed {
-            if session.isGrading {
-                ProgressView("Saving review…")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            } else {
-                VStack(spacing: 8) {
-                    evaluationOverride
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: gradeColumnCount), spacing: 8) {
-                        ForEach(gradingMode.choices, id: \.rating) { choice in
-                            gradeButton(choice)
-                        }
+        case .savingReview:
+            ProgressView("Saving review…")
+                .frame(maxWidth: .infinity, minHeight: 44)
+        case let .grades(choices):
+            VStack(spacing: 8) {
+                evaluationOverride
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: gradeColumnCount), spacing: 8) {
+                    ForEach(choices, id: \.rating) { choice in
+                        gradeButton(choice)
                     }
                 }
             }
-        } else if session.currentCard?.response == .record {
+        case .practiceRecording:
             recordingStudyActions
                 .disabled(session.isGrading || session.isCompletingSubmission)
-        } else if session.currentCard?.standaloneStudyExercise == nil {
+        case let .primaryAction(title):
             Button {
                 session.performPrimaryAction()
             } label: {
-                Label(primaryActionLabel, systemImage: "arrow.right.circle")
+                Label(title, systemImage: "arrow.right.circle")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
             .controlSize(.large)
+        case .none:
+            EmptyView()
         }
     }
 
     @ViewBuilder
     private var recordingStudyActions: some View {
-        if recorder.isRequestingPermission {
+        switch PracticeRecordingActions(isRequestingPermission: recorder.isRequestingPermission,
+                                        isRecording: recorder.isRecording, hasRecording: recorder.hasRecording) {
+        case .requestingPermission:
             ProgressView("Requesting microphone access…")
                 .frame(maxWidth: .infinity, minHeight: 44)
-        } else if recorder.isRecording {
+        case .stop:
             recordingAction("Stop Recording", systemImage: "stop.circle") { recorder.stop() }
-        } else if recorder.hasRecording {
+        case .compare:
             recordingAction("Compare Recording", systemImage: "arrow.right.circle") {
                 session.performPrimaryAction()
             }
-        } else {
+        case .recordOrReveal:
             VStack(spacing: 4) {
                 recordingAction("Record Answer", systemImage: "mic") {
                     Task { await recorder.start() }
@@ -545,16 +542,6 @@ struct StudySessionView: View {
         if let message = session.interactionMessage { Text(message).font(.subheadline).foregroundStyle(.secondary) }
     }
 
-    private var primaryActionLabel: String {
-        switch session.currentCard?.response {
-        case .type: "Check Answer"
-        case .choose: "Check Choice"
-        case .arrange: "Check Order"
-        case .audioSubmission: "Save & Complete"
-        default: "Show Answer"
-        }
-    }
-
     private func openEditor() async {
         guard let itemID = session.currentCard?.item.id else { return }
         loadedItem = try? await model.item(id: itemID)
@@ -605,40 +592,6 @@ struct StudySessionView: View {
         }
     }
 
-    /// Post-grade feedback with Undo and a one-step grade change.
-    private func gradeUndoBanner(_ undo: StudyGradeUndo) -> some View {
-        HStack(spacing: 12) {
-            Label("Graded \(gradingMode.title(for: undo.rating))", systemImage: "checkmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Menu("Change") {
-                ForEach(gradingMode.choices.filter { $0.rating != undo.rating }, id: \.rating) { choice in
-                    Button(choice.title) { Task { await session.changeLastGrade(to: choice.rating) } }
-                }
-            }
-            .frame(minHeight: 44)
-            .accessibilityHint("Replaces the last grade with a different one")
-            .accessibilityIdentifier("changeLastGrade")
-            Button("Undo") { Task { await session.undoLastGrade() } }
-                .frame(minHeight: 44)
-                .accessibilityHint(session.undoableGradeCount > 1
-                    ? "\(session.undoableGradeCount) grades can be undone in order" : "Reverts the last grade")
-                .accessibilityIdentifier("undoGradeBanner")
-            Button {
-                session.dismissGradeUndo()
-            } label: {
-                Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("Dismiss")
-        }
-        .disabled(!session.canUndo)
-        .padding(.horizontal, 16)
-        .background(.bar)
-        .accessibilityElement(children: .contain)
-    }
-
     @ViewBuilder
     private var evaluationOverride: some View {
         if session.canOverrideEvaluation {
@@ -661,19 +614,14 @@ struct StudySessionView: View {
     }
 
     private var gradeColumnCount: Int {
-        // Preserve whole words at the user's text size, even on a 375-point
-        // phone. Wider accessibility layouts keep the familiar two rows.
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith:
             UITraitCollection(preferredContentSizeCategory: gradeContentSizeCategory))
         let textWidth = gradingMode.choices.map {
             ($0.title as NSString).size(withAttributes: [.font: font]).width
         }.max() ?? 44
-        // Reserve 32 points for the button's horizontal insets and 8 for the
-        // grid gap. Measure the actual labels rather than scaling a guess.
-        let capacity = max(1, Int((footerWidth + 8) / (textWidth + 40)))
-        let preferred = dynamicTypeSize.isAccessibilitySize ? min(2, gradingMode.choices.count) : gradingMode.choices.count
-        if preferred > 2, capacity < preferred { return capacity >= 2 ? 2 : 1 }
-        return min(preferred, capacity)
+        // Measure the actual labels rather than scaling a guess.
+        return StudyGradeGrid.columnCount(choiceCount: gradingMode.choices.count, widestLabelWidth: textWidth,
+                                          footerWidth: footerWidth, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
     }
 }
 
@@ -708,9 +656,7 @@ private final class MobileStudyRecorder: NSObject, AVAudioRecorderDelegate {
         guard permissionRequestID == requestID else { return }
         permissionRequestID = nil
         guard permission else {
-            errorMessage = persistentSubmission
-                ? "Microphone access was denied. Allow it in Settings to record this response."
-                : "Microphone access was denied. You can reveal and self-grade without recording."
+            errorMessage = StudyRecordingPermission.deniedMessage(persistentSubmission: persistentSubmission)
             return
         }
         do {

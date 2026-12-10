@@ -103,14 +103,14 @@ struct StudyView: View {
             cardEditor
         }
         .focusedSceneValue(\.studyPrimaryActionHandler, primaryActionHandler)
-        .editingShortcut(.space, modifiers: [], isEnabled: !isEditingCard && (canGrade || (model.currentCard?.standaloneStudyExercise == nil && primaryActionHandler.isEnabled))) {
+        .editingShortcut(.space, modifiers: [], isEnabled: surface.spaceAction != nil) {
             if canGrade { Task { await model.grade(.good) } }
             else { primaryActionHandler.invoke() }
         }
         .editingShortcut(.rightArrow, modifiers: [], isEnabled: canRevealWithoutChecking) {
             revealWithoutChecking()
         }
-        .editingShortcut("e", modifiers: .command, isEnabled: model.currentCard != nil && !isEditingCard && !model.isGrading && !model.isPreparingQueue) {
+        .editingShortcut("e", modifiers: .command, isEnabled: surface.canEditCard) {
             isEditingCard = true
         }
         .editingShortcut("p", modifiers: .command, isEnabled: recording.hasRecording && !isEditingCard) {
@@ -122,7 +122,7 @@ struct StudyView: View {
                 Task { await recording.start(persistentSubmission: model.currentCard?.response == .audioSubmission) }
             }
         }
-        .editingUndoContext(EditingUndoContext(canUndo: model.canUndoLastGrade && !model.isGrading && !isEditingCard) {
+        .editingUndoContext(EditingUndoContext(canUndo: surface.canUndoLastGrade) {
             Task { await model.undoLastGrade() }
         })
     }
@@ -157,42 +157,39 @@ struct StudyView: View {
         }
     }
 
+    /// Every control and shortcut decision for the current moment; see
+    /// `StudySurfacePresentation`.
+    private var surface: StudySurfacePresentation {
+        StudySurfacePresentation(
+            model: model,
+            isEditingCard: isEditingCard,
+            recording: .init(
+                state: recording.state,
+                hasRecording: recording.hasRecording,
+                isReadyForComparison: recording.isReadyForComparison,
+                hasSubmissionDraft: model.currentCard.map { recording.submissionDraft(cardID: $0.id) != nil } ?? false
+            ),
+            gradingMode: gradingMode
+        )
+    }
+
     private var primaryActionHandler: StudyPrimaryActionHandler {
-        let interaction = model.currentCard?.response
-        let recordingIsReady = interaction != .record || recording.isReadyForComparison
-        return StudyPrimaryActionHandler(
+        StudyPrimaryActionHandler(
             action: {
                 StudyAnimation.revealAnswer(reduceMotion: reduceMotion) {
                     model.performPrimaryAction()
                 }
             },
-            isEnabled: canShowAnswer
-                && recordingIsReady
-                && interaction != .audioSubmission
-                && !isEditingCard
+            isEnabled: surface.primaryActionEnabled
         )
     }
 
     // Menu contents mount lazily; recording shortcuts belong to the study
     // surface so they remain available while the actions menu is closed.
-    private var canUseRecordingShortcut: Bool {
-        let interaction = model.currentCard?.response
-        return (interaction == .record || interaction == .audioSubmission)
-            && !model.isAnswerRevealed && !isEditingCard
-            && !model.isCompletingSubmission && !model.isPreparingQueue
-            && recording.state != .requestingPermission
-    }
-
-    private var canShowAnswer: Bool { model.canShowAnswer }
+    private var canUseRecordingShortcut: Bool { surface.canUseRecordingShortcut }
     private var canGrade: Bool { model.canGrade }
-    private var supportsRevealWithoutChecking: Bool { model.supportsRevealWithoutChecking }
-
-    private var canRevealWithoutChecking: Bool {
-        supportsRevealWithoutChecking && canShowAnswer && !isEditingCard
-            && recording.state != .recording && recording.state != .requestingPermission
-    }
-
-    private var canSkip: Bool { model.canSkip && !isEditingCard }
+    private var canRevealWithoutChecking: Bool { surface.canRevealWithoutChecking }
+    private var canSkip: Bool { surface.canSkip }
 
     private var loadingView: some View {
         VStack(spacing: DesignSystem.Spacing.sm) {
@@ -285,14 +282,18 @@ struct StudyView: View {
 
     @ViewBuilder
     private var finishedSecondaryActions: some View {
-        Button("View Session Statistics", systemImage: "chart.bar.xaxis", action: onSessionStatistics)
-            .accessibilityIdentifier("studySessionStatistics")
-        if model.pendingGradeUndo != nil {
-            Button("Undo Last Grade") {
-                Task { await model.undoLastGrade() }
+        ForEach(surface.finishedSecondaryActions, id: \.accessibilityIdentifier) { action in
+            switch action {
+            case .statistics:
+                Button("View Session Statistics", systemImage: "chart.bar.xaxis", action: onSessionStatistics)
+                    .accessibilityIdentifier(action.accessibilityIdentifier)
+            case let .undoLastGrade(isEnabled):
+                Button("Undo Last Grade") {
+                    Task { await model.undoLastGrade() }
+                }
+                .disabled(!isEnabled)
+                .accessibilityIdentifier(action.accessibilityIdentifier)
             }
-            .disabled(!model.canUndoLastGrade)
-            .accessibilityIdentifier("undoLastGrade")
         }
     }
 
@@ -308,7 +309,7 @@ struct StudyView: View {
                     for: card.template,
                     item: card.item
                 ),
-                showsFooter: card.standaloneStudyExercise == nil || model.isAnswerRevealed || model.errorMessage != nil
+                showsFooter: surface.showsFooter
             ) {
                 studyCardContent(card)
             } footer: {
@@ -348,7 +349,7 @@ struct StudyView: View {
 
             Spacer(minLength: DesignSystem.Spacing.md)
 
-            if model.showsUndoBanner, let undo = model.pendingGradeUndo {
+            if surface.showsUndoBanner, let undo = model.pendingGradeUndo {
                 gradeUndoFeedback(for: undo)
             }
 
@@ -364,25 +365,28 @@ struct StudyView: View {
                 .accessibilityIdentifier("skipStudyCard")
 
                 Menu {
-                    if supportsRevealWithoutChecking && !model.isAnswerRevealed {
-                        Button("Reveal & Self-Grade", action: revealWithoutChecking)
-                            .disabled(!canRevealWithoutChecking)
-                            .help("Reveal without checking (Right Arrow)")
-                            .accessibilityIdentifier("revealAndSelfGrade")
+                    ForEach(surface.actionsMenu, id: \.accessibilityIdentifier) { item in
+                        switch item {
+                        case let .revealAndSelfGrade(isEnabled):
+                            Button("Reveal & Self-Grade", action: revealWithoutChecking)
+                                .disabled(!isEnabled)
+                                .help("Reveal without checking (Right Arrow)")
+                                .accessibilityIdentifier(item.accessibilityIdentifier)
 
-                        Divider()
+                            Divider()
+                        case let .editCard(isEnabled):
+                            Button("Edit Card", systemImage: "square.and.pencil") {
+                                isEditingCard = true
+                            }
+                            .disabled(!isEnabled)
+                            .accessibilityIdentifier(item.accessibilityIdentifier)
+                        case .gradeHelp:
+                            Button("Grade Help", systemImage: "questionmark.circle") {
+                                showGradeGuide = true
+                            }
+                            .accessibilityIdentifier(item.accessibilityIdentifier)
+                        }
                     }
-
-                    Button("Edit Card", systemImage: "square.and.pencil") {
-                        isEditingCard = true
-                    }
-                    .disabled(model.isGrading || model.isPreparingQueue)
-                    .accessibilityIdentifier("editStudyCard")
-
-                    Button("Grade Help", systemImage: "questionmark.circle") {
-                        showGradeGuide = true
-                    }
-                    .accessibilityIdentifier("gradeHelp")
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
@@ -664,17 +668,14 @@ struct StudyView: View {
     @ViewBuilder
     private func studyFooter(for card: DueCard) -> some View {
         HStack {
-            if card.response == .audioSubmission {
-                audioSubmissionFooter(for: card)
-            } else if model.isAnswerRevealed {
+            switch surface.footer {
+            case .grades:
                 VStack(spacing: DesignSystem.Spacing.sm) {
                     evaluationOverride
                     gradeButtons
                 }
-            } else if card.response == .record {
-                recordingStudyFooter
-            } else if card.standaloneStudyExercise == nil {
-                Button(primaryActionTitle(for: card.response)) {
+            case let .primaryAction(title):
+                Button(title) {
                     StudyAnimation.revealAnswer(reduceMotion: reduceMotion) {
                         model.performPrimaryAction()
                     }
@@ -683,6 +684,15 @@ struct StudyView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("primaryStudyAction")
+            case .requestingPermission:
+                ProgressView("Requesting microphone access…")
+                    .frame(minHeight: 44)
+            case .startRecording, .stopRecording, .revealAndCompare:
+                recordingStudyFooter
+            case .savingSubmission, .startAudioSubmission, .stopAudioSubmission, .saveAudioSubmission:
+                audioSubmissionFooter(for: card)
+            case .exerciseOwnsControls, nil:
+                EmptyView()
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
@@ -693,13 +703,11 @@ struct StudyView: View {
 
     @ViewBuilder
     private func audioSubmissionFooter(for card: DueCard) -> some View {
-        if model.isCompletingSubmission {
+        switch surface.footer {
+        case .savingSubmission:
             ProgressView("Saving response…")
                 .frame(minHeight: 44)
-        } else if recording.state == .requestingPermission {
-            ProgressView("Requesting microphone access…")
-                .frame(minHeight: 44)
-        } else if recording.state == .recording {
+        case .stopAudioSubmission:
             Button("Stop Recording", systemImage: "stop.circle.fill") {
                 recording.stop()
             }
@@ -707,7 +715,7 @@ struct StudyView: View {
             .controlSize(.large)
             .accessibilityHint("Stops the current private-response recording")
             .accessibilityIdentifier("stopAudioSubmission")
-        } else if recording.submissionDraft(cardID: card.id) != nil {
+        case .saveAudioSubmission:
             HStack(spacing: DesignSystem.Spacing.sm) {
                 Button("Save & Complete", systemImage: "checkmark.circle.fill") {
                     saveAudioSubmission(for: card)
@@ -721,7 +729,7 @@ struct StudyView: View {
 
                 audioSubmissionActionsMenu
             }
-        } else {
+        default:
             Button("Start Recording", systemImage: "mic.fill") {
                 Task { await recording.start(persistentSubmission: true) }
             }
@@ -761,40 +769,35 @@ struct StudyView: View {
         .accessibilityIdentifier("audioSubmissionActions")
     }
 
-    @ViewBuilder
     private var recordingStudyFooter: some View {
-        if recording.state == .requestingPermission {
-            ProgressView("Requesting microphone access…")
-                .frame(minHeight: 44)
-        } else {
-            HStack(spacing: DesignSystem.Spacing.sm) {
-                if recording.state == .recording {
-                    Button("Stop Recording", systemImage: "stop.circle.fill") {
-                        recording.stop()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("stopRecording")
-                } else if recording.isReadyForComparison {
-                    Button("Reveal & Compare", systemImage: "arrow.right.circle.fill") {
-                        StudyAnimation.revealAnswer(reduceMotion: reduceMotion) {
-                            model.performPrimaryAction()
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("primaryStudyAction")
-
-                    recordingActionsMenu
-                } else {
-                    Button("Start Recording", systemImage: "mic.fill") {
-                        Task { await recording.start() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("startRecording")
+        HStack(spacing: DesignSystem.Spacing.sm) {
+            switch surface.footer {
+            case .stopRecording:
+                Button("Stop Recording", systemImage: "stop.circle.fill") {
+                    recording.stop()
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityIdentifier("stopRecording")
+            case .revealAndCompare:
+                Button("Reveal & Compare", systemImage: "arrow.right.circle.fill") {
+                    StudyAnimation.revealAnswer(reduceMotion: reduceMotion) {
+                        model.performPrimaryAction()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("primaryStudyAction")
+
+                recordingActionsMenu
+            default:
+                Button("Start Recording", systemImage: "mic.fill") {
+                    Task { await recording.start() }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityIdentifier("startRecording")
             }
         }
     }
@@ -846,7 +849,7 @@ struct StudyView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
-                .editingShortcut(KeyEquivalent(Character(choice.shortcutLabel)), modifiers: [], isEnabled: canGrade && !isEditingCard) {
+                .editingShortcut(KeyEquivalent(Character(choice.shortcutLabel)), modifiers: [], isEnabled: surface.canUseGradeShortcuts) {
                     Task { await model.grade(choice.rating) }
                 }
                 .help(choice.guidance)
@@ -951,17 +954,6 @@ struct StudyView: View {
     private func skipCurrentCard() {
         recording.reset()
         Task { await model.skipCurrentCard() }
-    }
-
-    private func primaryActionTitle(for interaction: ResponseMode) -> String {
-        switch interaction {
-        case .onYourOwn: "Show Answer"
-        case .type: "Check Answer"
-        case .choose: "Check Choice"
-        case .record: "Reveal & Compare"
-        case .audioSubmission: "Save & Complete"
-        case .arrange: "Check Order"
-        }
     }
 
     private var recordingDurationText: String {

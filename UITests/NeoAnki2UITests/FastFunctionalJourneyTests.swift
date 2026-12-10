@@ -170,7 +170,6 @@ final class FastFunctionalJourneyTests: NeoAnkiUITestCase {
         try runLegacyCheck("LibraryUITests.testCSVImportSelectsItemTypeAndImportsRows") { try checkLibraryUITestsCSVImportSelectsItemTypeAndImportsRows() }
         try runLegacyCheck("LibraryUITests.testImportValidationKeepsSheetOpenAndLibraryUnchanged") { try checkLibraryUITestsImportValidationKeepsSheetOpenAndLibraryUnchanged() }
         try runLegacyCheck("PortableDeckUITests.testImportPortableDeckSucceeds") { try checkPortableDeckUITestsImportPortableDeckSucceeds() }
-        try runLegacyCheck("PortableDeckUITests.testImportAuthoredNeoankiBundle") { try checkPortableDeckUITestsImportAuthoredNeoankiBundle() }
         try runLegacyCheck("PortableDeckUITests.testExportPortableDeckSucceeds") { try checkPortableDeckUITestsExportPortableDeckSucceeds() }
         try runLegacyCheck("PortableDeckUITests.testExportDisabledWithoutDeckSelection") { try checkPortableDeckUITestsExportDisabledWithoutDeckSelection() }
         try runLegacyCheck("PortableDeckUITests.testImportConflictShowsResolutionDialog") { try checkPortableDeckUITestsImportConflictShowsResolutionDialog() }

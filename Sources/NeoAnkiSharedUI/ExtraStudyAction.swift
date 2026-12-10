@@ -30,7 +30,7 @@ public struct ExtraStudyAction: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if available > 0 && !regularStudyReady {
+            if ExtraStudyBatchCount.isOffered(available: available, regularStudyReady: regularStudyReady) {
                 Button {
                     showsPicker = true
                 } label: {
@@ -86,35 +86,19 @@ private struct ExtraStudyBatchPicker: View {
     @Environment(\.dismiss) private var dismiss
     let available: Int
     let start: (Int) async throws -> Void
-    @State private var amount: String
+    @State private var amount: ExtraStudyBatchCount
     @State private var isStarting = false
     @State private var errorMessage: String?
-    private static let inputFormat = IntegerFormatStyle<Int>.number.grouping(.never)
 
     init(available: Int, start: @escaping (Int) async throws -> Void) {
         self.available = available
         self.start = start
-        _amount = State(initialValue: min(5, available).formatted(Self.inputFormat))
+        _amount = State(initialValue: ExtraStudyBatchCount(available: available))
     }
 
-    private var count: Int? {
-        let digits = amount.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !digits.isEmpty,
-              digits.unicodeScalars.allSatisfy({ $0.properties.generalCategory == .decimalNumber }) else { return nil }
-        return try? Self.inputFormat.parseStrategy.parse(digits)
-    }
+    private var validCount: Int? { amount.validCount }
 
-    private var validCount: Int? {
-        guard let count, count >= 1, count <= available else { return nil }
-        return count
-    }
-
-    private var step: Binding<Int> {
-        Binding(
-            get: { min(max(count ?? 1, 1), max(available, 1)) },
-            set: { amount = $0.formatted(Self.inputFormat) }
-        )
-    }
+    private var step: Binding<Int> { $amount.stepperValue }
 
     var body: some View {
 #if os(iOS)
@@ -176,7 +160,7 @@ private struct ExtraStudyBatchPicker: View {
     }
 
     private var amountField: some View {
-        TextField("Number of cards", text: $amount)
+        TextField("Number of cards", text: $amount.text)
 #if os(iOS)
             .keyboardType(.numberPad)
 #else

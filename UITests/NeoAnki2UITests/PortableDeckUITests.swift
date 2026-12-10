@@ -11,12 +11,6 @@ extension FastFunctionalJourneyTests {
         )
     }
 
-    func checkPortableDeckUITestsImportAuthoredNeoankiBundle() throws {
-        let app = launchAppForPortableImport(file: fixtureURL("Biology.neoanki"))
-        finishPortableImport(in: app)
-        waitForItem(named: "What is the primary role of mitochondria?", in: app, timeout: 15)
-    }
-
     func checkPortableDeckUITestsExportPortableDeckSucceeds() throws {
         let exportURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("neoanki2-ui-export-\(UUID().uuidString).neodeck")

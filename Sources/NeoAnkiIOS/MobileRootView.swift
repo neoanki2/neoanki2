@@ -29,12 +29,14 @@ public struct MobileRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("mobile-conceals-answers") private var concealsAnswers = true
     @State private var vocabularyLibrary: MobileVocabularyLibraryModel
+    @State private var navigation: MobileNavigationState
     private let vocabularyRootURL: URL
 
     public init(model: LibraryFeatureModel, vocabularyRootURL: URL, packCloudTransport: (any VocabularyPackCloudTransport)? = nil) {
         self.model = model
         self.vocabularyRootURL = vocabularyRootURL
         _vocabularyLibrary = State(initialValue: MobileVocabularyLibraryModel(rootURL: vocabularyRootURL, cloudTransport: packCloudTransport))
+        _navigation = State(initialValue: MobileNavigationState(library: model))
     }
 
     public var body: some View {
@@ -51,7 +53,7 @@ public struct MobileRootView: View {
                 if ["mobile-redesign", "mobile-vocabulary", "mobile-item-lookup"].contains(ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] ?? ""), !fixturesReady {
                     ProgressView("Preparing visual fixtures…")
                 } else {
-                    MobileTabView(model: model, vocabularyLibrary: vocabularyLibrary)
+                    MobileTabView(model: model, navigation: navigation, vocabularyLibrary: vocabularyLibrary)
                 }
             case let .failed(error):
                 libraryRecovery(message: error.message)
@@ -170,19 +172,21 @@ public struct MobileRootView: View {
 
 private struct MobileTabView: View {
     @Bindable var model: MobileAppModel
+    @Bindable var navigation: MobileNavigationState
     @Bindable var vocabularyLibrary: MobileVocabularyLibraryModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.neoAnkiAccessibilityReduceMotionOverride) private var reduceMotionOverride
-    @State private var homePath = NavigationPath()
-    @State private var libraryPath = NavigationPath()
-    @State private var createPath = NavigationPath()
-    @State private var settingsPath = NavigationPath()
-    @State private var statisticsPath = NavigationPath()
 
     private var usesSidebar: Bool {
-        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+        MobileShellLayout(isPad: UIDevice.current.userInterfaceIdiom == .pad,
+                          isRegularWidth: horizontalSizeClass == .regular) == .sidebar
+    }
+
+    private func updateLayout() {
+        navigation.updateLayout(isPad: UIDevice.current.userInterfaceIdiom == .pad,
+                                isRegularWidth: horizontalSizeClass == .regular)
     }
 
     var body: some View {
@@ -193,21 +197,21 @@ private struct MobileTabView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("NeoAnki2").font(.title2.weight(.semibold)).padding(20)
                 List(AppSection.allCases) { section in
-                    Button { model.section = section } label: {
+                    Button { navigation.selection = section } label: {
                         Label(section.title, systemImage: section.symbol)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("top-level-\(section.title.lowercased())")
-                    .listRowBackground(model.section == section ? Color.accentColor.opacity(0.14) : Color.clear)
-                    .accessibilityAddTraits(model.section == section ? .isSelected : [])
+                    .accessibilityIdentifier(section.sidebarIdentifier)
+                    .listRowBackground(navigation.selection == section ? Color.accentColor.opacity(0.14) : Color.clear)
+                    .accessibilityAddTraits(navigation.selection == section ? .isSelected : [])
                 }
                 .listStyle(.sidebar)
             }
             .frame(width: dynamicTypeSize.isAccessibilitySize ? 320 : 260)
             }
-            TabView(selection: $model.section) {
+            TabView(selection: $navigation.selection) {
                 ForEach(AppSection.allCases) { section in
                     destination(section)
                         .dynamicTypeSize(dynamicTypeSize)
@@ -219,6 +223,8 @@ private struct MobileTabView: View {
             }
             .toolbar(usesSidebar ? .hidden : .visible, for: .tabBar)
         }
+        .onAppear(perform: updateLayout)
+        .onChange(of: horizontalSizeClass) { _, _ in updateLayout() }
         .tint(SharedDesignSystem.mobileTint(for: colorScheme))
         .fullScreenCover(isPresented: Binding(
             get: { model.activeStudy != nil },
@@ -238,16 +244,16 @@ private struct MobileTabView: View {
     @ViewBuilder
     private func destination(_ section: AppSection) -> some View {
         switch section {
-        case .home: HomeView(model: model, path: $homePath)
-        case .library: LibraryView(model: model, navigationPath: $libraryPath)
-        case .create: CreateHubView(model: model, path: $createPath)
+        case .home: HomeView(model: model, path: navigation.binding(for: .home))
+        case .library: LibraryView(model: model, navigationPath: navigation.binding(for: .library))
+        case .create: CreateHubView(model: model, path: navigation.binding(for: .create))
         case .statistics:
-            NavigationStack(path: $statisticsPath) {
+            NavigationStack(path: navigation.binding(for: .statistics)) {
                 StatisticsView(model: model.features.makeStatistics(
                     scope: model.statisticsScope, sessionID: model.statisticsSessionID, section: model.statisticsSection))
                     .id(model.statisticsNavigationID)
             }
-        case .settings: SettingsView(model: model, vocabularyLibrary: vocabularyLibrary, path: $settingsPath)
+        case .settings: SettingsView(model: model, vocabularyLibrary: vocabularyLibrary, path: navigation.binding(for: .settings))
         }
     }
 }
@@ -257,15 +263,6 @@ struct MobileTabBarVisibility: ViewModifier {
 
     func body(content: Content) -> some View {
         content.toolbar(UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular ? .hidden : .visible, for: .tabBar)
-    }
-}
-
-private extension AppSection {
-    var title: String {
-        switch self { case .home: "Home"; case .library: "Library"; case .create: "Create"; case .statistics: "Statistics"; case .settings: "Settings" }
-    }
-    var symbol: String {
-        switch self { case .home: "house"; case .library: "rectangle.stack"; case .create: "plus.square"; case .statistics: "chart.bar.xaxis"; case .settings: "gearshape" }
     }
 }
 
@@ -280,23 +277,29 @@ private struct CreateHubView: View {
         NavigationStack(path: $path) {
             List {
                 Section("Add") {
-                    Button("Add Word", systemImage: "character.book.closed") { openWordCapture(nil) }
-                        .accessibilityIdentifier("create-add-word")
-                    Button { isAddingItem = true } label: { Label("New Item", systemImage: "rectangle.stack.badge.plus") }
-                    Button { isAddingDeck = true } label: { Label("New Deck", systemImage: "folder.badge.plus") }
+                    Button(MobileCreateAction.addWord.title, systemImage: MobileCreateAction.addWord.symbol) { openWordCapture(nil) }
+                        .accessibilityIdentifier(MobileCreateAction.addWord.accessibilityIdentifier ?? "")
+                    Button { isAddingItem = true } label: { label(.newItem) }
+                    Button { isAddingDeck = true } label: { label(.newDeck) }
                     NavigationLink {
                         List {
-                            NavigationLink { PoemBuilderMobileHost(model: model) } label: { Label("Poem Deck", systemImage: "text.quote") }
-                            NavigationLink { ProseBuilderMobileHost(model: model) } label: { Label("Prose Deck", systemImage: "text.book.closed") }
+                            ForEach(MobileDeckBuilder.allCases, id: \.self) { builder in
+                                NavigationLink {
+                                    switch builder {
+                                    case .poem: PoemBuilderMobileHost(model: model)
+                                    case .prose: ProseBuilderMobileHost(model: model)
+                                    }
+                                } label: { Label(builder.title, systemImage: builder.symbol) }
+                            }
                         }
-                        .navigationTitle("Build Deck")
+                        .navigationTitle(MobileCreateAction.buildDeck.title)
                         .modifier(MobileTabBarVisibility())
                     } label: {
-                        Label("Build Deck", systemImage: "text.book.closed")
+                        label(.buildDeck)
                     }
                 }
                 Section("Design") {
-                    NavigationLink { ItemTypesMobileView(model: model) } label: { Label("Item Types & Card Setups", systemImage: "square.stack.3d.up") }
+                    NavigationLink { ItemTypesMobileView(model: model) } label: { label(.itemTypes) }
                 }
             }
             .navigationTitle("Create")
@@ -304,6 +307,10 @@ private struct CreateHubView: View {
             .sheet(isPresented: $isAddingItem) { AddItemView(model: model) }
             .sheet(isPresented: $isAddingDeck) { NewDeckView(model: model) }
         }
+    }
+
+    private func label(_ action: MobileCreateAction) -> some View {
+        Label(action.title, systemImage: action.symbol)
     }
 }
 
@@ -329,7 +336,7 @@ private struct SettingsView: View {
                             }
                         ))
                     } else {
-                        Button("Enable iCloud Sync…") { showsSyncConsent = true }
+                        Button(MobileSyncConsent.enableAction) { showsSyncConsent = true }
                     }
                     if SyncStatusView.hasDetail(status: model.syncStatus, media: model.syncMediaProgress) {
                         SyncStatusView(status: model.syncStatus, media: model.syncMediaProgress)
@@ -346,12 +353,10 @@ private struct SettingsView: View {
                     }
                 }
                 Section("Library") {
-                    NavigationLink { TransferToolsView(model: model) } label: { Label("Import or Export", systemImage: "arrow.up.arrow.down.square") }
-                    NavigationLink { MissingMediaMobileView(model: model) } label: {
-                        Label("Check Missing Media", systemImage: "photo.badge.exclamationmark")
-                    }
+                    NavigationLink { TransferToolsView(model: model) } label: { toolLabel(.importExport) }
+                    NavigationLink { MissingMediaMobileView(model: model) } label: { toolLabel(.missingMedia) }
                     .accessibilityIdentifier("mobile-missing-media")
-                    NavigationLink { VocabularyToolsView(model: vocabularyLibrary) } label: { Label("Vocabulary Packs", systemImage: "books.vertical") }
+                    NavigationLink { VocabularyToolsView(model: vocabularyLibrary) } label: { toolLabel(.vocabularyPacks) }
                 }
                 Section("Daily Reminder") {
                     Toggle("Remind me", isOn: reminderEnabled)
@@ -387,16 +392,20 @@ private struct SettingsView: View {
                 do { rolloverMinutes = try await model.studyDayRolloverMinutes() }
                 catch { errorMessage = MobileAppModel.message(for: error) }
             }
-            .alert("Enable iCloud Sync?", isPresented: $showsSyncConsent) {
-                Button("Create Backup & Enable") { Task { await model.setSyncEnabled(true) } }
-                Button("Not Now", role: .cancel) {}
+            .alert(MobileSyncConsent.title, isPresented: $showsSyncConsent) {
+                Button(MobileSyncConsent.confirm) { Task { await model.setSyncEnabled(true) } }
+                Button(MobileSyncConsent.decline, role: .cancel) {}
             } message: {
-                Text("NeoAnki2 will create a verified local backup, then merge this library with your private iCloud library. Imported dictionaries upload automatically; other devices download them when you choose. Existing content is never replaced wholesale.")
+                Text(MobileSyncConsent.message)
             }
             .alert("Could Not Update Settings", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(errorMessage ?? "Please try again.") }
         }
+    }
+
+    private func toolLabel(_ tool: MobileLibraryTool) -> some View {
+        Label(tool.title, systemImage: tool.symbol)
     }
 
     private var syncLabel: String {
@@ -465,63 +474,21 @@ private struct HomeView: View {
     @State private var firstStudyError: String?
 
     var body: some View {
+        let home = MobileHomePresentation(itemCount: model.allDecksSummary.itemCount,
+                                          topLevelDeckIDs: model.decks.filter { $0.parentID == nil }.map(\.id))
         NavigationStack(path: $path) {
             List {
                 Section {
-                    DueNowCard(
-                        summary: model.allDecksSummary,
-                        dueCount: model.dueCounts.count(for: .allDecks),
-                        loadState: model.dueCounts.state,
-                        retry: { Task { await model.dueCounts.refresh() } },
-                        // Background count refreshes do not prevent study.
-                        // Only starting a session must disable this action.
-                        isWorking: model.isStartingStudy,
-                        action: { startStudy(.allDecks) }
-                    )
-                    // Home has no navigation title; this names the screen for UI tests.
-                    .accessibilityIdentifier("mobileHome")
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    if model.allDecksSummary.itemCount == 0 {
-                        Button("Add First Item", systemImage: "plus") { isAddingItem = true }
-                        // Optional and explicit: nothing is created until asked.
-                        Button("Try a Sample Deck", systemImage: "sparkles") { trySampleDeck() }
-                            .disabled(model.firstStudy.isWorking || model.isStartingStudy)
-                            .accessibilityHint("Creates a five-card practice deck you can remove in one step, then starts studying it.")
-                            .accessibilityIdentifier("trySampleDeck")
+                    ForEach(home.elements.filter { $0 != .scopes }, id: \.self) { element in
+                        homeElement(element)
                     }
-                    FirstStudyGuideRows(
-                        model: model,
-                        study: { startStudy(.allDecks) },
-                        remove: { confirmsSampleRemoval = true }
-                    )
                 }
 
-                Section {
-                    NavigationLink(value: MobileScope.allDecks) {
-                        ScopeRow(
-                            title: "All Decks",
-                            itemCount: model.allDecksSummary.itemCount,
-                            dueCount: model.dueCounts.count(for: .allDecks), loadState: model.dueCounts.state
-                        )
-                    }
-
-                    ForEach(model.decks.filter { $0.parentID == nil }) { deck in
-                        NavigationLink(value: MobileScope.deck(deck.id)) {
-                            ScopeRow(
-                                title: deck.name,
-                                itemCount: deck.itemCount,
-                                dueCount: model.dueCounts.deckCount(deck.id), loadState: model.dueCounts.state
-                            )
+                if home.elements.contains(.scopes) {
+                    Section {
+                        ForEach(home.scopes, id: \.self) { scope in
+                            scopeRow(scope)
                         }
-                    }
-
-                    NavigationLink(value: MobileScope.unassigned) {
-                        ScopeRow(
-                            title: "Unassigned",
-                            itemCount: model.unassignedSummary.itemCount,
-                            dueCount: model.dueCounts.count(for: .unassigned), loadState: model.dueCounts.state
-                        )
                     }
                 }
             }
@@ -553,6 +520,75 @@ private struct HomeView: View {
             .task {
                 model.dueCounts.selectScope(nil)
                 if case let .scope(scope) = model.route { path = NavigationPath([MobileScope(scope)]) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func homeElement(_ element: MobileHomePresentation.Element) -> some View {
+        switch element {
+        case .dueNow:
+            DueNowCard(
+                summary: model.allDecksSummary,
+                dueCount: model.dueCounts.count(for: .allDecks),
+                loadState: model.dueCounts.state,
+                retry: { Task { await model.dueCounts.refresh() } },
+                // Background count refreshes do not prevent study.
+                // Only starting a session must disable this action.
+                isWorking: model.isStartingStudy,
+                action: { startStudy(.allDecks) }
+            )
+            // Home has no navigation title; this names the screen for UI tests.
+            .accessibilityIdentifier(MobileHomePresentation.Element.dueNow.rawValue)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        case .addFirstItem:
+            Button("Add First Item", systemImage: "plus") { isAddingItem = true }
+        case .trySampleDeck:
+            // Optional and explicit: nothing is created until asked.
+            Button("Try a Sample Deck", systemImage: "sparkles") { trySampleDeck() }
+                .disabled(model.firstStudy.isWorking || model.isStartingStudy)
+                .accessibilityHint("Creates a five-card practice deck you can remove in one step, then starts studying it.")
+                .accessibilityIdentifier(MobileHomePresentation.Element.trySampleDeck.rawValue)
+        case .firstStudyGuide:
+            FirstStudyGuideRows(
+                model: model,
+                study: { startStudy(.allDecks) },
+                remove: { confirmsSampleRemoval = true }
+            )
+        case .scopes:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func scopeRow(_ scope: DeckScope) -> some View {
+        switch scope {
+        case .allDecks:
+            NavigationLink(value: MobileScope.allDecks) {
+                ScopeRow(
+                    title: "All Decks",
+                    itemCount: model.allDecksSummary.itemCount,
+                    dueCount: model.dueCounts.count(for: .allDecks), loadState: model.dueCounts.state
+                )
+            }
+        case let .deck(id, _):
+            if let deck = model.decks.first(where: { $0.id == id }) {
+                NavigationLink(value: MobileScope.deck(deck.id)) {
+                    ScopeRow(
+                        title: deck.name,
+                        itemCount: deck.itemCount,
+                        dueCount: model.dueCounts.deckCount(deck.id), loadState: model.dueCounts.state
+                    )
+                }
+            }
+        case .unassigned:
+            NavigationLink(value: MobileScope.unassigned) {
+                ScopeRow(
+                    title: "Unassigned",
+                    itemCount: model.unassignedSummary.itemCount,
+                    dueCount: model.dueCounts.count(for: .unassigned), loadState: model.dueCounts.state
+                )
             }
         }
     }
@@ -610,29 +646,27 @@ private struct DueNowCard: View {
     let action: () -> Void
 
     var body: some View {
+        let presentation = DueNowPresentation(itemCount: summary.itemCount, dueCount: dueCount,
+                                              loadState: loadState, hasStandaloneLesson: hasStandaloneLesson)
         VStack(alignment: .leading, spacing: 16) {
-            if case .failed = loadState {
-                Text("Could Not Check Due Cards").font(.headline)
+            if presentation.showsRetry, let headline = presentation.headline {
+                Text(headline).font(.headline)
                 Button("Try Again", action: retry).frame(minHeight: 44)
-            } else if hasStandaloneLesson, (dueCount ?? 0) == 0 {
-                Text("Lesson ready").font(.title2.weight(.semibold))
-                studyButton
-            } else if let dueCount {
-                Text(dueCount > 0 ? "\(dueCount) \(dueCount == 1 ? "card" : "cards") due"
-                     : summary.itemCount == 0 ? "No cards yet" : "You're caught up")
+            } else if let headline = presentation.headline {
+                Text(headline)
                     .font(.title2.weight(.semibold))
-                if dueCount > 0 {
+                if let dueCount, dueCount > 0 {
                     // The summary and the live count refresh separately; only
                     // break down a headline they agree on.
                     if summary.dueNow == dueCount, ScopeDueBreakdown(summary: summary).line != nil
                         || ScopeDueBreakdown(summary: summary).newCardsTomorrowLine != nil {
                         ScopeDueBreakdownView(summary: summary)
                     }
-                    studyButton
-                } else if let nextStudyAt = summary.nextStudyAt {
+                } else if !presentation.showsStudyButton, let nextStudyAt = summary.nextStudyAt {
                     Text("Next card due \(nextStudyAt.formatted(.relative(presentation: .named, unitsStyle: .wide)))")
                         .foregroundStyle(.secondary)
                 }
+                if presentation.showsStudyButton { studyButton }
             } else {
                 ProgressView("Checking due cards…")
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
@@ -729,7 +763,10 @@ private struct ScopeDetailView: View {
                         if case .deck = scope, model.activeStudy == nil {
                             ExtraStudyAction(
                                 revision: model.libraryRevision,
-                                regularStudyReady: (model.dueCounts.count(for: scope.filter) ?? 0) > 0 || hasStandaloneLesson,
+                                regularStudyReady: DueNowPresentation(
+                                    itemCount: summary.itemCount, dueCount: model.dueCounts.count(for: scope.filter),
+                                    loadState: model.dueCounts.state, hasStandaloneLesson: hasStandaloneLesson
+                                ).isRegularStudyReady,
                                 availability: { try await model.extraStudyAvailability(in: scope.filter) },
                                 prepare: { count in
                                     let study = try await model.prepareExtraStudy(

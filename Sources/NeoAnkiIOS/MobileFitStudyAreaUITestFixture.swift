@@ -2,14 +2,17 @@ import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
 
-#if os(iOS)
+/// Repository-only setup is also exercised headlessly on macOS.
 enum MobileFitStudyAreaUITestFixture {
     static func seedIfRequested(library: any LibraryRepository) async throws {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains("-NeoAnkiUITestingReset"),
               process.environment["NEOANKI_TEST_SCENARIO"] == "fit-study-area"
         else { return }
+        try await seed(library: library)
+    }
 
+    static func seed(library: any LibraryRepository) async throws {
         let character = FieldDef(name: "Character", type: .text, isRequired: true)
         let keyword = FieldDef(name: "Keyword", type: .text, isRequired: true)
         let mnemonic = FieldDef(name: "Mnemonic", type: .text)
@@ -47,4 +50,3 @@ enum MobileFitStudyAreaUITestFixture {
         ))
     }
 }
-#endif

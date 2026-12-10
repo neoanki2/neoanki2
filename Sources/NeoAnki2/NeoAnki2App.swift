@@ -124,13 +124,16 @@ struct NeoAnki2App: App {
                         deckBuilderRegistry: .production
                     )
 #endif
-                } else if let bootstrapError {
+                } else if case let .failed(message) = AppLaunchPresentation(
+                    libraryReady: false,
+                    bootstrapError: bootstrapError
+                ) {
                     ContentUnavailableView {
-                        Label("Could Not Start", systemImage: "exclamationmark.triangle")
+                        Label(AppLaunchPresentation.failureTitle, systemImage: "exclamationmark.triangle")
                     } description: {
-                        Text(bootstrapError)
+                        Text(message)
                     }
-                    .accessibilityIdentifier("bootstrapError")
+                    .accessibilityIdentifier(AppLaunchPresentation.failureIdentifier)
                 } else {
                     ProgressView("Starting…")
                 }
@@ -249,10 +252,12 @@ struct NeoAnki2App: App {
         isBootstrapping = true
         defer { isBootstrapping = false }
 
-        if AppDatabase.isTesting,
-           activeTestingEnvironment["NEOANKI_TEST_BOOTSTRAP_FAILURE"] == "1"
-            || ProcessInfo.processInfo.arguments.contains("-NeoAnkiBootstrapFailure") {
-            bootstrapError = "NeoAnki2 couldn’t open the test library."
+        if let failure = AppLaunchPresentation.forcedFailure(
+            isTesting: AppDatabase.isTesting,
+            environment: activeTestingEnvironment,
+            arguments: ProcessInfo.processInfo.arguments
+        ) {
+            bootstrapError = failure
             return
         }
         do {

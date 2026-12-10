@@ -76,6 +76,16 @@ func pixelRect(_ rect: OcclusionRect, in size: CGSize) -> CGRect {
           width: rect.width * size.width, height: rect.height * size.height)
 }
 
+extension ImageOcclusionContent {
+    /// Add Region places a new mask here for the learner to move or resize.
+    static let newRegionRect = OcclusionRect(x: 0.1, y: 0.1, width: 0.25, height: 0.15)
+
+    /// Group Into moves the selected masks into one card.
+    mutating func assignGroup(_ group: Int, to maskIDs: Set<UUID>) {
+        for index in masks.indices where maskIDs.contains(masks[index].id) { masks[index].group = group }
+    }
+}
+
 public struct ImageOcclusionStudyView: View {
     let content: ImageOcclusionContent
     let mediaStore: MediaStore?
@@ -482,7 +492,7 @@ public struct ImageOcclusionEditor: View {
                 Toggle("Reveal Answer", isOn: $revealed).accessibilityIdentifier("occlusion-reveal")
             } else {
                 Button("Add Region", systemImage: "plus") {
-                    change { $0.addMask(rect: .init(x: 0.1, y: 0.1, width: 0.25, height: 0.15)) }
+                    change { $0.addMask(rect: ImageOcclusionContent.newRegionRect) }
                     selected = Set(draft.masks.last.map { [$0.id] } ?? []); drawing = false
                 }.accessibilityIdentifier("occlusion-add-region")
                 ForEach(Array(draft.masks.enumerated()), id: \.element.id) { index, mask in
@@ -496,9 +506,7 @@ public struct ImageOcclusionEditor: View {
                 if !selected.isEmpty {
                     Menu("Group Into") {
                         ForEach(draft.groups, id: \.self) { group in
-                            Button("Group \(group)") { change { content in
-                                for index in content.masks.indices where selected.contains(content.masks[index].id) { content.masks[index].group = group }
-                            } }
+                            Button("Group \(group)") { change { $0.assignGroup(group, to: selected) } }
                         }
                     }
                     Button("Ungroup") { change { $0.ungroup(maskIDs: selected) } }

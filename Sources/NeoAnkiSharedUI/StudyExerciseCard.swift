@@ -71,26 +71,21 @@ private struct StudyExerciseReview: View {
     let explanation: [String]
 
     var body: some View {
-        let reference = referenceAnswer
-        let submitted = submittedAnswer
-        let example = distinctSolution(reference: reference, submitted: submitted)
-        let feedback = StudyAnswerFeedback(
-            response: submitted, evaluation: evaluation, reference: [reference].compactMap { $0 },
-            comparableAnswer: exercise.mode == .rewrite ? reference : nil
-        )
+        let plan = StudyExerciseReviewPlan(exercise: exercise, evaluation: evaluation, targets: targets,
+                                           response: response, solution: solution)
 
         StudyAnswerReveal(
-            evaluation: evaluation, feedback: feedback, hasAnswer: reference != nil || !example.isEmpty,
+            evaluation: evaluation, feedback: plan.feedback, hasAnswer: plan.hasAnswer,
             hasExplanation: !explanation.isEmpty
         ) { difference in
             VStack(alignment: .leading, spacing: SharedDesignSystem.standardSpacing) {
-                if let reference {
+                if let reference = plan.reference {
                     Text(difference ?? AttributedString(reference))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !example.isEmpty {
-                    StudyAnswerSection(exercise.mode == .target ? "Completed text" : "Example") {
-                        Text(example.joined(separator: "\n"))
+                if !plan.example.isEmpty {
+                    StudyAnswerSection(LocalizedStringKey(plan.exampleTitle)) {
+                        Text(plan.example.joined(separator: "\n"))
                             .font(.body)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -101,8 +96,34 @@ private struct StudyExerciseReview: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    private var referenceAnswer: String? {
+/// What a checked structured exercise shows: the learner's response, the
+/// accepted reference, and an authored example that adds new information.
+struct StudyExerciseReviewPlan {
+    let reference: String?
+    let submitted: String?
+    let example: [String]
+    let exampleTitle: String
+    let feedback: StudyAnswerFeedback
+
+    var hasAnswer: Bool { reference != nil || !example.isEmpty }
+
+    init(exercise: StudyExercise, evaluation: AnswerEvaluation?, targets: [Int: String],
+         response: String?, solution: [String]) {
+        let reference = Self.referenceAnswer(exercise: exercise, targets: targets, response: response)
+        let submitted = Self.submittedAnswer(exercise: exercise, evaluation: evaluation, targets: targets, response: response)
+        self.reference = reference
+        self.submitted = submitted
+        example = Self.distinctSolution(exercise: exercise, solution: solution, reference: reference, submitted: submitted)
+        exampleTitle = exercise.mode == .target ? "Completed text" : "Example"
+        feedback = StudyAnswerFeedback(
+            response: submitted, evaluation: evaluation, reference: [reference].compactMap { $0 },
+            comparableAnswer: exercise.mode == .rewrite ? reference : nil
+        )
+    }
+
+    private static func referenceAnswer(exercise: StudyExercise, targets: [Int: String], response: String?) -> String? {
         switch exercise.mode {
         case .target:
             let entered = exercise.targets.indices.compactMap { targets[$0] }
@@ -116,7 +137,8 @@ private struct StudyExerciseReview: View {
         }
     }
 
-    private var submittedAnswer: String? {
+    private static func submittedAnswer(exercise: StudyExercise, evaluation: AnswerEvaluation?,
+                                        targets: [Int: String], response: String?) -> String? {
         guard evaluation == .correct || evaluation == .incorrect else { return nil }
         if exercise.mode == .target && !targets.isEmpty {
             return targetList(exercise.targets.indices.map { targets[$0] })
@@ -124,7 +146,8 @@ private struct StudyExerciseReview: View {
         return response
     }
 
-    private func distinctSolution(reference: String?, submitted: String?) -> [String] {
+    private static func distinctSolution(exercise: StudyExercise, solution: [String],
+                                         reference: String?, submitted: String?) -> [String] {
         solution.compactMap { example in
             // Some authored solutions repeat the selected choice above an example.
             let lines = example.split(separator: "\n", omittingEmptySubsequences: false)
@@ -143,7 +166,7 @@ private struct StudyExerciseReview: View {
         }
     }
 
-    private func targetList(_ values: [String?]) -> String {
+    private static func targetList(_ values: [String?]) -> String {
         values.enumerated().map { index, value in
             let text = value.map { $0.isEmpty ? "No word" : $0 } ?? "Unanswered"
             return values.count == 1 ? text : "Gap \(index + 1)  \(text)"

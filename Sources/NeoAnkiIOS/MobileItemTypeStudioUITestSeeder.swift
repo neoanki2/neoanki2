@@ -3,7 +3,6 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import PoemDeckBuilder
 
-#if os(iOS)
 /// Deterministic repository fixtures for isolated iOS UI journeys. The reset
 /// launch argument is required so normal app launches can never seed content.
 enum MobileItemTypeStudioUITestSeeder {
@@ -25,7 +24,11 @@ enum MobileItemTypeStudioUITestSeeder {
         else {
             return
         }
+        try await seed(library: library)
+    }
 
+    /// Repository-only and repeat-safe, so headless tests share the fixture.
+    static func seed(library: any LibraryRepository) async throws {
         let catalog = try await library.loadItemTypeCatalog()
         if catalog.allItemTypes.contains(where: { $0.id == legacyItemTypeID }) == false {
             try await seedLegacyEditableItemType(library: library)
@@ -149,7 +152,6 @@ enum MobileItemTypeStudioUITestSeeder {
         _ = try await library.importAuthoredDeck(from: bundle)
     }
 }
-#endif
 
 private enum MobileRedesignFixtureError: LocalizedError {
     case attentionCardDidNotReachLapseThreshold
@@ -184,7 +186,7 @@ enum MobileRedesignUITestSeeder {
         try await seed(library: library)
     }
 
-    private static func seedPoetryReveal(library: any LibraryRepository) async throws {
+    static func seedPoetryReveal(library: any LibraryRepository) async throws {
         guard try await library.items(scope: .allDecks, sort: .createdAscending, search: "").isEmpty else { return }
         let deck = try await library.createDeck(Deck(name: "Poetry Reveal"))
         let opening = "І все спочиває. Тільки я, мов окаянний,"
@@ -228,7 +230,7 @@ enum MobileRedesignUITestSeeder {
         ], deckID: deck.id))
     }
 
-    private static func seedExtraStudy(library: any LibraryRepository) async throws {
+    static func seedExtraStudy(library: any LibraryRepository) async throws {
         guard try await library.items(scope: .allDecks, sort: .createdAscending, search: "").isEmpty else { return }
         let deck = try await library.createDeck(Deck(name: "Extra Study", newCardsPerDay: 1))
         let now = Date.now
@@ -240,7 +242,7 @@ enum MobileRedesignUITestSeeder {
         }
     }
 
-    private static func seedCourseStudy(library: any LibraryRepository) async throws {
+    static func seedCourseStudy(library: any LibraryRepository) async throws {
         guard try await library.items(scope: .allDecks, sort: .createdAscending, search: "").isEmpty else { return }
         let course = try await library.createDeck(Deck(name: "Japanese Academy - Level 1"))
         let chapter = try await library.createDeck(Deck(name: "Chapter", parentID: course.id))

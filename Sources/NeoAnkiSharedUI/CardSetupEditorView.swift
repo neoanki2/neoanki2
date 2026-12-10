@@ -787,6 +787,38 @@ public enum CardSetupEditorAdvancedPolicy {
     /// Advanced customization stays reachable for every recipe, but no starter
     /// requires opening it to produce a valid Card setup.
     public static let startsExpanded = false
+
+    public static func accessibilityValue(isExpanded: Bool) -> String {
+        isExpanded ? "Expanded" : "Collapsed"
+    }
+
+    /// The Learning route offers its recommendation only when one exists.
+    public static func showsRecommendedRoute(for setup: CardSetupDraft) -> Bool {
+        setup.recommendation != nil
+    }
+}
+
+/// Answer method (Response) choices for a Card setup's prompt format.
+public enum CardSetupAnswerMethodPolicy {
+    public static func responseModes(for interaction: Interaction) -> [ResponseMode] {
+        interaction.promptFormat == .standard ? ResponseMode.allCases : [.onYourOwn, .type]
+    }
+
+    public static func title(for mode: ResponseMode) -> String { mode.editorDisplayName }
+
+    /// The interaction a Response choice selects for a standard prompt.
+    public static func standardInteraction(for mode: ResponseMode) -> Interaction {
+        mode.standardInteraction
+    }
+
+    /// Audio Submission keeps no expected answer, so choosing it asks first
+    /// whenever the setup still has one to remove.
+    public static func requiresAudioAnswerRemovalConfirmation(
+        choosing interaction: Interaction,
+        current setup: CardSetupDraft
+    ) -> Bool {
+        interaction == .audioSubmission && setup.requiresAudioAnswerRemovalConfirmation
+    }
 }
 
 public enum CardSetupEditorFocusPolicy {
@@ -841,6 +873,54 @@ public enum CardSetupEditorFocusPolicy {
     }
 }
 
+/// Card setup list decisions shared by the platform shells.
+public enum CardSetupCollectionPolicy {
+    /// The final Card setup is protected; an item type always keeps one.
+    public static func canRemove(from draft: ItemTypeStudioDraft) -> Bool {
+        draft.cardSetups.count > 1
+    }
+
+    public static func removeLabel(for setup: CardSetupDraft) -> String {
+        "Remove \(setup.name) Card setup"
+    }
+
+    /// Recipes listed in the More menu beside the direct Basic action.
+    public static func alternativeStarters(for fields: [ItemTypeFieldDraft]) -> [CardSetupStarter] {
+        CardSetupStarter.allCases.filter { $0 != .basic && $0.isApplicable(to: fields) }
+    }
+
+    public static func starterTitle(_ starter: CardSetupStarter) -> String {
+        starter.editorDisplayName
+    }
+
+    /// Appends a setup made from the starter and returns it for selection.
+    @discardableResult
+    public static func add(
+        _ starter: CardSetupStarter,
+        to draft: inout ItemTypeStudioDraft
+    ) -> UUID? {
+        guard let setup = try? starter.makeCardSetup(fields: draft.fields) else { return nil }
+        draft.cardSetups.append(setup)
+        return setup.id
+    }
+
+    /// Removes a setup reversibly and clears its selection.
+    @discardableResult
+    public static func remove(
+        _ id: UUID,
+        from draft: inout ItemTypeStudioDraft,
+        selection: inout UUID?
+    ) -> Bool {
+        guard draft.removeCardSetup(id: id) else { return false }
+        if selection == id { selection = nil }
+        return true
+    }
+
+    public static func showsUndoRemoval(in draft: ItemTypeStudioDraft) -> Bool {
+        !draft.pendingRemovedCardSetupIDs.isEmpty
+    }
+}
+
 /// Shared Card setups section. Platform shells place it beside their shared
 /// Fields editor in a `List` or `Form`; mutations stay on the same atomic draft.
 public struct CardSetupCollectionView: View {
@@ -876,7 +956,7 @@ public struct CardSetupCollectionView: View {
                         Button("Remove Card Setup", role: .destructive) {
                             remove(setup.id)
                         }
-                        .disabled(draft.cardSetups.count == 1)
+                        .disabled(!CardSetupCollectionPolicy.canRemove(from: draft))
                     }
 #endif
 
@@ -884,8 +964,8 @@ public struct CardSetupCollectionView: View {
                         remove(setup.id)
                     }
                     .labelStyle(.iconOnly)
-                    .accessibilityLabel("Remove \(setup.name) Card setup")
-                    .disabled(draft.cardSetups.count == 1)
+                    .accessibilityLabel(CardSetupCollectionPolicy.removeLabel(for: setup))
+                    .disabled(!CardSetupCollectionPolicy.canRemove(from: draft))
                     .frame(minWidth: 44, minHeight: 44)
                 }
                 .tag(setup.id)
@@ -894,7 +974,7 @@ public struct CardSetupCollectionView: View {
                     Button("Remove Card Setup", role: .destructive) {
                         remove(setup.id)
                     }
-                    .disabled(draft.cardSetups.count == 1)
+                    .disabled(!CardSetupCollectionPolicy.canRemove(from: draft))
                 }
 #endif
             }
@@ -916,7 +996,7 @@ public struct CardSetupCollectionView: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
 
-            if !draft.pendingRemovedCardSetupIDs.isEmpty {
+            if CardSetupCollectionPolicy.showsUndoRemoval(in: draft) {
                 Button("Undo Remove", systemImage: "arrow.uturn.backward") {
                     _ = draft.undoLastCardSetupRemoval()
                 }
@@ -932,9 +1012,7 @@ public struct CardSetupCollectionView: View {
     }
 
     private var applicableAlternativeStarters: [CardSetupStarter] {
-        CardSetupStarter.allCases.filter {
-            $0 != .basic && $0.isApplicable(to: draft.fields)
-        }
+        CardSetupCollectionPolicy.alternativeStarters(for: draft.fields)
     }
 
     private func setupSummary(_ setup: CardSetupDraft) -> some View {
@@ -973,14 +1051,12 @@ public struct CardSetupCollectionView: View {
     }
 
     private func add(_ starter: CardSetupStarter) {
-        guard let setup = try? starter.makeCardSetup(fields: draft.fields) else { return }
-        draft.cardSetups.append(setup)
-        selection = setup.id
+        guard let id = CardSetupCollectionPolicy.add(starter, to: &draft) else { return }
+        selection = id
     }
 
     private func remove(_ id: UUID) {
-        guard draft.removeCardSetup(id: id) else { return }
-        if selection == id { selection = nil }
+        CardSetupCollectionPolicy.remove(id, from: &draft, selection: &selection)
     }
 }
 
@@ -1781,11 +1857,11 @@ public struct CardSetupEditorView: View {
         let projection = CardSetupEditorProjection(setup: setup, fields: draft.sourceFields(for: setup))
         return VStack(alignment: .leading, spacing: 12) {
             if previewUsesVerticalHeader {
-                VStack(alignment: .leading, spacing: 8) { Text("Preview").font(.headline); answerVisibilityButton }
+                VStack(alignment: .leading, spacing: 8) { Text(CardSetupEditorAccessibilityLabel.preview).font(.headline); answerVisibilityButton }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack { Text("Preview").font(.headline); Spacer(); answerVisibilityButton }
-                    VStack(alignment: .leading, spacing: 8) { Text("Preview").font(.headline); answerVisibilityButton }
+                    HStack { Text(CardSetupEditorAccessibilityLabel.preview).font(.headline); Spacer(); answerVisibilityButton }
+                    VStack(alignment: .leading, spacing: 8) { Text(CardSetupEditorAccessibilityLabel.preview).font(.headline); answerVisibilityButton }
                 }
             }
 
@@ -2052,7 +2128,7 @@ public struct CardSetupEditorView: View {
                 }
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .accessibilityLabel("Edit source, \(sourceLabel(component.source))")
+                .accessibilityLabel(CardSetupEditorAccessibilityLabel.editSource(component.source, fields: currentSourceFields))
                 .accessibilityIdentifier(
                     ItemTypeStudioAccessibilityID.additionalSource(component.id)
                 )
@@ -2239,7 +2315,7 @@ public struct CardSetupEditorView: View {
                 showsAdvanced.toggle()
             } label: {
                 HStack {
-                    Text("Advanced").font(.headline)
+                    Text(CardSetupEditorAccessibilityLabel.advanced).font(.headline)
                     Spacer()
                     Image(systemName: showsAdvanced ? "chevron.down" : "chevron.right")
                         .foregroundStyle(.secondary)
@@ -2250,7 +2326,7 @@ public struct CardSetupEditorView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Optional Availability and Learning route settings")
             .accessibilityIdentifier(ItemTypeStudioAccessibilityID.advanced)
-            .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
+            .accessibilityValue(CardSetupEditorAdvancedPolicy.accessibilityValue(isExpanded: showsAdvanced))
             .frame(
                 maxWidth: .infinity,
                 minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget,
@@ -2301,7 +2377,7 @@ public struct CardSetupEditorView: View {
                 }
             }
         )) {
-            let modes: [ResponseMode] = interaction.wrappedValue.promptFormat == .standard ? ResponseMode.allCases : [.onYourOwn, .type]
+            let modes = CardSetupAnswerMethodPolicy.responseModes(for: interaction.wrappedValue)
             ForEach(modes, id: \.self) { mode in Text(mode.editorDisplayName).tag(mode) }
         }
         .focused($focusedTarget, equals: .answerMethod(cardSetupID: cardSetupID))
@@ -2365,7 +2441,7 @@ public struct CardSetupEditorView: View {
 
     private func availabilityEditor(_ index: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Availability rule", isOn: availabilityEnabledBinding(index))
+            Toggle(CardSetupEditorAccessibilityLabel.availabilityRule, isOn: availabilityEnabledBinding(index))
                 .neoAnkiTouchTarget()
                 .focused($focusedTarget, equals: .availability(cardSetupID: cardSetupID))
                 .accessibilityIdentifier(ItemTypeStudioAccessibilityID.availability)
@@ -2388,12 +2464,12 @@ public struct CardSetupEditorView: View {
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text("Learning route").font(.subheadline.weight(.semibold))
+                    Text(CardSetupEditorAccessibilityLabel.learningRoute).font(.subheadline.weight(.semibold))
                     Spacer()
                     recommendationButton(setup)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Learning route").font(.subheadline.weight(.semibold))
+                    Text(CardSetupEditorAccessibilityLabel.learningRoute).font(.subheadline.weight(.semibold))
                     recommendationButton(setup)
                 }
             }
@@ -2421,7 +2497,7 @@ public struct CardSetupEditorView: View {
 
     @ViewBuilder
     private func recommendationButton(_ setup: CardSetupDraft) -> some View {
-        if setup.recommendation != nil {
+        if CardSetupEditorAdvancedPolicy.showsRecommendedRoute(for: setup) {
             Button("Use recommended route") { apply(.useRecommendation) }
                 .accessibilityHint("Updates the Learning route without changing Layout")
                 .frame(
@@ -2452,8 +2528,10 @@ public struct CardSetupEditorView: View {
                 guard let current = draft.cardSetups.first(where: { $0.id == setup.id }) else {
                     return
                 }
-                if interaction == .audioSubmission,
-                   current.requiresAudioAnswerRemovalConfirmation {
+                if CardSetupAnswerMethodPolicy.requiresAudioAnswerRemovalConfirmation(
+                    choosing: interaction,
+                    current: current
+                ) {
                     pendingAudioSubmission = true
                     return
                 }
@@ -2660,13 +2738,7 @@ public struct CardSetupEditorView: View {
     }
 
     private func sourceLabel(_ source: CardSetupComponentSourceDraft) -> String {
-        switch source {
-        case let .field(id):
-            return id.flatMap { selected in currentSourceFields.first(where: { $0.id == selected })?.name }
-                ?? "Choose content"
-        case let .fixedText(text):
-            return text.isEmpty ? "Fixed text" : text
-        }
+        CardSetupEditorAccessibilityLabel.sourceName(source, fields: currentSourceFields)
     }
 
     private func sourceFields(for request: CardSetupSourceRequest) -> [ItemTypeFieldDraft] {

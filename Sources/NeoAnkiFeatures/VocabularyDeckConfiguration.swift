@@ -47,6 +47,22 @@ public struct VocabularyDeckConfiguration: Codable, Sendable, Equatable {
         self.dictionaryID = dictionaryID; self.deckID = deckID
         self.itemTypeID = itemTypeID; self.bindings = bindings
     }
+    /// The field mapping the setup sheet proposes for an item type. Fields
+    /// keep their mapping from `existing`; otherwise the first text field takes
+    /// the typed word, the second its meaning, and audio fields the
+    /// pronunciation. Everything else is entered by hand.
+    public static func suggestedBindings(for type: ItemType,
+                                         existing: VocabularyDeckConfiguration? = nil) -> [VocabularyFieldBinding] {
+        type.fields.enumerated().map { index, field in
+            if let kept = existing?.bindings.first(where: { $0.fieldID == field.id && $0.fieldType == field.type }) {
+                return kept
+            }
+            let source: VocabularyFieldSource = [.text, .richText].contains(field.type)
+                ? (index == 0 ? .typedWord : index == 1 ? .meaning : .manual)
+                : (field.type == .audio ? .pronunciationAudio : .manual)
+            return VocabularyFieldBinding(fieldID: field.id, fieldType: field.type, source: source)
+        }
+    }
     public func issue(itemTypes: [ItemType]) -> String? {
         guard let type = itemTypes.first(where: { $0.id == itemTypeID }) else {
             return "This card setup was deleted. Choose another item type."

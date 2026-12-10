@@ -10,6 +10,47 @@ private struct PendingItemTypeUnlock {
     let impact: ItemTypeEditingImpact
 }
 
+/// Navigator decisions for the macOS Item Types screen, kept outside the view
+/// so they can be exercised headlessly.
+enum TemplatesNavigatorPolicy {
+    enum DeletionDecision: Equatable {
+        case confirm
+        case blocked(String)
+    }
+
+    /// Library > Item Types… opens this screen from anywhere in the library.
+    static let openShortcut = KeyboardShortcut("t", modifiers: [.command, .shift])
+
+    /// Studio is a focused document task: while a draft is open the navigator
+    /// is removed from the hierarchy (and from keyboard/VoiceOver traversal).
+    @MainActor
+    static func showsStudio(_ model: ItemTypesFeatureModel) -> Bool {
+        model.studioDraft != nil
+    }
+
+    /// Deleting is offered only for an Item Type without existing items.
+    static func deletionDecision(itemCount: Int) -> DeletionDecision {
+        guard itemCount == 0 else {
+            return .blocked(
+                "Remove the \(itemCount) existing item\(itemCount == 1 ? "" : "s") before deleting this Item Type."
+            )
+        }
+        return .confirm
+    }
+
+    static func itemTypeRowID(_ name: String, readOnly: Bool) -> String {
+        readOnly ? "includedItemTypeRow-\(name)" : "itemTypeRow-\(name)"
+    }
+
+    static func cardSetupRowID(_ name: String, readOnly: Bool) -> String {
+        readOnly ? "includedCardSetupRow-\(name)" : "cardSetupRow-\(name)"
+    }
+
+    static func repairButtonID(_ name: String) -> String {
+        "repairItemType-\(name)"
+    }
+}
+
 /// The macOS Item Types navigator. Editing is delegated to one atomic Studio
 /// draft so fields and Card setups are never persisted independently.
 struct TemplatesView: View {
@@ -40,7 +81,7 @@ struct TemplatesView: View {
 
     var body: some View {
         Group {
-            if model.studioDraft != nil {
+            if TemplatesNavigatorPolicy.showsStudio(model) {
                 // Studio is a focused document task. Removing the library
                 // navigator from the hierarchy also removes it from keyboard
                 // and VoiceOver traversal until Save or Cancel restores it.
@@ -178,8 +219,7 @@ struct TemplatesView: View {
     /// Switching the navigator must therefore offer the same discard safeguard
     /// as an edited existing definition.
     private var hasUnsavedStudioChanges: Bool {
-        guard let draft = model.studioDraft else { return false }
-        return draft.originalSnapshot == nil || draft.isDirty
+        MacItemTypeStudioPolicy.requiresDiscardConfirmation(model.studioDraft)
     }
 
     @ViewBuilder
@@ -217,7 +257,7 @@ struct TemplatesView: View {
                     Text(corruption.name).lineLimit(1)
                     Spacer()
                     Button("Repair") { definitionToRepair = corruption }
-                        .accessibilityIdentifier("repairItemType-\(corruption.name)")
+                        .accessibilityIdentifier(TemplatesNavigatorPolicy.repairButtonID(corruption.name))
                 }
                 .padding(.horizontal, DesignSystem.Spacing.md)
                 .padding(.vertical, DesignSystem.Spacing.xs)
@@ -291,7 +331,7 @@ struct TemplatesView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(itemType.name), \(cardSetupCount(itemType.templates.count)), \(fieldCount(itemType.fields.count))")
         .accessibilityValue(readOnly ? "Read-only" : "Editable")
-        .accessibilityIdentifier(readOnly ? "includedItemTypeRow-\(itemType.name)" : "itemTypeRow-\(itemType.name)")
+        .accessibilityIdentifier(TemplatesNavigatorPolicy.itemTypeRowID(itemType.name, readOnly: readOnly))
     }
 
     private func includedGroupButton(_ group: IncludedItemTypeGroup) -> some View {
@@ -406,7 +446,10 @@ struct TemplatesView: View {
                                 Spacer()
                                 Text(setup.layout.displayName).foregroundStyle(.secondary)
                             }
-                            .accessibilityIdentifier(model.isSelectedItemTypeReadOnly ? "includedCardSetupRow-\(setup.name)" : "cardSetupRow-\(setup.name)")
+                            .accessibilityIdentifier(TemplatesNavigatorPolicy.cardSetupRowID(
+                                setup.name,
+                                readOnly: model.isSelectedItemTypeReadOnly
+                            ))
                         }
                     }
                 }
@@ -438,12 +481,14 @@ struct TemplatesView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            let count = try await model.selectedItemTypeDeletionImpact()
-            guard count == 0 else {
-                actionError = "Remove the \(count) existing item\(count == 1 ? "" : "s") before deleting this Item Type."
-                return
+            switch TemplatesNavigatorPolicy.deletionDecision(
+                itemCount: try await model.selectedItemTypeDeletionImpact()
+            ) {
+            case .confirm:
+                showDeleteConfirmation = true
+            case let .blocked(message):
+                actionError = message
             }
-            showDeleteConfirmation = true
         } catch { actionError = error.localizedDescription }
     }
 
