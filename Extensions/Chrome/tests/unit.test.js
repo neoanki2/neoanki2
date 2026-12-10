@@ -274,6 +274,73 @@ test('snapshot states mirror VocabularySnapshot.state(of:lemmas:)', () => {
   assert.equal(model.stateFor({ language: 'en', expressions: {}, lemmas: {} }, 'word', ['toString']), 'unassessed');
 });
 
+test('English Reading Mode recognizes inflections of known words', () => {
+  const known = 'be have go day fish take tell catch order parent boy run stop city happy big nice agree box go you i we do can will say'.split(' ');
+  const snapshot = { language: 'en', expressions: model.record({ glass: 'known', mile: 'learning', grass: 'ignored', ban: 'unfamiliar' }),
+    lemmas: model.record(Object.fromEntries(known.map(word => [word, 'known']))) };
+  // Irregular forms come from a pack with morphology.
+  assert.equal(model.stateFor(snapshot, 'was', ['be']), 'known');
+  assert.equal(model.stateFor(snapshot, 'had', ['have']), 'known');
+  assert.equal(model.stateFor(snapshot, 'told', ['tell']), 'known');
+  // Regular forms follow the English rules, even when a pack lists the word as its own entry.
+  for (const [word, forms = []] of [['days', ['days']], ['fished'], ['taking', ['taking']], ['orders'], ['parents'], ["boy's"],
+    ['Boy’s'], ["parents'"], ['running'], ['stopped'], ['cities'], ['happier'], ['happiest'], ['bigger'], ['nicest'],
+    ['agreed'], ['boxes'], ['goes'], ['Days'], ['glasses']]) {
+    assert.equal(model.stateFor(snapshot, word, forms), 'known', word);
+  }
+  // A form a pack lists under several entries is known when any entry is known.
+  assert.equal(model.stateFor(snapshot, 'said', ['said', 'say']), 'known', 'said: the adjective and "say"');
+  assert.equal(model.stateFor(snapshot, 'banned', ['ban', 'say']), 'unassessed', 'A not-known entry blocks the others');
+  // Contractions follow their first word.
+  for (const word of ['You’re', "you're", "I'm", "we've", "don't", "can't", "won't", "you'll", "I'd"]) {
+    assert.equal(model.stateFor(snapshot, word), 'known', word);
+  }
+  assert.equal(model.stateFor(snapshot, "they're"), 'unassessed', 'An unknown first word stays unassessed');
+  assert.equal(model.stateFor(snapshot, 'miles'), 'learning', 'A learning base makes the form learning');
+  assert.equal(model.stateFor(snapshot, 'grasses'), 'unassessed', 'A rule never makes a word ignored');
+  assert.equal(model.stateFor(snapshot, 'bans'), 'unassessed', 'A rule never makes a word not known');
+  for (const word of ['glowed', 'lanterns', 'unknowns', 'jumping']) assert.equal(model.stateFor(snapshot, word), 'unassessed', word);
+  // Words that only look inflected keep their own state.
+  const lookalikes = { language: 'en', expressions: model.record(),
+    lemmas: model.record(Object.fromEntries('bu bo ba hi thi new even not hop car the she see bee for let sum numb'.split(' ').map(word => [word, 'known']))) };
+  for (const word of ['bus', 'boss', 'bass', 'this', 'his', 'news', 'evening', 'notes', 'noted', 'hoping', 'cares', 'caring',
+    'thing', 'shed', 'seed', 'being', 'forest', 'letter', 'summer', 'number']) {
+    assert.equal(model.stateFor(lookalikes, word), 'unassessed', word);
+  }
+  assert.deepEqual(plain(model.englishBases('taking')), ['take'], 'A one-syllable stem gets its silent e back');
+  assert.ok(model.englishBases('running').includes('run'));
+  assert.ok(model.englishBases('hoping').includes('hope') && !model.englishBases('hoping').includes('hop'));
+  // A pack form that is not yet known still lets a rule settle the word, but an unknown base does not.
+  assert.equal(model.stateFor(snapshot, 'fishes', ['fishes']), 'known');
+  // Other languages keep the strict dictionary-form rule.
+  const spanish = { language: 'es', expressions: model.record(), lemmas: model.record({ casa: 'known', día: 'known' }) };
+  assert.equal(model.stateFor(spanish, 'casas'), 'unassessed');
+  assert.equal(model.stateFor(spanish, 'días', ['día']), 'known');
+  const ukrainian = { language: 'uk', expressions: model.record(), lemmas: model.record({ day: 'known' }) };
+  assert.equal(model.stateFor(ukrainian, 'days'), 'unassessed');
+  // Coverage counts the same states the underlines show.
+  const words = ['days', 'fished', 'lanterns', 'was'].map(key => ({ key, state: model.stateFor(snapshot, key, key === 'was' ? ['be'] : []) }));
+  assert.deepEqual(plain(model.coverage(words)), { counted: 4, known: 3, newWords: 1, percent: 75 });
+});
+
+test('Reading Mode asks packs for the page language for dictionary forms', () => {
+  const packs = [
+    { id: 'sum.uk', languages: ['uk'], capabilities: ['lexicon', 'morphology'] },
+    { id: 'oewn.en.2025', languages: ['en'], capabilities: ['lexicon', 'pronunciation', 'morphology', 'corpus'] },
+    { id: 'glossary.en', languages: ['en-GB'], capabilities: ['lexicon'] },
+    { id: 'wiktionary.en', languages: ['en', 'es'], capabilities: ['morphology'] },
+  ];
+  assert.deepEqual(plain(model.formsPacks(packs, 'sum.uk', 'en')), ['oewn.en.2025', 'wiktionary.en'],
+    'A selected pack for another language is skipped');
+  assert.deepEqual(plain(model.formsPacks(packs, 'sum.uk', 'uk')), ['sum.uk'], 'A selected pack with morphology is enough');
+  assert.deepEqual(plain(model.formsPacks(packs, 'glossary.en', 'en_US')), ['glossary.en', 'oewn.en.2025', 'wiktionary.en'],
+    'A selected pack without morphology is joined by packs that have it');
+  assert.deepEqual(plain(model.formsPacks(packs, '', 'es')), ['wiktionary.en']);
+  assert.deepEqual(plain(model.formsPacks(packs, 'sum.uk', 'fr')), []);
+  assert.deepEqual(plain(model.formsPacks(packs, 'glossary.en', 'en', 2)), ['glossary.en', 'oewn.en.2025']);
+  assert.deepEqual(plain(model.formsPacks(null, 'sum.uk', 'uk')), []);
+});
+
 test('words named like Object properties never read inherited values', () => {
   const empty = { language: 'en', expressions: {}, lemmas: {} };
   // A pack reply that lists neither word; plain lookups would return Object.prototype members.

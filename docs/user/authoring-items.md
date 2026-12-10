@@ -59,7 +59,10 @@ its headword or a saved form. On Mac, open the filter menu to switch between
 for the selected language. The first time a language opens, NeoAnki2 looks up
 dictionary forms in the installed packs and remembers them on this device, so
 the list opens quickly afterwards. Reading Mode reuses the same word states
-until you change a word or study its cards.
+until you change a word or study its cards. On English pages it also treats
+regular inflections of a word, such as plurals, *-ed*, *-ing*, comparatives, and
+possessives, as Known or Learning when the base word is; the Known Words list
+itself still shows only the forms you saved.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
 phrase you already understand. You can also mark words from
