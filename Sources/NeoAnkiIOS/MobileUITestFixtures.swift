@@ -1,29 +1,13 @@
-#if os(iOS)
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
 import SwiftUI
 
-/// Explicit fixture dependency composed by the app root. Presentation receives
-/// scenario operations, never the repository used to seed an isolated test library.
-public struct MobileUITestFixtures: Sendable {
-    private let library: any LibraryRepository
-    public init(library: any LibraryRepository) { self.library = library }
-    @MainActor func prepareStudio() async throws {
-        try await MobileItemTypeStudioUITestSeeder.seedIfRequested(library: library)
-    }
-    @MainActor func prepareFitStudyArea() async throws {
-        try await MobileFitStudyAreaUITestFixture.seedIfRequested(library: library)
-    }
-    @MainActor func prepareRedesign() async throws {
-        try await MobileRedesignUITestSeeder.seedIfRequested(library: library)
-    }
-    @MainActor func prepareVocabulary(_ model: MobileVocabularyLibraryModel) async throws {
-        try await model.seedVisualFixtureIfRequested(library: library)
-    }
-    @MainActor func prepareGrammarExercise() async throws {
-        guard let raw = ProcessInfo.processInfo.environment["NEOANKI_TEST_GRAMMAR_MODE"],
-              let mode = StudyExercise.Mode(rawValue: raw == "replacement" ? "target" : raw) else { return }
+/// One structured exercise per mode for the grammar journey. Repository-only
+/// setup is also exercised headlessly on macOS.
+enum MobileGrammarExerciseUITestFixture {
+    static func seed(mode raw: String, library: any LibraryRepository) async throws {
+        guard let mode = StudyExercise.Mode(rawValue: raw == "replacement" ? "target" : raw) else { return }
         let exercise: StudyExercise
         let solution: String
         let cue: String
@@ -65,6 +49,30 @@ public struct MobileUITestFixtures: Sendable {
         _ = try await library.createItem(Item(
             itemTypeID: type.id, fields: [.init(fieldID: field.id, value: .studyExercise(exercise))]
         ))
+    }
+}
+
+#if os(iOS)
+/// Explicit fixture dependency composed by the app root. Presentation receives
+/// scenario operations, never the repository used to seed an isolated test library.
+public struct MobileUITestFixtures: Sendable {
+    private let library: any LibraryRepository
+    public init(library: any LibraryRepository) { self.library = library }
+    @MainActor func prepareStudio() async throws {
+        try await MobileItemTypeStudioUITestSeeder.seedIfRequested(library: library)
+    }
+    @MainActor func prepareFitStudyArea() async throws {
+        try await MobileFitStudyAreaUITestFixture.seedIfRequested(library: library)
+    }
+    @MainActor func prepareRedesign() async throws {
+        try await MobileRedesignUITestSeeder.seedIfRequested(library: library)
+    }
+    @MainActor func prepareVocabulary(_ model: MobileVocabularyLibraryModel) async throws {
+        try await model.seedVisualFixtureIfRequested(library: library)
+    }
+    @MainActor func prepareGrammarExercise() async throws {
+        guard let raw = ProcessInfo.processInfo.environment["NEOANKI_TEST_GRAMMAR_MODE"] else { return }
+        try await MobileGrammarExerciseUITestFixture.seed(mode: raw, library: library)
     }
     func createOcclusionType(_ type: ItemType) async throws { _ = try await library.createItemType(type) }
     func reserveOcclusionImage(_ data: Data) async throws -> MediaRef {

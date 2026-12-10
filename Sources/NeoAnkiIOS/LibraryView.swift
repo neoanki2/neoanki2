@@ -189,7 +189,7 @@ struct LibraryView: View {
                 }
             }
             Section {
-                if items.isEmpty {
+                if libraryPresentation.showsAddFirstItem {
                     VStack(alignment: .leading, spacing: 16) {
                         Image(systemName: "rectangle.stack.badge.plus").font(.largeTitle).foregroundStyle(.blue).accessibilityHidden(true)
                         Text("Build Your Library").font(.title2.weight(.semibold))
@@ -234,7 +234,9 @@ struct LibraryView: View {
                                 .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
                                 .accessibilityIdentifier("library-select-\(item.id)")
                             } else {
-                                NavigationLink { ItemDetailView(model: model, itemID: item.id) } label: { itemRow(item) }
+                                // A value link records the detail in this tab's path, so
+                                // it survives tab switches and rotation.
+                                NavigationLink(value: item.id) { itemRow(item) }
                             }
                         }
                         .swipeActions {
@@ -269,7 +271,7 @@ struct LibraryView: View {
                     Button(selecting ? "Done Selecting" : "Select Items") { selecting.toggle(); selection = [] }
                 }
             }
-            if !items.isEmpty {
+            if libraryPresentation.showsAddItemToolbarButton {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add Item", systemImage: "plus") { isAddingItem = true }
                 }
@@ -324,15 +326,18 @@ struct LibraryView: View {
 
     private func itemRow(_ item: SavedItemSummary) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(item.title.isEmpty ? "Untitled Item" : item.title).font(.body.weight(.medium)).lineLimit(3)
-            if !model.concealsAnswers, !item.subtitle.isEmpty {
-                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            Text(libraryPresentation.title(for: item)).font(.body.weight(.medium)).lineLimit(3)
+            if let subtitle = libraryPresentation.subtitle(for: item) {
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Text(item.itemTypeName + (isSuspended(item) ? " · Suspended" : "")
                  + (item.schedule?.needsAttention == true ? " · Needs attention" : ""))
                 .font(.caption).foregroundStyle(.secondary)
             ItemTagsLine(tags: item.tags).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.vertical, 4)
+    }
+    private var libraryPresentation: MobileLibraryPresentation {
+        MobileLibraryPresentation(itemCount: items.count, concealsAnswers: model.concealsAnswers)
     }
     private func isSuspended(_ item: SavedItemSummary) -> Bool {
         guard let schedule = item.schedule, item.cardCount > 0 else { return false }

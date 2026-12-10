@@ -32,7 +32,7 @@ package struct StatisticsDeckActivityView: View {
                 Text("No study activity in this period.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            } else if dynamicTypeSize.isAccessibilitySize {
+            } else if StatisticsDeckActivityLayout(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) == .stacked {
                 stackedPies
                 stackedLegend
             } else {
