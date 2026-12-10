@@ -241,6 +241,10 @@ actor MobileSyncCoordinator: SyncService {
         guard !Task.isCancelled, let service = await prepareService() else { return false }
         return await service.synchronizeInBackground(includeMedia: includeMedia)
     }
+    func finishLocalChanges() async -> Bool {
+        guard !Task.isCancelled, let service = await prepareService() else { return false }
+        return await service.finishLocalChanges()
+    }
     func setForeground(_ foreground: Bool) async {
         self.foreground = foreground
         await service?.setForeground(foreground)
@@ -413,16 +417,20 @@ actor MobileSyncRecoveryUITestService: SyncService {
         finishTransition()
     }
 
+    /// Called when the scene leaves `.active`. Starts sending committed changes
+    /// at once and holds background time until they are sent or iOS expires it.
+    /// A transition already in progress keeps its assertion: its wait rechecks
+    /// for unsent changes after every upload, so later changes are included.
     func finishSyncOnBackgrounding() {
         guard let model, model.syncEnabled, transitionTask == .invalid else { return }
         // Request runtime synchronously so iOS can keep the process alive
         // through a review or edit's pending CloudKit round trip.
-        transitionTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud sync") { [weak self] in
+        transitionTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud upload") { [weak self] in
             self?.finishTransition()
         }
         guard transitionTask != .invalid else { return }
         transitionWork = Task { [weak self] in
-            _ = await model.synchronizeInBackground(includeMedia: false)
+            _ = await model.finishLocalChangesInBackground()
             if !Task.isCancelled { self?.finishTransition() }
         }
     }

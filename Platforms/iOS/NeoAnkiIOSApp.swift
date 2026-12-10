@@ -121,7 +121,7 @@ struct NeoAnkiIOSApp: App {
                 NeoAnkiMobileScene(model: model, vocabularyRootURL: MobilePaths().vocabularyPacksURL, packCloudTransport: packCloudTransport, fixtures: fixtures)
             }
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        .onChange(of: scenePhase, initial: true) { previous, phase in
             Task { await model.setSyncForeground(phase == .active) }
             if phase == .active {
                 model.dueCounts.setForeground(true)
@@ -137,6 +137,9 @@ struct NeoAnkiIOSApp: App {
                         IOSBackgroundRefresh.shared.scheduleLibraryProcessing()
                         IOSBackgroundRefresh.shared.finishSyncOnBackgrounding()
                     }
+                } else if previous == .active, model.syncEnabled {
+                    // `.inactive` precedes `.background`; start the final upload now.
+                    IOSBackgroundRefresh.shared.finishSyncOnBackgrounding()
                 }
             }
         }

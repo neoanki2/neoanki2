@@ -782,3 +782,165 @@ private actor ConflictRecoveryAdapter: LibrarySyncAdapter {
     #expect(await recovered.issues().isEmpty)
     #expect(try await metadata.load().resolvedConflictCopies == [copy])
 }
+
+/// A journal that commits reviews while the service runs, like a study session.
+private actor CommittingRepository: LibraryChangePersisting {
+    private var values: [LibraryChange] = []
+    private var observers: [AsyncStream<Int64>.Continuation] = []
+    func changeNotifications() async -> AsyncStream<Int64> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Int64.self)
+        observers.append(continuation)
+        return stream
+    }
+    func currentChangeCursor() async throws -> Int64 { values.last?.cursor ?? 0 }
+    func changes(after cursor: Int64, limit: Int) async throws -> [LibraryChange] {
+        Array(values.filter { $0.cursor > cursor }.prefix(limit))
+    }
+    func createBackup(at destination: URL) async throws { try Data("backup".utf8).write(to: destination) }
+    func commitReview(_ id: String) {
+        let cursor = (values.last?.cursor ?? 0) + 1
+        values.append(LibraryChange(cursor: cursor, transactionID: UUID(), sequence: 0, eventType: "created",
+            resourceType: "review", resourceID: id, revision: 1, isTombstone: false, occurredAt: .now))
+        for observer in observers { observer.yield(cursor) }
+    }
+}
+
+/// Holds the first upload in flight and the zone read until released.
+private actor InFlightUploadSlowReadTransport: CloudSyncTransport {
+    private(set) var sent: [String] = []
+    private(set) var readFinished = false
+    private var uploads = 0
+    private var reads = 0
+    private var uploadGate: CheckedContinuation<Void, Never>?
+    private var readGate: CheckedContinuation<Void, Never>?
+    private var uploadObservers: [CheckedContinuation<Void, Never>] = []
+    private var readObservers: [CheckedContinuation<Void, Never>] = []
+
+    func start() async throws {}
+    func stop() async {}
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws {
+        uploads += 1
+        if uploads == 1 {
+            await withCheckedContinuation { continuation in
+                uploadGate = continuation
+                for observer in uploadObservers { observer.resume() }
+                uploadObservers = []
+            }
+        }
+        sent += records.map(\.id)
+    }
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] {
+        reads += 1
+        guard reads == 1 else { return [] }
+        await withCheckedContinuation { continuation in
+            readGate = continuation
+            for observer in readObservers { observer.resume() }
+            readObservers = []
+        }
+        readFinished = true
+        return []
+    }
+    func waitUntilUploading() async {
+        if uploadGate != nil { return }
+        await withCheckedContinuation { uploadObservers.append($0) }
+    }
+    func waitUntilReading() async {
+        if readGate != nil { return }
+        await withCheckedContinuation { readObservers.append($0) }
+    }
+    func releaseUpload() { uploadGate?.resume(); uploadGate = nil }
+    func releaseRead() { readGate?.resume(); readGate = nil }
+}
+
+/// Rejects the first upload, then accepts everything.
+private actor FailFirstUploadTransport: CloudSyncTransport {
+    let throttles: Bool
+    private(set) var attempts = 0
+    private(set) var sent: [String] = []
+    init(throttles: Bool) { self.throttles = throttles }
+    func start() async throws {}
+    func stop() async {}
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] { [] }
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws {
+        attempts += 1
+        if attempts == 1 {
+            throw throttles
+                ? NSError(domain: CKErrorDomain, code: CKError.Code.serviceUnavailable.rawValue,
+                          userInfo: [CKErrorRetryAfterKey: 20.0])
+                : NSError(domain: CKErrorDomain, code: CKError.Code.networkFailure.rawValue)
+        }
+        sent += records.map(\.id)
+    }
+}
+
+/// Leaving the foreground right after the last grade: iOS suspends the app
+/// when its background time ends, and no window or retry timer fires then.
+struct BackgroundUploadFlushTests {
+    @Test func theLastReviewIsSentWithoutTheLocalWindowOrAPendingZoneRead() async throws {
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let metadata = SyncMetadataStore(directory: directory)
+        try await metadata.save(SyncMetadata(didCreateInitialBackup: true, didCompleteInitialMerge: true))
+        let repository = CommittingRepository()
+        let transport = InFlightUploadSlowReadTransport()
+        let service = OfflineFirstSyncService(repository: repository, adapter: SyncAdapterStub(),
+            transport: transport, metadataStore: metadata,
+            timing: SyncTiming(now: { Date(timeIntervalSince1970: 1_790_000_000) }, sleep: { _, reason in
+                // The local-change window never elapses: a suspended app's timers do not fire.
+                if reason == .recoveryPoll || reason == .activityPoll { throw CancellationError() }
+                try await Task.sleep(for: .seconds(86_400))
+            }), backupURL: { directory.appendingPathComponent("backup.sqlite") })
+
+        await repository.commitReview("review-1")
+        let foreground = Task { await service.synchronize() }
+        await transport.waitUntilUploading()
+        await transport.waitUntilReading()
+        // The final grade commits while the previous review is still in flight.
+        await repository.commitReview("review-2")
+        let flush = Task { await service.finishLocalChanges() }
+        await transport.releaseUpload()
+
+        #expect(await flush.value)
+        #expect(await transport.sent == ["review-1", "review-2"])
+        #expect(await transport.readFinished == false)
+        let settled = try await metadata.load()
+        #expect(settled.outboundCursor == 2)
+        #expect(settled.pendingOutbound?.isEmpty != false)
+
+        await transport.releaseRead()
+        await foreground.value
+        await service.stop()
+    }
+
+    @Test(arguments: [true, false])
+    func theFlushWaitsOutARetryInsteadOfReleasingTheAppEarly(throttles: Bool) async throws {
+        let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let metadata = SyncMetadataStore(directory: directory)
+        try await metadata.save(SyncMetadata(didCreateInitialBackup: true, didCompleteInitialMerge: true))
+        let repository = CommittingRepository()
+        let transport = FailFirstUploadTransport(throttles: throttles)
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_790_000_000))
+        let service = OfflineFirstSyncService(repository: repository, adapter: SyncAdapterStub(),
+            transport: transport, metadataStore: metadata,
+            timing: SyncTiming(now: { clock.withLock { $0 } }, sleep: { duration, reason in
+                switch reason {
+                case .recoveryPoll, .activityPoll: throw CancellationError()
+                case .localChange: try await Task.sleep(for: .seconds(86_400))
+                case .retry, .pacing:
+                    // Virtual time: a deadline passes as soon as it is awaited.
+                    let seconds = Double(duration.components.seconds)
+                        + Double(duration.components.attoseconds) / 1e18
+                    clock.withLock { $0 = $0.addingTimeInterval(seconds) }
+                    try Task.checkCancellation()
+                }
+            }), backupURL: { directory.appendingPathComponent("backup.sqlite") })
+
+        await repository.commitReview("final-review")
+        #expect(await service.finishLocalChanges())
+        #expect(await transport.attempts == 2)
+        #expect(await transport.sent == ["final-review"])
+        #expect(try await metadata.load().pendingOutbound?.isEmpty != false)
+        await service.stop()
+    }
+}
