@@ -269,6 +269,82 @@ public actor OfflineFirstSyncService: SyncService {
             && work.allSatisfy { retryUntil[$0].map { $0 <= now } ?? true }
     }
 
+    /// Called as the app leaves the foreground. iOS suspends the process when
+    /// the caller's background time ends, and no retry timer or local-change
+    /// window can fire while it is suspended. So this sends every committed
+    /// library change now and keeps waiting through CloudKit's retry deadline,
+    /// a failure backoff, or a recovery probe until nothing committed remains
+    /// unsent. Zone reads are not requested and are never waited for.
+    /// Cancellation (the caller's expiration) ends the wait, not the work.
+    public func finishLocalChanges() async -> Bool {
+        let generation = lifecycle
+        await startMonitoring()
+        guard generation == lifecycle, isStarted, !Task.isCancelled else { return false }
+        func live() -> Bool { generation == lifecycle && !Task.isCancelled }
+        // The window only batches edits in the foreground; nothing else is coming.
+        localSyncTask?.cancel()
+        localSyncTask = nil
+        // An ordinary failure's backoff would outlast the background time.
+        // Try once now; a new failure schedules its backoff again. CloudKit's
+        // own retry deadline is still honored below.
+        if retryAttempts[.upload] != nil, retryUntil[.upload] != nil {
+            retryUntil[.upload] = nil
+            retryTasks.removeValue(forKey: .upload)?.cancel()
+        }
+        preferUploadProbe()
+        request(.upload)
+        // Activity zones carry the same grades. They run alongside the upload
+        // and never ahead of it.
+        request(.statistics, .learningTime, .knownWords)
+        var idlePasses = 0
+        while true {
+            await wait(for: [.upload])
+            guard live(), let unsent = await unsentLibraryChanges(), live() else { return false }
+            if unsent == 0 { break }
+            if workers[.upload] != nil { continue }
+            let now = timing.now()
+            let blockers = [cloudRetryUntil, retryUntil[.upload], pacingWakes[.upload]?.deadline]
+                .compactMap { $0 }.filter { $0 > now }
+            if let deadline = blockers.max() {
+                do { try await timing.sleep(.seconds(deadline.timeIntervalSince(now)), .retry) }
+                catch { return false }
+                guard live() else { return false }
+                idlePasses = 0
+            } else if cloudRetryUntil != nil, workers.keys.contains(where: { $0 != .upload }) {
+                // Recovery sends one probe at a time.
+                await wait(for: Set(workers.keys))
+                guard live() else { return false }
+                idlePasses = 0
+            } else {
+                // A failure with no retry scheduled (for example, no iCloud
+                // account) cannot succeed in the background.
+                if failedWork.contains(.upload), retryUntil[.upload] == nil, cloudRetryUntil == nil { return false }
+                idlePasses += 1
+                if idlePasses > 2 { return false }
+            }
+            preferUploadProbe()
+            request(.upload)
+        }
+        await wait(for: [.statistics, .learningTime, .knownWords])
+        return live()
+    }
+
+    /// The next recovery probe should send local changes, not read the zone.
+    private func preferUploadProbe() {
+        guard cloudRetryUntil != nil, let index = Work.probeOrder.firstIndex(of: .upload) else { return }
+        nextCloudProbe = index
+    }
+
+    /// Library records committed locally but not yet acknowledged by CloudKit.
+    /// Attachments use their own queue when the transport separates them.
+    private func unsentLibraryChanges() async -> Int? {
+        guard let metadata = try? await metadataStore.load(),
+              let highWater = try? await repository.currentChangeCursor() else { return nil }
+        let separatesMedia = transport is any IncrementalLibraryTransport
+        let queued = (metadata.pendingOutbound ?? []).filter { !separatesMedia || !$0.isMedia }.count
+        return queued + (highWater > metadata.outboundCursor ? 1 : 0)
+    }
+
     private func wait(for work: Set<Work>) async {
         let id = UUID()
         await withTaskCancellationHandler {

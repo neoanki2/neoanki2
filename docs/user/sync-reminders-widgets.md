@@ -150,7 +150,9 @@ the transfer, the next sync continues from saved progress. A newly synced deck
 appears after its required files have finished installing.
 
 On iPhone and iPad, NeoAnki2 requests time to finish syncing library changes,
-reviews, and review undos when you leave the app. Silent iCloud notifications
+reviews, and review undos when you leave the app. It sends them immediately,
+ahead of any download, and keeps that time through a short iCloud retry delay
+until they are sent or iOS ends the time. Silent iCloud notifications
 and scheduled background refresh can catch up while the app is suspended. iOS
 decides when to grant background time and may delay notifications. After a
 force quit, reopen NeoAnki2 to resume sync.

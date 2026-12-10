@@ -405,6 +405,18 @@ public final class LibraryFeatureModel {
         return success
     }
 
+    /// Leaving the foreground: sends committed local changes (reviews first)
+    /// and returns once none remains unsent, without waiting for downloads.
+    public func finishLocalChangesInBackground() async -> Bool {
+        guard loadState == .ready, !Task.isCancelled else { return false }
+        guard syncEnabled else { return true }
+        if syncChangesTask == nil { await observeSyncChanges() }
+        guard syncEnabled, !Task.isCancelled else { return false }
+        let success = await syncService.finishLocalChanges()
+        if !Task.isCancelled { await refreshSyncStatus() }
+        return success
+    }
+
     public func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
         guard loadState == .ready, syncEnabled, !Task.isCancelled else { return .noData }
         if syncChangesTask == nil { await observeSyncChanges() }

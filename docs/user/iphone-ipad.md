@@ -314,7 +314,8 @@ Optional iCloud sync transfers library structure, items, scheduling state,
 review history, and shared media through the user's private CloudKit database.
 Local saves start syncing within a short upload window. With the app active,
 reviews and due counts can update while iCloud finishes downloading attachments.
-After you leave the app, it requests time to finish pending saves and can catch
+After you leave the app, it sends your latest grades and edits immediately and
+keeps its background time until iCloud accepts them, then can catch
 up during silent iCloud notifications or scheduled background refresh. Received
 reviews update Home counts and the app icon badge. iOS controls when background
 work runs. Open the app for an immediate catch-up request.

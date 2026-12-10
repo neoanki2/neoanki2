@@ -303,6 +303,9 @@ public protocol SyncService: Sendable {
     func synchronize() async
     func synchronizeAndWait() async
     func synchronizeInBackground(includeMedia: Bool) async -> Bool
+    /// Sends every committed local change as the app leaves the foreground and
+    /// returns when none remains unsent. Does not wait for downloads.
+    func finishLocalChanges() async -> Bool
     func stop() async
     func status() async -> SyncStatus
     func issues() async -> [SyncIssue]
@@ -338,6 +341,7 @@ public extension SyncService {
         await synchronizeAndWait()
         return !Task.isCancelled
     }
+    func finishLocalChanges() async -> Bool { await synchronizeInBackground(includeMedia: false) }
     func libraryChanges() async -> AsyncStream<Void> { AsyncStream { $0.finish() } }
     func retryIssue(id: UUID) async { _ = id; await synchronize() }
     func dismissIssue(id: UUID) async { _ = id }

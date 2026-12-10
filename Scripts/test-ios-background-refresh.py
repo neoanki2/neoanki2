@@ -116,6 +116,14 @@ final class BGProcessingTaskRequest: BGTaskRequest { var requiresNetworkConnecti
         finishedCanceledSync = Task.isCancelled
         return syncSucceeds
     }
+    var uploadRequests = 0
+    func finishLocalChangesInBackground() async -> Bool {
+        precondition(loadState == .ready, "Leaving the app must not open the library")
+        uploadRequests += 1
+        if holdSync { await withCheckedContinuation { continuation = $0 } }
+        finishedCanceledSync = Task.isCancelled
+        return syncSucceeds
+    }
 }
 """
 
@@ -157,7 +165,10 @@ HARNESS = r"""
                 if disabled || (application.tasksEnded == 1 && (!expires || model.finishedCanceledSync)) { break }
                 try await Task.sleep(for: .milliseconds(1))
             }
-            precondition(model.syncRequests == (disabled ? [] : [false]))
+            // Leaving the app sends local changes only; it never waits for a
+            // full background sync's downloads.
+            precondition(model.syncRequests.isEmpty)
+            precondition(model.uploadRequests == (disabled ? 0 : 1))
             precondition(model.finishedCanceledSync == expires)
             precondition(application.tasksEnded == (disabled ? 0 : 1))
             return

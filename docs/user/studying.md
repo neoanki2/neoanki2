@@ -21,7 +21,10 @@ back into the due queue.
 
 Reviews and undos can sync ahead of a backlog of card updates. They also keep
 priority over a large import or schedule update, so study on one device keeps
-reaching your others while that transfer continues. If you move an
+reaching your others while that transfer continues. When you leave the app right after
+your last card, those final grades are sent before the app is suspended, unless
+iCloud asks it to wait longer than iOS allows; then they follow when the app
+next runs. If you move an
 item, its cards follow its new deck on other devices when the item change
 arrives, along with their existing review history.
 
