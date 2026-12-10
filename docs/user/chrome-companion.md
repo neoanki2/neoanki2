@@ -207,9 +207,19 @@ for that language. On English pages it also recognizes regular inflections of
 words you know: plurals, *-ed*, *-ing*, comparatives, possessives, and
 contractions such as *you're* and *don't*. An English word a pack lists under
 several dictionary forms, such as *said*, counts as known when you know one of
-them and none is marked **Not known**. Words
-you mark are saved with their dictionary form when the packs agree on exactly
-one. Without a pack for the language, only the same spelling matches, apart
+them and none is marked **Not known**.
+
+On Japanese pages, a conjugated verb or adjective is one word. For example,
+*食べました* and *云った* are each underlined once. Each counts as known when you
+know its dictionary form, *食べる* or *云う*, and the panel shows that form's
+meaning. Compounds in the dictionary, such as *下人*, also stay whole.
+Particles such as *は*, *の*, and *を* are not underlined or counted. This
+needs a Japanese pack with parts of speech, such as JMdict. Until the pack
+answers, or without one, Japanese text shows the smaller pieces the browser
+splits it into.
+
+Words you mark are saved with their dictionary form when the packs agree on
+exactly one. Without a pack for the language, only the same spelling matches, apart
 from English inflections.
 
 ### Estimate your level

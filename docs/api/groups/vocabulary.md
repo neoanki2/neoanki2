@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
+contract_digest: sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -340,7 +340,7 @@ curl --request GET \
 ```
 ## `POST /v1/vocabulary-packs/{id}/dictionary-forms`
 
-Resolve dictionary forms through the loopback-only NeoAnki API. Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. Words the pack does not contain are omitted from data.
+Resolve dictionary forms through the loopback-only NeoAnki API. Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. In Japanese, a conjugated verb or adjective the pack does not list (食べました, 云った) maps to its dictionary form (食べる, 云う) when an entry with that spelling has the matching part of speech. Words the pack does not contain are omitted from data.
 
 - **Operation ID:** `resolveDictionaryForms`
 - **Authorization:** Bearer token with `vocabulary.read`
@@ -509,6 +509,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07`.
+Contract digest: `sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

@@ -27,8 +27,10 @@
   // `dirty` blocks changed and must be collected again. `restyled` means an attribute changed,
   // which can hide blocks that are still connected.
   const blockData = new Map(), pending = new Map(), dirty = new Set();
-  // Dictionary forms by match key, for words the snapshot doesn't list.
-  const forms = new Map(), asked = new Set();
+  // Dictionary forms by match key, for words the snapshot doesn't list. In Japanese, `spans` are
+  // runs of segmenter pieces still to be asked about, which may join into one word.
+  const forms = new Map(), asked = new Set(), spans = new Set();
+  let japanese = false;
   // Words opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
 
@@ -100,11 +102,24 @@
     blockData.delete(block);
   }
 
+  // Japanese pieces of the segmenter, joined into dictionary words once the pack has resolved
+  // the spans they could form (`model.japaneseWords`). Other languages keep the segmenter's words.
+  function wordsOf(text) {
+    const pieces = Array.from(wordSegmenter.segment(text)).filter(value => value.isWordLike);
+    if (!japanese) return pieces;
+    for (const span of model.japaneseSpans(pieces)) {
+      const key = keyOf(span);
+      if (!forms.has(key) && !asked.has(key)) spans.add(key);
+    }
+    return model.japaneseWords(pieces, text => forms.get(keyOf(text)),
+      text => Boolean(snapshot) && Object.hasOwn(snapshot.expressions, keyOf(text)));
+  }
+
   // Split one block into words and tracked phrases. Returns the number of segments it read.
   function segment(block, group) {
     forget(block);
     stale?.delete(block);
-    const tokens = Array.from(wordSegmenter.segment(group.text)).filter(value => value.isWordLike);
+    const tokens = wordsOf(group.text);
     const words = [];
     for (const part of group.parts) positions.set(part.node, []);
     let first = 0;
@@ -119,7 +134,7 @@
           break;
         }
       }
-      if (last === head && !model.isCountableWord(head)) continue;
+      if (last === head && !model.isCountableWord(head, mode.language)) continue;
       const start = head.index, end = last.index + last.segment.length;
       const text = group.text.slice(start, end);
       const word = { key: keyOf(text), text, phrase: last !== head, range: makeRange(group, start, end) };
@@ -301,20 +316,36 @@
       words.push(word.key);
       if (words.length >= 20000) break;
     }
+    for (const key of spans) {
+      if (words.length >= 20000) break;
+      spans.delete(key);
+      if (forms.has(key) || asked.has(key)) continue;
+      asked.add(key);
+      words.push(key);
+    }
     if (!words.length) return null;
     const requested = session;
     formsRequest = send('Forms', { words }).then(result => {
       if (requested !== session) return;
-      for (const word of words) forms.set(word, model.formsIn(result, word));
+      let joined = false;
+      for (const word of words) {
+        forms.set(word, model.formsIn(result, word));
+        joined ||= japanese && forms.get(word).length > 0 && wordCount(word) > 1;
+      }
       formsRequest = null;
       formsBackoff = 0;
       if (!mode) return;
+      // Pieces that turned out to form a word are joined on the next pass, which asks again.
+      if (joined) { redrawAll(); return; }
       restate();
       return resolveForms();
     }, () => {
       // Until a later refresh succeeds, Reading Mode matches exact spellings only.
       if (requested !== session) return;
-      for (const word of words) asked.delete(word);
+      for (const word of words) {
+        asked.delete(word);
+        if (japanese) spans.add(word);
+      }
       formsRequest = null;
       formsBackoff = Math.min(formsBackoff * 2 || 30000, 300000);
       formsRetryAt = Date.now() + formsBackoff;
@@ -900,6 +931,7 @@
     if (mode) { void refresh(); return; }
     mode = next;
     wordSegmenter = new Intl.Segmenter(mode.language, { granularity: 'word' });
+    japanese = model.primaryLanguage(mode.language) === 'ja';
     sentenceSegmenter = new Intl.Segmenter(mode.language, { granularity: 'sentence' });
     host = document.createElement('div');
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -991,6 +1023,8 @@
     dirty.clear();
     forms.clear();
     asked.clear();
+    spans.clear();
+    japanese = false;
     touched.clear();
     positions = new WeakMap();
     groups = new WeakMap();

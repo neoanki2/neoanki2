@@ -2,7 +2,7 @@
 title: Items and tags
 description: Generated NeoAnki local API operations for items and tags.
 audience: api
-contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
+contract_digest: sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34
 parent: Local API reference
 permalink: /api/items-and-tags/
 ---
@@ -285,6 +285,6 @@ curl --request DELETE \
   --header 'Authorization: Bearer <token>'
 ```
 
-Contract digest: `sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07`.
+Contract digest: `sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

@@ -95,6 +95,29 @@ extension VocabularySQLiteDatabase {
             let forms = keys.flatMap { found[$0] ?? [] }.filter { seen.insert(VocabularyMatchKey.make($0, language: language)).inserted }
             if !forms.isEmpty { result[word] = Array(forms.prefix(8)) }
         }
+        if primary == "ja" { try resolveJapaneseConjugations(of: Array(searchKeysByWord.keys), language: language, into: &result) }
         return result
+    }
+
+    /// Conjugated Japanese words resolve to the verbs and adjectives they inflect from, checked
+    /// against the part of speech of each candidate's entry (`JapaneseDeinflection.dictionaryForms(of:entries:)`).
+    private func resolveJapaneseConjugations(of words: [String], language: String, into result: inout [String: [String]]) throws {
+        var candidates: [(word: String, key: String)] = []
+        var keys: Set<String> = []
+        for word in words {
+            let key = VocabularyMatchKey.make(word, language: language)
+            let found = JapaneseDeinflection.candidates(of: key)
+            guard !found.isEmpty else { continue }
+            candidates.append((word, key))
+            keys.insert(VocabularySearchKey.make(key))
+            for candidate in found { keys.insert(VocabularySearchKey.make(candidate.base)) }
+        }
+        guard !candidates.isEmpty else { return }
+        let entries = try japaneseEntries(searchKeys: keys, languagePrimary: "ja")
+        for (word, key) in candidates {
+            guard let forms = JapaneseDeinflection.dictionaryForms(of: key, entries: { entries[VocabularySearchKey.make($0)] ?? [] })
+            else { continue }
+            result[word] = Array(forms.prefix(8))
+        }
     }
 }

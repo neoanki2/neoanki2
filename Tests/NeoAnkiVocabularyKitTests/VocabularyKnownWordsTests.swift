@@ -144,7 +144,7 @@ import Testing
         == ["one": ["first"], "two": ["second"]])
 
     // Another process replaces the file: the next read decodes it again.
-    let folder = workspace.root.appendingPathComponent(".known-word-forms-v1")
+    let folder = workspace.root.appendingPathComponent(KnownWordFormCache.folderName)
     let file = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
     struct Projection: Encodable { let revisions: [KnownWordFormCache.PackRevision]; let forms: [String: [String]] }
     try JSONEncoder().encode(Projection(revisions: revisions, forms: ["three": ["third", "longer"]])).write(to: file)

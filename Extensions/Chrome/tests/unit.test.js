@@ -394,6 +394,87 @@ test('numbers and symbols are not countable words', () => {
   assert.deepEqual(segments.filter(model.isCountableWord).map(value => value.segment), ['In', 'cats', 'sat']);
 });
 
+// Segmenter-like pieces from 'a|b|c' (no gaps), or several runs from 'a|b c|d'.
+const pieces = text => {
+  const result = [];
+  let index = 0;
+  for (const [position, run] of text.split(' ').entries()) {
+    if (position) index++;
+    for (const segment of run.split('|')) { result.push({ segment, index, isWordLike: true }); index += segment.length; }
+  }
+  return result;
+};
+const joinedWords = (text, forms, marked = () => false) => plain(model.japaneseWords(pieces(text), key => forms[key], marked)
+  .map(value => value.segment));
+
+test('Japanese: segmenter pieces join into the dictionary words the pack resolves', () => {
+  const forms = { 食べました: ['食べる'], 云った: ['云う'], 下人: ['下人'], 行かない: ['行く'], 分からない: ['分かる'],
+    抜かした: ['抜かす'], 飛びかかって: ['飛びかかる'], かかって: ['掛かる'], よかった: ['良い'], かった: ['買う'], 食べ: ['食べる'],
+    私: ['私'], 行く: ['行く'], 腰: ['腰'], 腰を抜かした: ['腰を抜かす'], 事: ['事'], ある: ['有る'], 事がある: ['事がある'],
+    なって: ['成る'], になって: ['担う'], して: ['為る'], をして: ['をして'], ないと: ['ないと'], ない: ['無い'], これ: ['此れ'],
+    これは: ['これは'], 使った: ['使う'], 可愛がって: ['可愛がる'], 可愛: ['可愛'], って: ['って'], なかなか: ['中々'],
+    手: ['手'], 振ったら: ['振る'], 手を振ったら: ['手を振る'], 仲: ['仲'], よく: ['良い'], 仲がよく: ['仲がいい'] };
+  // Conjugations and compounds become one word: the fewest pieces left outside any word, then the fewest words.
+  assert.deepEqual(joinedWords('食|べ|ま|した', forms), ['食べました']);
+  assert.deepEqual(joinedWords('云|っ|た', forms), ['云った']);
+  assert.deepEqual(joinedWords('下|人', forms), ['下人']);
+  // Pieces that look like particles inside a conjugation stay in it.
+  assert.deepEqual(joinedWords('行|か|ない', forms), ['行かない']);
+  assert.deepEqual(joinedWords('分|から|ない', forms), ['分からない']);
+  assert.deepEqual(joinedWords('抜|か|した', forms), ['抜かした']);
+  assert.deepEqual(joinedWords('飛び|か|かって', forms), ['飛びかかって']);
+  assert.deepEqual(joinedWords('可愛|が|って', forms), ['可愛がって'], 'って here is an ending, not a word');
+  // A sentence-final particle may begin a word; a case particle before a word is its own piece.
+  assert.deepEqual(joinedWords('よ|かっ|た', forms), ['よかった']);
+  assert.deepEqual(joinedWords('に|なっ|て', forms), ['に', 'なって'], 'not 担う');
+  assert.deepEqual(joinedWords('を|して', forms), ['を', 'して']);
+  // Phrases are not joined across particles: 私は|行く, 腰を抜かした, 事がある, 手を振ったら, 仲がよく.
+  assert.deepEqual(joinedWords('私|は|行く', { ...forms, は行く: ['羽行く'], 私は: ['私は'] }), ['私', 'は', '行く']);
+  assert.deepEqual(joinedWords('腰|を|抜|か|した', forms), ['腰', 'を', '抜かした']);
+  assert.deepEqual(joinedWords('事|が|ある', forms), ['事', 'が', 'ある']);
+  assert.deepEqual(joinedWords('手|を|振っ|たら', forms), ['手', 'を', '振ったら']);
+  assert.deepEqual(joinedWords('仲|が|よく', forms), ['仲', 'が', 'よく']);
+  // A span ending with a particle is not a word: ない|と, これ|は.
+  assert.deepEqual(joinedWords('ない|と', forms), ['ない', 'と']);
+  assert.deepEqual(joinedWords('これ|は', forms), ['これ', 'は']);
+  // An ending fused with the particle after it is split there, and rejoins when the whole is a word.
+  assert.deepEqual(joinedWords('使|っ|たか', forms), ['使った', 'か']);
+  assert.deepEqual(joinedWords('なかなか', forms), ['なかなか']);
+  // A particle fused with kanji is split off too (上の, 一方で, が解, と同時に) and rejoins a word (確かに).
+  const kanji = { 上: ['上'], 一方: ['一方'], 同時: ['同時'], 確か: ['確か'], 確かに: ['確かに'] };
+  assert.deepEqual(joinedWords('上の', kanji), ['上', 'の']);
+  assert.deepEqual(joinedWords('一方で', kanji), ['一方', 'で']);
+  assert.deepEqual(joinedWords('と同時に', kanji), ['と', '同時', 'に']);
+  assert.deepEqual(joinedWords('確かに', kanji), ['確かに']);
+  assert.deepEqual(joinedWords('もの', { もの: ['物'] }), ['もの'], 'Kana words ending like a particle stay whole.');
+  // Runs separated by a gap never join; unknown pieces stay as they are.
+  assert.deepEqual(joinedWords('云|っ た', forms), ['云', 'っ', 'た']);
+  assert.deepEqual(joinedWords('勘|太郎', {}), ['勘', '太郎']);
+  // Before the pack answers, the pieces are shown as the segmenter cut them.
+  assert.deepEqual(joinedWords('食|べ|ま|した', {}), ['食', 'べ', 'ま', 'した']);
+  // A span the reader marked as written counts as a word even without dictionary forms.
+  assert.deepEqual(joinedWords('勘|太郎', {}, text => text === '勘太郎'), ['勘太郎']);
+  // Index and text stay aligned with the page for the highlighted ranges.
+  assert.deepEqual(plain(model.japaneseWords(pieces('下|人|は|云|っ|た'), key => forms[key])),
+    [{ segment: '下人', index: 0, isWordLike: true }, { segment: 'は', index: 2, isWordLike: true }, { segment: '云った', index: 3, isWordLike: true }]);
+});
+
+test('Japanese: the spans Reading Mode asks about, and particles left out of vocabulary', () => {
+  assert.deepEqual(plain(model.japaneseSpans(pieces('云|っ|た は'))), ['云っ', '云った', 'った']);
+  // Up to ten pieces and twelve characters.
+  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k'))).includes('abcdefghij'), true);
+  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k'))).includes('abcdefghijk'), false);
+  assert.equal(plain(model.japaneseSpans(pieces('一二三四五六|七八九十一二|三'))).includes('一二三四五六七八九十一二三'), false);
+  // Fused endings are asked without their particle.
+  assert.ok(plain(model.japaneseSpans(pieces('使|っ|たか'))).includes('使った'));
+  for (const particle of ['の', 'は', 'が', 'を', 'に', 'で', 'と', 'も', 'から', 'まで']) {
+    assert.equal(model.isCountableWord(particle, 'ja'), false, particle);
+    assert.equal(model.isCountableWord({ segment: particle, isWordLike: true }, 'ja-JP'), false, particle);
+  }
+  assert.equal(model.isCountableWord('の', 'en'), true, 'Only Japanese pages leave particles out.');
+  for (const word of ['っ', '食べました', '下人', 'ある']) assert.equal(model.isCountableWord(word, 'ja'), true, word);
+});
+
 test('coverage counts known occurrences and leaves ignored words out', () => {
   const result = model.coverage([
     { key: 'the', state: 'known' }, { key: 'the', state: 'known' }, { key: 'cat', state: 'unassessed' },

@@ -504,6 +504,61 @@ extension VocabularySQLiteDatabase {
         return result
     }
 
+    /// The entries that list each search key, with how they list it and their Japanese word
+    /// classes, for `JapaneseDeinflection.dictionaryForms(of:entries:)`.
+    func japaneseEntries(searchKeys keys: Set<String>, languagePrimary: String) throws -> [String: [JapaneseDeinflection.Entry]] {
+        struct Summary: Decodable {
+            struct Text: Decodable { let value: String }
+            struct Form: Decodable { let text: Text; let kind: String? }
+            struct Sense: Decodable { let labels: [String]? }
+            let canonicalForm: Form
+            let forms: [Form]?
+            let senses: [Sense]?
+        }
+        let statement = try prepare("""
+            SELECT DISTINCT e.id, e.payload FROM entry_forms f JOIN entries e ON e.id = f.entry_id
+            WHERE f.search_key = ?
+              AND (COALESCE(f.language, e.language) = ? OR COALESCE(f.language, e.language) LIKE ?)
+            ORDER BY e.canonical, e.id;
+            """)
+        defer { sqlite3_finalize(statement) }
+        try bindText(languagePrimary, at: 2, to: statement)
+        try bindText(languagePrimary + "-%", at: 3, to: statement)
+        var summaries: [String: Summary] = [:]
+        var result: [String: [JapaneseDeinflection.Entry]] = [:]
+        for key in keys.sorted() {
+            sqlite3_reset(statement)
+            try bindText(key, at: 1, to: statement)
+            while true {
+                let code = sqlite3_step(statement)
+                if code == SQLITE_DONE { break }
+                guard code == SQLITE_ROW, let id = sqlite3_column_text(statement, 0) else { throw sqliteError(code) }
+                let entryID = String(cString: id)
+                let summary: Summary
+                if let cached = summaries[entryID] {
+                    summary = cached
+                } else {
+                    guard let bytes = sqlite3_column_blob(statement, 1) else { continue }
+                    let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1)))
+                    guard let decoded = try? decoder.decode(Summary.self, from: data) else { continue }
+                    summaries[entryID] = decoded
+                    summary = decoded
+                }
+                let listed = (summary.forms ?? []).filter { VocabularySearchKey.make($0.text.value) == key }
+                let match: JapaneseDeinflection.Entry.Match =
+                    VocabularySearchKey.make(summary.canonicalForm.text.value) == key
+                    || listed.contains { $0.kind == "variant" || $0.kind == "lemma" } ? .written
+                    : listed.contains { $0.kind != "inflected" } ? .reading : .inflected
+                result[key, default: []].append(JapaneseDeinflection.Entry(
+                    canonical: summary.canonicalForm.text.value, match: match,
+                    inflected: listed.contains { $0.kind == "inflected" },
+                    senseLabels: (summary.senses ?? []).map { $0.labels ?? [] }
+                ))
+            }
+        }
+        return result
+    }
+
     private func bulkCanonicalForms(keysJSON: String, languagePrimary: String) throws -> [String: [String]] {
         let statement = try prepare("""
             WITH matches AS MATERIALIZED (

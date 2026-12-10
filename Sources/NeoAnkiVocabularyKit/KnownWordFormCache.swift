@@ -49,6 +49,8 @@ actor KnownWordFormCache {
         let url = location(in: root, language: language)
         let folder = url.deletingLastPathComponent()
         if !FileManager.default.fileExists(atPath: folder.path) {
+            // The previous resolver's projection is never read again.
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(".known-word-forms-v1", isDirectory: true))
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                       attributes: [.posixPermissions: 0o700])
         }
@@ -104,9 +106,13 @@ actor KnownWordFormCache {
         return projection.forms
     }
 
+    /// The folder name carries the resolver version: v2 maps Japanese conjugations to their
+    /// dictionary forms, so forms cached by v1 (which had none for them) are not reused.
+    static let folderName = ".known-word-forms-v2"
+
     private func location(in root: URL, language: String) -> URL {
         let digest = SHA256.hash(data: Data(language.utf8)).map { String(format: "%02x", $0) }.joined()
-        return root.appendingPathComponent(".known-word-forms-v1", isDirectory: true)
+        return root.appendingPathComponent(Self.folderName, isDirectory: true)
             .appendingPathComponent(digest + ".json")
     }
 }

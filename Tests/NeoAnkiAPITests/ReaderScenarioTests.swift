@@ -22,25 +22,24 @@ private let lookupSamples: [String: [String]] = [
     "ja": ["親譲り", "無鉄砲", "損", "小学校", "二階", "飛び降りる", "飛び降りて", "腰", "事", "ある", "知れぬ", "冗談",
            "紳士", "鉄砲", "犬", "山奥", "下人", "羅生門", "雨", "科学者", "あたま", "頭", "食べる", "云う", "云った",
            "大門", "見返り柳", "々", "一週間", "ぴかぴか", "下", "人", "云", "思う", "っ", "の", "ない", "地震",
-           "ありま", "ました", "といふ"],
+           "ありま", "ました", "といふ", "抜かす", "抜かした", "為る", "している", "死ぬ", "食べました"],
     "uk": ["лис", "лиса", "лисі", "микита", "м'ясо", "м'яса", "м’яса", "мʼяса", "хитрий", "ліс", "лісі", "його",
            "стрільці", "псами", "заліза", "нічим", "кінця", "день", "руками", "гордим", "весна", "думи", "сльози",
            "ґрунт", "що", "умру", "могилі", "intermezzo", "contra", "ja", "мене", "я", "в", "осїннї", "соціольоґії",
            "соціології", "лисиця", "пес", "кни́жка"],
 ]
 
-/// The dictionary forms of every corpus word from each pack, and exact lookups of sample words,
-/// match the recorded fixtures the JavaScript scenario tests read. Record them again after
+/// The dictionary forms of every corpus word (and Japanese span) from each pack, and exact lookups
+/// of sample words, match the recorded fixtures the JavaScript scenario tests read. Record them again after
 /// rebuilding the packs: `NEOANKI_RECORD_READING_FORMS=1 swift test --filter ReaderScenario`.
 @Test func readerScenarioRecordedDictionaryAnswersMatchThePacks() async throws {
     let reader = try await Reader.start()
-    let words = try ReadingCorpus.wordCounts()
+    let words = try ReadingCorpus.requestedKeys()
     var forms: [String: [String: [String]]] = [:]
     var lookups: [String: [String: [String: Any]]] = [:]
     for pack in try ReadingCorpus.packs() {
         let language = pack.language
-        forms[pack.id] = try await reader.dictionaryForms(pack: pack.id, language: language,
-                                                          words: (words[language] ?? [:]).keys.sorted())
+        forms[pack.id] = try await reader.dictionaryForms(pack: pack.id, language: language, words: words[language] ?? [])
         for word in lookupSamples[language] ?? [] {
             lookups[language, default: [:]][word, default: [:]][pack.id] = try await reader.lookUp(word, pack: pack.id, language: language)
         }
@@ -60,7 +59,8 @@ private let lookupSamples: [String: [String]] = [
 }
 
 /// Opt-in dictionary audit for the quirk catalogue (docs/testing/dictionary-quirks.md): every
-/// corpus word through dictionary forms and exact lookup in each pack for its language.
+/// corpus word through dictionary forms and exact lookup in each pack for its language, and the
+/// dictionary forms of the Japanese spans Reading Mode asks about (`spanForms`).
 /// `NEOANKI_READING_AUDIT=/path/audit.json swift test --filter readerScenarioDictionaryAudit`.
 /// `NEOANKI_READING_AUDIT_PACKS=/path/Vocabulary Packs` audits another pack directory instead;
 /// point it only at a disposable copy, because the service may write caches beside the packs.
@@ -81,7 +81,9 @@ private let lookupSamples: [String: [String]] = [
     let listed = try await reader.call(.get, "/v1/vocabulary-packs")
     let installed = (listed.body as? [String: Any])?["data"] as? [[String: Any]] ?? []
     let words = try ReadingCorpus.wordCounts()
+    let requested = try ReadingCorpus.requestedKeys()
     var report: [String: Any] = ["packs": installed]
+    var spanForms: [String: [String: [String]]] = [:]
     var byLanguage: [String: Any] = [:]
     for language in ReadingCorpus.languages {
         let packs = installed.filter { ($0["languages"] as? [String] ?? []).contains { $0.hasPrefix(language) } }
@@ -91,7 +93,9 @@ private let lookupSamples: [String: [String]] = [
         for pack in packs {
             let id = try #require(pack["id"] as? String)
             if (pack["capabilities"] as? [String] ?? []).contains("morphology") {
-                forms[id] = try await reader.dictionaryForms(pack: id, language: language, words: list)
+                let resolved = try await reader.dictionaryForms(pack: id, language: language, words: requested[language] ?? list)
+                forms[id] = resolved
+                if language == "ja" { spanForms[id] = resolved }
             }
         }
         for word in list {
@@ -120,6 +124,7 @@ private let lookupSamples: [String: [String]] = [
         byLanguage[language] = rows
     }
     report["languages"] = byLanguage
+    report["spanForms"] = spanForms
     try sortedJSON(report).write(to: URL(fileURLWithPath: output))
 }
 
@@ -314,4 +319,24 @@ private let cardSentences: [(language: String, slug: String, word: String, sente
     let was = canonical(try await reader.lookUp("was", pack: "fixture.oewn.en", language: "en"))
     #expect(was == ["be"], "Exact lookups also match listed forms: OEWN lists was under be.")
     #expect(canonical(try await reader.lookUp("親譲り", pack: "fixture.jmdict.ja-en", language: "ja")) == ["親譲り"])
+}
+
+/// Japanese conjugations from the corpus resolve to their dictionary forms through the companion's
+/// endpoint, checked against JMdict parts of speech; words with entries of their own keep them.
+@Test func readerScenarioResolvesJapaneseConjugations() async throws {
+    let reader = try await Reader.start()
+    let forms = try await reader.dictionaryForms(pack: "fixture.jmdict.ja-en", language: "ja", words: [
+        "云った", "抜かした", "死んだ", "飛び降りて", "している", "知れぬ", "使えぬ", "思わなかった", "二階", "ある", "云", "っ",
+    ])
+    #expect(forms["云った"] == ["云う"])
+    #expect(forms["抜かした"] == ["抜かす"])
+    #expect(forms["死んだ"] == ["死ぬ"])
+    #expect(forms["飛び降りて"] == ["飛び降りる"])
+    #expect(forms["している"] == ["為る"])
+    #expect(forms["知れぬ"] == ["知れる"])
+    #expect(forms["使えぬ"] == ["使える"])
+    #expect(forms["思わなかった"] == ["思う"])
+    #expect(forms["二階"] == ["二階"])
+    #expect(forms["ある"] == ["或る", "有る"])
+    #expect(forms["云"] == nil && forms["っ"] == nil, "Fragments of a conjugation are not words.")
 }

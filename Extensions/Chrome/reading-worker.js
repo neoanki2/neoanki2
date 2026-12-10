@@ -128,7 +128,8 @@ async function lookUpMeanings(api, packId, expression, mode) {
 }
 
 // The selected pack first, then other installed packs for the language. A word without
-// meanings of its own is then looked up by its regular English base forms ("animals" → animal).
+// meanings of its own is then looked up by its regular English base forms ("animals" → animal),
+// then by the dictionary forms the packs resolve it to (食べました → 食べる).
 async function readingDictionary(api, selectedPack, expression, mode) {
   const empty = { meanings: [] };
   if (!selectedPack) return empty;
@@ -153,7 +154,15 @@ async function readingDictionary(api, selectedPack, expression, mode) {
     const found = await inPacks(base);
     if (found.meanings.length) return found;
   }
-  return own;
+  const lemmas = (await dictionaryForms({ words: [word] }, mode).catch(() => ({})))[word] || [];
+  const found = [];
+  for (const lemma of lemmas.filter(value => value !== word)) {
+    const result = await inPacks(lemma);
+    if (result.meanings.length) found.push({ ...result, lemma: result.lemma ?? lemma });
+  }
+  if (!found.length) return own;
+  // Several dictionary forms (いた: 居る, 射る) offer all their meanings and save no lemma.
+  return { meanings: found.flatMap(result => result.meanings), ...(found.length === 1 ? { lemma: found[0].lemma } : {}) };
 }
 
 async function captureOptions(message, mode) {

@@ -11,8 +11,9 @@ what a reader would get from the full dictionary for those words, at a fraction 
 
 The entries are normalized by the same adapters as full packs
 (Tools/VocabularySources/normalize_learning_dictionaries.py and normalize_kaikki.py).
-Outputs: Extensions/Chrome/tests/corpus/packs/<file>.jsonl, manifest.json, and corpus-words.json
-(each corpus word key with its count, for the Swift scenario tests).
+Outputs: Extensions/Chrome/tests/corpus/packs/<file>.jsonl, manifest.json, corpus-words.json
+(each corpus word key with its count, for the Swift scenario tests), and japanese-spans.json (the
+runs of Japanese segmenter pieces Reading Mode asks dictionary forms for, which may be one word).
 
 Network access happens only here, when a source is not already present. Downloads go to
 .build/reading-corpus-cache/sources/; existing copies under .local/vocab-sources/ are reused.
@@ -208,6 +209,28 @@ def encode(entry: dict, pack: dict) -> dict:
     return line
 
 
+# JMdict parts of speech whose words conjugate. Their entries are kept when a corpus key starts
+# with the stem, so dictionary forms can undo conjugations (食べました → 食べる) as with full JMdict.
+CONJUGATING = ("Godan verb", "Ichidan verb", "Kuru verb", "suru verb", "adjective (keiyoushi)", "auxiliary adjective",
+               "copula")
+
+
+def conjugation_stems(spelling: str) -> set[str]:
+    """Every beginning a conjugation of `spelling` shares: 食べる → 食べ, する → し, さ, せ, くる → き, こ."""
+    stems = {spelling[:-1]}
+    if spelling.endswith("する"):
+        stems |= {spelling[:-2] + kana for kana in "しさせす"}
+    if spelling.endswith("くる"):
+        stems |= {spelling[:-2] + kana for kana in "きこく"}
+    if spelling.endswith("い"):
+        stems.add(spelling[:-2] + "よ" if spelling.endswith("いい") else spelling[:-1])
+    return {stem for stem in stems if stem}
+
+
+def conjugates(entry: dict) -> bool:
+    return any(label.startswith(CONJUGATING) for sense in entry.get("senses", []) for label in sense.get("labels", []))
+
+
 def entries(pack: dict, paths: dict[str, pathlib.Path]):
     if pack["file"] == "oewn-en":
         yield from load("normalize_learning_dictionaries").wordnet_entries(paths["oewn"])
@@ -234,13 +257,26 @@ def main() -> int:
     target = OUTPUT / "corpus-words.json"
     if not target.exists() or target.read_text(encoding="utf-8") != words:
         target.write_text(words, encoding="utf-8")
+    spans = subprocess.run(["node", "tests/corpus.mjs", "--spans"], cwd=ROOT / "Extensions/Chrome",
+                           check=True, capture_output=True, text=True).stdout
+    target = OUTPUT / "japanese-spans.json"
+    if not target.exists() or target.read_text(encoding="utf-8") != spans:
+        target.write_text(spans, encoding="utf-8")
     manifest = []
     for pack in PACKS:
         language = pack["languages"][0]
         wanted = set(keys[language])
+        prefixes = {key[:end] for key in wanted for end in range(1, len(key) + 1)} if language == "ja" else set()
+
+        def selected(entry: dict) -> bool:
+            keys_of_entry = [match_key(spelling, language) for spelling in spellings(entry)]
+            if any(key in wanted for key in keys_of_entry):
+                return True
+            return bool(prefixes) and conjugates(entry) and any(
+                stem in prefixes for key in keys_of_entry for stem in conjugation_stems(key))
+
         paths = {name: source(name) for name in pack["sources"]}
-        kept = [encode(entry, pack) for entry in entries(pack, paths)
-                if any(match_key(spelling, language) in wanted for spelling in spellings(entry))]
+        kept = [encode(entry, pack) for entry in entries(pack, paths) if selected(entry)]
         kept.sort(key=lambda entry: entry["id"])
         body = "".join(json.dumps(entry, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n" for entry in kept)
         target = OUTPUT / f"{pack['file']}.jsonl"
@@ -253,7 +289,9 @@ def main() -> int:
             "bytes": len(body.encode()),
             "inputs": [{"url": SOURCES[name]["url"], "sha256": digest(paths[name])} for name in pack["sources"]],
             "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three "
-                         "(Japanese: four) adjacent corpus words; English also adds regular-inflection bases. "
+                         "(Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about "
+                         "(up to ten pieces of twelve characters) and the verbs and adjectives whose conjugation stem "
+                         "begins one; English also adds regular-inflection bases. "
                          f"Encoded compactly (see encode()): first {SENSES_PER_ENTRY} senses, {EXAMPLES_PER_SENSE} examples "
                          "per sense, each spelling once per kind, shared provenance in exampleProvenance.",
         })

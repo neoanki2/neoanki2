@@ -54,18 +54,19 @@ The regression tests are in two files:
 ## Counts per language
 
 "Self only" means the pack resolves the word only to its own spelling. Exact entries are
-counted after the fixes below.
+counted after the fixes below. Japanese counts words as Reading Mode underlines them since
+the conjugation fix: segmenter pieces joined into dictionary words, particles left out.
 
 | | English (OEWN) | Japanese (JMdict) | Ukrainian (Kaikki) |
 |---|---|---|---|
-| Distinct words / occurrences | 1,834 / 7,782 | 2,028 / 8,759 | 2,097 / 4,298 |
-| No dictionary form | 436 (2,743 occurrences) | 178 (484) | 456 (526) |
-| Self only | 1,281 | 1,112 | 324 |
-| One other dictionary form | 47 | 283 | 539 |
-| Several dictionary forms (ambiguous) | 70 | 455 | 778 |
-| Forms cut at the eight-form cap | 0 | 64 | 34 |
-| No exact entry | 436 | 178 | 456, down from 1,015 before the fix |
-| Several exact entries | 684 | 649 | 890 |
+| Distinct words / occurrences | 1,834 / 7,782 | 2,372 / 4,547, from 2,028 / 8,759 segmenter pieces | 2,097 / 4,298 |
+| No dictionary form | 436 (2,743 occurrences) | 84 (111), down from 178 (484) | 456 (526) |
+| Self only | 1,281 | 1,065 | 324 |
+| One other dictionary form | 47 | 790 | 539 |
+| Several dictionary forms (ambiguous) | 70 | 433 (1,336 occurrences) | 778 |
+| Forms cut at the eight-form cap | 0 | 50 | 34 |
+| No exact entry | 436 | 84 have neither an entry nor a dictionary form; conjugations show their dictionary form's entry | 456, down from 1,015 before the fix |
+| Several exact entries | 684 | 649 (segmenter pieces, before the fix) | 890 |
 
 English needs one more number. 322 of its words have no entry of their own, but their
 regular base has one: *animals*, *looked*, *girls*, *pictures*. Reading Mode's English rules
@@ -73,10 +74,32 @@ already treated these words as known. Their meanings were missing until the fix 
 
 ## Top issues, by how much a reader notices them
 
-1. **Open:** Japanese conjugations split into pieces that have no entry. 云った becomes
-   云 | っ | た and 食べました becomes 食 | べ | ま | した. っ alone occurs 84 times and can never be
-   assessed, so a reader's coverage looks lower than it is. Fixing this needs dictionary-aware
-   merging of segments and deinflection. *JS: Japanese segmenter and reader tests.*
+1. **Fixed:** Japanese conjugations split into pieces that have no entry. Intl.Segmenter
+   cuts 云った into 云 | っ | た and 食べました into 食 | べ | ま | した. Before the fix, the corpus
+   read as 8,759 pieces. 484 of them (178 distinct) could never be assessed; っ alone was 84
+   of them. 2,539 more were particles that resolved to unrelated homographs.
+
+   Reading Mode now asks the pack about runs of adjacent pieces (`japaneseSpans`). It joins
+   them into the words the pack resolves (`japaneseWords`): 云った → 云う, 抜かした → 抜かす,
+   している → 為る, 下人. The pack maps a conjugation to its dictionary form with NeoAnki2's own
+   conjugation rules (`JapaneseDeinflection`). A candidate counts only when a JMdict entry
+   with that spelling has the matching part of speech.
+
+   Particles mark word boundaries and are not counted as vocabulary: the result is 私 | 行く,
+   not 私は. The corpus now reads as 4,547 words. 111 of them (84 distinct) have no
+   dictionary form, and っ occurs once (見くびったんだ). The rest are names (勘太郎), old
+   spellings in Takekurabe (來, 當, 思ひ, といふ), and archaic okurigana (詫まって, 吠って).
+
+   Coverage now reflects real vocabulary. Take a learner who knows the 300 most frequent
+   dictionary forms: they know 49% of the corpus words and 40% of Botchan's first five
+   paragraphs. Counted over pieces, the second figure was 60%, because endings such as た, て,
+   and し counted as known words. With the top 1,000 forms, the share of the corpus is 75%.
+   The installed full JMdict pack gives the same segmentation; 2 of 3,586 span answers
+   differ, because the fixture keeps six senses per entry.
+
+   *JS: Japanese segmenter, corpus, reader, and meanings tests; unit tests for joining.
+   Swift: `JapaneseDeinflectionTests`, `readerScenarioResolvesJapaneseConjugations`.
+   Integration: Japanese Reading Mode.*
 2. **Fixed:** Ukrainian words had no meaning when the dictionary stores the headword with
    stress marks. 559 corpus words were affected: лісу → ліс, кни́жка, and м'яса in all three
    apostrophe spellings. Exact search now also tries the stressed and apostrophe spellings
@@ -97,7 +120,6 @@ already treated these words as known. Their meanings were missing until the fix 
 6. **Open:** Function words resolve to rare homographs:
    - *it* → IT (the acronym only);
    - *i* → I, the element iodine, which ranks first by case;
-   - の → 乃, 幅, 箆, 野, but not the particle;
    - ない includes 地震;
    - в → the letter В and у.
 
@@ -142,19 +164,20 @@ already treated these words as known. Their meanings were missing until the fix 
 
 | Quirk | Example | Behavior | Test |
 |---|---|---|---|
-| Segmenter splits versus JMdict | 下人 → 下 \| 人 (22 times); である → で \| ある; 科学者 → 科学 \| 者 | 805 split compounds whose whole form is a JMdict word. Each part is judged on its own (**Open**). | JS segmenter; meanings |
-| Conjugations | 云った, 食べました, 飛び降りて | No entry, because JMdict has no deinflection. Knowing 飛び降りる does not cover 飛び降りて (**Open**). | JS reader; meanings |
-| Okurigana pieces | 飛び降りて → 飛 \| び \| 降り \| て; 威張って → 威 \| 張 \| って | Stems without okurigana match unrelated single-kanji entries. | JS segmenter |
-| Particles | の, が, を | Resolve to unrelated kanji homographs (の → 乃, 幅, 箆, 野). | JS segmenter |
+| Segmenter splits versus JMdict | 下人 → 下 \| 人 (22 times); 科学者 → 科学 \| 者 | Joined into the JMdict word (**Fixed**). Spans that end with a particle or join words across one stay apart: これ \| は, 何 \| か, 立派 \| な, 事 \| が \| ある. で \| ある is read as the particle and ある (44 times). | JS segmenter; unit tests |
+| Conjugations | 云った, 抜かした, 飛び降りて, 思わなかった | One word with its dictionary form: knowing 飛び降りる covers 飛び降りて, and judgments save the lemma (**Fixed**). | JS reader; Swift conjugations |
+| Kana conjugations of homophones | なって → 成る, 鳴る, 綯う, 生る; いた → 居る, 射る, 鋳る | Every verb the kana fits is listed; the word is known only when all are, and no lemma is saved (**Open**). | JS reader |
+| Okurigana pieces | 飛び降りて → 飛 \| び \| 降り \| て; 威張って → 威 \| 張 \| って | Joined into the conjugated word (**Fixed**). Archaic okurigana (詫まって, 吠って) has no verb to join. | JS segmenter |
+| Particles | の, が, を | Not counted as vocabulary, and never part of a joined word (**Fixed**). Before, they resolved to unrelated kanji homographs (の → 乃, 幅, 箆, 野). | JS segmenter; unit tests |
 | Ambiguous kana | ある → 或る and 有る | The word is known only when both are known. No lemma is saved with the judgment. | JS reader; Swift marking |
-| Endings matching readings | ました → 真下 | A conjugation ending finds an unrelated reading. | JS quirk catalogue |
+| Endings matching readings | ました → 真下 | An exact lookup of the ending alone finds an unrelated reading; on a page it joins its verb (食べました). | JS quirk catalogue |
 | Kana versus kanji | あたま and 頭; ぴかぴか → ピカピカ | あたま has its own kana entry; hiragana ぴかぴか finds the katakana headword. 頭 has ten entries. | JS meanings; quirk catalogue |
 | Long vowels and small kana | ラーメン, ちょっと | Kept whole by the segmenter. | JS quirk catalogue |
 | Old kana | といふ in Takekurabe; ゐ and ゑ (none in the corpus) | No entry; ゐる segments whole. | JS meanings; quirk catalogue |
 | Ruby leftovers | 《》, ｜, ［＃…］ in Aozora sources | Removed by the corpus extractor; none remain. | JS quirk catalogue |
 | 々 and ヶ | 時々, 少々, 所々 (13 times); ヶ月 | 々 stays with its kanji; 々 alone has the entry "kanji repetition mark". | JS segmenter; quirk catalogue |
 | Full-width digits | none in the corpus; １２３ | Not counted as words. | JS quirk catalogue |
-| Unknown fragments | っ (84 times), れ (63), 云 (23), 思 (21), ありま (16) | No forms, so they are counted but can never be assessed through the dictionary (**Open**). | JS segmenter; quirk catalogue |
+| Unknown fragments | Before: っ (84 times), れ (63), 云 (23), 思 (21), ありま (16). Now: 111 occurrences, mostly names and old spellings (勘太郎 9, れ and 思 4 each in Takekurabe's 思ひ and 夫れ) | Counted but never assessable through the dictionary (**Open** for old spellings). | JS corpus |
 
 ## Ukrainian
 

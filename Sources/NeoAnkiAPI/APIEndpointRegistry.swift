@@ -107,7 +107,7 @@ package enum APIEndpointHandler: String, CaseIterable, Sendable {
         case .undoVocabularyJudgmentBatch:
             "Restores the judgment each word had before the batch, except for words changed again since, which are counted as unchanged. The receipt describes the undo, whose batchId is new; retrying with the same Idempotency-Key returns the same receipt."
         case .resolveDictionaryForms:
-            "Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. Words the pack does not contain are omitted from data."
+            "Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. In Japanese, a conjugated verb or adjective the pack does not list (食べました, 云った) maps to its dictionary form (食べる, 云う) when an entry with that spelling has the matching part of speech. Words the pack does not contain are omitted from data."
         case .getVocabularyFrequencyBand:
             "Lists the pack's dictionary forms for a language from most to least frequent. offset and limit (1 to 20,000, default 1,000) select a band; sample instead returns that many evenly spaced words from the band, for placement checks. total counts every ranked form in the language."
         default:

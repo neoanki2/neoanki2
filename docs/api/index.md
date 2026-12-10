@@ -2,7 +2,7 @@
 title: Local API reference
 description: Generated endpoint and schema reference for the NeoAnki loopback automation API.
 audience: api
-contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
+contract_digest: sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34
 nav_order: 3
 permalink: /api/
 ---

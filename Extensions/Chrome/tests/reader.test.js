@@ -39,9 +39,11 @@ const stateOf = (snapshot, word) => {
   const key = model.matchKey(word, snapshot.language);
   return model.stateFor(snapshot, key, formsOf(snapshot.language, key));
 };
+// The words of a block as Reading Mode underlines them; Japanese pieces join with the pack's forms.
+const words = (block, language) => occurrences(block, language, model, key => formsOf(language, key));
 // A page as Reading Mode underlines it: every countable word with its state.
 function page(snapshot, value, count = Infinity) {
-  return paragraphs(value).slice(0, count).flatMap(block => occurrences(block, snapshot.language, model))
+  return paragraphs(value).slice(0, count).flatMap(block => words(block, snapshot.language))
     .map(word => ({ ...word, phrase: false, state: model.stateFor(snapshot, word.key, formsOf(snapshot.language, word.key)) }));
 }
 // The dictionary form a judgment is saved with: the one form the pack agrees on, if any.
@@ -49,7 +51,7 @@ const lemmaOf = (language, key) => { const value = formsOf(language, key); retur
 // A learner who knows the `count` most frequent dictionary forms of the corpus.
 function frequentLearner(language, count) {
   const totals = new Map();
-  for (const [key, times] of Object.entries(wordCounts(language))) {
+  for (const [key, times] of Object.entries(wordCounts(language, key => formsOf(language, key)))) {
     const lemma = model.matchKey(lemmaOf(language, key) ?? key, language);
     totals.set(lemma, (totals.get(lemma) || 0) + times);
   }
@@ -192,41 +194,63 @@ test('English Card Creator: a sentence from Pride and Prejudice becomes a source
   assert.equal(source.url, novel.sourceURL);
 });
 
-test('Japanese: Intl.Segmenter splits text into pieces that are mostly, but not always, JMdict words', () => {
-  const spellings = new Set();
-  for (const value of Object.values(lookups.ja)) for (const entries of Object.values(value)) {
-    for (const item of entries) spellings.add(item.canonicalForm.text.value);
-  }
-  const resolved = Object.entries(wordCounts('ja'));
-  const known = resolved.filter(([key]) => formsOf('ja', key).length);
-  // About nine in ten distinct segments resolve to a JMdict entry.
-  assert.ok(known.length / resolved.length > 0.85, `${known.length} of ${resolved.length}`);
-  // Conjugations split into stems and endings that JMdict does not list: 云った → 云 | っ | た.
-  const split = occurrences('云った', 'ja', model).map(value => value.text);
-  assert.ok(split.length > 1, split.join('|'));
+test('Japanese: segmenter pieces join into the dictionary words the pack resolves', () => {
+  const split = text => words(text, 'ja').map(value => value.text).join('|');
+  // Intl.Segmenter splits conjugations into stems and endings JMdict does not list: 云った → 云 | っ | た.
+  assert.equal(occurrences('云った', 'ja', model).map(value => value.text).join('|'), '云|っ|た');
   for (const piece of ['云', 'っ']) assert.deepEqual(formsOf('ja', piece), [], piece);
-  // っ is counted as a word that can never be assessed through the dictionary.
-  assert.equal(model.isCountableWord('っ'), true);
-  // Particles are their own words but resolve to unrelated homographs: の → 乃, 幅, 箆, 野.
-  assert.deepEqual(formsOf('ja', 'の'), ['乃', '幅', '箆', '野']);
+  // The pack resolves the joined span to its dictionary form, so Reading Mode underlines one word.
+  assert.deepEqual(formsOf('ja', '云った'), ['云う']);
+  assert.equal(split('とうとう死んだと云う報知が来た'), 'とうとう|死んだ|云う|報知|来た');
+  assert.deepEqual(formsOf('ja', '死んだ'), ['死ぬ']);
+  assert.equal(split('二階から飛び降りて一週間ほど腰を抜かした事がある'), '二階|飛び降りて|一週間|腰|抜かした|事|ある');
+  assert.deepEqual(formsOf('ja', '抜かした'), ['抜かす']);
+  assert.equal(split('親譲りの無鉄砲で小供の時から損ばかりしている'), '親譲り|無鉄砲|小供|時|損|している');
+  assert.deepEqual(formsOf('ja', 'している'), ['為る'], 'Auxiliaries fold into the verb: している → する (為る).');
+  assert.deepEqual(formsOf('ja', '知れぬ'), ['知れる'], 'Classical negative ぬ stops at the first verb: 知れる, not 知る.');
+  // Particles are not vocabulary and never join a neighbour: 私は | 行く, not 私は.
+  assert.equal(split('私は行く'), '私|行く');
+  for (const particle of ['は', 'が', 'を', 'の', 'に', 'で', 'と', 'も']) assert.equal(model.isCountableWord({ segment: particle }, 'ja'), false, particle);
+  assert.equal(model.isCountableWord({ segment: 'の' }, 'en'), true, 'Only Japanese pages leave particles out.');
   // 々 stays with its kanji (時々), and the full-width repetition mark alone is a JMdict entry.
-  assert.ok(occurrences('清は時々台所で', 'ja', model).some(value => value.text === '時々'));
+  assert.ok(words('清は時々台所で', 'ja').some(value => value.text === '時々'));
   assert.equal(meaningFromEntry(lookUp('ja', '々')[0]), 'kanji repetition mark');
 });
 
-test('Japanese: a reader knows dictionary words, and conjugated forms stay unassessed', () => {
-  const learner = snapshotOf('ja', ['親譲り', '紳士', '犬', '飛び降りる', '有る', '或る'].map(word => ({ expression: word, judgment: 'known' })));
+test('Japanese: the corpus reads as words the dictionary can assess', () => {
+  const all = texts('ja').flatMap(paragraphs).flatMap(block => words(block, 'ja'));
+  const unassessable = all.filter(value => !formsOf('ja', value.key).length);
+  // 4,547 words; 111 have no dictionary form: names (勘太郎), old spellings (來, 當, といふ, 思ひ),
+  // and archaic okurigana (詫まって, 吠って). Before joining, 8,759 pieces had 484 such fragments
+  // (っ alone 84 times) and 2,539 particles.
+  assert.deepEqual([all.length, unassessable.length], [4547, 111]);
+  assert.equal(all.filter(value => value.text === 'っ').length, 1);
+  const distinct = new Set(all.map(value => value.key));
+  assert.ok([...distinct].filter(key => formsOf('ja', key).length).length / distinct.size > 0.95);
+});
+
+test('Japanese: a reader knows dictionary words, and conjugations read as their dictionary form', () => {
+  const learner = snapshotOf('ja', ['親譲り', '紳士', '犬', '飛び降りる', '有る', '或る', '抜かす', '云う', '為る']
+    .map(word => ({ expression: word, judgment: 'known' })));
   assert.equal(stateOf(learner, '親譲り'), 'known');
   // ある resolves to 或る and 有る; the reader must know both for the kana spelling to count.
   assert.deepEqual(formsOf('ja', 'ある'), ['或る', '有る']);
   assert.equal(stateOf(learner, 'ある'), 'known');
   assert.equal(stateOf(snapshotOf('ja', [{ expression: '有る', judgment: 'known' }]), 'ある'), 'unassessed');
-  // JMdict has no conjugations: knowing 飛び降りる does not cover 飛び降りて on the page.
-  assert.deepEqual(formsOf('ja', '飛び降りて'), []);
-  assert.equal(stateOf(learner, '飛び降りて'), 'unassessed');
+  // Knowing 飛び降りる covers 飛び降りて on the page, and so on for each conjugation.
+  assert.deepEqual(formsOf('ja', '飛び降りて'), ['飛び降りる']);
+  for (const word of ['飛び降りて', '抜かした', '云った', 'している']) assert.equal(stateOf(learner, word), 'known', word);
+  assert.equal(stateOf(snapshotOf('ja', [{ expression: '抜かす', judgment: 'learning' }]), '抜かした'), 'learning');
+  assert.equal(stateOf(snapshotOf('ja', [{ expression: '抜かす', judgment: 'unfamiliar' }]), '抜かした'), 'unassessed');
+  // A judgment on the conjugated word is saved with its one dictionary form.
+  assert.equal(lemmaOf('ja', '抜かした'), '抜かす');
+  assert.equal(lemmaOf('ja', 'なって'), undefined, 'Kana homophones (成る, 鳴る, 綯う, 生る) save no lemma.');
   const botchan = entry('ja', 'botchan-1');
+  // A learner who knows the 300 most frequent dictionary forms knows 40% of the first five
+  // paragraphs' 438 words. Counting segmenter pieces instead gave 60% of 657, because endings
+  // such as た, て, and し were frequent "words" every learner knew.
   const coverage = model.coverage(page(snapshotOf('ja', frequentLearner('ja', 300)), botchan, 5));
-  assert.ok(coverage.percent > 50 && coverage.percent < 100, JSON.stringify(coverage));
+  assert.deepEqual(plain(coverage), { counted: 438, known: 176, newWords: 236, percent: 40 });
 });
 
 test('Japanese: meanings come from JMdict for headwords, kana spellings, and readings', () => {
@@ -237,7 +261,10 @@ test('Japanese: meanings come from JMdict for headwords, kana spellings, and rea
   // ない includes the archaic reading of 地震 (earthquake) among its entries.
   assert.ok(lookUp('ja', 'ない').some(value => value.canonicalForm.text.value === '地震'));
   assert.equal(model.lemmaFromEntries(lookUp('ja', 'ある'), 'ja'), undefined, 'Two dictionary forms: no lemma is saved.');
+  // A conjugation has no entry of its own; the panel looks up its dictionary form instead.
   assert.deepEqual(lookUp('ja', '飛び降りて'), []);
+  assert.deepEqual(lookUp('ja', '云った'), []);
+  assert.equal(meaningFromEntry(lookUp('ja', formsOf('ja', '云った')[0])[0]), 'to say, to utter, to declare; to name, to call');
   // Historical kana in たけくらべ has no entry: といふ (modern という).
   assert.deepEqual(lookUp('ja', 'といふ'), []);
 });
@@ -370,7 +397,7 @@ test('dictionary quirk catalogue: each recorded quirk stays as documented', () =
   // The extractor removes ruby and editorial notes; the texts have no ゐ, ゑ, ヶ, or full-width digits,
   // so those segmenter cases are pinned on synthetic text.
   assert.ok(!/[《》｜［］]/.test(all('ja')));
-  assert.deepEqual(occurrences('ラーメンをちょっとゐる１２３ヶ月', 'ja', model).map(value => value.text), ['ラーメン', 'を', 'ちょっと', 'ゐる', 'ヶ月']);
+  assert.deepEqual(plain(words('ラーメンをちょっとゐる１２３ヶ月', 'ja').map(value => value.text)), ['ラーメン', 'ちょっと', 'ゐる', 'ヶ月']);
   // Ukrainian: case forms with one lemma (думи → дума, умру → умерти); в also resolves to у and the letter В.
   assert.deepEqual(formsOf('uk', 'думи'), ['дума']);
   assert.deepEqual(formsOf('uk', 'умру'), ['умерти']);

@@ -2,7 +2,8 @@
 // tests. Texts come from Scripts/fetch-reading-corpus.py; packs (real dictionary entries
 // restricted to the corpus) from Scripts/build-reading-fixture-packs.py.
 // `node tests/corpus.mjs --keys` prints the candidate lookup keys the pack builder uses;
-// `--words` prints each language's word keys with their counts (packs/corpus-words.json).
+// `--words` prints each language's word keys with their counts (packs/corpus-words.json), and
+// `--spans` the Japanese spans Reading Mode asks about (packs/japanese-spans.json).
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -21,11 +22,31 @@ export const texts = language => manifest.texts.filter(entry => entry.language =
 // Paragraphs as Reading Mode sees them: one block of text per paragraph.
 export const paragraphs = entry => text(entry).split(/\n\n+/u).map(value => value.trim()).filter(Boolean);
 
-// Word occurrences as Reading Mode segments a block: word-like segments with a letter.
-export function occurrences(block, language, model = readingModel()) {
+// Word occurrences as Reading Mode segments a block: word-like segments with a letter. Japanese
+// pieces are joined into dictionary words with `formsOf(key)`, the dictionary forms Reading Mode
+// received for a span (none: the segmenter's pieces, as before the pack answers); particles are
+// left out.
+export function occurrences(block, language, model = readingModel(), formsOf = null) {
   const segmenter = new Intl.Segmenter(language, { granularity: 'word' });
-  return Array.from(segmenter.segment(block)).filter(segment => segment.isWordLike && model.isCountableWord(segment))
+  let segments = Array.from(segmenter.segment(block)).filter(segment => segment.isWordLike);
+  if (model.primaryLanguage(language) === 'ja') {
+    segments = model.japaneseWords(segments, text => formsOf?.(model.matchKey(text, language)));
+  }
+  return segments.filter(segment => model.isCountableWord(segment, language))
     .map(segment => ({ text: segment.segment, index: segment.index, key: model.matchKey(segment.segment, language) }));
+}
+
+// The Japanese spans Reading Mode asks dictionary forms for: runs of pieces that may be one word.
+export function japaneseSpans(model = readingModel()) {
+  const segmenter = new Intl.Segmenter('ja', { granularity: 'word' });
+  const keys = new Set();
+  for (const entry of texts('ja')) {
+    for (const block of paragraphs(entry)) {
+      const pieces = Array.from(segmenter.segment(block)).filter(segment => segment.isWordLike);
+      for (const span of model.japaneseSpans(pieces)) keys.add(model.matchKey(span, 'ja'));
+    }
+  }
+  return [...keys].sort();
 }
 
 // Fixture packs: the LexicalEntry JSON lines and descriptors the Swift scenario tests compile.
@@ -38,11 +59,11 @@ export function packEntries(id) {
 // the Swift scenario tests from the real pack resolver (packs/dictionary-forms.json).
 export const recordedForms = () => JSON.parse(readFileSync(new URL('packs/dictionary-forms.json', here), 'utf8'));
 
-// Candidate keys for the pack builder: every word, and runs of up to `span` adjacent words
-// (multiword expressions, and Japanese words a segmenter may split).
+// Candidate keys for the pack builder: every word, runs of up to `span` adjacent words
+// (multiword expressions), and the Japanese spans Reading Mode asks about.
 export function candidateKeys(language, span = language === 'ja' ? 4 : 3) {
   const model = readingModel();
-  const keys = new Set();
+  const keys = new Set(language === 'ja' ? japaneseSpans(model) : []);
   for (const entry of texts(language)) {
     for (const block of paragraphs(entry)) {
       const words = occurrences(block, language, model);
@@ -62,12 +83,14 @@ export function candidateKeys(language, span = language === 'ja' ? 4 : 3) {
 }
 
 // Each distinct word key and how often it occurs, as Reading Mode asks packs for dictionary forms.
-export function wordCounts(language) {
+// Japanese words are joined with `formsOf` (see `occurrences`); without it they are the
+// segmenter's pieces, as in packs/corpus-words.json.
+export function wordCounts(language, formsOf = null) {
   const model = readingModel();
   const counts = new Map();
   for (const entry of texts(language)) {
     for (const block of paragraphs(entry)) {
-      for (const { key } of occurrences(block, language, model)) counts.set(key, (counts.get(key) || 0) + 1);
+      for (const { key } of occurrences(block, language, model, formsOf)) counts.set(key, (counts.get(key) || 0) + 1);
     }
   }
   return Object.fromEntries([...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -76,6 +99,7 @@ export function wordCounts(language) {
 if (process.argv[2] === '--words') {
   process.stdout.write(JSON.stringify(Object.fromEntries(['en', 'ja', 'uk'].map(language => [language, wordCounts(language)])), null, 1) + '\n');
 }
+if (process.argv[2] === '--spans') process.stdout.write(JSON.stringify(japaneseSpans(), null, 1) + '\n');
 if (process.argv[2] === '--keys') {
   process.stdout.write(JSON.stringify(Object.fromEntries(['en', 'ja', 'uk'].map(language => [language, candidateKeys(language)]))));
 }

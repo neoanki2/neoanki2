@@ -50,6 +50,16 @@ enum ReadingCorpus {
                                  from: Data(contentsOf: packsDirectory.appendingPathComponent("corpus-words.json")))
     }
 
+    /// The keys Reading Mode asks a language's pack to resolve: every corpus word and, in
+    /// Japanese, the runs of segmenter pieces that may join into one word (packs/japanese-spans.json).
+    static func requestedKeys() throws -> [String: [String]] {
+        let spans = try JSONDecoder().decode([String].self,
+                                             from: Data(contentsOf: packsDirectory.appendingPathComponent("japanese-spans.json")))
+        return try wordCounts().reduce(into: [:]) { result, entry in
+            result[entry.key] = Array(Set(entry.value.keys).union(entry.key == "ja" ? spans : [])).sorted()
+        }
+    }
+
     /// One fixture line, written by `encode()` in the pack builder.
     private struct Line: Decodable {
         struct Form: Decodable {
