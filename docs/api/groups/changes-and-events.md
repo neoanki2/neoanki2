@@ -2,7 +2,7 @@
 title: Changes and events
 description: Generated NeoAnki local API operations for changes and events.
 audience: api
-contract_digest: sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06
+contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
 parent: Local API reference
 permalink: /api/changes-and-events/
 ---
@@ -57,7 +57,31 @@ curl --request GET \
   'http://127.0.0.1:8766/v1/events' \
   --header 'Authorization: Bearer <token>'
 ```
+## `POST /v1/item-duplicate-checks`
 
-Contract digest: `sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06`.
+Candidate duplicate checks through the loopback-only NeoAnki API.
+
+- **Operation ID:** `candidateDuplicateChecks`
+- **Authorization:** Bearer token with `library.read`
+- **Success:** `200` with [DuplicateCheckResult]({{ '/api/schemas/#schema-duplicatecheckresult' | relative_url }})
+- **Request body:** [CreateItemInput]({{ '/api/schemas/#schema-createiteminput' | relative_url }})
+- **Success headers:** `X-NeoAnki-Change-Cursor`
+- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
+
+### Parameters
+
+- `Idempotency-Key` — header; optional. Caller-generated key used to replay a mutation safely.
+
+### Example request
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:8766/v1/item-duplicate-checks' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '<request-json>'
+```
+
+Contract digest: `sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

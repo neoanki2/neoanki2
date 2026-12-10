@@ -235,3 +235,30 @@ private func rewriteAsVersionFortyOne(_ url: URL) throws {
     #expect(fetched.source == nil)
     #expect(fetched.fields == edited.fields)
 }
+
+@Test func expectedSnapshotsWithoutSourceStillMatchSourcedItems() async throws {
+    let store = try await makeSourceStore()
+    let item = basicItem("Q", "A", source: photosynthesisSource)
+    _ = try await store.createItem(item)
+    var snapshot = item
+    snapshot.source = nil
+
+    // Undoing an added batch compares stored items to the caller's snapshot.
+    let results = try await store.deleteUnchangedUnreviewedItems([snapshot])
+
+    #expect(results.count == 1)
+    #expect(try await store.fetchItem(id: item.id) == nil)
+}
+
+@Test func expectedSnapshotsWithADifferentSourceAreStale() async throws {
+    let store = try await makeSourceStore()
+    let item = basicItem("Q", "A", source: photosynthesisSource)
+    _ = try await store.createItem(item)
+    var snapshot = item
+    snapshot.source = ItemSource(title: "Another page")
+
+    await #expect(throws: DatabaseError.self) {
+        _ = try await store.deleteUnchangedUnreviewedItems([snapshot])
+    }
+    #expect(try await store.fetchItem(id: item.id) != nil)
+}

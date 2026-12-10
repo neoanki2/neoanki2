@@ -576,6 +576,7 @@ public struct APIItem: Codable, Sendable, Equatable, Identifiable {
     public let createdAt: Date
     public let updatedAt: Date
     public let cardIds: [String]
+    public let source: APIItemSource?
 
     package func domain() throws -> Item {
         func uuid(_ value: String) throws -> UUID {
@@ -589,7 +590,8 @@ public struct APIItem: Codable, Sendable, Equatable, Identifiable {
             fields: fields.map {
                 try FieldValue(fieldID: uuid($0.fieldId), value: $0.value.domain(pointer: "/fields"))
             },
-            tags: tags, deckID: deckId.map(uuid)
+            tags: tags, deckID: deckId.map(uuid),
+            source: try source?.domain(pointer: "/source")
         )
     }
 
@@ -603,6 +605,112 @@ public struct APIItem: Codable, Sendable, Equatable, Identifiable {
         createdAt = record.createdAt
         updatedAt = record.updatedAt
         cardIds = record.cardIDs.map { $0.uuidString.lowercased() }
+        source = record.item.source.map(APIItemSource.init)
+    }
+}
+
+/// Where an item's content came from (ADR 0011). Metadata only: it never
+/// changes cards or scheduling.
+public struct APIItemSource: Codable, Sendable, Equatable {
+    public let title: String?
+    public let url: String?
+    public let excerpt: String?
+    public let locator: APIItemSourceLocator?
+    public let capturedAt: Date?
+
+    public init(
+        title: String? = nil, url: String? = nil, excerpt: String? = nil,
+        locator: APIItemSourceLocator? = nil, capturedAt: Date? = nil
+    ) {
+        self.title = title
+        self.url = url
+        self.excerpt = excerpt
+        self.locator = locator
+        self.capturedAt = capturedAt
+    }
+
+    init(_ source: ItemSource) {
+        title = source.title
+        url = source.url?.absoluteString
+        excerpt = source.excerpt
+        locator = source.locator.map(APIItemSourceLocator.init)
+        capturedAt = source.capturedAt
+    }
+
+    /// `capturedAt` defaults to the time the request is accepted.
+    func domain(pointer: String, now: Date = .now) throws -> ItemSource {
+        var parsedURL: URL?
+        if let url {
+            guard let value = URL(string: url) else {
+                throw APIServiceError.validation("A source link must be an http or https URL.", pointer: pointer + "/url")
+            }
+            parsedURL = value
+        }
+        let source = ItemSource(
+            title: title, url: parsedURL, excerpt: excerpt,
+            locator: try locator?.domain(pointer: pointer + "/locator"),
+            capturedAt: capturedAt ?? now
+        )
+        if let failure = source.validationFailure {
+            throw APIServiceError.validation(failure, pointer: pointer)
+        }
+        return source
+    }
+}
+
+/// A position in the source: `textQuote` (W3C TextQuoteSelector), `page`,
+/// or `timestamp` in seconds.
+public struct APIItemSourceLocator: Codable, Sendable, Equatable {
+    public let kind: String
+    public let prefix: String?
+    public let exact: String?
+    public let suffix: String?
+    public let page: Int?
+    public let seconds: Double?
+
+    public init(
+        kind: String, prefix: String? = nil, exact: String? = nil, suffix: String? = nil,
+        page: Int? = nil, seconds: Double? = nil
+    ) {
+        self.kind = kind
+        self.prefix = prefix
+        self.exact = exact
+        self.suffix = suffix
+        self.page = page
+        self.seconds = seconds
+    }
+
+    init(_ locator: ItemSourceLocator) {
+        switch locator {
+        case let .textQuote(prefix, exact, suffix):
+            self.init(kind: "textQuote", prefix: prefix, exact: exact, suffix: suffix)
+        case let .page(number):
+            self.init(kind: "page", page: number)
+        case let .timestamp(seconds):
+            self.init(kind: "timestamp", seconds: seconds)
+        }
+    }
+
+    func domain(pointer: String) throws -> ItemSourceLocator {
+        switch kind {
+        case "textQuote":
+            guard let exact, page == nil, seconds == nil else {
+                throw APIServiceError.validation("A textQuote locator needs exact and accepts only prefix, exact, and suffix.", pointer: pointer)
+            }
+            return .textQuote(prefix: prefix ?? "", exact: exact, suffix: suffix ?? "")
+        case "page":
+            guard let page, prefix == nil, exact == nil, suffix == nil, seconds == nil else {
+                throw APIServiceError.validation("A page locator accepts only page.", pointer: pointer)
+            }
+            return .page(page)
+        case "timestamp":
+            guard let seconds, prefix == nil, exact == nil, suffix == nil, page == nil else {
+                throw APIServiceError.validation("A timestamp locator accepts only seconds.", pointer: pointer)
+            }
+            return .timestamp(seconds: seconds)
+        default:
+            throw APIServiceError.validation("Unknown locator kind.", pointer: pointer + "/kind")
+        }
     }
 }
 
@@ -612,6 +720,7 @@ struct CreateItemInput: Decodable {
     let deckId: String?
     let fields: [APIFieldValue]
     let tags: [String]
+    let source: APIItemSource?
 }
 
 struct PutItemInput: Decodable {
@@ -619,6 +728,7 @@ struct PutItemInput: Decodable {
     let deckId: String?
     let fields: [APIFieldValue]
     let tags: [String]
+    let source: APIItemSource?
 }
 
 struct DuplicateCheckInput: Decodable {}

@@ -3186,7 +3186,7 @@ actor SQLiteDatabase {
                     throw DatabaseError.staleOrderedDeck
                 }
                 for expected in orderedDeck.expectedItems {
-                    guard try fetchItem(id: expected.id)?.item == expected else {
+                    guard try fetchItem(id: expected.id)?.item.matchesExpectedSnapshot(expected) == true else {
                         throw DatabaseError.staleOrderedDeck
                     }
                 }
@@ -3348,7 +3348,7 @@ actor SQLiteDatabase {
             // BEGIN IMMEDIATE also protects against another SQLite connection:
             // an edit or review cannot slip between these checks and the deletes.
             for expected in expectedItems {
-                guard try fetchItem(id: expected.id)?.item == expected else {
+                guard try fetchItem(id: expected.id)?.item.matchesExpectedSnapshot(expected) == true else {
                     throw DatabaseError.invalidItem("An added item changed. Manage it in the library instead of undoing this batch.")
                 }
                 let cards = try fetchCards(for: expected.id)

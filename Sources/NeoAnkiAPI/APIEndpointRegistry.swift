@@ -61,7 +61,7 @@ package enum APIEndpointHandler: String, CaseIterable, Sendable {
     case listItemTypes, createItemType, validateItemType, getItemType
     case replaceItemType, deleteItemType, duplicateItemType
     case listItems, createItem, validateItem, bulkItems, getItem, replaceItem, deleteItem
-    case duplicateChecks, listTags, renameTag, removeTag
+    case duplicateChecks, candidateDuplicateChecks, listTags, renameTag, removeTag
     case listCards, getCard, patchCard, cardContent, reviewPreview, schedulingExplanation, resetCard
     case schedulingHealth, listSchedulingParameterSets, listSchedulingOptimizationRuns
     case createStudySession, getStudySession, endStudySession, nextStudyCard, skipStudyCard

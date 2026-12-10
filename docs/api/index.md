@@ -2,7 +2,7 @@
 title: Local API reference
 description: Generated endpoint and schema reference for the NeoAnki loopback automation API.
 audience: api
-contract_digest: sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06
+contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
 nav_order: 3
 permalink: /api/
 ---
@@ -35,7 +35,7 @@ indexed fingerprints, is specified in those requirements.
 - [Responses and media]({{ '/api/responses-and-media/' | relative_url }}) — 9 operations
 - [Vocabulary]({{ '/api/vocabulary/' | relative_url }}) — 21 operations
 - [Import and export]({{ '/api/import-and-export/' | relative_url }}) — 10 operations
-- [Changes and events]({{ '/api/changes-and-events/' | relative_url }}) — 2 operations
+- [Changes and events]({{ '/api/changes-and-events/' | relative_url }}) — 3 operations
 
 ## Contract files
 

@@ -2,7 +2,7 @@
 title: Authentication and clients
 description: Generated NeoAnki local API operations for authentication and clients.
 audience: api
-contract_digest: sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06
+contract_digest: sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07
 parent: Local API reference
 permalink: /api/authentication/
 ---
@@ -72,6 +72,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:10dfac240ab578289e00d6830abd320cf07afe213f5fae6a5b8bbb2fb3f50c06`.
+Contract digest: `sha256:db47486df51bd3c53f05b5a26009bd2a69c6ffe0decdd57eec581bd223000f07`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

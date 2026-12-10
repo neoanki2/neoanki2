@@ -420,13 +420,14 @@ cards begin in the new phase.
 | `PUT` | `/v1/items/{id}` | `items.write` | Replace editable item content |
 | `DELETE` | `/v1/items/{id}` | `items.write` | Delete an item and generated cards |
 | `POST` | `/v1/items/{id}/duplicate-checks` | `library.read` | Find likely duplicates |
+| `POST` | `/v1/item-duplicate-checks` | `library.read` | Find likely duplicates of an unsaved item |
 | `GET` | `/v1/tags` | `library.read` | List tags and usage counts |
 | `POST` | `/v1/tag-renames` | `items.write` | Rename or merge a tag atomically |
 | `DELETE` | `/v1/tags/{encodedTag}` | `items.write` | Remove a tag from every item |
 
 An item includes `id`, `revision`, `itemTypeId`, `deckId`, ordered field values,
 normalized unique tags, created timestamp, updated timestamp, and generated card
-IDs. A tag is normalized by trimming Unicode whitespace and converting to
+IDs, plus `source` when the item has one. A tag is normalized by trimming Unicode whitespace and converting to
 Unicode NFC. Tag identity is case-sensitive after normalization; exact
 duplicates are removed while preserving first occurrence order. A normalized
 tag is 1 to 1,024 UTF-8 bytes, and an item has at most 256 tags. Field values
@@ -439,6 +440,32 @@ reason code `same_normalized_content`. Normalization ignores case, diacritics,
 character width, surrounding and repeated whitespace, empty fields, and field
 order; media and image-occlusion fields compare by stored asset hash. The check
 reads an indexed content fingerprint rather than scanning every item.
+
+`POST /v1/item-duplicate-checks` accepts a `CreateItemInput` body for an item
+that is not saved yet and stores nothing. It returns up to five existing items
+of the same item type, oldest first. An item whose whole content matches has
+reason code `same_normalized_content`; one that only shares the normalized
+first field has `same_first_field`. Exact matches come first. An unknown item
+type returns HTTP 404.
+
+`source` records where an item's content came from. It is metadata only and
+never changes cards or scheduling. It may contain `title` (at most 1,000
+characters), `url` (an http or https link of at most 2,048 bytes), `excerpt`
+(at most 10,000 characters), `capturedAt` (defaults to the time the request
+is accepted), and `locator`. A locator has a `kind`:
+
+- `textQuote` with `exact` and optional `prefix` and `suffix` (each at most
+  256 characters), following the W3C TextQuoteSelector;
+- `page` with a `page` number of 1 or greater; or
+- `timestamp` with `seconds` of zero or more.
+
+A source needs at least one of title, link, excerpt, or locator. Create,
+validate, bulk create, and bulk replace accept `source`. On
+`PUT /v1/items/{id}` and bulk replace, omitting `source` keeps the stored
+source, a new value replaces it, and on `PUT` an explicit `null` removes it.
+In bulk replace, `null` is treated like an omitted source.
+Ordered-deck snapshots do not accept `source`, and a snapshot without one
+still matches an item that has a source.
 
 `GET /v1/items` supports only documented filters: `deckId`,
 `includeDescendants`, `itemTypeId`, `tag`, `text`, `schedulePhase`, `dueBefore`,
@@ -477,6 +504,12 @@ validation policy that does so.
 - **ITEM-007:** Renaming tag `a` to existing tag `b` leaves every affected item
   with exactly one normalized `b`; removing a tag changes no fields, cards, or
   scheduling state.
+- **ITEM-008:** An item created with a valid `source` returns the same source
+  on create, replay, and read; omitting `source` on replacement keeps it; an
+  explicit `null` removes it without changing fields or cards; an invalid
+  source returns a pointer-specific HTTP 422 without creating an item.
+- **ITEM-009:** `POST /v1/item-duplicate-checks` reports exact and same-cue
+  candidates for an unsaved item and creates nothing.
 - **TAG-001:** Tag names round-trip in Unicode NFC, compare according to the
   documented case-sensitive normalization rule, and reject empty or over-limit
   values.

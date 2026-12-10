@@ -465,7 +465,8 @@ the same editor the library uses.
 
 Saving behaves exactly like [editing from the
 library](../authoring-items/#edit-an-item): the item's type, tags, and deck
-assignment are preserved, and generated cards are reconciled, so a card that
+assignment are preserved, as is the item's source, and generated cards are
+reconciled, so a card that
 still generates keeps its review history. When one item contributes several
 cards to the session, every one of them shows the correction. Editing does not
 change when a card is next due; only a grade does that. An edit that retires the

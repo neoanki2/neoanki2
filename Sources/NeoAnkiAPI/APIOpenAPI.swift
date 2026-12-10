@@ -321,6 +321,7 @@ package enum APIOpenAPI {
         add("/v1/items/{id}", .put, .replaceItem, authorization: .scope(.itemsWrite), request: "ReplaceItemInput", response: "Item")
         add("/v1/items/{id}", .delete, .deleteItem, authorization: .scope(.itemsWrite), success: 204, response: nil)
         add("/v1/items/{id}/duplicate-checks", .post, .duplicateChecks, authorization: .scope(.libraryRead), request: "EmptyObject", response: "DuplicateCheckResult")
+        add("/v1/item-duplicate-checks", .post, .candidateDuplicateChecks, authorization: .scope(.libraryRead), request: "CreateItemInput", response: "DuplicateCheckResult")
         add("/v1/tags", .get, .listTags, authorization: .scope(.libraryRead), response: "TagCollection", query: ["cursor", "limit"])
         add("/v1/tag-renames", .post, .renameTag, authorization: .scope(.itemsWrite), request: "RenameTagInput", response: "MutationCount")
         add("/v1/tags/{encodedTag}", .delete, .removeTag, authorization: .scope(.itemsWrite), success: 204, response: nil)
@@ -634,6 +635,9 @@ package enum APIOpenAPI {
             "tags": ["type": "array", "maxItems": 256, "uniqueItems": true,
                      "items": ["type": "string", "minLength": 1, "maxLength": 1024]],
         ]
+        let sourcedItemInputProperties = itemInputProperties.merging([
+            "source": ["anyOf": [reference("ItemSource"), ["type": "null"]]],
+        ]) { _, new in new }
         let itemTypeInputProperties: [String: Any] = [
             "id": uuid, "name": ["type": "string", "minLength": 1],
             "fields": array(reference("FieldDefinition"), min: 1),
@@ -976,11 +980,28 @@ package enum APIOpenAPI {
             "FieldValue": object(["fieldId", "value"], [
                 "fieldId": uuid, "value": reference("ContentValue"),
             ]),
-            "CreateItemInput": object(["itemTypeId", "fields", "tags"], itemInputProperties),
-            "ReplaceItemInput": object(["itemTypeId", "deckId", "fields", "tags"], itemInputProperties),
+            "ItemSource": object([], [
+                "title": ["type": "string", "maxLength": 1_000],
+                "url": ["type": "string", "format": "uri", "maxLength": 2_048,
+                        "description": "An http or https link."],
+                "excerpt": ["type": "string", "maxLength": 10_000],
+                "locator": reference("ItemSourceLocator"),
+                "capturedAt": timestamp,
+            ]),
+            "ItemSourceLocator": object(["kind"], [
+                "kind": ["type": "string", "enum": ["textQuote", "page", "timestamp"]],
+                "prefix": ["type": "string", "maxLength": 256],
+                "exact": ["type": "string", "minLength": 1, "maxLength": 10_000],
+                "suffix": ["type": "string", "maxLength": 256],
+                "page": ["type": "integer", "minimum": 1],
+                "seconds": ["type": "number", "minimum": 0],
+            ]),
+            "CreateItemInput": object(["itemTypeId", "fields", "tags"], sourcedItemInputProperties),
+            "ReplaceItemInput": object(["itemTypeId", "deckId", "fields", "tags"], sourcedItemInputProperties),
             "Item": object(
                 ["id", "revision", "itemTypeId", "fields", "tags", "createdAt", "updatedAt", "cardIds"],
                 itemInputProperties.merging([
+                    "source": reference("ItemSource"),
                     "revision": revision, "createdAt": timestamp, "updatedAt": timestamp,
                     "cardIds": array(uuid),
                 ]) { _, new in new }

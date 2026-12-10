@@ -61,6 +61,16 @@ public struct Item: Codable, Equatable, Sendable, Identifiable {
     public func isFieldEmpty(_ fieldID: UUID) -> Bool {
         value(for: fieldID)?.isEmpty ?? true
     }
+
+    /// Whether a caller's expected snapshot still describes this stored item.
+    /// Snapshots that omit the source (older clients, field-only editors)
+    /// match regardless of the stored source, as ordinary edits keep it.
+    func matchesExpectedSnapshot(_ expected: Item) -> Bool {
+        guard expected.source == nil else { return self == expected }
+        var stored = self
+        stored.source = nil
+        return stored == expected
+    }
 }
 
 /// One field's content on an item. Stored as an array (not a dictionary) so it
