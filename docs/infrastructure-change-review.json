@@ -1,8 +1,22 @@
 {
   "schemaVersion": 1,
-  "diffSHA256": "4e6a3be76bc35acfe22a1a1a0e946937098a8db4b4a9202aec3cc2d49202e121",
+  "diffSHA256": "e39b9eaa4ed5af5f40df3cf114f7a564fd8141d9ec881ef9b9f5a76d050621b7",
   "files": [
-    "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase.swift"
+    "Sources/NeoAnkiIOS/LibraryView.swift",
+    "Sources/NeoAnkiIOS/MobileFitStudyAreaUITestFixture.swift",
+    "Sources/NeoAnkiIOS/MobileItemTypeStudioUITestSeeder.swift",
+    "Sources/NeoAnkiIOS/MobileRootView.swift",
+    "Sources/NeoAnkiIOS/MobileUITestFixtures.swift",
+    "Sources/NeoAnkiIOS/StudySessionView.swift",
+    "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift",
+    "Sources/NeoAnkiSharedUI/ExtraStudyAction.swift",
+    "Sources/NeoAnkiSharedUI/ImageOcclusionView.swift",
+    "Sources/NeoAnkiSharedUI/MobileNavigationState.swift",
+    "Sources/NeoAnkiSharedUI/MobileStudyPresentation.swift",
+    "Sources/NeoAnkiSharedUI/StatisticsDeckActivityView.swift",
+    "Sources/NeoAnkiSharedUI/StatisticsView.swift",
+    "Sources/NeoAnkiSharedUI/StudyAnswerReview.swift",
+    "Sources/NeoAnkiSharedUI/WordCaptureView.swift"
   ],
-  "reason": "This corrects internal transaction ownership for received item-type deletions. The existing atomic deletion, attachment cleanup, studying, and Learn in Context behavior is unchanged; no controls or layouts change. The sync troubleshooting guide is updated to explain per-device recovery queues."
+  "reason": "Behavior-preserving refactor for headless journey tests: view-only presentation decisions (Home composition, tab selection and per-tab navigation paths, Due now, Library empty state, study footer and toolbar chrome, grade grid columns, answer reveal and verdict plans, prompt fitting, extra-study batch counts, word-capture and statistics accessibility layouts, image occlusion region editing) move into testable shared types that the SwiftUI views render from. Titles, identifiers, controls, layouts, and outcomes are unchanged, so the user guides remain accurate."
 }
