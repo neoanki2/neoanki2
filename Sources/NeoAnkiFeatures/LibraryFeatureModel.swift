@@ -741,6 +741,15 @@ public final class LibraryFeatureModel {
         didMutate()
     }
 
+    /// Removes an item's source; fields, cards, and schedules are unchanged.
+    public func removeItemSource(itemID: UUID) async throws {
+        let removed = try await command("remove-item-source", input: Data(itemID.uuidString.utf8)) {
+            try await library.setItemSource(nil, itemID: itemID, asOf: .now)
+        }
+        guard removed.value == true else { throw DatabaseError.itemNotFound(itemID) }
+        didMutate()
+    }
+
     public func deleteItems(_ ids: Set<UUID>) async throws {
         _ = try await command("delete", input: Data(ids.sorted { $0.uuidString < $1.uuidString }.description.utf8), count: ids.count) {
             try await NativeLibraryCommands.delete(on: library, ids: ids, asOf: .now)

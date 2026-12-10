@@ -354,8 +354,14 @@ link, the original excerpt, and the excerpt's position: the surrounding text
 on a page, a page number, or a time in a recording. Sources never change
 which cards an item creates or how they are scheduled.
 
-Editing an item's fields keeps its source. Removing a source is a separate
-action that leaves the fields and cards unchanged.
+Item detail shows the source under the item's content on Mac, iPhone, and
+iPad: the title, which opens the link in your browser, the site, the quoted
+excerpt, any page or time, and when it was saved. Only http and https links
+open.
+
+Editing an item's fields keeps its source. To remove it, choose **Remove
+Source** in item detail and confirm. The item's fields and cards stay the same,
+and the removal syncs to your other devices.
 
 A source title can contain at most 1,000 characters, a link at most 2,048 bytes, and an excerpt at most 10,000 characters.
 Text kept around an excerpt to find it again is limited to 256 characters on each side.

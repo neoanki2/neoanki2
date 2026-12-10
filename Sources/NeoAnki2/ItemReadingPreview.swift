@@ -109,6 +109,18 @@ struct ItemDetailView: View {
                             mediaStore: model.mediaStore
                         )
 
+                        if let source = item.source {
+                            ItemSourceSection(source: source) {
+                                Task {
+                                    if await model.removeSource(itemID: item.id) {
+                                        self.item?.source = nil
+                                    } else {
+                                        errorMessage = model.errorMessage
+                                    }
+                                }
+                            }
+                        }
+
                         if !decksModel.summaries.isEmpty {
                             Picker("Deck", selection: $selectedDeckID) {
                                 Text("Unassigned").tag(UUID?.none)

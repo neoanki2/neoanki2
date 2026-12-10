@@ -315,6 +315,7 @@ preserves it unless stability falls below 30 days. New cards are Not started,
 and suspended cards are Inactive and excluded from deck progress. Becoming due
 or overdue does not by itself change maturity, and maturity never changes the
 review schedule. Item details show the status of each generated card.
+Removing an item's source in item details leaves card maturity unchanged.
 
 Editing a generated poem preserves the progress of its continuation cards.
 When the title differs from the opening line, the source preview can add a new
@@ -405,9 +406,9 @@ again from the same menu; **Delete Saved Filter** removes one. Saved filters
 are stored on this device and are not synchronized, because they are a viewing
 preference rather than library content.
 
-Filtering by source or provenance is not available yet: items do not record
-where they came from. Source details arrive with the capture inbox planned in
-[Milestone 1 of the roadmap]({{ '/roadmap/' | relative_url }}).
+Items can record where they came from (see
+[Keep an item's source](../authoring-items/#keep-an-items-source)), but
+filtering by source is not available yet.
 
 Double-click a row to open the item. Select several rows to act on them
 together:

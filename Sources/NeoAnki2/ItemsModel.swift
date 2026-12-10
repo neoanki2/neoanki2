@@ -540,6 +540,25 @@ final class ItemsModel {
         }
     }
 
+    /// Removes an item's source; fields, cards, and schedules are unchanged.
+    func removeSource(itemID: UUID) async -> Bool {
+        errorMessage = nil
+        do {
+            let outcome = try await command("remove-item-source") {
+                try await library.setItemSource(nil, itemID: itemID, asOf: .now)
+            }
+            guard outcome.value == true else {
+                errorMessage = "This item no longer exists."
+                return false
+            }
+            scheduleCommittedRefresh(browse: true)
+            return true
+        } catch {
+            errorMessage = UserFacingError.message(from: error)
+            return false
+        }
+    }
+
     func moveItem(id: UUID, to deckID: UUID?, scope: StudyScope = .allDecks, asOf now: Date = .now) async -> Bool {
         await moveItems(ids: [id], to: deckID, scope: scope, asOf: now) == 1
     }

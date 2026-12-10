@@ -189,7 +189,8 @@ image arrives in a later sync batch, it is associated with the items already
 referencing it and retained during cleanup.
 
 An item's source syncs with the item. Removing a source on one device removes
-it on your other devices after the next sync.
+it on your other devices after the next sync. Removing a source does not
+change the item's cards, schedule, due counts, badge, or widgets.
 
 A sample deck created from an empty library syncs like any other deck; it is
 never created automatically. Only the device that created it remembers it as
