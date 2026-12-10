@@ -97,6 +97,8 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 **Release condition.** Create a science card from a passage with One-Click and a Spanish card from a sentence with Edit and dictionary fill. Each item keeps its source, through review and sync to a second device. A retry after a lost response, or after the app was unavailable, creates exactly one item. The headless Chromium integration suite against the companion fixture, plus deterministic sync simulations, proves each step.
 
+**Status.** Implemented in Chrome. The Card Creator, its field roles, per-language deck and setup defaults, item sources on Mac, iPhone, and iPad, and safe retry are in place. Two parts remain open: Reading Mode's word lookup still opens its own card-set composer, and Settings cannot pin defaults or default tags yet. Evidence: the Card Creator scenarios in `Extensions/Chrome/tests/integration.mjs` (One-Click science card with Undo, Spanish card edited before creation with dictionary fill, lost-response and unavailable-app retries that create one item, duplicate warning), `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift` (the source reaches a second device). CI Gate runs all three.
+
 The competitor's Card Creator remembers the last deck and card type and keeps both One-Click and manual creation available; NeoAnki2 adopts that interaction. [Migaku release history](https://migaku.com/blog/changelog).
 
 ## Milestone 2 — Timed media and source-rich cards
