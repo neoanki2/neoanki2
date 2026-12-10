@@ -62,7 +62,9 @@ the list opens quickly afterwards. Reading Mode reuses the same word states
 until you change a word or study its cards. On English pages it also treats
 regular inflections of a word, such as plurals, *-ed*, *-ing*, comparatives, and
 possessives, as Known or Learning when the base word is; the Known Words list
-itself still shows only the forms you saved.
+itself still shows only the forms you saved. Lookups match a word with or without
+stress marks and with any of the apostrophe spellings ’, ʼ, and ', so *лісу* finds
+the pack's *лі́су*.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
 phrase you already understand. You can also mark words from

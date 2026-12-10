@@ -158,7 +158,11 @@ with Option-click (Alt-click), so an ordinary click still selects text.
 
 The definition appears in the panel. Reading Mode checks the selected pack
 first, then tries other installed packs for the learning language when it needs
-a definition in your chosen meaning language. The selected definition fills
+a definition in your chosen meaning language. A word with no entry of its own,
+such as *looked* or *лісу*, shows the meaning of its dictionary form, and a
+word written without stress marks still finds an entry stored with them. Notes
+such as "genitive of …" are hidden when the pack has a real meaning. The
+selected definition fills
 **Meaning** in the card set and serves as the Cloze hint.
 
 For Ukrainian definitions and literary examples, install the СУМ-11 examples
