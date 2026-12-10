@@ -16,18 +16,18 @@ import Testing
 @Test func poemBuilderRequiresMetadataAndTwoLines() throws {
     let destinationDeckID = UUID()
     #expect(throws: PoemDeckBuilderError.missingAuthor) {
-        try PoemDeckGenerator.generate(input: .init(title: "Title", text: "one\ntwo"))
+        try PoemDeckGenerator.prepare(input: .init(title: "Title", text: "one\ntwo"))
     }
     #expect(throws: PoemDeckBuilderError.missingTitle) {
-        try PoemDeckGenerator.generate(input: .init(author: "Author", text: "one\ntwo"))
+        try PoemDeckGenerator.prepare(input: .init(author: "Author", text: "one\ntwo"))
     }
     #expect(throws: PoemDeckBuilderError.missingDestinationDeck) {
-        try PoemDeckGenerator.generate(
+        try PoemDeckGenerator.prepare(
             input: .init(author: "Author", title: "Title", text: "one\ntwo")
         )
     }
     #expect(throws: PoemDeckBuilderError.tooFewLines) {
-        try PoemDeckGenerator.generate(
+        try PoemDeckGenerator.prepare(
             input: .init(
                 destinationDeckID: destinationDeckID,
                 author: "Author",
@@ -38,8 +38,8 @@ import Testing
     }
 }
 
-@Test func poemBuilderWritesValidatedRollingContextDeck() throws {
-    let generated = try PoemDeckGenerator.generate(
+@Test func poemBuilderPreparesValidatedRollingContextDeck() throws {
+    let generated = try PoemDeckGenerator.prepare(
         input: PoemDeckInput(
             destinationDeckID: UUID(),
             author: "Ліна",
@@ -47,50 +47,26 @@ import Testing
             text: "line one\nline \"two\"\nline three\nline four"
         )
     )
-    defer { generated.cleanup() }
+    let draft = generated.prepared.draft
+    #expect(draft.title == "спини мене отямся і отям")
+    #expect(draft.definitions.count == 1)
+    let typeRecord = draft.definition
+    #expect(typeRecord.fields.map(\.id) == ["front", "back", "attribution"])
+    let template = try #require(typeRecord.templates.first)
+    #expect(template.skill.operation == .recall)
+    #expect(template.layout == .focus)
+    let components = template.components
+    #expect(components.map(\.region) == [.label, .primary, .secondary])
+    #expect(components.map(\.purpose) == [.supporting, .question, .expectedAnswer])
+    #expect(components.map(\.field) == ["attribution", "front", "back"])
+    #expect(components.map(\.reveal) == [.always, .always, .hiddenUntilAnswer])
 
-    #expect(AuthoredDeck.validate(at: generated.bundleURL).isEmpty)
-    let manifest = try String(
-        contentsOf: generated.bundleURL.appendingPathComponent("deck.jsonl"),
-        encoding: .utf8
-    )
-    #expect(!manifest.contains(#""name":"Ліна""#))
-    #expect(manifest.contains(#""name":"спини мене отямся і отям""#))
-    #expect(manifest.contains(#""version":5"#))
-    #expect(manifest.contains(#""operation":"recall""#))
-    #expect(!manifest.contains(#""operation":"recognize""#))
-
-    let manifestRecords = try jsonLines(
-        at: generated.bundleURL.appendingPathComponent("deck.jsonl")
-    )
-    let typeRecord = try #require(manifestRecords.first { $0["kind"] as? String == "type" })
-    let fields = try #require(typeRecord["fields"] as? [[String: Any]])
-    #expect(fields.map { $0["id"] as? String } == ["front", "back", "attribution"])
-    let templates = try #require(typeRecord["templates"] as? [[String: Any]])
-    let template = try #require(templates.first)
-    #expect(template["layout"] as? String == "focus")
-    let components = try #require(template["components"] as? [[String: Any]])
-    #expect(components.map { $0["region"] as? String } == [
-        "label", "primary", "secondary",
-    ])
-    #expect(components.map { $0["purpose"] as? String } == [
-        "supporting", "question", "expectedAnswer",
-    ])
-    #expect(components.map { $0["field"] as? String } == [
-        "attribution", "front", "back",
-    ])
-    #expect(components.map { $0["reveal"] as? String } == [
-        "always", "always", "hiddenUntilAnswer",
-    ])
-
-    let allRecords = try jsonLines(
-        at: generated.bundleURL.appendingPathComponent("items/poem.jsonl")
-    )
+    let allRecords = generated.prepared.draft.items
     #expect(allRecords.count == 4)
-    #expect((allRecords[0]["tags"] as? [String])?.contains(PoemCardPlanner.openingTag) == true)
+    #expect(allRecords[0].tags.contains(PoemCardPlanner.openingTag))
     let records = Array(allRecords.dropFirst())
     #expect(records.count == 3)
-    #expect(records.allSatisfy { ($0["tags"] as? [String]) == ["author:Ліна"] })
+    #expect(records.allSatisfy { $0.tags == ["author:Ліна"] })
     #expect(records.allSatisfy {
         textField("attribution", in: $0) == "спини мене отямся і отям · Ліна"
     })
@@ -103,7 +79,7 @@ import Testing
 }
 
 @Test func poemBuilderStoresStanzaBreaksAsWhitespace() throws {
-    let generated = try PoemDeckGenerator.generate(
+    let generated = try PoemDeckGenerator.prepare(
         input: PoemDeckInput(
             destinationDeckID: UUID(),
             author: "Author",
@@ -111,13 +87,9 @@ import Testing
             text: "one\ntwo\n\n\nthree\nfour"
         )
     )
-    defer { generated.cleanup() }
-
-    let allRecords = try jsonLines(
-        at: generated.bundleURL.appendingPathComponent("items/poem.jsonl")
-    )
+    let allRecords = generated.prepared.draft.items
     #expect(allRecords.count == 4)
-    #expect((allRecords[0]["tags"] as? [String])?.contains(PoemCardPlanner.openingTag) == true)
+    #expect(allRecords[0].tags.contains(PoemCardPlanner.openingTag))
     let records = Array(allRecords.dropFirst())
     #expect(records.count == 3)
     #expect(textField("front", in: records[1]) == "one\ntwo")
@@ -241,30 +213,23 @@ import Testing
     #expect(updated.itemType == type)
 }
 
-@Test func poemBuilderCleansWorkspaceWhenAuthoredValidationFails() throws {
-    let rootURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("poem-builder-validation-\(UUID().uuidString)", isDirectory: true)
-    let provider = FixedWorkspaceProvider(rootURL: rootURL)
-    let limits = AuthoredDeckLimits(maximumLineBytes: 16)
-
+@Test func poemBuilderRejectsContentExceedingGeneratedLimits() throws {
     #expect(throws: PoemDeckBuilderError.self) {
-        try PoemDeckGenerator.generate(
+        try PoemDeckGenerator.prepare(
             input: PoemDeckInput(
                 destinationDeckID: UUID(),
                 author: "Author",
                 title: "Title",
                 text: "one\ntwo"
             ),
-            workspaceProvider: provider,
-            limits: limits
+            limits: GeneratedDeckLimits(maximumRecordBytes: 16)
         )
     }
-    #expect(!FileManager.default.fileExists(atPath: rootURL.path))
 }
 
 @Test func poemBuilderImportsPoemRootWithAuthorMetadataAndIncludedSchema() async throws {
     let destinationDeckID = UUID()
-    let generated = try PoemDeckGenerator.generate(
+    let generated = try PoemDeckGenerator.prepare(
         input: PoemDeckInput(
             destinationDeckID: destinationDeckID,
             author: "Ліна",
@@ -277,15 +242,13 @@ import Testing
             """
         )
     )
-    defer { generated.cleanup() }
-
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("poem-builder-tests-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()
 
-    let result = try await AuthoredDeck.importDeck(from: generated.bundleURL, into: store)
+    let result = try await GeneratedDeck.importPrepared(generated.prepared, into: store, parentDeckID: nil)
     let decks = try await store.listDecks()
     let items = try await store.listItems()
     let due = try await store.fetchDueCards(asOf: .now)
@@ -293,7 +256,7 @@ import Testing
     #expect(result.itemCount == 3)
     #expect(result.createdItemTypeCount == 1)
     #expect(result.reusedItemTypeCount == 0)
-    #expect(generated.destinationDeckID == destinationDeckID)
+    #expect(generated.parentDeckID == destinationDeckID)
     #expect(decks.count == 1)
     let poem = try #require(decks.first)
     #expect(poem.name == "спини мене отямся і отям")
@@ -505,21 +468,8 @@ import Testing
     #expect(after.itemType == before.itemType)
 }
 
-private func jsonLines(at url: URL) throws -> [[String: Any]] {
-    try String(contentsOf: url, encoding: .utf8)
-        .split(separator: "\n")
-        .map { line in
-            let data = try #require(String(line).data(using: .utf8))
-            return try #require(
-                JSONSerialization.jsonObject(with: data) as? [String: Any]
-            )
-        }
-}
-
-private func textField(_ name: String, in record: [String: Any]) -> String? {
-    let fields = record["fields"] as? [String: Any]
-    let value = fields?[name] as? [String: Any]
-    return value?["text"] as? String
+private func textField(_ name: String, in record: GeneratedDeckDraft.TextItem) -> String? {
+    record.fields[name]
 }
 
 private func poemFixture(
@@ -574,18 +524,6 @@ private func poemFixture(
         return PoemDeckItemRecord(item: item, itemType: itemType)
     }
     return (itemType, records)
-}
-
-private struct FixedWorkspaceProvider: DeckBuildWorkspaceProviding {
-    let rootURL: URL
-
-    func makeWorkspace() throws -> GeneratedDeckBundle {
-        let bundleURL = rootURL.appendingPathComponent("Generated.neoanki", isDirectory: true)
-        try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
-        return GeneratedDeckBundle(bundleURL: bundleURL) {
-            try? FileManager.default.removeItem(at: rootURL)
-        }
-    }
 }
 
 @Test(arguments: [

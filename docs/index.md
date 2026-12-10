@@ -108,7 +108,7 @@ nav_order: 1
   <p class="quiet-margin-note">A deliberate break</p>
   <div>
     <h2 id="compatibility-title">A ground-up alternative, not an Anki-compatible client.</h2>
-    <p>NeoAnki2 does not import <code>.apkg</code> or <code>.colpkg</code> files and does not run HTML/CSS card templates. It imports JSON, CSV, authored <code>.neoanki</code> bundles, and portable <code>.neodeck</code> files.</p>
+    <p>NeoAnki2 does not import <code>.apkg</code> or <code>.colpkg</code> files and does not run HTML/CSS card templates. It imports JSON, CSV, and portable <code>.neodeck</code> files.</p>
     <a href="{{ '/user/import-export/' | relative_url }}">Review supported formats <span aria-hidden="true">→</span></a>
   </div>
 </section>

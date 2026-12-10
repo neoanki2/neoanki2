@@ -39,7 +39,7 @@ The December 2026 checkout already contains the core capabilities needed to buil
 
 - **Study and scheduling.** Native review on Mac, iPhone, and iPad with FSRS, daily limits, undo, reminders, and workload and retention statistics. Practice includes reveal, typed answers, Cloze, choices, ordering, image occlusion, and audio interactions. [Feature index](https://neoanki2.github.io/features/), [Statistics guide](https://neoanki2.github.io/user/statistics/).
 
-- **Authoring and portability.** Typed item fields and configurable Card setups support text, images, audio, and video. Decks, tags, native imports, portable deck files, and authored deck tooling provide the foundation for reusable content and templates. [Authoring guide](https://neoanki2.github.io/user/authoring-items/), [Import and export](https://neoanki2.github.io/user/import-export/).
+- **Authoring and portability.** Typed item fields and configurable Card setups support text, images, audio, and video. Decks, tags, native imports, portable deck files, and deck builders provide the foundation for reusable content and templates. [Authoring guide](https://neoanki2.github.io/user/authoring-items/), [Import and export](https://neoanki2.github.io/user/import-export/).
 
 - **Local library and sync.** The library works offline. Optional private iCloud sync carries items, reviews, and shared media across Apple devices. Personal submission recordings remain local. The Mac automation API is scoped and opt-in. [iPhone and iPad guide](https://neoanki2.github.io/user/iphone-ipad/), [Local API guide](https://neoanki2.github.io/user/local-api/).
 
@@ -170,7 +170,7 @@ Help learners choose what to study next and turn a collection of items into a co
 
 - **Course structure.** Generalize ordered lesson support into portable course metadata with units, optional prerequisites, lesson content, media, and linked practice. Keep reading progress separate from card grades. Support resuming, skipping, previewing, and continuing study with existing review schedules.
 
-- **Content and authoring.** Provide a starter course template and a predictable authored-deck workflow. Support one new skill, concept, or term at a time where it suits the material. Use example tracks for topics such as anatomy, music, and a language fundamentals course. Include attribution, scope, prerequisites, and revision history.
+- **Content and authoring.** Provide a starter course template and a predictable deck authoring workflow. Support one new skill, concept, or term at a time where it suits the material. Use example tracks for topics such as anatomy, music, and a language fundamentals course. Include attribution, scope, prerequisites, and revision history.
 
 - **Course updates.** Preview revisions and preserve lesson progress and card history when identities stay stable. Show learners when a revised item changes what they are being asked to recall. Package course media for offline use and allow individual units to be installed.
 
@@ -192,7 +192,7 @@ Make the workflow easy to install and maintain. Use observed demand and reliable
 
 - **Get started in minutes.** Publish a simple route from installation to first capture. Improve extension packaging and pairing, provide sample items and reusable setups, and make supported packs and courses discoverable by subject or language. Show download size, offline availability, and attribution.
 
-- **Author and integrate.** Extend the authored-deck format, CLI, and local API alongside changes to courses, capture, and media. Publish versioned examples and migration guidance for educators and integration authors. Validate imports before writing and preview updates with effects on cards and progress.
+- **Author and integrate.** Extend the portable deck format and local API alongside changes to courses, capture, and media. Publish versioned examples and migration guidance for educators and integration authors. Validate imports before writing and preview updates with effects on cards and progress.
 
 - **Expand where demand is proven.** Evaluate Safari or other browsers, new streaming integrations, and Android or web access against demand, provider capabilities, sync complexity, and maintenance capacity. Establish ownership for each integration before widening support.
 

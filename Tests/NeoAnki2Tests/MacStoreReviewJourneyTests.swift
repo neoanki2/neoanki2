@@ -20,11 +20,9 @@ import Testing
 ///
 /// Not covered headlessly: the signed sandboxed Store build, native open/save
 /// panels and file grants, real microphone capture and its consent prompt
-/// (a recorded file stands in for the capture), and the Settings window. The
-/// UI journey imports its image and voice decks as an authored `.neoanki`
-/// bundle, a format the product deliberately no longer imports; this test
-/// imports the same decks as a `.neodeck` file through the Import Deck
-/// transfer instead. The Local API steps are covered by
+/// (a recorded file stands in for the capture), and the Settings window. Both
+/// this test and the UI journey import the image and voice decks as a
+/// `.neodeck` file through the Import Deck transfer. The Local API steps are covered by
 /// APIControlModelTests (off until opted in), NeoAnkiAPIServiceTests (health
 /// is public, /v1/decks requires authorization), and APIHTTPServerTests (the
 /// loopback listener serves and stops).

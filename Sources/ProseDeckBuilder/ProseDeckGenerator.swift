@@ -26,7 +26,7 @@ public enum ProseDeckBuilderError: Error, Sendable, Equatable, LocalizedError {
     case missingDestinationDeck
     case emptyText
     case invalidUnits
-    case invalidGeneratedDeck([AuthoredDeckDiagnostic])
+    case invalidGeneratedDeck(GeneratedDeckError)
 
     public var errorDescription: String? {
         switch self {
@@ -34,27 +34,18 @@ public enum ProseDeckBuilderError: Error, Sendable, Equatable, LocalizedError {
         case .missingDestinationDeck: return "Choose a root deck."
         case .emptyText: return "Paste some prose to learn."
         case .invalidUnits: return "Review the passage units. Each unit needs text and a valid boundary."
-        case let .invalidGeneratedDeck(diagnostics):
-            let message = diagnostics.first?.localizedDescription ?? "The generated deck is invalid."
+        case let .invalidGeneratedDeck(error):
+            let message = error.localizedDescription
             return "\(message) If this passage is too large, divide it into separate decks."
         }
     }
 }
 
 public enum ProseDeckGenerator {
-    public static func generate(
-        input: ProseDeckInput,
-        reviewedUnits: [ProseUnit]? = nil,
-        workspaceProvider: any DeckBuildWorkspaceProviding = SystemDeckBuildWorkspaceProvider(),
-        limits: AuthoredDeckLimits = .default
-    ) throws -> GeneratedDeckBundle {
-        try prepare(input: input, reviewedUnits: reviewedUnits, limits: limits).materialize(using: workspaceProvider)
-    }
-
     public static func prepare(
         input: ProseDeckInput,
         reviewedUnits: [ProseUnit]? = nil,
-        limits: AuthoredDeckLimits = .default
+        limits: GeneratedDeckLimits = .default
     ) throws -> GeneratedDeckCreation {
         let title = input.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw ProseDeckBuilderError.missingTitle }
@@ -69,16 +60,16 @@ public enum ProseDeckGenerator {
         let attribution = author.isEmpty ? title : "\(title) · \(author)"
         let prompts = ProsePromptPlanner.prompts(for: units)
         let items = units.enumerated().map { index, unit in
-            AuthoredDeckDraft.TextItem(fields: ["front": prompts[index], "back": unit.text,
+            GeneratedDeckDraft.TextItem(fields: ["front": prompts[index], "back": unit.text,
                 "attribution": attribution, "order": String(index), "separator": unit.separator],
                 tags: author.isEmpty ? [] : ["author:\(author)"])
         }
         do {
-            let prepared = try AuthoredDeck.prepare(.init(key: "prose", title: title,
+            let prepared = try GeneratedDeck.prepare(.init(key: "prose", title: title,
                 definition: proseTypeRecord, items: items), limits: limits)
             return GeneratedDeckCreation(prepared: prepared, parentDeckID: destinationDeckID)
-        } catch let AuthoredDeckError.invalid(diagnostics) {
-            throw ProseDeckBuilderError.invalidGeneratedDeck(diagnostics)
+        } catch let error as GeneratedDeckError {
+            throw ProseDeckBuilderError.invalidGeneratedDeck(error)
         }
     }
 
@@ -92,15 +83,15 @@ public enum ProseDeckGenerator {
         }
     }
 
-    private static let proseTypeRecord = AuthoredDeckDraft.Definition(
+    private static let proseTypeRecord = GeneratedDeckDraft.Definition(
         id: "prose-unit",
         name: "Prose Unit",
         fields: [
-            .init(id: "front", name: "Front", type: .text, required: true),
-            .init(id: "back", name: "Back", type: .text, required: true),
-            .init(id: "attribution", name: "Attribution", type: .text, required: true),
-            .init(id: "order", name: "Order", type: .text, required: true),
-            .init(id: "separator", name: "Separator", type: .text, required: false),
+            .init(id: "front", name: "Front", required: true),
+            .init(id: "back", name: "Back", required: true),
+            .init(id: "attribution", name: "Attribution", required: true),
+            .init(id: "order", name: "Order", required: true),
+            .init(id: "separator", name: "Separator", required: false),
         ],
         templates: [
             .init(

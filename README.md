@@ -89,10 +89,8 @@ Documentation is versioned with the source in [`docs/`](docs/):
 - [Developer guide](https://neoanki2.github.io/user/developer/) — setup, architecture, tests, API changes, docs, and releases
 - [Feature index](https://neoanki2.github.io/features/) — source- and test-backed coverage map
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — domain model, learning-science mapping, FSRS rationale
-- [`docs/AUTHORED_DECK_FORMAT.md`](docs/AUTHORED_DECK_FORMAT.md) — editable JSONL source for building portable decks
 - [`docs/PORTABLE_DECK_FORMAT.md`](docs/PORTABLE_DECK_FORMAT.md) — portable SQLite deck interchange format
 - [`docs/DESIGN.md`](docs/DESIGN.md) — visual design system (SwiftUI shell)
-- [`docs/LLM_DECK_AUTHORING.md`](docs/LLM_DECK_AUTHORING.md) — coding-agent deck authoring workflow
 - [`docs/PRODUCT.md`](docs/PRODUCT.md) — product context for design and UX work
 
 The broader headless check is `./Scripts/test-fast.sh`. See

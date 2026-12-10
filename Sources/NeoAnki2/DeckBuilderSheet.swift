@@ -6,8 +6,7 @@ struct DeckBuilderSheet: View {
     let registry: DeckBuilderRegistry
     let context: DeckBuilderHostContext
     let isImporting: Bool
-    let onPrepared: (@MainActor (GeneratedDeckCreation) -> Void)?
-    let onGenerated: @MainActor (GeneratedDeckBundle) -> Void
+    let onPrepared: @MainActor (GeneratedDeckCreation) -> Void
     let onCancel: @MainActor () -> Void
 
     @State private var selectedBuilderID: String?
@@ -17,25 +16,19 @@ struct DeckBuilderSheet: View {
         registry: DeckBuilderRegistry,
         context: DeckBuilderHostContext,
         isImporting: Bool,
-        onGenerated: @escaping @MainActor (GeneratedDeckBundle) -> Void,
-        onCancel: @escaping @MainActor () -> Void,
-        onPrepared: (@MainActor (GeneratedDeckCreation) -> Void)? = nil
+        onPrepared: @escaping @MainActor (GeneratedDeckCreation) -> Void,
+        onCancel: @escaping @MainActor () -> Void
     ) {
         self.registry = registry
         self.context = context
         self.isImporting = isImporting
         self.onPrepared = onPrepared
-        self.onGenerated = onGenerated
         self.onCancel = onCancel
         _selectedBuilderID = State(initialValue: nil)
     }
 
     private func creationView(_ feature: AnyDeckBuilderFeature) -> AnyView {
-        if let onPrepared {
-            return feature.makeCreationView(context: context, onPrepared: onPrepared,
-                onGenerated: onGenerated, onCancel: onCancel)
-        }
-        return feature.makeView(context: context, onGenerated: onGenerated, onCancel: onCancel)
+        feature.makeView(context: context, onPrepared: onPrepared, onCancel: onCancel)
     }
 
     var body: some View {

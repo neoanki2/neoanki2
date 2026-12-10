@@ -406,8 +406,8 @@ private actor LegacyLibraryRepositoryConformer:
     ) async throws -> PortableDeckImportResult {
         try await base.importPortableDeck(from: source, conflictResolution: conflictResolution)
     }
-    func importAuthoredDeck(from source: URL) async throws -> PortableDeckImportResult {
-        try await base.importAuthoredDeck(from: source)
+    func importGeneratedDeck(_ prepared: PreparedGeneratedDeck) async throws -> PortableDeckImportResult {
+        try await base.importGeneratedDeck(prepared)
     }
     func exportPortableDeck(id: UUID, to destination: URL) async throws {
         try await base.exportPortableDeck(id: id, to: destination)
@@ -1080,20 +1080,11 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 @Test @MainActor func itemTypesFeatureKeepsDeckProvidedTypesReadOnlyUntilUnlock() async throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki-item-type-studio-included-\(UUID().uuidString)", isDirectory: true)
-    let bundle = root.appendingPathComponent("Included.neoanki", isDirectory: true)
-    let itemsDirectory = bundle.appendingPathComponent("items", isDirectory: true)
-    try FileManager.default.createDirectory(at: itemsDirectory, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    try "".write(to: itemsDirectory.appendingPathComponent("items.jsonl"), atomically: true, encoding: .utf8)
-    try """
-    {"kind":"neoanki","version":3,"root":"root","parts":["items/items.jsonl"]}
-    {"kind":"type","id":"Study","name":"Included Study","fields":[{"id":"front","name":"Front","type":"text","required":true},{"id":"back","name":"Back","type":"text","required":true}],"templates":[{"name":"Card","prompt":[{"field":"front"}],"answer":[{"field":"back"}],"interaction":"reveal","skill":{"input":"text","output":"text","operation":"recall"}}]}
-    {"kind":"deck","id":"root","name":"Included","itemTypes":["Study"],"defaultType":"Study"}
-    """.write(to: bundle.appendingPathComponent("deck.jsonl"), atomically: true, encoding: .utf8)
-
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await repository.bootstrap()
-    _ = try await repository.importAuthoredDeck(from: bundle)
+    _ = try await repository.importGeneratedDeck(includedStudyDeck())
     let model = ItemTypesFeatureModel(library: repository)
     await model.load()
     let included = try #require(model.includedItemTypeGroups.first?.itemTypes.first)
@@ -1175,30 +1166,14 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 @Test @MainActor func legacyLibraryFeatureSafeguardMethodsRemainForwardingCompatible() async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki-library-feature-safeguard-compat-\(UUID().uuidString)", isDirectory: true)
-    let bundle = directory.appendingPathComponent("Deck.neoanki", isDirectory: true)
-    let itemsDirectory = bundle.appendingPathComponent("items", isDirectory: true)
-    try FileManager.default.createDirectory(at: itemsDirectory, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    try "".write(
-        to: itemsDirectory.appendingPathComponent("items.jsonl"),
-        atomically: true,
-        encoding: .utf8
-    )
-    try """
-    {"kind":"neoanki","version":3,"root":"root","parts":["items/items.jsonl"]}
-    {"kind":"type","id":"Study","name":"Included Study","fields":[{"id":"front","name":"Front","type":"text","required":true},{"id":"back","name":"Back","type":"text","required":true}],"templates":[{"name":"Card","prompt":[{"field":"front"}],"answer":[{"field":"back"}],"interaction":"reveal","skill":{"input":"text","output":"text","operation":"recall"}}]}
-    {"kind":"deck","id":"root","name":"Included","itemTypes":["Study"],"defaultType":"Study"}
-    """.write(
-        to: bundle.appendingPathComponent("deck.jsonl"),
-        atomically: true,
-        encoding: .utf8
-    )
 
     let repository = try SQLiteLibraryRepository(
         databaseURL: directory.appendingPathComponent("library.sqlite")
     )
     try await repository.bootstrap()
-    _ = try await repository.importAuthoredDeck(from: bundle)
+    _ = try await repository.importGeneratedDeck(includedStudyDeck())
     let model = LibraryFeatureModel(library: repository)
     await model.bootstrap(startSync: false)
     let included = try #require(model.includedItemTypeGroups.first?.itemTypes.first)
@@ -1318,4 +1293,15 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
     model.requestOwnerRefresh {}
     await model.awaitOwnerRefresh()
     #expect(model.refreshWarning == nil)
+}
+
+/// A root deck named "Included" that owns one read-only "Included Study" type.
+private func includedStudyDeck() throws -> PreparedGeneratedDeck {
+    try GeneratedDeck.prepare(GeneratedDeckDraft(
+        key: "root", title: "Included",
+        definition: .recall(id: "Study", name: "Included Study",
+                            prompt: .init(id: "front", name: "Front"), answer: .init(id: "back", name: "Back"),
+                            templateName: "Card"),
+        items: []
+    ))
 }

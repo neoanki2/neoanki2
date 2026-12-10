@@ -80,9 +80,7 @@ enum APIServiceError: Error, Sendable {
 
     static func from(_ error: Error) -> APIServiceError {
         if let service = error as? APIServiceError { return service }
-        if error is ImportError || error is AuthoredDeckError
-            || error is AuthoredDeckDiagnostic || error is PortableDeckError
-        {
+        if error is ImportError || error is GeneratedDeckError || error is PortableDeckError {
             return validation(error.localizedDescription)
         }
         if let media = error as? MediaError {

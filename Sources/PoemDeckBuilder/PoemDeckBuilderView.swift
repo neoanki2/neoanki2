@@ -12,19 +12,8 @@ public enum PoemDeckBuilderFeature {
     )
 
     @MainActor
-    public static func makeFeature(
-        workspaceProvider: any DeckBuildWorkspaceProviding = SystemDeckBuildWorkspaceProvider(),
-        limits: AuthoredDeckLimits = .default
-    ) -> AnyDeckBuilderFeature {
-        AnyDeckBuilderFeature(descriptor: descriptor) { context, onGenerated, onCancel in
-            PoemDeckBuilderView(
-                rootDecks: context.rootDecks,
-                workspaceProvider: workspaceProvider,
-                limits: limits,
-                onGenerated: onGenerated,
-                onCancel: onCancel
-            )
-        }.withPreparedView { context, onPrepared, onCancel in
+    public static func makeFeature(limits: GeneratedDeckLimits = .default) -> AnyDeckBuilderFeature {
+        AnyDeckBuilderFeature(descriptor: descriptor) { context, onPrepared, onCancel in
             PoemDeckBuilderView(rootDecks: context.rootDecks, limits: limits,
                 onPrepared: onPrepared, onCancel: onCancel)
         }
@@ -47,31 +36,17 @@ public struct PoemDeckBuilderView: View {
     @State private var isPreviewing = false
 
     private let rootDecks: [DeckBuilderDeckOption]
-    private let workspaceProvider: any DeckBuildWorkspaceProviding
-    private let limits: AuthoredDeckLimits
-    private let onGenerated: @MainActor (GeneratedDeckBundle) -> Void
-    private var onPrepared: (@MainActor (GeneratedDeckCreation) -> Void)?
+    private let limits: GeneratedDeckLimits
+    private let onPrepared: @MainActor (GeneratedDeckCreation) -> Void
     private let onCancel: @MainActor () -> Void
 
-    public init(
-        rootDecks: [DeckBuilderDeckOption],
-        workspaceProvider: any DeckBuildWorkspaceProviding = SystemDeckBuildWorkspaceProvider(),
-        limits: AuthoredDeckLimits = .default,
-        onGenerated: @escaping @MainActor (GeneratedDeckBundle) -> Void,
-        onCancel: @escaping @MainActor () -> Void
-    ) {
-        self.rootDecks = rootDecks
-        self.workspaceProvider = workspaceProvider
-        self.limits = limits
-        self.onGenerated = onGenerated
-        self.onCancel = onCancel
-    }
-
-    public init(rootDecks: [DeckBuilderDeckOption], limits: AuthoredDeckLimits = .default,
+    public init(rootDecks: [DeckBuilderDeckOption], limits: GeneratedDeckLimits = .default,
                 onPrepared: @escaping @MainActor (GeneratedDeckCreation) -> Void,
                 onCancel: @escaping @MainActor () -> Void) {
-        self.init(rootDecks: rootDecks, limits: limits, onGenerated: { _ in }, onCancel: onCancel)
+        self.rootDecks = rootDecks
+        self.limits = limits
         self.onPrepared = onPrepared
+        self.onCancel = onCancel
     }
 
     public var body: some View {
@@ -269,8 +244,7 @@ public struct PoemDeckBuilderView: View {
                 if let pendingCreation, pendingCreation.prepared.contentHash == creation.prepared.contentHash,
                    pendingCreation.parentDeckID == creation.parentDeckID { stable = pendingCreation }
                 else { pendingCreation = creation; stable = creation }
-                if let onPrepared { onPrepared(stable) }
-                else { onGenerated(try creation.materialize(using: workspaceProvider)) }
+                onPrepared(stable)
             } catch is CancellationError {
                 // Dismissal cancels detached validation and discards its result.
             } catch { errorMessage = error.localizedDescription }

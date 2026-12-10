@@ -63,7 +63,7 @@ can choose an empty starter set.
 - **Environment:** macOS, iPhone, and iPad; single-user local SQLite libraries
   with optional private CloudKit synchronization.
 - **Personal recordings:** Audio Submission responses persist only in the local
-  library. They are excluded from CloudKit, authored bundles, and portable deck
+  library. They are excluded from CloudKit and portable deck
   exports, and local API access requires explicit response-specific scopes.
 - **Core workflows today**, in the order they matter:
   1. Open a scope and see what is due, then study it in the main detail pane

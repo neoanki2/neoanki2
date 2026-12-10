@@ -234,10 +234,6 @@ public enum PerformanceFixtures {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
-    public static func exampleAuthoredDeckURL(name: String) -> URL {
-        repoRoot.appendingPathComponent("docs/examples/\(name).neoanki", isDirectory: true)
-    }
-
     /// Assign every item in `store` to `deck` outside timed sections.
     public static func assignItems(to deckID: UUID, in store: ItemStore) async throws {
         for item in try await store.listItems() {

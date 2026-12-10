@@ -461,7 +461,8 @@ public protocol LibraryTransferring: Sendable {
         from source: URL,
         conflictResolution: PortableDeckTypeConflictResolution
     ) async throws -> PortableDeckImportResult
-    func importAuthoredDeck(from source: URL) async throws -> PortableDeckImportResult
+    /// Creates a generated root deck, such as a fixture's included item types.
+    func importGeneratedDeck(_ prepared: PreparedGeneratedDeck) async throws -> PortableDeckImportResult
     func exportPortableDeck(id: UUID, to destination: URL) async throws
 }
 
@@ -1035,8 +1036,8 @@ public actor SQLiteLibraryRepository:
             conflictResolution: conflictResolution
         )
     }
-    public func importAuthoredDeck(from source: URL) async throws -> PortableDeckImportResult {
-        try await AuthoredDeck.importDeck(from: source, into: store)
+    public func importGeneratedDeck(_ prepared: PreparedGeneratedDeck) async throws -> PortableDeckImportResult {
+        try await GeneratedDeck.importPrepared(prepared, into: store, parentDeckID: nil)
     }
     public func exportPortableDeck(id: UUID, to destination: URL) async throws {
         try await PortableDeck.export(deckID: id, from: store, to: destination)

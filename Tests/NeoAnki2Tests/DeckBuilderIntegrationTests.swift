@@ -20,7 +20,7 @@ import Testing
 
 @Test @MainActor func generatedPoemUsesNativeCreationAndRefreshesModels() async throws {
     let destination = Deck(name: "Poetry")
-    let generated = try PoemDeckGenerator.generate(
+    let generated = try PoemDeckGenerator.prepare(
         input: PoemDeckInput(
             destinationDeckID: destination.id,
             author: "Author",
@@ -28,7 +28,6 @@ import Testing
             text: "one\ntwo\nthree"
         )
     )
-    defer { generated.cleanup() }
 
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki2-builder-app-tests-\(UUID().uuidString)", isDirectory: true)
@@ -40,7 +39,8 @@ import Testing
     let decksModel = DecksModel(store: store)
     let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
 
-    let result = try await creation.importGeneratedBundle(from: generated.bundleURL, parentDeckID: destination.id)
+    let result = try await creation.create(generated.prepared, parentDeckID: generated.parentDeckID,
+                                           context: generated.command).result
     let poem = try await store.deck(id: try #require(result.deckIDs.first))
     await decksModel.load()
     await itemsModel.load()
@@ -67,21 +67,4 @@ import Testing
         #expect(resolved.first?.value == .text("Title · Author"))
         #expect(resolved.first?.presentation.reveal == .always)
     }
-}
-
-@Test func generatedBundleCleanupRemovesOnlyItsOwnedWorkspace() throws {
-    let generated = try PoemDeckGenerator.generate(
-        input: PoemDeckInput(
-            destinationDeckID: UUID(),
-            author: "Author",
-            title: "Title",
-            text: "one\ntwo"
-        )
-    )
-    let workspace = generated.bundleURL.deletingLastPathComponent()
-    #expect(FileManager.default.fileExists(atPath: generated.bundleURL.path))
-
-    generated.cleanup()
-
-    #expect(!FileManager.default.fileExists(atPath: workspace.path))
 }

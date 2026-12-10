@@ -314,7 +314,7 @@ library-backed services are ready.
   destination. Failed portable transfers are atomic and should not leave
   imported partial content.
 
-Successful JSON, CSV, authored, and portable imports do not deduplicate item
+Successful JSON, CSV, and portable imports do not deduplicate item
 content. If duplicates were imported, delete the unwanted items manually;
 reimporting again will add more copies.
 
@@ -348,8 +348,8 @@ before removing unused files and repairs stale counts left by older clients.
   missing local media from a backup, restore the complete database and media
   together.
 
-Supported authored media is documented in the
-[authored deck format]({{ site.baseurl }}/AUTHORED_DECK_FORMAT/). Active content such as
+Supported portable deck media is documented in the
+[portable deck format]({{ site.baseurl }}/PORTABLE_DECK_FORMAT/). Active content such as
 HTML, SVG, scripts, and playlists is intentionally unsupported.
 
 ## Microphone and recording

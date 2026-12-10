@@ -60,14 +60,6 @@
     "maximumMediaAssets": 10000,
     "maximumTotalMediaBytes": 500000000
   },
-  "authoredDeck": {
-    "article": "user/cli.md",
-    "source": "NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/AuthoredDeck.swift",
-    "maximumSourceBytes": 64000000,
-    "maximumTotalSourceBytes": 64000000,
-    "maximumLineBytes": 1048576,
-    "maximumParts": 1000
-  },
   "scheduling": {
     "article": "user/scheduling.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/SRS/FSRSOptimizer.swift",
@@ -143,14 +135,6 @@
         "JSON and CSV rows are placed in **Unassigned**",
         "Unrelated library items are not loaded into the export snapshot",
         "Portable decks preserve Study Exercise fields and their answers."
-      ]
-    },
-    {
-      "article": "user/cli.md",
-      "contains": [
-        "For a Study Exercise field, provide a `studyExercise` object.",
-        "The source directory must contain `deck.jsonl`.",
-        "A symbolic link to the source directory is rejected."
       ]
     },
     {

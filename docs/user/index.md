@@ -46,7 +46,7 @@ goal or explanation you need.
 
 ## Advanced
 
-- [Deck authoring CLI](cli/)
+- [Command-line tools](cli/)
 - [Implementation and file-format reference](../reference/)
 - [Developer guide](developer/)
 
