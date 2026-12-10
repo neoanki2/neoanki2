@@ -641,3 +641,36 @@ private struct TestWorkspace {
         return url
     }
 }
+
+/// Real Kaikki/Wiktionary Ukrainian stores inflected forms with stress marks ("лі́су") and
+/// the typographic apostrophe; a reader's text has neither. Exact lookup finds them as
+/// dictionary forms do, keeps the single-key order, and leaves other languages unchanged.
+@Test func exactSearchFindsStressedAndApostropheSpellingsOfTextWords() async throws {
+    let workspace = try TestWorkspace()
+    defer { workspace.cleanup() }
+    func form(_ text: String) -> LexicalForm { LexicalForm(text: LocalizedText(text, language: "uk"), kind: "inflected") }
+    let entries = [
+        LexicalEntry(id: "uk:ліс", language: "uk", canonicalForm: LexicalForm(text: LocalizedText("ліс", language: "uk")),
+                     forms: [form("лі́су"), form("лісі́")]),
+        LexicalEntry(id: "uk:м'ясо", language: "uk", canonicalForm: LexicalForm(text: LocalizedText("м'я́со", language: "uk")),
+                     forms: [form("м’я́са")]),
+        LexicalEntry(id: "uk:лісі", language: "uk", canonicalForm: LexicalForm(text: LocalizedText("лісі", language: "uk"))),
+        LexicalEntry(id: "en:cafe", language: "en", canonicalForm: LexicalForm(text: LocalizedText("café", language: "en"))),
+    ]
+    let packURL = workspace.root.appendingPathComponent("Stress.neovocab")
+    try VocabularyPackCompiler.compile(
+        jsonlURL: try workspace.writeJSONL(entries), to: packURL,
+        descriptor: .init(id: "stress", title: "Stress", languages: ["uk", "en"], capabilities: [.lexicon, .morphology])
+    )
+    let pack = try await VocabularyPack.open(at: packURL)
+    #expect(try await pack.search(query: "лісу", mode: .exact, language: "uk").map(\.id) == ["uk:ліс"])
+    #expect(try await pack.search(query: "Лісі", mode: .exact, language: "uk").map(\.id) == ["uk:ліс", "uk:лісі"])
+    for spelling in ["м'яса", "м’яса", "мʼяса", "м'я́са"] {
+        #expect(try await pack.search(query: spelling, mode: .exact, language: "uk").map(\.id) == ["uk:м'ясо"], "\(spelling)")
+    }
+    #expect(try await pack.search(query: "мясо", mode: .exact, language: "uk").isEmpty)
+    #expect(try await pack.search(query: "лісу", mode: .prefix, language: "uk").isEmpty, "Prefix search is unchanged.")
+    #expect(try await pack.search(query: "лісу", mode: .exact).isEmpty, "Without a language, spellings are not expanded.")
+    #expect(try await pack.search(query: "cafe", mode: .exact, language: "en").isEmpty, "Other languages keep exact spelling.")
+    #expect(try await pack.search(query: "лісі", mode: .exact, limit: 1, language: "uk").map(\.id) == ["uk:ліс"])
+}

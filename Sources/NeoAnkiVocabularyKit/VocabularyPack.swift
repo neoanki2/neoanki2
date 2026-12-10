@@ -352,14 +352,48 @@ public actor VocabularyPack {
         guard key.utf8.count <= limits.maximumSearchQueryBytes else {
             throw VocabularyPackError.limitExceeded("search query is too large")
         }
-        return try database.search(
-            key: key,
-            mode: mode,
-            limit: boundedLimit,
-            language: language,
-            maximumResultBytes: limits.maximumSearchResultBytes,
-            maximumEntryBytes: limits.maximumEncodedEntryBytes
-        )
+        func run(_ key: String) throws -> [LexicalEntry] {
+            try database.search(
+                key: key,
+                mode: mode,
+                limit: boundedLimit,
+                language: language,
+                maximumResultBytes: limits.maximumSearchResultBytes,
+                maximumEntryBytes: limits.maximumEncodedEntryBytes
+            )
+        }
+        // An exact lookup of a word as written in text ("лісу", "м'яса") must also find the
+        // spellings a dictionary stores with stress marks ("лі́су") or another apostrophe
+        // ("м’яса"), as dictionary forms do. Results keep the single-key order and limit.
+        let variants = mode == .exact
+            ? Self.exactSpellings(of: query, language: language).map(VocabularySearchKey.make).filter { $0 != key }
+            : []
+        guard !variants.isEmpty else { return try run(key) }
+        let direct = try run(key)
+        var seen = Set(direct.map(\.id))
+        var entries = direct
+        for spelling in variants {
+            for entry in try run(spelling) where seen.insert(entry.id).inserted { entries.append(entry) }
+        }
+        guard entries.count > direct.count else { return direct }
+        // The database orders by canonical form with SQLite's NOCASE (ASCII-only) folding, then id.
+        func sortKey(_ entry: LexicalEntry) -> [UInt8] {
+            entry.canonicalForm.text.value.utf8.map { (65 ... 90).contains($0) ? $0 + 32 : $0 }
+        }
+        let ordered = entries.sorted { first, second in
+            let (a, b) = (sortKey(first), sortKey(second))
+            return a == b ? Array(first.id.utf8).lexicographicallyPrecedes(Array(second.id.utf8)) : a.lexicographicallyPrecedes(b)
+        }
+        return Array(ordered.prefix(boundedLimit))
+    }
+
+    /// Stressed and apostrophe spellings for an exact lookup in a language that has them.
+    static func exactSpellings(of query: String, language: String?) -> [String] {
+        guard let language else { return [] }
+        let primary = VocabularyMatchKey.primaryLanguage(language)
+        guard VocabularyMatchKey.stressMarkedLanguages.contains(primary)
+            || VocabularyMatchKey.apostropheLanguages.contains(primary) else { return [] }
+        return VocabularyMatchKey.dictionarySpellings(of: VocabularyMatchKey.make(query, language: language), language: language)
     }
 
     public func entry(id: String) throws -> LexicalEntry? {

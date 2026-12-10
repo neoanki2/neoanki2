@@ -1,0 +1,317 @@
+import Foundation
+import NeoAnkiTestSupport
+@testable import NeoAnkiAPI
+import NeoAnkiCore
+import NeoAnkiVocabularyKit
+import Testing
+
+// Reader scenarios over the committed corpus: a learner reads public-domain English, Japanese,
+// and Ukrainian texts with real dictionary entries, through the endpoints the Chrome companion
+// calls. Known words come from each test, never from a user's library.
+
+private func sortedJSON(_ value: Any) throws -> Data {
+    try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
+}
+
+/// Words whose exact lookups the JavaScript scenario tests replay (packs/lookups.json).
+private let lookupSamples: [String: [String]] = [
+    "en": ["said", "say", "bank", "lead", "days", "taking", "was", "went", "better", "rabbit", "alice", "sister",
+           "pictures", "don't", "o'clock", "shew", "to-day", "colour", "favourable", "the", "netherfield", "a",
+           "variation", "door-nail", "pigeons", "goblin", "cherries", "wanted", "animals", "animal", "looked", "look", "its", "it", "i", "am", "be",
+           "good", "picture", "pictures", "xvii", "mr", "scrooge's", "scrooge", "fortune", "truth"],
+    "ja": ["親譲り", "無鉄砲", "損", "小学校", "二階", "飛び降りる", "飛び降りて", "腰", "事", "ある", "知れぬ", "冗談",
+           "紳士", "鉄砲", "犬", "山奥", "下人", "羅生門", "雨", "科学者", "あたま", "頭", "食べる", "云う", "云った",
+           "大門", "見返り柳", "々", "一週間", "ぴかぴか", "下", "人", "云", "思う", "っ", "の", "ない", "地震",
+           "ありま", "ました", "といふ"],
+    "uk": ["лис", "лиса", "лисі", "микита", "м'ясо", "м'яса", "м’яса", "мʼяса", "хитрий", "ліс", "лісі", "його",
+           "стрільці", "псами", "заліза", "нічим", "кінця", "день", "руками", "гордим", "весна", "думи", "сльози",
+           "ґрунт", "що", "умру", "могилі", "intermezzo", "contra", "ja", "мене", "я", "в", "осїннї", "соціольоґії",
+           "соціології", "лисиця", "пес", "кни́жка"],
+]
+
+/// The dictionary forms of every corpus word from each pack, and exact lookups of sample words,
+/// match the recorded fixtures the JavaScript scenario tests read. Record them again after
+/// rebuilding the packs: `NEOANKI_RECORD_READING_FORMS=1 swift test --filter ReaderScenario`.
+@Test func readerScenarioRecordedDictionaryAnswersMatchThePacks() async throws {
+    let reader = try await Reader.start()
+    let words = try ReadingCorpus.wordCounts()
+    var forms: [String: [String: [String]]] = [:]
+    var lookups: [String: [String: [String: Any]]] = [:]
+    for pack in try ReadingCorpus.packs() {
+        let language = pack.language
+        forms[pack.id] = try await reader.dictionaryForms(pack: pack.id, language: language,
+                                                          words: (words[language] ?? [:]).keys.sorted())
+        for word in lookupSamples[language] ?? [] {
+            lookups[language, default: [:]][word, default: [:]][pack.id] = try await reader.lookUp(word, pack: pack.id, language: language)
+        }
+    }
+    let formsURL = ReadingCorpus.packsDirectory.appendingPathComponent("dictionary-forms.json")
+    let lookupsURL = ReadingCorpus.packsDirectory.appendingPathComponent("lookups.json")
+    let recordedForms = try sortedJSON(forms)
+    let recordedLookups = try sortedJSON(lookups)
+    if ProcessInfo.processInfo.environment["NEOANKI_RECORD_READING_FORMS"] == "1" {
+        try recordedForms.write(to: formsURL)
+        try recordedLookups.write(to: lookupsURL)
+    }
+    let committedForms = try JSONSerialization.jsonObject(with: Data(contentsOf: formsURL)) as? [String: [String: [String]]]
+    #expect(committedForms == forms, "Record dictionary-forms.json again after rebuilding the packs.")
+    let committedLookups = try JSONSerialization.jsonObject(with: Data(contentsOf: lookupsURL))
+    #expect(try sortedJSON(committedLookups) == recordedLookups, "Record lookups.json again after rebuilding the packs.")
+}
+
+/// Opt-in dictionary audit for the quirk catalogue (docs/testing/dictionary-quirks.md): every
+/// corpus word through dictionary forms and exact lookup in each pack for its language.
+/// `NEOANKI_READING_AUDIT=/path/audit.json swift test --filter readerScenarioDictionaryAudit`.
+/// `NEOANKI_READING_AUDIT_PACKS=/path/Vocabulary Packs` audits another pack directory instead;
+/// point it only at a disposable copy, because the service may write caches beside the packs.
+@Test func readerScenarioDictionaryAudit() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let output = environment["NEOANKI_READING_AUDIT"] else { return }
+    var reader = try await Reader.start()
+    if let packs = environment["NEOANKI_READING_AUDIT_PACKS"] {
+        let store = try ItemStore(databaseURL: apiTestDatabaseURL())
+        try await store.bootstrap()
+        let api = NeoAnkiAPIService(
+            store: store, authorization: APIAuthorizationStore(persistence: InMemoryAPICredentialPersistence()),
+            pairingApprover: ApproveAllPairings(), applicationVersion: "test",
+            vocabularyRootURL: URL(fileURLWithPath: packs, isDirectory: true)
+        )
+        reader = Reader(api: api, store: store, token: try await pair(api, scopes: ["vocabulary.read"]), origin: nil)
+    }
+    let listed = try await reader.call(.get, "/v1/vocabulary-packs")
+    let installed = (listed.body as? [String: Any])?["data"] as? [[String: Any]] ?? []
+    let words = try ReadingCorpus.wordCounts()
+    var report: [String: Any] = ["packs": installed]
+    var byLanguage: [String: Any] = [:]
+    for language in ReadingCorpus.languages {
+        let packs = installed.filter { ($0["languages"] as? [String] ?? []).contains { $0.hasPrefix(language) } }
+        var rows: [String: Any] = [:]
+        let list = (words[language] ?? [:]).keys.sorted()
+        var forms: [String: [String: [String]]] = [:]
+        for pack in packs {
+            let id = try #require(pack["id"] as? String)
+            if (pack["capabilities"] as? [String] ?? []).contains("morphology") {
+                forms[id] = try await reader.dictionaryForms(pack: id, language: language, words: list)
+            }
+        }
+        for word in list {
+            var row: [String: Any] = ["count": words[language]?[word] ?? 0]
+            for pack in packs {
+                let id = try #require(pack["id"] as? String)
+                let entries = try await reader.lookUp(word, pack: id, language: language)
+                row[id] = [
+                    "forms": forms[id]?[word] as Any,
+                    "entries": entries.map { entry -> [String: Any] in
+                        let canonical = entry["canonicalForm"] as? [String: Any]
+                        let senses = entry["senses"] as? [[String: Any]] ?? []
+                        return [
+                            "canonical": (canonical?["text"] as? [String: Any])?["value"] as Any,
+                            "traits": canonical?["grammaticalFeatures"] as Any,
+                            "senses": senses.count,
+                            "definitions": senses.prefix(3).map { sense in
+                                (sense["definitions"] as? [[String: Any]] ?? []).map { ($0["text"] as? [String: Any]) as Any }
+                            },
+                        ]
+                    },
+                ]
+            }
+            rows[word] = row
+        }
+        byLanguage[language] = rows
+    }
+    report["languages"] = byLanguage
+    try sortedJSON(report).write(to: URL(fileURLWithPath: output))
+}
+
+/// One language's reading scenario: a word on the page known through its dictionary forms.
+struct ReaderLanguage: Sendable, CustomTestStringConvertible {
+    let language: String
+    let pack: String
+    /// The dictionary forms the reader knows, and a corpus spelling that resolves only to them.
+    let lemmas: [String]
+    let inflected: String
+    var testDescription: String { language }
+
+    static let all = [
+        ReaderLanguage(language: "en", pack: "fixture.oewn.en", lemmas: ["be"], inflected: "was"),
+        ReaderLanguage(language: "ja", pack: "fixture.jmdict.ja-en", lemmas: ["或る", "有る"], inflected: "ある"),
+        ReaderLanguage(language: "uk", pack: "fixture.kaikki.uk", lemmas: ["ліс"], inflected: "лісу"),
+    ]
+}
+
+/// Share of word occurrences in the whole corpus the snapshot shows as known, per thousand.
+private func knownShare(_ snapshot: VocabularySnapshot, counts: [String: Int], forms: [String: [String]]) -> Int {
+    let total = counts.values.reduce(0, +)
+    let known = counts.reduce(0) { sum, entry in
+        sum + (snapshot.state(of: entry.key, lemmas: forms[entry.key] ?? []) == .known ? entry.value : 0)
+    }
+    return known * 1_000 / max(total, 1)
+}
+
+/// A reader marks a book's frequent words known in one batch, judges single words known, not
+/// known, and ignored, marks the rest, and undoes; the snapshot the companion highlights from
+/// follows each step, through dictionary forms from the language's real pack.
+@Test(arguments: ReaderLanguage.all)
+func readerScenarioMarksWordsAndUndoes(_ scenario: ReaderLanguage) async throws {
+    let reader = try await Reader.start()
+    let language = scenario.language
+    let counts = try #require(try ReadingCorpus.wordCounts()[language])
+    let forms = try await reader.dictionaryForms(pack: scenario.pack, language: language, words: counts.keys.sorted())
+    let empty = try await reader.snapshot(language)
+    #expect(knownShare(empty, counts: counts, forms: forms) == 0)
+    #expect(empty.state(of: scenario.inflected, lemmas: forms[scenario.inflected] ?? []) == .unassessed)
+
+    // The 200 most frequent dictionary forms of the book, as a returning learner would import them.
+    var totals: [String: Int] = [:]
+    for (word, count) in counts {
+        let found = forms[word] ?? []
+        totals[found.count == 1 ? VocabularyTerm.matchKey(found[0], language: language) : word, default: 0] += count
+    }
+    // The scenario's inflected spelling is left for the reader to meet on the page.
+    let frequent = totals.filter { $0.key != scenario.inflected }
+        .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(200).map(\.key)
+    let imported = try await reader.judge(frequent.map { ($0, $0, "known") }, language: language)
+    let learner = try await reader.snapshot(language)
+    let share = knownShare(learner, counts: counts, forms: forms)
+    #expect(share > 300 && share < 1_000, "\(language): \(share)‰ known")
+
+    // Knowing the dictionary forms makes the inflected spelling known; one not-known form keeps it unassessed.
+    try await reader.judge(scenario.lemmas.map { ($0, $0, "known") }, language: language)
+    #expect(try await reader.snapshot(language).state(of: scenario.inflected, lemmas: forms[scenario.inflected] ?? []) == .known)
+    if scenario.lemmas.count > 1 {
+        let doubt = try await reader.judge([(scenario.lemmas[0], scenario.lemmas[0], "unfamiliar")], language: language)
+        #expect(try await reader.snapshot(language).state(of: scenario.inflected, lemmas: forms[scenario.inflected] ?? []) == .unassessed)
+        try await reader.undo(batch: doubt)
+    }
+
+    // Single judgments from the panel: not known, then ignored (a name), each visible at once.
+    let rare = try #require(counts.keys.sorted().first { learner.state(of: $0, lemmas: forms[$0] ?? []) == .unassessed })
+    for (judgment, state) in [("unfamiliar", VocabularyReadingState.unfamiliar), ("ignored", .ignored)] {
+        let response = try await reader.call(.post, "/v1/known-words/judgments", key: UUID().uuidString,
+                                             json: ["term": ["language": language, "expression": rare], "judgment": judgment])
+        #expect(response.status == 200)
+        #expect(try await reader.snapshot(language).state(of: rare) == state)
+    }
+
+    // Mark the rest: every still-unassessed word in one batch; a retried request replays it.
+    let current = try await reader.snapshot(language)
+    let rest = counts.keys.sorted().filter { current.state(of: $0, lemmas: forms[$0] ?? []) == .unassessed }
+    #expect(!rest.isEmpty)
+    let entries = rest.map { word -> [String: Any] in
+        let found = forms[word] ?? []
+        var term: [String: Any] = ["language": language, "expression": word]
+        if found.count == 1 { term["lemma"] = found[0] }
+        return ["term": term, "judgment": "known"]
+    }
+    let key = "mark-the-rest-\(language)"
+    let marked = try await reader.call(.post, "/v1/known-words/judgment-batches", key: key, json: ["entries": entries])
+    let retried = try await reader.call(.post, "/v1/known-words/judgment-batches", key: key, json: ["entries": entries])
+    #expect(marked.status == 201 && retried.status == 201)
+    #expect(try sortedJSON(marked.body ?? [:]) == sortedJSON(retried.body ?? [:]))
+    #expect((marked.body as? [String: Any])?["recorded"] as? Int == rest.count)
+    let finished = try await reader.snapshot(language)
+    #expect(rest.allSatisfy { finished.state(of: $0, lemmas: forms[$0] ?? []) == .known })
+    #expect(finished.state(of: rare) == .ignored)
+
+    // Undo restores the page as it was before marking the rest, then before the import.
+    try await reader.undo(batch: try #require((marked.body as? [String: Any])?["batchId"] as? String))
+    #expect(try await reader.snapshot(language).expressions == current.expressions)
+    try await reader.undo(batch: imported)
+    let undone = try await reader.snapshot(language)
+    #expect(frequent.allSatisfy { undone.lemmas[$0] != .known || scenario.lemmas.contains($0) })
+}
+
+/// A sentence from each language's corpus, with the word a reader makes a card from.
+private let cardSentences: [(language: String, slug: String, word: String, sentence: String)] = [
+    ("en", "pride-and-prejudice-chapters-1-2", "fortune",
+     "It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife."),
+    ("ja", "botchan-1", "親譲り", "親譲りの無鉄砲で小供の時から損ばかりしている。"),
+    ("uk", "farbovanyi-lys", "м'яса",
+     "Скільки разів гонили його стрільці, тровили його Псами, заставляли на нього заліза або підкидали йому затроєного м'яса, нічим не могли йому доїхати кінця."),
+]
+
+/// The Card Creator saves a word with its dictionary meaning and sentence: One-Click create with
+/// a source, a retry after a lost response that yields one item, a duplicate warning for the next
+/// card from the same word, Edit (PUT with the current ETag, keeping the source), a stale edit
+/// refused, and Undo (DELETE).
+@Test func readerScenarioCreatesCardsFromCorpusSentences() async throws {
+    let reader = try await Reader.start()
+    let basic = BuiltInItemTypes.basicID.uuidString.lowercased()
+    let front = BuiltInItemTypes.frontFieldID.uuidString.lowercased()
+    let back = BuiltInItemTypes.backFieldID.uuidString.lowercased()
+    let packs = try ReadingCorpus.packs()
+    for (language, slug, word, sentence) in cardSentences {
+        let text = try String(contentsOf: ReadingCorpus.directory.appendingPathComponent("\(language)/\(slug).txt"), encoding: .utf8)
+        #expect(text.contains(sentence), "\(slug) quotes the sentence")
+        let pack = try #require(packs.first { $0.language == language })
+        let entry = try #require(try await reader.lookUp(word, pack: pack.id, language: language).first)
+        let senses = entry["senses"] as? [[String: Any]] ?? []
+        let meaning = try #require(((senses.first?["definitions"] as? [[String: Any]])?.first?["text"] as? [String: Any])?["value"] as? String)
+        let range = try #require(sentence.range(of: word))
+        let source: [String: Any] = [
+            "title": slug, "url": "https://example.org/\(slug)", "capturedAt": "2026-12-10T08:00:00Z",
+            "excerpt": sentence,
+            "locator": ["kind": "textQuote", "prefix": String(sentence[..<range.lowerBound].suffix(32)), "exact": word,
+                        "suffix": String(sentence[range.upperBound...].prefix(32))],
+        ]
+        func body(_ id: String?, back value: String, source: Any? = nil) -> [String: Any] {
+            var item: [String: Any] = [
+                "itemTypeId": basic, "deckId": NSNull(), "tags": ["reading"],
+                "fields": [["fieldId": front, "value": ["type": "text", "text": word, "lang": language]],
+                           ["fieldId": back, "value": ["type": "text", "text": value]]],
+            ]
+            if let id { item["id"] = id }
+            if let source { item["source"] = source }
+            return item
+        }
+        let id = UUID().uuidString.lowercased()
+        let create = body(id, back: "\(sentence)\n\n\(meaning)", source: source)
+        let key = "create-\(language)"
+        let created = try await reader.call(.post, "/v1/items", key: key, json: create)
+        let retried = try await reader.call(.post, "/v1/items", key: key, json: create)
+        #expect(created.status == 201 && retried.status == 201)
+        #expect(try sortedJSON(created.body ?? [:]) == sortedJSON(retried.body ?? [:]))
+        let saved = try await reader.store.listItems().filter { $0.id.uuidString.lowercased() == id }
+        #expect(saved.count == 1)
+        let locator = ((created.body as? [String: Any])?["source"] as? [String: Any])?["locator"] as? [String: Any]
+        #expect(locator?["exact"] as? String == word)
+
+        // The next card for the same word warns before saving anything.
+        let check = try await reader.call(.post, "/v1/item-duplicate-checks", json: body(UUID().uuidString.lowercased(), back: meaning))
+        #expect(check.status == 200)
+        let candidates = (check.body as? [String: Any])?["candidates"] as? [[String: Any]] ?? []
+        #expect(candidates.map { $0["itemId"] as? String } == [id])
+        #expect(candidates.first?["reasonCodes"] as? [String] == ["same_first_field"])
+
+        // Edit keeps the source when the body omits it; an edit from a stale copy is refused.
+        let etag = try #require(created.headers["ETag"])
+        let edited = try await reader.call(.put, "/v1/items/\(id)", ifMatch: etag, json: body(nil, back: meaning))
+        #expect(edited.status == 200, "\(String(describing: edited.body))")
+        #expect(((edited.body as? [String: Any])?["source"] as? [String: Any])?["excerpt"] as? String == sentence)
+        let stale = try await reader.call(.put, "/v1/items/\(id)", ifMatch: etag, json: body(nil, back: "stale"))
+        #expect(stale.status == 412)
+
+        // Undo deletes the card.
+        let deleted = try await reader.call(.delete, "/v1/items/\(id)", ifMatch: try #require(edited.headers["ETag"]))
+        #expect(deleted.status == 204)
+        #expect(try await reader.call(.get, "/v1/items/\(id)").status == 404)
+    }
+    #expect(try await reader.store.listItems().isEmpty)
+}
+
+/// Exact lookups find a word as it appears in text: stressed Ukrainian headwords and forms,
+/// every apostrophe spelling, and listed irregular forms, through the companion's endpoint.
+@Test func readerScenarioLooksUpWordsAsWritten() async throws {
+    let reader = try await Reader.start()
+    let canonical = { (entries: [[String: Any]]) in
+        entries.map { (($0["canonicalForm"] as? [String: Any])?["text"] as? [String: Any])?["value"] as? String ?? "" }
+    }
+    #expect(canonical(try await reader.lookUp("лісу", pack: "fixture.kaikki.uk", language: "uk")) == ["ліс"])
+    for spelling in ["м'яса", "м’яса", "мʼяса"] {
+        let found = canonical(try await reader.lookUp(spelling, pack: "fixture.kaikki.uk", language: "uk"))
+        #expect(found == ["м'яса", "м'ясо"], "\(spelling): \(found)")
+    }
+    let was = canonical(try await reader.lookUp("was", pack: "fixture.oewn.en", language: "en"))
+    #expect(was == ["be"], "Exact lookups also match listed forms: OEWN lists was under be.")
+    #expect(canonical(try await reader.lookUp("親譲り", pack: "fixture.jmdict.ja-en", language: "ja")) == ["親譲り"])
+}

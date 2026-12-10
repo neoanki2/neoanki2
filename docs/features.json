@@ -80,7 +80,9 @@
         "Platforms/iOSUITests/NeoAnki2MobileUITests.swift",
         "UITests/NeoAnki2UITests/VocabularyUITests.swift",
         "Extensions/Chrome/tests/unit.test.js",
+        "Extensions/Chrome/tests/reader.test.js",
         "Extensions/Chrome/tests/integration.mjs",
+        "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
         "Tests/NeoAnkiFeaturesTests/KnownWordGroupingEquivalenceTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift"
       ]
@@ -301,8 +303,10 @@
       "tests": [
         "Extensions/Chrome/tests/creator.test.js",
         "Extensions/Chrome/tests/unit.test.js",
+        "Extensions/Chrome/tests/reader.test.js",
         "Extensions/Chrome/tests/integration.mjs",
         "Tests/NeoAnkiAPITests/APIItemSourceTests.swift",
+        "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
         "Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift"
       ]
     },

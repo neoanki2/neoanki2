@@ -40,8 +40,8 @@ globalThis.NeoAnkiReadingModel = (() => {
   };
 
   // Words whose endings look inflected but are not, and whose stripped stem is a common word
-  // (news → new, evening → even, number → numb, forest → for).
-  const englishLexical = new Set(('news his series species always perhaps evening during ' +
+  // (news → new, its → it, evening → even, number → numb, forest → for).
+  const englishLexical = new Set(('news his its series species always perhaps evening during ' +
     'number corner brother mother flower shower tower offer poster master cover border finger hunger shoulder liver ' +
     'proper sober forest honest modest digest interest protest contest harvest earnest').split(' '));
   // Comparatives that double their final consonant (bigger, hottest); other doubled -er words
@@ -205,6 +205,25 @@ globalThis.NeoAnkiReadingModel = (() => {
     return new Set(forms.map(form => matchKey(form, language))).size === 1 ? forms[0] : undefined;
   }
 
+  // "Mark the rest as known": each distinct unassessed single word on the page, except words
+  // the reader opened here (`touched` match keys) or whose dictionary form they opened. A word
+  // is listed lowercase when the page has it lowercase anywhere, else as first written. Takes
+  // `{ key, text, state, phrase }` occurrences; `formsOf` and `lemmaOf` take a match key.
+  function restOfPage(words, { language, touched = new Set(), formsOf = () => [], lemmaOf = () => undefined }) {
+    const lower = text => text.toLocaleLowerCase(language);
+    const chosen = new Map();
+    const opened = word => touched.has(word.key) || (formsOf(word.key) || []).some(form => touched.has(matchKey(form, language)));
+    for (const word of words) {
+      if (word.phrase || word.state !== 'unassessed' || opened(word)) continue;
+      const prior = chosen.get(word.key);
+      if (!prior || (prior !== lower(prior) && word.text === lower(word.text))) chosen.set(word.key, word.text);
+    }
+    return Array.from(chosen, ([key, expression]) => {
+      const lemma = lemmaOf(key);
+      return { key, term: { expression, ...(lemma ? { lemma } : {}) }, judgment: 'known' };
+    });
+  }
+
   function chunks(values, size = batchLimit) {
     const result = [];
     for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size));
@@ -223,5 +242,5 @@ globalThis.NeoAnkiReadingModel = (() => {
   }
 
   return { batchLimit, chunks, coverage, describe, englishBases, formsIn, formsPacks, isCountableWord, lemmaFromEntries, lookup, matchKey, placementTarget,
-    primaryLanguage, record, stateFor, withoutStress };
+    primaryLanguage, record, restOfPage, stateFor, withoutStress };
 })();

@@ -650,18 +650,8 @@
     // Wait for dictionary forms, which may show that a word is already known or being learned.
     while (formsRequest) await formsRequest;
     if (selection !== picked) return;
-    const lower = text => text.toLocaleLowerCase(mode.language);
-    const words = new Map();
-    const opened = word => touched.has(word.key) || forms.get(word.key)?.some(form => touched.has(keyOf(form)));
-    for (const word of occurrences()) {
-      if (word.phrase || word.state !== 'unassessed' || opened(word)) continue;
-      const prior = words.get(word.key);
-      if (!prior || (prior !== lower(prior) && word.text === lower(word.text))) words.set(word.key, word.text);
-    }
-    picked.entries = Array.from(words, ([key, expression]) => {
-      const lemma = lemmaFor(key);
-      return { key, term: { expression, ...(lemma ? { lemma } : {}) }, judgment: 'known' };
-    });
+    picked.entries = model.restOfPage(occurrences(), { language: mode.language, touched,
+      formsOf: key => forms.get(key), lemmaOf: key => lemmaFor(key) });
     picked.keys = model.chunks(picked.entries).map(() => crypto.randomUUID());
     picked.pending = false;
     renderPanel({ focus: true });

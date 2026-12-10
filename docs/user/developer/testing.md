@@ -209,6 +209,65 @@ fixture accepts a test-only `review <card UUID>` line on standard input to recor
 a review deterministically. See the extension README for fixture
 cleanup and the [user guide]({{ '/user/chrome-companion/' | relative_url }}) for local installation.
 
+### Reader scenarios over real books and dictionaries
+
+The reader scenarios model a learner reading whole books in English, Japanese, and
+Ukrainian. They run without a browser or network, in the Chrome lane of `npm test` and in
+the API suite, and cover Milestone 1:
+
+- which words a page shows as known or unassessed;
+- meanings in the word panel;
+- known, not known, ignore, Mark the rest, and undo;
+- One-Click and edited cards with sources;
+- duplicate warnings, Edit and Undo;
+- remembered and pinned defaults;
+- a retry after a lost response that creates one item.
+
+Each test defines its own known words.
+
+```bash
+cd Extensions/Chrome && npm test                        # tests/reader.test.js
+swift test --filter readerScenario                      # Tests/NeoAnkiAPITests/ReaderScenarioTests.swift
+```
+
+The committed inputs are in `Extensions/Chrome/tests/corpus/`:
+
+- **Texts:** public-domain texts from Project Gutenberg, Aozora Bunko, and Ukrainian
+  Wikisource, about 45 KB per language. They cover prose with dialogue, science, poetry, and
+  archaic spelling. `manifest.json` records each text's source URL, author, year, license
+  note, and checksum.
+- **Packs:** `packs/` holds real extracts of three dictionaries, limited to the corpus words.
+  The extracts total about 4.6 MB, and their sources and licenses are in
+  `packs/manifest.json`:
+  - Open English WordNet 2025 (CC BY 4.0);
+  - JMdict with Tatoeba examples (CC BY-SA 4.0; sentences CC BY 2.0 FR or CC0);
+  - Kaikki's extraction of English Wiktionary for Ukrainian (CC BY-SA 4.0 and GFDL).
+- **Recorded answers:** the Swift tests compile the packs and serve them through
+  `NeoAnkiAPIService`. They check two recorded files that the JavaScript tests replay:
+  - `packs/dictionary-forms.json`, every corpus word's dictionary forms;
+  - `packs/lookups.json`, exact lookups of sample words.
+
+Regenerate the inputs only when you change them. These are the only steps that use the
+network:
+
+```bash
+python3 Scripts/fetch-reading-corpus.py                 # texts and manifest
+python3 Scripts/build-reading-fixture-packs.py          # packs, corpus-words.json
+NEOANKI_RECORD_READING_FORMS=1 swift test --filter readerScenarioRecorded
+```
+
+The [dictionary quirk catalogue]({{ '/testing/dictionary-quirks/' | relative_url }})
+lists what real dictionary data does to Reading Mode, with counts and the test that pins
+each quirk. To audit every corpus word again, run:
+
+```bash
+NEOANKI_READING_AUDIT=.build/reading-corpus/audit.json swift test --filter readerScenarioDictionaryAudit
+```
+
+Add `NEOANKI_READING_AUDIT_PACKS=<dir>` to audit a disposable copy of another pack
+directory instead. Never point it at the live `Vocabulary Packs` folder, because the
+service may write caches beside the packs.
+
 ### Headless sync regression and stress tests
 
 ```bash

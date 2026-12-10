@@ -1,0 +1,121 @@
+{
+  "packs": [
+    {
+      "id": "fixture.oewn.en",
+      "file": "oewn-en.jsonl",
+      "title": "English → English — Open English WordNet 2025 (corpus extract)",
+      "languages": [
+        "en"
+      ],
+      "capabilities": [
+        "lexicon",
+        "pronunciation",
+        "morphology",
+        "corpus"
+      ],
+      "provenance": {
+        "sourceID": "open-english-wordnet",
+        "sourceName": "Open English WordNet",
+        "attribution": "Open English WordNet Community, derived from Princeton WordNet",
+        "license": "CC BY 4.0",
+        "sourceURL": "https://en-word.net/downloads"
+      },
+      "exampleProvenance": {
+        "sourceID": "open-english-wordnet",
+        "sourceName": "Open English WordNet",
+        "attribution": "Open English WordNet Community, derived from Princeton WordNet",
+        "license": "CC BY 4.0",
+        "sourceURL": "https://en-word.net/id/{recordID}"
+      },
+      "entries": 2854,
+      "bytes": 1199871,
+      "inputs": [
+        {
+          "url": "https://en-word.net/static/english-wordnet-2025.xml.gz",
+          "sha256": "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
+        }
+      ],
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+    },
+    {
+      "id": "fixture.jmdict.ja-en",
+      "file": "jmdict-ja.jsonl",
+      "title": "Japanese → English — JMdict with examples (corpus extract)",
+      "languages": [
+        "ja"
+      ],
+      "capabilities": [
+        "lexicon",
+        "corpus",
+        "morphology"
+      ],
+      "provenance": {
+        "sourceID": "edrdg-jmdict",
+        "sourceName": "JMdict and Tatoeba",
+        "attribution": "Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors",
+        "license": "JMdict CC BY-SA 4.0; Tatoeba sentences CC BY 2.0 FR or CC0 per sentence",
+        "sourceURL": "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project"
+      },
+      "exampleProvenance": {
+        "sourceID": "tatoeba",
+        "sourceName": "Tatoeba via JMdict",
+        "license": "CC BY 2.0 FR (Tatoeba default)",
+        "sourceURL": "https://tatoeba.org/en/sentences/show/{recordID}"
+      },
+      "entries": 4520,
+      "bytes": 1800074,
+      "inputs": [
+        {
+          "url": "https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz",
+          "sha256": "bbb29cd085e090f93aeafdcfa5a9d7a35dd0b2d9bdd47151da861cf3860f9672"
+        },
+        {
+          "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2",
+          "sha256": "7725f5e04795db081c20d615a66a79780e77df1577c088074bfe72a477dab543"
+        },
+        {
+          "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2",
+          "sha256": "39e6768de61f901a0904d9e74e554772d4e12286121ec3e2c6bd5307ce543465"
+        }
+      ],
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+    },
+    {
+      "id": "fixture.kaikki.uk",
+      "file": "kaikki-uk.jsonl",
+      "title": "Kaikki / English Wiktionary — Ukrainian (corpus extract)",
+      "languages": [
+        "uk"
+      ],
+      "capabilities": [
+        "lexicon",
+        "pronunciation",
+        "morphology",
+        "corpus"
+      ],
+      "provenance": {
+        "sourceID": "kaikki-wiktionary",
+        "sourceName": "Kaikki.org extraction of Wiktionary",
+        "attribution": "Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+        "license": "CC BY-SA 4.0 and GFDL",
+        "sourceURL": "https://kaikki.org/dictionary/Ukrainian/"
+      },
+      "exampleProvenance": {
+        "sourceID": "kaikki-wiktionary",
+        "sourceName": "Kaikki.org extraction of Wiktionary",
+        "attribution": "Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+        "license": "CC BY-SA 4.0 and GFDL",
+        "sourceURL": "https://en.wiktionary.org/wiki"
+      },
+      "entries": 2319,
+      "bytes": 1632845,
+      "inputs": [
+        {
+          "url": "https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
+          "sha256": "2b8074025c192314a3906b6bb33587ff1c97f06b398f422308001561124b9586"
+        }
+      ],
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+    }
+  ]
+}

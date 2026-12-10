@@ -18,7 +18,8 @@ documentation, and releases.
 1. [Prepare a development checkout](setup/).
 2. [Run the supported test and validation commands](testing/).
 3. [Measure interaction latency against a library copy](performance-benchmarks/).
-4. Read the [architecture and dependency rules]({{ '/ARCHITECTURE/' | relative_url }}).
+4. [Know the dictionary quirks Reading Mode meets in real books]({{ '/testing/dictionary-quirks/' | relative_url }}).
+5. Read the [architecture and dependency rules]({{ '/ARCHITECTURE/' | relative_url }}).
 
 ## Change a contract
 
