@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Testing
 
@@ -38,7 +39,7 @@ import Testing
 }
 
 @Test @MainActor func academyAudioQueuesEachClipOncePerAttemptAndStopsOnCardExit() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("academy-audio-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("academy-audio-\(UUID())")
     let store = try MediaStore(rootDirectory: root)
     defer { try? FileManager.default.removeItem(at: root) }
     let playback = AcademyCardAudioQueue(autoplay: false)

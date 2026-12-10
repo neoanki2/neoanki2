@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 @testable import NeoAnkiVocabularyKit
@@ -18,7 +19,7 @@ import Testing
     let otherDeck: Deck
     var model: WordCaptureModel!
     init(entries: [LexicalEntry]? = nil, requiredPhrase: Bool = false) async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("capture-\(UUID())")
+        root = TestTemporaryDirectory.url.appendingPathComponent("capture-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()

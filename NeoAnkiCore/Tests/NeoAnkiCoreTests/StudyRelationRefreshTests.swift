@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -11,7 +12,7 @@ import Testing
 private let relationNow = Date(timeIntervalSince1970: 1_900_000_000)
 
 private func relationFixture() async throws -> (ItemStore, URL) {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("relations-\(UUID())/library.sqlite")
+    let url = TestTemporaryDirectory.url.appendingPathComponent("relations-\(UUID())/library.sqlite")
     let store = try ItemStore(databaseURL: url)
     try await store.bootstrap()
     return (store, url)
@@ -123,7 +124,7 @@ private func fullRebuildProjection(_ store: ItemStore) async throws -> [String] 
 }
 
 @Test func versionFortyLibrariesMoveToPerItemRelationTracking() async throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("relations-v40-\(UUID())/library.sqlite")
+    let url = TestTemporaryDirectory.url.appendingPathComponent("relations-v40-\(UUID())/library.sqlite")
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     do {

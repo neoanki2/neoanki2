@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -8,7 +9,7 @@ import Testing
 /// fields and cards, and reports an item that no longer exists.
 @Suite @MainActor struct ItemSourceRemovalTests {
     @Test func removingASourceKeepsFieldsAndCards() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("source-removal-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("source-removal-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let model = LibraryFeatureModel(library: repository)

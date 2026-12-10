@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -7,7 +8,7 @@ private struct BatchFixture {
     let store: ItemStore
 
     init() async throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("item-batches-\(UUID())")
+        directory = TestTemporaryDirectory.url.appendingPathComponent("item-batches-\(UUID())")
         store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
     }

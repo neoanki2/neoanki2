@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -11,7 +12,7 @@ private struct SchedulingSyncFixture {
     let review: SynchronizedReviewRecord
 
     static func make() async throws -> Self {
-        let url = FileManager.default.temporaryDirectory
+        let url = TestTemporaryDirectory.url
             .appendingPathComponent("synced-schedule-\(UUID())/library.sqlite")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let store = try ItemStore(databaseURL: url)

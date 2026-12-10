@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiFeatures
 import Testing
@@ -30,7 +31,7 @@ private actor StartupSyncService: SyncService {
 
 @MainActor
 @Test func backgroundPushAndSceneBootstrapShareOneInitialization() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -61,7 +62,7 @@ private actor StartupSyncService: SyncService {
 
 @MainActor
 @Test func cancelledSceneWaiterDoesNotCancelStartupOrReopenOnReappearance() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     let service = StartupSyncService()
@@ -79,7 +80,7 @@ private actor StartupSyncService: SyncService {
 
 @MainActor
 @Test func postSyncReadFailureCannotInvalidateSuccessfulLocalStartup() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     let reads = HeldNativeLibraryReads(base: repository)

@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Testing
 
 @testable import NeoAnki2
 
 @Test @MainActor func itemsModelMediaEditMaintainsDescriptionsAndReferenceCounts() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-items-media-flow-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))

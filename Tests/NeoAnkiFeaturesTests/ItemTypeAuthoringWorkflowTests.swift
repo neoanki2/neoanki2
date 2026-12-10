@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -6,7 +7,7 @@ import Testing
 
 @Suite @MainActor struct ItemTypeAuthoringWorkflowTests {
     private func repository() async throws -> (SQLiteLibraryRepository, URL) {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("authoring-workflows-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("authoring-workflows-\(UUID())")
         let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
         return (repository, directory)

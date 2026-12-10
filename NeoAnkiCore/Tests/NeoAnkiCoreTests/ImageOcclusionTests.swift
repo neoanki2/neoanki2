@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -112,7 +113,7 @@ private func occlusionType() -> ItemType {
 }
 
 @Test func occlusionEditPreservesMemoryAndExportPreservesImage() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let media = try MediaStore(rootDirectory: root)
     let databaseURL = root.appendingPathComponent("library.sqlite")
@@ -182,7 +183,7 @@ private func occlusionType() -> ItemType {
 }
 
 @Test func occlusionBulkDryRunMatchesCommitAndReleasesOnlyAbandonedMedia() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let media = try MediaStore(rootDirectory: root)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"), mediaStore: media)
@@ -222,7 +223,7 @@ private func occlusionType() -> ItemType {
 }
 
 @Test func occlusionStructuredJSONImportsRealMedia() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let bytes = Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -240,7 +241,7 @@ private func occlusionType() -> ItemType {
 }
 
 @Test func occlusionMigrationAddsColumnWithoutChangingExistingCards() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let url = root.appendingPathComponent("library.sqlite")

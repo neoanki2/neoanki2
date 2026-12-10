@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -15,7 +16,7 @@ import Testing
 }
 
 @Test func deviceLocalConsentAndReminderSettingsSurviveModelRecreation() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-feature-settings-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

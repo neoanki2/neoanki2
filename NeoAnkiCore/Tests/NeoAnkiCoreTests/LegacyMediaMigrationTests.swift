@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -40,7 +41,7 @@ private struct LegacyFixture {
 }
 
 private func makeLegacyMediaFixture(version: Int) throws -> LegacyFixture {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-legacy-v\(version)-\(UUID().uuidString)", isDirectory: true)
     let mediaDirectory = root.appendingPathComponent("media", isDirectory: true)
     try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)

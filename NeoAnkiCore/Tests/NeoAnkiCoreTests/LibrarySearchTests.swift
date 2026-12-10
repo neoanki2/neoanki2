@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -140,7 +141,7 @@ private struct SearchFixture {
     let store: ItemStore
 
     init() async throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("library-search-\(UUID())")
+        directory = TestTemporaryDirectory.url.appendingPathComponent("library-search-\(UUID())")
         store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
     }

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import NeoAnkiTestSupport
 import ImageIO
 import NeoAnkiApplication
 import NeoAnkiCore
@@ -59,7 +60,7 @@ private func attachmentProperties(_ data: Data) throws -> [CFString: Any] {
 
 @Test func smallImagesKeepTheirOriginalBytesAndInferFormatFromContents() async throws {
     let original = try attachmentFixture(width: 80, height: 40)
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let file = directory.appendingPathComponent("wrong.avif")

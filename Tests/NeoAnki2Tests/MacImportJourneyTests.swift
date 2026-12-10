@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -27,7 +28,7 @@ final class ImportLaunchJourneyLibrary {
     let session = AppSession()
 
     init(scenario: String? = nil, databaseDirectoryName: String = "Library") async throws {
-        root = FileManager.default.temporaryDirectory
+        root = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-import-launch-\(UUID().uuidString)", isDirectory: true)
         fixtures = root.appendingPathComponent("Fixtures", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

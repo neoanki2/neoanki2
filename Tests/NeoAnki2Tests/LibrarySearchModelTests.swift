@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -8,7 +9,7 @@ import Testing
 
 @MainActor
 private func makeSearchModel() async throws -> (ItemsModel, ItemStore, URL) {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-library-search-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -6,7 +7,7 @@ import Testing
 
 @Suite @MainActor struct LibrarySearchFeatureTests {
     private func makeModel() async throws -> (LibraryFeatureModel, URL) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("library-search-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("library-search-\(UUID())")
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let model = LibraryFeatureModel(library: repository)
         await model.bootstrap()

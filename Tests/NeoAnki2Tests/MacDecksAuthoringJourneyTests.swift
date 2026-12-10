@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -26,7 +27,7 @@ private struct MacLibrary {
     let prompts = DeckSidebarPrompts()
 
     static func make(scenario: String? = nil) async throws -> MacLibrary {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki2-decks-authoring-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))

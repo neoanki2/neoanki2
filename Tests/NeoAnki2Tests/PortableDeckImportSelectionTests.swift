@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Testing
 
@@ -38,7 +39,7 @@ import Testing
 }
 
 @Test func portableDeckImportSelectionRejectsSourceDirectory() throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-import-selection-\(UUID().uuidString)", isDirectory: true)
     let bundle = root.appendingPathComponent("Example", isDirectory: true)
     try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
@@ -48,7 +49,7 @@ import Testing
 }
 
 @Test func portableDeckImportSelectionAcceptsNeodeckFile() throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-import-selection-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let file = root.appendingPathComponent("Example.neodeck")
@@ -59,7 +60,7 @@ import Testing
 }
 
 @Test func portableDeckImportSelectionRejectsNeodeckDirectory() throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-import-selection-\(UUID().uuidString).neodeck", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -68,7 +69,7 @@ import Testing
 }
 
 @Test func portableDeckImportSelectionRejectsOtherFileExtensions() throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-import-selection-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let file = root.appendingPathComponent("Example.deck")

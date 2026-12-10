@@ -236,7 +236,7 @@ func perfMultiDeckPortableExportStress() async throws {
     let itemCount = scale.itemCount
     let exportCount = min(5, scale.deckSubtreeCount)
 
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("multi-portable-stress-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -6,7 +7,7 @@ import Testing
 /// Source provenance: an item remembers where its content came from, through
 /// edits, sync, backup, and migration, without affecting its cards.
 private func sourceTestRoot() -> URL {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("item-source-tests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     return root

@@ -1,9 +1,10 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 private func makeStore() async throws -> (ItemStore, URL) {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("import-row-issues-\(UUID().uuidString)", isDirectory: true)
     let media = try MediaStore(rootDirectory: root)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("neoanki2.sqlite"), mediaStore: media)

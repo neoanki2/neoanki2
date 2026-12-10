@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -13,7 +14,7 @@ private struct AtomicUpdateFixture {
 }
 
 private func makeAtomicUpdateFixture() async throws -> AtomicUpdateFixture {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-atomic-type-update-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -156,7 +157,7 @@ private func makeAtomicUpdateFixture() async throws -> AtomicUpdateFixture {
 }
 
 @Test func guardedUpdateAuthorizesResponsesForRetainedClozeGroups() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-atomic-cloze-update-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

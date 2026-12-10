@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -336,7 +337,7 @@ import Testing
 
 @Test func initialMergePreservesAndRestoresMutableConflictAsNewResource() async throws {
     let local = try await makeSyncRepository()
-    let cloudDirectory = FileManager.default.temporaryDirectory
+    let cloudDirectory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-sync-test-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: cloudDirectory, withIntermediateDirectories: true)
     let cloudURL = cloudDirectory.appendingPathComponent("library.sqlite")
@@ -433,7 +434,7 @@ import Testing
 }
 
 @Test func syncMetadataStagesAssetsAcrossRestartAndCleansAfterCommit() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-sync-staging-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -590,7 +591,7 @@ private struct SyncRepositoryFixture {
 }
 
 private func makeSyncRepository() async throws -> SyncRepositoryFixture {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-sync-test-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))

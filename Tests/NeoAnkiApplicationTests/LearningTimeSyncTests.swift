@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -22,7 +23,7 @@ private actor ActivityTransport: CloudSyncTransport {
     func sentRecords() -> [SyncRecordEnvelope] { sent }
 }
 private func activityRepository() async throws -> (SQLiteLibraryRepository, URL, Item) {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("learning-sync-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("learning-sync-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await repository.bootstrap()

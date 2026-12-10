@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Observation
 import Testing
 @testable import NeoAnkiVocabularyKit
@@ -146,7 +147,7 @@ private actor DictionaryDebounceGate {
 }
 
 @Test @MainActor func dictionaryLookupUsesRealOfflinePackAndRetainsCombiningStress() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("dictionary-lookup-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("dictionary-lookup-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     var entry = dictionaryEntry("абажур")
@@ -198,7 +199,7 @@ private func waitForDictionaryState(_ condition: @escaping @MainActor () -> Bool
 }
 
 @Test @MainActor func dictionaryLookupSharesPendingPackValidationWhileTyping() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("dictionary-pending-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("dictionary-pending-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     var entry = dictionaryEntry("начинка")

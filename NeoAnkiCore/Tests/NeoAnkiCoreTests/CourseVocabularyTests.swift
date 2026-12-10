@@ -1,9 +1,10 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 @Test func courseRecognitionCountsInJapaneseAndRetainsOriginalReviewEvidence() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("course-vocabulary-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("course-vocabulary-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"), starterItemTypes: [])
     try await store.bootstrap()

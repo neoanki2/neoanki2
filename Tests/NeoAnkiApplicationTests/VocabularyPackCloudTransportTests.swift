@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiVocabularyKit
 import Testing
 @testable import NeoAnkiCloudSync
@@ -23,7 +24,7 @@ import Testing
     #expect(try JSONDecoder().decode(CloudVocabularyPack.self, from: #require(record["payload"] as? Data)) == pack)
     let bytes = Data([1, 2, 3])
     let chunk = CKVocabularyPackCloudTransport.chunkRecord(id: .init(recordName: pack.chunkID(file: 1, chunk: 0), zoneID: zone),
-        data: bytes, fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("fixture"))
+        data: bytes, fileURL: TestTemporaryDirectory.url.appendingPathComponent("fixture"))
     #expect(chunk.recordType == "LibraryResource")
     #expect(Set(chunk.allKeys()) == ["resourceID", "resourceKind", "asset", "assetHash", "assetByteSize"])
     #expect(chunk["assetHash"] as? String == CloudVocabularyPack.digest(bytes))

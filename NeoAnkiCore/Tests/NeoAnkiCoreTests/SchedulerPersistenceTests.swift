@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -9,7 +10,7 @@ private func schedulerPersistenceStore() async throws -> ItemStore {
 }
 
 private func schedulerPersistenceStoreWithURL() async throws -> (store: ItemStore, url: URL) {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-scheduler-persistence-\(UUID())", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let url = directory.appendingPathComponent("test.sqlite")

@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -58,7 +59,7 @@ private actor StatisticsTransport: CloudSyncTransport {
 }
 
 private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, URL) {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statistics-sync-\(UUID())")
+    let folder = TestTemporaryDirectory.url.appendingPathComponent("statistics-sync-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let library = try SQLiteLibraryRepository(databaseURL: folder.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()

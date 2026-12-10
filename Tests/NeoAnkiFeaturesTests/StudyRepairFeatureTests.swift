@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -9,7 +10,7 @@ private func repairFeatureFixture() async throws -> (
     repository: SQLiteLibraryRepository,
     cardID: UUID
 ) {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-feature-repair-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let repository = try SQLiteLibraryRepository(
@@ -30,7 +31,7 @@ private func repairFeatureFixture() async throws -> (
 }
 
 @Test @MainActor func sharedStudyFeatureMovesSkippedCardToSessionEnd() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-feature-skip-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

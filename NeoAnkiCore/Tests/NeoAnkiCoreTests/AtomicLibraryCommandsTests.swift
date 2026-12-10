@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -9,7 +10,7 @@ private struct AtomicCommandFixture {
     var url: URL { directory.appendingPathComponent("library.sqlite") }
 
     init() async throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("atomic-commands-\(UUID())")
+        directory = TestTemporaryDirectory.url.appendingPathComponent("atomic-commands-\(UUID())")
         store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
     }

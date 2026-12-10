@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
@@ -8,7 +9,7 @@ import NeoAnkiFeatures
 import Testing
 
 @Test(arguments: [false, true]) @MainActor func photoCanBeSavedWithoutDescriptionAndOptionalDescriptionCanBeUpdated(largePhoto: Bool) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("photo-authoring-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("photo-authoring-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -40,7 +41,7 @@ private struct ObservedStudyItemSnapshot: LibraryStudyItemSnapshotReading {
 /// No views, device state, or production library are involved.
 @Suite @MainActor struct CardEditingRegressionTests {
     private func fixture() async throws -> (LibraryFeatureModel, StudyFeatureModel, SQLiteLibraryRepository, URL) {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("card-edit-regression-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("card-edit-regression-\(UUID())")
         let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
         let library = LibraryFeatureModel(library: repository)
         await library.bootstrap(startSync: false)
@@ -196,7 +197,7 @@ private struct ObservedStudyItemSnapshot: LibraryStudyItemSnapshotReading {
     }
 
     @Test func aSyncedGrammarRetypeRefreshesTheOpenPromptWithoutChangingTheCardID() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("grammar-prompt-sync-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("grammar-prompt-sync-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
         let repository = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()

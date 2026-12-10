@@ -89,7 +89,7 @@ private final class StudyStartClock: @unchecked Sendable {
 private func makeStudyFeatureModel(
     scheduler: (any Scheduler)? = nil, withMedia: Bool = false
 ) async throws -> (StudyFeatureModel, ItemStore) {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-study-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")
@@ -291,7 +291,7 @@ private actor FirstStudyQueueLoadGate {
 }
 
 @Test @MainActor func corruptItemTypeUsesAtomicQueueFallback() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-study-corrupt-type-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -1266,7 +1266,7 @@ private actor FirstStudyQueueLoadGate {
 
 /// here sent learners back to a scope home that still said cards were due.
 @Test @MainActor func studyModelReportsAQueueThatCannotBeReadAsAFailure() async throws {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-study-failure-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")
@@ -1301,7 +1301,7 @@ private actor FirstStudyQueueLoadGate {
 }
 
 @Test @MainActor func progressiveRemainderFailureRestoresAtomicFailureScreen() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-study-remainder-failure-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

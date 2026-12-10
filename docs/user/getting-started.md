@@ -38,7 +38,7 @@ platform installation and distribution still follow the separate paths below.
 Shared native text-editing and vocabulary modules do not raise those minimums.
 The Prose Deck builder is included in the same app targets; it adds no platform
 requirement. The feature test target also links the offline-first sync module to
-exercise cross-device convergence directly; this does not change app targets.
+exercise cross-device convergence directly; this does not change app targets. Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.
 
 Choose **Create → Add Word** on iPhone or iPad, or **File → Add Word…** on
 Mac. Enter a word and choose **Find Examples** to make a meaning-recall and

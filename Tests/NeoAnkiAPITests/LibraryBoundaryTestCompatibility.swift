@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiAPI
 import NeoAnkiApplication
 import NeoAnkiCore
@@ -10,7 +11,7 @@ extension NeoAnkiAPIService {
         pairingApprover: any APIPairingApprover = DenyAPIPairingApprover(),
         applicationVersion: String,
         authority: String = "127.0.0.1:8766",
-        vocabularyRootURL: URL = FileManager.default.temporaryDirectory
+        vocabularyRootURL: URL = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-api-vocabulary-\(UUID().uuidString)", isDirectory: true),
         pairingRequestLifetime: TimeInterval = 5 * 60,
         transferJobLifetime: TimeInterval = 24 * 60 * 60,

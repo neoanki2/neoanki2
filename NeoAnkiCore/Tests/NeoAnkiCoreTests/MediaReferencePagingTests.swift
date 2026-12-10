@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -10,7 +11,7 @@ import Testing
 private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
 @Test func attachmentPagesReturnExactlyTheItemsWithMediaFieldsInCreationOrder() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("media-pages-\(UUID())", isDirectory: true)
+    let root = TestTemporaryDirectory.url.appendingPathComponent("media-pages-\(UUID())", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"),
                               mediaStore: try MediaStore(rootDirectory: root))
@@ -69,7 +70,7 @@ private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 }
 
 @Test func localInventoryConfirmsExactlyTheFilesResolveFinds() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("media-inventory-\(UUID())", isDirectory: true)
+    let root = TestTemporaryDirectory.url.appendingPathComponent("media-inventory-\(UUID())", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let media = try MediaStore(rootDirectory: root)
     var refs: [MediaRef] = []

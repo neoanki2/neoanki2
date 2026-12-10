@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Observation
 import Testing
 @testable import NeoAnkiVocabularyKit
@@ -110,7 +111,7 @@ private func fixturePack(at root: URL, large: Bool = false, definition: String =
 }
 
 private func workspace() throws -> URL {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("pack-sync-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("pack-sync-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     return root
 }
@@ -131,7 +132,7 @@ private func workspace() throws -> URL {
     let source = try fixturePack(at: root.appendingPathComponent("source"))
     let cloud = MemoryPackCloud()
     let first = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("first"), transport: cloud)
-    let secondRoot = root.appendingPathComponent("second")
+    let secondRoot = root.appendingPathComponent("second", isDirectory: true)
     let second = VocabularyPackSyncModel(rootURL: secondRoot, transport: cloud)
     defer { first.setEnabled(false); second.setEnabled(false) }
     _ = try await first.installLocal(from: source)

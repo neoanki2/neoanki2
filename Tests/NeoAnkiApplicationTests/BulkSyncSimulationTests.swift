@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -400,7 +401,7 @@ private struct PendingDelivery {
 }
 
 private func runImportCampaign(_ campaign: ImportCampaign) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("bulk-sync-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("bulk-sync-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     // Media reservations expire against wall time, so start the virtual clock now.
     let clock = SimulationClock(origin: Date())
@@ -589,7 +590,7 @@ private actor MigrationServer: CloudSyncTransport {
 }
 
 private func runMigrationCampaign(cards: Int) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("bulk-migration-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("bulk-migration-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = SimulationClock(origin: Date(timeIntervalSince1970: 1_800_000_000))
     let journal = MigrationJournal()
@@ -727,7 +728,7 @@ private func seedSharedLibrary(cards: Int, mac: SimulatedDevice, phone: Simulate
 /// phone must show the same due date, within `bound` rounds, long before the
 /// backlog drains. The backlog must still drain.
 private func runGradedScheduleCampaign(cards: Int, bound: Int, maxRounds: Int) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("graded-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("graded-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = SimulationClock(origin: Date())
     let cloud = SimulationCloud(quota: .init(burst: 40, perSecond: 8, retryAfter: 5, forcedThrottleEvery: 0))
@@ -805,7 +806,7 @@ private func runGradedScheduleCampaign(cards: Int, bound: Int, maxRounds: Int) a
 /// a 15-minute bulk hold, and a CloudKit deadline. The graded cards go first
 /// once the deadline passes, and the stale hold does not paralyze the backlog.
 private func runUpgradeRecoveryCampaign(cards: Int) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("upgrade-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("upgrade-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = SimulationClock(origin: Date())
     let cloud = SimulationCloud(quota: .init(burst: 60, perSecond: 10, retryAfter: 5, forcedThrottleEvery: 0))
@@ -813,6 +814,7 @@ private func runUpgradeRecoveryCampaign(cards: Int) async throws {
     let phone = try await SimulatedDevice.make("phone", root: root, cloud: cloud, clock: clock, pacing: .standard)
     let ids = try await seedSharedLibrary(cards: cards, mac: mac, phone: phone, clock: clock)
     let graded = [ids[1], ids[cards / 3], ids[cards - 2]]
+    await mac.service.stop()
 
     // CloudKit throttles everything while the migration and study happen.
     let deadline = clock.now().addingTimeInterval(60)
@@ -822,8 +824,22 @@ private func runUpgradeRecoveryCampaign(cards: Int) async throws {
     for id in graded {
         _ = try await mac.repository.submitReview(cardID: id, rating: .good, asOf: clock.now(), durationMilliseconds: 700)
     }
-    for _ in 0..<3 { await syncRound(clock, [mac, phone]) }
-    #expect(try await pendingCardCount(mac) == items.count + graded.count)
+    // Prepare the saved backlog directly. A throttled fetch can block the
+    // upload worker before it has staged the local edits.
+    let metadata = try await mac.metadata.load()
+    var cursor = metadata.outboundCursor
+    var latest: [String: LibraryChange] = [:]
+    while true {
+        let changes = try await mac.repository.changes(after: cursor, limit: 1_000)
+        guard let last = changes.last else { break }
+        for change in changes { latest["\(change.resourceType):\(change.resourceID)"] = change }
+        cursor = last.cursor
+    }
+    let changes = latest.values.sorted { $0.cursor < $1.cursor }
+    let queued = try await SQLiteLibrarySyncAdapter(repository: mac.repository).encodeForIncrementalSync(
+        changes: changes, deviceID: metadata.deviceID, baseline: metadata.serverBaseline ?? [:])
+    try await mac.metadata.appendOutgoing(queued, cursor: cursor)
+    try #require(try await pendingCardCount(mac) == items.count + graded.count)
 
     // Rewrite what 1.0.371 would have saved, then relaunch.
     let now = clock.now()
@@ -882,7 +898,7 @@ private func runUpgradeRecoveryCampaign(cards: Int) async throws {
 /// backlog the Mac cannot send. The Mac applies the phone's newer schedule
 /// promptly by the usual conflict rule instead of holding it behind the backlog.
 private func runHeldInboundCampaign(cards: Int) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("held-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("held-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = SimulationClock(origin: Date())
     let cloud = SimulationCloud(quota: .init(burst: 60, perSecond: 10, retryAfter: 5, forcedThrottleEvery: 0))
@@ -922,7 +938,7 @@ private func runHeldInboundCampaign(cards: Int) async throws {
 /// uploads. Their throttles must neither inflate the library's bulk hold nor
 /// take recovery turns, so the backlog drains and the zone backs off.
 private func runThrottledActivityCampaign(cards: Int) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("activity-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("activity-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = SimulationClock(origin: Date(timeIntervalSince1970: 1_800_000_000))
     let journal = MigrationJournal()

@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiSharedUI
 import Testing
@@ -19,8 +20,8 @@ import Testing
 
     @Test @MainActor func movingBetweenContextCardsReplacesAndStopsThePreviousRecording() throws {
         for kind in [MediaKind.audio, .video] {
-            let first = FileManager.default.temporaryDirectory.appendingPathComponent("first-context-\(UUID()).caf")
-            let second = FileManager.default.temporaryDirectory.appendingPathComponent("second-context-\(UUID()).caf")
+            let first = TestTemporaryDirectory.url.appendingPathComponent("first-context-\(UUID()).caf")
+            let second = TestTemporaryDirectory.url.appendingPathComponent("second-context-\(UUID()).caf")
             let playback = ReviewMediaPlayer()
             playback.configure(url: first, kind: kind, behavior: .playOnTap, reduceMotion: false)
             let previous = try #require(playback.player)

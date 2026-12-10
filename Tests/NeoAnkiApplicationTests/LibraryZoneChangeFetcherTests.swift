@@ -1,6 +1,7 @@
 @testable import NeoAnkiCloudSync
 import CloudKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -38,7 +39,7 @@ struct LibraryZoneChangeFetcherTests {
     }
 
     @Test func idleIncrementalReadDoesNotRewriteMetadata() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let writes = OSAllocatedUnfairLock(initialState: 0)
         let store = SyncMetadataStore(directory: root) { data, file in
@@ -56,7 +57,7 @@ struct LibraryZoneChangeFetcherTests {
     }
 
     @Test func explicitReadRunsWithoutPushHintsAndResumesAfterRestart() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         let first = record("first"), second = record("second")
@@ -87,7 +88,7 @@ struct LibraryZoneChangeFetcherTests {
 
     @Test func failedPageKeepsLastDurableTokenAndInbox() async throws {
         enum Failure: Error { case network }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         let first = record("first")
@@ -107,7 +108,7 @@ struct LibraryZoneChangeFetcherTests {
     }
 
     @Test func failedAssetStagingCannotAdvanceToken() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SyncMetadataStore(directory: root)
         try await store.receiveZonePage([], token: Data([1]))
@@ -126,7 +127,7 @@ struct LibraryZoneChangeFetcherTests {
     }
 
     @Test func missedPhoneReviewsReduceMacDueCountFrom66To1() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let phone = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("phone.sqlite"))
@@ -165,7 +166,7 @@ struct LibraryZoneChangeFetcherTests {
     }
 
     @Test func downloadedReviewsApplyWithinTheConflictBacklogWriteBudget() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let mac = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("mac.sqlite"))
@@ -337,7 +338,7 @@ private actor PausedLibraryOperations: IncrementalLibraryTransport {
 // SQLite fixture creation, which competes with the parallel app suite in CI.
 @Test(.timeLimit(.minutes(3)), arguments: [false, true])
 func libraryReviewsApplyWhileUploadMediaAndStatisticsAreSuspended(missingDependency: Bool) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let phone = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("phone.sqlite"))

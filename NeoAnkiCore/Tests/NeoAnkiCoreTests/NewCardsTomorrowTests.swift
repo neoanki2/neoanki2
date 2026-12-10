@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 /// The scope home's "Up to N new cards tomorrow" figure: the next study day's
 /// regular eligibility, reported only once today's daily limits are used up.
 private func tomorrowStore() async throws -> ItemStore {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-new-tomorrow-\(UUID().uuidString)", isDirectory: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -55,7 +56,7 @@ private actor BadgeOnlyNotificationScheduler: NotificationSchedulingService {
 }
 
 @Test @MainActor func mobileBadgeAuthorizationDoesNotSkipReminderAlertPermission() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-mobile-badge-reminder-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -73,7 +74,7 @@ private actor BadgeOnlyNotificationScheduler: NotificationSchedulingService {
 }
 
 @Test @MainActor func mobileBadgeTracksBootstrapStudyUndoAndDeletionWithRemindersOff() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-mobile-badge-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -132,7 +133,7 @@ private actor BadgeOnlyNotificationScheduler: NotificationSchedulingService {
 }
 
 @Test @MainActor func mobileBadgeIsLibraryWideAndHonorsDailyNewCardLimits() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-mobile-badge-scope-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -162,7 +163,7 @@ private actor BadgeOnlyNotificationScheduler: NotificationSchedulingService {
 }
 
 @Test @MainActor func studyStartsWhileBackgroundCountPublicationIsSuspended() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-study-during-refresh-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

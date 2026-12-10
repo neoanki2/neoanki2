@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiApplication
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 @MainActor
 private func makeDecksModel() async throws -> (DecksModel, ItemStore) {
-    let url = FileManager.default.temporaryDirectory
+    let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-decks-app-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")

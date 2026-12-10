@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiDeckBuilderKit
 import PoemDeckBuilder
@@ -185,7 +186,7 @@ import Testing
     #expect(preview.changes.count == 1)
     #expect(preview.replacements[1].value(for: marker.id) == nil)
 
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("poem-legacy-marker-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
@@ -242,7 +243,7 @@ import Testing
             """
         )
     )
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("poem-builder-tests-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
@@ -358,7 +359,7 @@ import Testing
 }
 
 @Test func atomicPoemReconciliationPreservesCardIdentityMemoryAndReviews() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("poem-reconcile-tests-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
@@ -429,7 +430,7 @@ import Testing
 }
 
 @Test func atomicPoemReconciliationPlansEveryReplacementBeforeWriting() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("poem-reconcile-rollback-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
@@ -561,7 +562,7 @@ private func storedPoemRecords(_ store: ItemStore, deckID: UUID) async throws ->
 }
 
 @Test func openingUpgradePreservesLearnedCardsAndIsRepeatSafe() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("poem-opening-\(UUID().uuidString)")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("poem-opening-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()

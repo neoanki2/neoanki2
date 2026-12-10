@@ -1,10 +1,11 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Testing
 
 @Suite struct PersonalVocabularyTests {
     private func store() throws -> ItemStore {
-        try ItemStore(databaseURL: FileManager.default.temporaryDirectory
+        try ItemStore(databaseURL: TestTemporaryDirectory.url
             .appendingPathComponent("known-words-\(UUID().uuidString).sqlite"), starterItemTypes: [])
     }
 

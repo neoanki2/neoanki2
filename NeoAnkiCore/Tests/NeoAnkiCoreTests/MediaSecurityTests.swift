@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -36,7 +37,7 @@ private let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 }
 
 @Test func mediaResolveRejectsTraversalAndEscapingSymlink() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-media-security-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -59,7 +60,7 @@ private let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 }
 
 @Test func mediaStoreRejectsEscapingMediaDirectorySymlink() throws {
-    let parent = FileManager.default.temporaryDirectory
+    let parent = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-media-root-\(UUID().uuidString)", isDirectory: true)
     let root = parent.appendingPathComponent("root", isDirectory: true)
     let outside = parent.appendingPathComponent("outside", isDirectory: true)
@@ -77,7 +78,7 @@ private let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 }
 
 @Test func mediaIngestRejectsOversizedFileBeforeReadingContents() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-media-size-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -22,6 +22,25 @@ class StallWatchdogTests(unittest.TestCase):
         self.assertEqual(status, 3)
         self.assertEqual(text, "one\ntwo\n")
 
+    def test_removes_a_distinct_temp_directory_on_success_and_failure(self):
+        directories = []
+        for exit_code in (0, 7):
+            with self.subTest(exit_code=exit_code):
+                source = (
+                    "import os\n"
+                    "from pathlib import Path\n"
+                    "directory = Path(os.environ['TMPDIR'])\n"
+                    "(directory / 'fixture.sqlite').touch()\n"
+                    "print(directory)\n"
+                    f"raise SystemExit({exit_code})\n"
+                )
+                status, text = self.run_python(source, 30)
+                self.assertEqual(status, exit_code)
+                directory = Path(text.strip())
+                directories.append(directory)
+                self.assertFalse(directory.exists())
+        self.assertEqual(len(set(directories)), 2)
+
     def test_progressing_output_is_not_a_stall(self):
         source = "import time\nfor i in range(4):\n    print(i, flush=True); time.sleep(0.4)"
         # Python startup before the first line counts toward the stall window,
@@ -32,7 +51,8 @@ class StallWatchdogTests(unittest.TestCase):
 
     def test_silent_command_is_terminated_and_names_unfinished_tests(self):
         source = (
-            "import time\n"
+            "import os, time\n"
+            "print('TMPDIR=' + os.environ['TMPDIR'])\n"
             "print('◇ Test finishes() started.')\n"
             "print('✔ Test finishes() passed after 0.1 seconds.')\n"
             "print('◇ Test case passing 1 argument x → 1 to hangs(x:) started.', flush=True)\n"
@@ -47,6 +67,8 @@ class StallWatchdogTests(unittest.TestCase):
         self.assertIn("Stall watchdog: no output for 5s", text)
         self.assertIn("  hangs(x:)", text)
         self.assertNotIn("  finishes()", text)
+        directory = Path(text.splitlines()[0].removeprefix("TMPDIR="))
+        self.assertFalse(directory.exists())
 
     def test_unfinished_tests_reads_xctest_and_ansi_colored_swift_testing(self):
         lines = [

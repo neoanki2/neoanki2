@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -270,7 +271,7 @@ private func snapshot(of state: NeoAnkiApplication.StudySessionState, libraryID:
     }
 
     @Test func storeRoundTripsAndClearsSessionAndDraft() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("study-snapshot-\(UUID())")
+        let directory = TestTemporaryDirectory.url.appendingPathComponent("study-snapshot-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StudySessionSnapshotStore(directory: directory)
         let card = recoveryCard("Card")

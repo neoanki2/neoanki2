@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiVocabularyKit
 
@@ -25,14 +26,14 @@ private final class ChecksumReadLifetime: NSObject {}
 }
 
 @Test func vocabularyChecksumMatchesKnownDigest() throws {
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("checksum-content-\(UUID())")
+    let file = TestTemporaryDirectory.url.appendingPathComponent("checksum-content-\(UUID())")
     defer { try? FileManager.default.removeItem(at: file) }
     try Data("abc".utf8).write(to: file)
     #expect(try SHA256File.hexDigest(of: file) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 }
 
 @Test func vocabularyChecksumHonorsCancellation() async throws {
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("checksum-cancel-\(UUID())")
+    let file = TestTemporaryDirectory.url.appendingPathComponent("checksum-cancel-\(UUID())")
     defer { try? FileManager.default.removeItem(at: file) }
     try Data("abc".utf8).write(to: file)
     let task = Task {

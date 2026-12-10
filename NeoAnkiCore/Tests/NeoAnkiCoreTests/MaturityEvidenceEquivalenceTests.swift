@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -8,7 +9,7 @@ import Testing
 // card from its fully decoded active review history.
 
 @Test func coldMaturityTotalsMatchPerCardEvaluationFromFullReviewLogs() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("maturity-equivalence-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("maturity-equivalence-\(UUID())")
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appendingPathComponent("library.sqlite")
     let store = try ItemStore(databaseURL: url)
@@ -54,7 +55,7 @@ import Testing
 // fills maturity in. The launch read must not decode reviews, must say that
 // maturity is missing, and must otherwise agree with the full read.
 @Test func launchHomeProjectionSkipsMaturityAndAgreesWithTheFullRead() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("maturity-launch-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("maturity-launch-\(UUID())")
     defer { try? FileManager.default.removeItem(at: directory) }
     let url = directory.appendingPathComponent("library.sqlite")
     let store = try ItemStore(databaseURL: url)

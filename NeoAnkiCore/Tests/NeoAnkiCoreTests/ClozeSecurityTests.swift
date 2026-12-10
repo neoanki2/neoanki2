@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -47,7 +48,7 @@ import Testing
 }
 
 @Test func optionalClozeCannotBePersistedWithInvalidBlank() async throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-cloze-store-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))

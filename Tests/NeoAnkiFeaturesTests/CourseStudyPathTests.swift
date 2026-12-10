@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -15,7 +16,7 @@ private struct CourseFixture {
     /// `positions` are the `lesson:chapter.lesson` tags of the six lessons, in creation order.
     static func make(limit: Int? = nil, flat: Bool = false,
                      positions: [(Int, Int)] = (1...6).map { (1, $0) }) async throws -> Self {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("study-course-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("study-course-\(UUID())")
         let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await library.bootstrap()
         let course = try await library.createDeck(Deck(name: "Japanese Academy - Level 1", newCardsPerDay: limit))

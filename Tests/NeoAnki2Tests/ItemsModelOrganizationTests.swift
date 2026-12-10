@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import Testing
 
@@ -7,7 +8,7 @@ import Testing
 @MainActor
 @Suite struct ItemsModelOrganizationTests {
     private func makeModel() async throws -> (ItemsModel, ItemStore, URL) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("items-organization-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("items-organization-\(UUID())")
         let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
         return (ItemsModel(store: store, mediaStore: await store.media), store, root)

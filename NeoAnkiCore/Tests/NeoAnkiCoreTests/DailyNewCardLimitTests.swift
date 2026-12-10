@@ -1,9 +1,10 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
 private func dailyLimitStore() async throws -> ItemStore {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-daily-limit-\(UUID().uuidString)", isDirectory: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()

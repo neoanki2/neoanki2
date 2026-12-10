@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiTemplateMigration
 import SQLite3
@@ -84,7 +85,7 @@ private final class LegacyMigrationFixture {
     private var handle: OpaquePointer?
 
     init(corruptReference: Bool) throws {
-        url = FileManager.default.temporaryDirectory
+        url = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-template-migration-\(UUID().uuidString).sqlite")
         guard sqlite3_open(url.path, &handle) == SQLITE_OK else { throw FixtureError.sqlite }
         try execute("""

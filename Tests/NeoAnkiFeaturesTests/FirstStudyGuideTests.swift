@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 @testable import NeoAnkiFeatures
@@ -12,7 +13,7 @@ private final class MemorySampleDeckMarkers: SampleDeckMarkerStoring, @unchecked
     private let instant = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func repository() async throws -> (URL, SQLiteLibraryRepository) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("first-study-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("first-study-\(UUID())")
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
         return (root, repository)

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -8,7 +9,7 @@ import Testing
 @Suite @MainActor struct ItemEditingStudyFlowTests {
     @Test(arguments: [Interaction.reveal, .type, .choose, .arrange], [false, true])
     func contentEditRefreshesTheCurrentInteractionAndPreservesReviewState(interaction: Interaction, revealed: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("edit-study-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("edit-study-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let library = LibraryFeatureModel(library: repository)
@@ -57,7 +58,7 @@ import Testing
     }
 
     @Test func failedSaveCannotLeakDraftContentIntoTheStudyQueue() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("failed-edit-study-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("failed-edit-study-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let library = LibraryFeatureModel(library: repository)
@@ -81,7 +82,7 @@ import Testing
     }
 
     @Test func reloadReadFailureReportsAnErrorWithoutDiscardingTheCurrentCard() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("edit-reload-error-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("edit-reload-error-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let path = root.appendingPathComponent("library.sqlite")
         let repository = try SQLiteLibraryRepository(databaseURL: path)

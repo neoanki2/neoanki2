@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Network
 import NeoAnkiAPI
 import NeoAnkiCore
@@ -8,7 +9,7 @@ import Testing
 @MainActor
 @Test func localAPIDefaultsOffAndReportsTheConfiguredPortConflict() async throws {
     AppPreferences.resetForTesting()
-    let directory = FileManager.default.temporaryDirectory
+    let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-api-control-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

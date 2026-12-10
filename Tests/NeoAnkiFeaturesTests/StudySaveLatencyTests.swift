@@ -37,7 +37,7 @@ private actor ReviewWidgetPublisher: WidgetSnapshotPublishing {
 }
 
 @Test @MainActor func editingFromStudyFinishesBeforeDevicePublication() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("edit-save-gate-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("edit-save-gate-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()
@@ -83,7 +83,7 @@ private actor ReviewWidgetPublisher: WidgetSnapshotPublishing {
 
 @Test(arguments: [false, true]) @MainActor
 func reviewSavingFinishesBeforeDevicePublication(duringRefresh: Bool) async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("review-save-gate-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("review-save-gate-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
@@ -140,7 +140,7 @@ func reviewSavingFinishesBeforeDevicePublication(duringRefresh: Bool) async thro
 
 @Test @MainActor func perfMobileReviewSavingWithHistory() async throws {
     guard PerformanceScale.current != nil else { return }
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("review-save-perf-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("review-save-perf-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     // Use the production scheduler, repository, observable model, and device

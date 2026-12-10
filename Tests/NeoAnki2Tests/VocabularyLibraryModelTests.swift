@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiVocabularyKit
 import Testing
 
 @testable import NeoAnki2
 
 @Test @MainActor func vocabularyPackImportCopiesValidatesPersistsAndRejectsDuplicateID() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-vocabulary-library-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }

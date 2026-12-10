@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -27,7 +28,7 @@ import Testing
 /// is public, /v1/decks requires authorization), and APIHTTPServerTests (the
 /// loopback listener serves and stops).
 @Test @MainActor func freshInstallCreateStudyPersistAndTransferJourney() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-store-review-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

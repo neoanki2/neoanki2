@@ -1,10 +1,11 @@
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
 
 private func scopeFixture() async throws -> (ItemStore, URL) {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("deck-types-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("deck-types-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let url = directory.appendingPathComponent("library.sqlite")
     let store = try ItemStore(databaseURL: url)

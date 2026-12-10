@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -45,7 +46,7 @@ private func syntheticStatuses(count: Int) -> [VocabularyStatus] {
 }
 
 @Test func cachedVocabularySnapshotIsReusedUntilVocabularyChanges() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("vocabulary-snapshot-\(UUID())")
+    let directory = TestTemporaryDirectory.url.appendingPathComponent("vocabulary-snapshot-\(UUID())")
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NeoAnkiTestSupport
 import SQLite3
 import Testing
 @testable import NeoAnkiCore
@@ -16,7 +17,7 @@ private struct BackupFixture {
     let reviewedAt: Date
 
     static func make() async throws -> BackupFixture {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestTemporaryDirectory.url
             .appendingPathComponent("library-backup-tests-\(UUID().uuidString)", isDirectory: true)
         let libraryRoot = root.appendingPathComponent("library", isDirectory: true)
         let media = try MediaStore(rootDirectory: libraryRoot)

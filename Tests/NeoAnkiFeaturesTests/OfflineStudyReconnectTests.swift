@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -10,7 +11,7 @@ import Testing
 /// `SyncContractClock`, so retry backoff never waits on the wall clock.
 @MainActor
 @Test func offlineStudyIsKeptLocallyAndConvergesAfterReconnect() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("offline-study-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("offline-study-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let domainTime = Date(timeIntervalSince1970: 1_760_000_000)

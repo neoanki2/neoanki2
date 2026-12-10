@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -7,7 +8,7 @@ import Testing
 // which took about ten seconds on a 17,000-item library.
 
 @Test func itemRecordPagesListEveryItemOnceWithItsCards() async throws {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("record-pages-\(UUID())/library.sqlite")
+    let url = TestTemporaryDirectory.url.appendingPathComponent("record-pages-\(UUID())/library.sqlite")
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let store = try ItemStore(databaseURL: url)
     try await store.bootstrap()

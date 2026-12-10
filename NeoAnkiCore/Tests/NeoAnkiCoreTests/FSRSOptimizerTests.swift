@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 @testable import NeoAnkiCore
 
@@ -140,7 +141,7 @@ import Testing
 }
 
 @Test func equalTimestampReviewsUsePersistedAppendSequenceNotUUID() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-review-order-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))

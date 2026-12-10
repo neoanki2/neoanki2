@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 @testable import NeoAnkiFeatures
@@ -143,7 +144,7 @@ actor HeldNativeLibraryReads: LibraryBrowsing, LibraryNativeReadSupporting, Libr
 
     @Test(arguments: [false, true])
     func explicitBrowseReadSurvivesACommittedCommandsQueuedHomeRefresh(obsoleteReadFails: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("reload-demand-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("reload-demand-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let controlledReads = HeldNativeLibraryReads(base: repository)
@@ -185,7 +186,7 @@ actor HeldNativeLibraryReads: LibraryBrowsing, LibraryNativeReadSupporting, Libr
 
     @Test(arguments: [false, true])
     func newerUserScopeSupersedesAHeldReadWithoutPublishingItsFailure(obsoleteReadFails: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("reload-scope-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("reload-scope-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -221,7 +222,7 @@ actor HeldNativeLibraryReads: LibraryBrowsing, LibraryNativeReadSupporting, Libr
 
     @Test(arguments: Command.allCases, OptionalPublicationGate.Site.allCases)
     func nativeCommandsAcknowledgeCommitWhileOptionalEffectsAreHeld(command: Command, site: OptionalPublicationGate.Site) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("command-boundary-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("command-boundary-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
@@ -282,7 +283,7 @@ actor HeldNativeLibraryReads: LibraryBrowsing, LibraryNativeReadSupporting, Libr
     }
 
     @Test func bootstrapPublishesReadyContentWithoutWaitingForTheDevice() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("bootstrap-boundary-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("bootstrap-boundary-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         let effects = OptionalPublicationGate(.badge)

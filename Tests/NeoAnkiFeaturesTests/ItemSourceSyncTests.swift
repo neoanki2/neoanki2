@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 @testable import NeoAnkiCloudSync
 import NeoAnkiCore
@@ -10,7 +11,7 @@ import Testing
 /// driven by `SyncContractClock`, so nothing waits on the wall clock.
 @MainActor
 @Test func itemSourceSyncsSurvivesRemoteEditsAndConvergesWhenRemoved() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("item-source-sync-\(UUID().uuidString)")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("item-source-sync-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let domainTime = Date(timeIntervalSince1970: 1_765_000_000)

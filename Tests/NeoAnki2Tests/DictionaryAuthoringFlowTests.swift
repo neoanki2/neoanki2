@@ -1,11 +1,12 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiVocabularyKit
 import Testing
 @testable import NeoAnki2
 
 @Test @MainActor func genericDictionaryTextAndStressOnlySaveThroughOrdinaryMacEditor() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("dictionary-authoring-\(UUID())")
+    let root = TestTemporaryDirectory.url.appendingPathComponent("dictionary-authoring-\(UUID())")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))

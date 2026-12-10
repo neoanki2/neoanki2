@@ -1,10 +1,11 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiVocabularyCLI
 import NeoAnkiVocabularyKit
 import Testing
 
 @Test func cliCompilesValidatesAndSearchesALocalPack() async throws {
-    let root = FileManager.default.temporaryDirectory
+    let root = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-vocab-cli-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }

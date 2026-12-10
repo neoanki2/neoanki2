@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiVocabularyKit
 import Testing
@@ -6,7 +7,7 @@ import Testing
 
 struct KnownWordGroupsTests {
     @Test func groupsSavedAndLegacyInflectionsWithAnInstalledDictionary() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 

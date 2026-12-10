@@ -17,7 +17,7 @@ private func mediaImportPayload(path: String) throws -> Data {
 }
 
 @Test func mediaImportIsConfinedToDeclaredBundle() async throws {
-    let parent = FileManager.default.temporaryDirectory
+    let parent = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki-import-security-\(UUID().uuidString)", isDirectory: true)
     let bundle = parent.appendingPathComponent("bundle", isDirectory: true)
     let nested = bundle.appendingPathComponent("assets", isDirectory: true)

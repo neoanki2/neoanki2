@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiSharedUI
@@ -6,7 +7,7 @@ import Testing
 @testable import NeoAnkiMobile
 
 @Test func answerReviewFixtureHasOneCheckableAnswerAndSeparateNotes() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let library = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
@@ -22,7 +23,7 @@ import Testing
 }
 
 @Test func mobileRedesignFixturesSeedEveryInteractionAndAllLaterJourneys() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let library = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))

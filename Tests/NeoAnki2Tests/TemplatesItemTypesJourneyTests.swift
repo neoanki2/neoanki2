@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
@@ -23,7 +24,7 @@ private struct TemplatesJourney {
 
     /// Library > Item Types… on a fresh (optionally seeded) library.
     static func open(scenario: String? = nil) async throws -> TemplatesJourney {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestTemporaryDirectory.url
             .appendingPathComponent("neoanki-templates-journey-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))

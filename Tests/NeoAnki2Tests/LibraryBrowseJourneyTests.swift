@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import SwiftUI
@@ -29,7 +30,7 @@ private final class LibraryWindow {
 
     init(databaseURL: URL? = nil) async throws {
         let url = databaseURL ?? {
-            let directory = FileManager.default.temporaryDirectory
+            let directory = TestTemporaryDirectory.url
                 .appendingPathComponent("neoanki2-library-journey-\(UUID().uuidString)", isDirectory: true)
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             return directory.appendingPathComponent("library.sqlite")

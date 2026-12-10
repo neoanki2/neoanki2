@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
@@ -8,7 +9,7 @@ private struct ConditionalDeletionFixture {
     let library: SQLiteLibraryRepository
 
     init() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("conditional-delete-\(UUID())")
+        root = TestTemporaryDirectory.url.appendingPathComponent("conditional-delete-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         library = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await library.bootstrap()
@@ -61,7 +62,7 @@ private struct ConditionalDeletionFixture {
 
     @Test(arguments: [false, true])
     func reviewAfterCapturePreventsBatchUndoEvenAfterRevert(revert: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("conditional-review-\(UUID())")
+        let root = TestTemporaryDirectory.url.appendingPathComponent("conditional-review-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))

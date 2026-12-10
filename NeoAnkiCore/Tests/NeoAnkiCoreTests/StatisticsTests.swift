@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiTestSupport
 import Testing
 
 @testable import NeoAnkiCore
@@ -12,7 +13,7 @@ private func statsDate(_ year: Int = 2026, _ month: Int = 11, _ day: Int = 16, _
     statsCalendar().date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
 }
 private func statsFixture() async throws -> (ItemStore, URL, Item, UUID) {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statistics-\(UUID())")
+    let folder = TestTemporaryDirectory.url.appendingPathComponent("statistics-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: folder.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()
