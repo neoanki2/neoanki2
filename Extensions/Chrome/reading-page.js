@@ -605,7 +605,7 @@
         if (selection !== picked) return;
         picked.retryJudgment = undefined;
         picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()], previousState } : undefined;
-        const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasCards);
+        const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
         setLocal(picked.match, judgment === 'reviewHistory' ? undefined : learning ? 'learning' : judgment);
         announce(judged[judgment](picked.expression));
       } else {

@@ -286,6 +286,26 @@
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemSourceTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift", "Tests/NeoAnkiApplicationTests/ItemSourcePresentationTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceRemovalTests.swift", "Tests/NeoAnki2Tests/MacItemSourceTests.swift", "Tests/NeoAnkiAPITests/APIItemSourceTests.swift"]
     },
     {
+      "id": "chrome-card-creator",
+      "name": "Create sourced cards in context from Chrome with One-Click or edit first",
+      "article": "user/chrome-companion.md",
+      "sources": [
+        "Extensions/Chrome/creator-model.js",
+        "Extensions/Chrome/creator-worker.js",
+        "Extensions/Chrome/creator-page.js",
+        "Extensions/Chrome/core.js",
+        "Extensions/Chrome/popup.js",
+        "Extensions/Chrome/manifest.json",
+        "Tools/ChromeCompanionFixture/main.swift"
+      ],
+      "tests": [
+        "Extensions/Chrome/tests/creator.test.js",
+        "Extensions/Chrome/tests/unit.test.js",
+        "Extensions/Chrome/tests/integration.mjs",
+        "Tests/NeoAnkiAPITests/APIItemSourceTests.swift"
+      ]
+    },
+    {
       "id": "quick-word-capture",
       "name": "Add vocabulary with remembered dictionary–deck setups",
       "article": "user/authoring-items.md",

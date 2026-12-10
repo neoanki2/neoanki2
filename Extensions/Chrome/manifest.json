@@ -8,5 +8,9 @@
   "background": { "service_worker": "reading-worker.js", "type": "module" },
   "action": { "default_title": "Add to NeoAnki2", "default_popup": "popup.html" },
   "options_ui": { "page": "settings.html", "open_in_tab": true },
+  "commands": {
+    "open-card-creator": { "suggested_key": { "default": "Alt+Shift+A" }, "description": "Open the Card Creator for the selected text" },
+    "one-click-card": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Create a card from the selected text in one step" }
+  },
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:*" }
 }

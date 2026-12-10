@@ -151,18 +151,19 @@ export function emptyDraft(deckId = '') {
   return { front: '', back: '', lastAuto: null, source: null, deckId, pending: null };
 }
 
-export function createPending(draft, fields, config, uuid = () => crypto.randomUUID()) {
+// The page is kept as the item's source (ADR 0011), not appended to a field.
+export function createPending(draft, fields, config, uuid = () => crypto.randomUUID(), now = new Date()) {
   if (!draft.front.trim() || !draft.back.trim()) throw new Error('Add both a front and an answer before saving.');
   const source = safeSource(draft.source || {});
-  const back = draft.back.trim() + (source ? `\n\nSource: ${source.title}\n${source.url}` : '');
   return {
     port: Number(config.port || 8766), clientId: config.clientId, key: uuid(),
     body: {
       id: uuid(), itemTypeId: fields.itemTypeId, deckId: draft.deckId || null, tags: [],
       fields: [
         { fieldId: fields.frontId, value: { type: 'text', text: draft.front.trim() } },
-        { fieldId: fields.backId, value: { type: 'text', text: back } },
+        { fieldId: fields.backId, value: { type: 'text', text: draft.back.trim() } },
       ],
+      ...(source ? { source: { title: source.title.slice(0, 1000), url: source.url, capturedAt: now.toISOString() } } : {}),
     },
   };
 }
@@ -284,4 +285,42 @@ export function readSelection() {
     text = element.value.slice(element.selectionStart, element.selectionEnd);
   }
   return { text: text.trim(), title: document.title, url: location.href };
+}
+
+// Runs in an isolated world on the active page; no credential or API access.
+// Returns the selection with what the Card Creator needs around it: the
+// sentence it sits in, up to 32 characters of quote context on each side,
+// and the nearest declared language. Self-contained for executeScript.
+export function readCapture() {
+  const collapse = value => value.replace(/\s+/g, ' ');
+  const base = { title: document.title, url: location.href, text: '', sentence: '', prefix: '', suffix: '',
+    language: document.documentElement.lang || '' };
+  const element = document.activeElement;
+  if (element && (element.tagName === 'TEXTAREA' || (element.tagName === 'INPUT'
+    && ['text', 'search', 'url', 'tel'].includes(element.type))) && element.selectionStart != null) {
+    return { ...base, text: element.value.slice(element.selectionStart, element.selectionEnd).trim() };
+  }
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || selection.isCollapsed) return base;
+  const range = selection.getRangeAt(0);
+  const text = collapse(range.toString()).trim();
+  let block = range.commonAncestorContainer;
+  if (block.nodeType !== Node.ELEMENT_NODE) block = block.parentElement;
+  while (block && block !== document.body && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+  block ||= document.body;
+  const before = document.createRange();
+  before.setStart(block, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const after = document.createRange();
+  after.setStart(range.endContainer, range.endOffset);
+  after.setEnd(block, block.childNodes.length);
+  const pre = collapse(before.toString()).trimStart();
+  const post = collapse(after.toString()).trimEnd();
+  const boundary = /[.!?。！？](?:["'”’)\]]*)\s/g;
+  let start = 0;
+  for (const match of pre.matchAll(boundary)) start = match.index + match[0].length;
+  const end = post.search(/[.!?。！？]/);
+  const sentence = (pre.slice(start) + range.toString() + (end >= 0 ? post.slice(0, end + 1) : post)).replace(/\s+/g, ' ').trim();
+  const language = (block.closest('[lang]')?.getAttribute('lang')) || base.language;
+  return { ...base, text, sentence: sentence.length <= 2000 ? sentence : '', prefix: pre.slice(-32), suffix: post.slice(0, 32), language };
 }

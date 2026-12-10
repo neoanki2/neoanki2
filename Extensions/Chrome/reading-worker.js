@@ -1,4 +1,5 @@
 import './reading-model.js';
+import './creator-worker.js';
 import { allPages, APIError, hasCapabilities, isUkrainianDefinition, makeAPI, postJudgmentBatches, READING_CAPABILITIES, requireCapabilities, safeSource,
   undoJudgmentBatches } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';

@@ -32,6 +32,9 @@ struct ChromeCompanionFixture {
         try await store.bootstrap()
         try await store.createDeck(Deck(name: "Browser vocabulary"))
         try await store.createDeck(Deck(name: "Ukrainian vocabulary"))
+        // Card Creator decks sort after the decks the popup scenarios pick by position.
+        try await store.createDeck(Deck(name: "Vida en español"))
+        try await store.createDeck(Deck(name: "Wonders of science"))
         let vocabularyRoot = root.appendingPathComponent("vocabulary", isDirectory: true)
         let entries = [
             entry("serendipity", "Finding something good by chance.", pronunciation: "ˌserənˈdɪpəti"),
@@ -45,11 +48,14 @@ struct ChromeCompanionFixture {
             // Inflected, stress-marked Ukrainian with frequencies, for dictionary forms and frequency bands.
             entry("кни́жка", "A small book.", language: "uk", forms: ["кни́жку", "кни́жки"], frequency: 50),
             entry("ха́та", "A house.", language: "uk", forms: ["ха́ту"], frequency: 80),
+            // Card Creator: an English science term and a Spanish word with an English meaning.
+            entry("chlorophyll", "The green pigment that lets plants absorb light."),
+            entry("luz", "light", language: "es", meaningLanguage: "en"),
         ]
         let packs = InstalledVocabularyPackStore(rootURL: vocabularyRoot)
         try await install(entries, descriptor: .init(
             id: "companion-fixture", title: "Companion Test Dictionary",
-            languages: ["en", "uk"], capabilities: [.lexicon, .pronunciation, .morphology, .frequency]
+            languages: ["en", "es", "uk"], capabilities: [.lexicon, .pronunciation, .morphology, .frequency]
         ), root: root, packs: packs)
         try await install([
             entry("поруччя", "Те саме, що по́ручні.", language: "uk", meaningLanguage: "uk", forms: ["поруччям"],
@@ -73,7 +79,19 @@ struct ChromeCompanionFixture {
         try await server.start()
         FileHandle.standardOutput.write(Data("CHROME_FIXTURE_READY\n".utf8))
         // The parent owns stdin and closes it in finally, including after failed assertions.
-        await Task.detached { while readLine() != nil {} }.value
+        // Test-only control: `review <card UUID>` records one Good review, as studying
+        // would, and acknowledges it so the test waits on an observable event.
+        while let line = await Task.detached(operation: { readLine() }).value {
+            let parts = line.split(separator: " ")
+            if parts.count == 2, parts[0] == "review", let cardID = UUID(uuidString: String(parts[1])) {
+                do {
+                    try await store.submitReview(cardID: cardID, rating: .good)
+                    FileHandle.standardOutput.write(Data("CHROME_FIXTURE_REVIEWED \(cardID.uuidString.lowercased())\n".utf8))
+                } catch {
+                    FileHandle.standardOutput.write(Data("CHROME_FIXTURE_REVIEW_FAILED \(error)\n".utf8))
+                }
+            }
+        }
         await server.stop()
     }
 
