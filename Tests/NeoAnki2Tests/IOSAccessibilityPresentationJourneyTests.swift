@@ -148,16 +148,24 @@ private func contrast(_ first: Color, _ second: Color) throws -> Double {
     }
 
     @Test func statisticsNavigationShowsTotalsAndExport() async throws {
-        // The tab and its Home absence are SwiftUI structure; this covers
-        // opening Statistics from the shared model and the content it shows.
         let journey = try await MobileJourneyLibrary()
         defer { journey.cleanup() }
         let model = journey.model
+        // Home no longer carries learning-time or card-progress summaries.
+        let learningSummaries = ["viewLearningTime"] + StatisticsScreenElement.allCases.map(\.title)
+        var home = MobileHomePresentation(itemCount: model.allDecksSummary.itemCount,
+                                          topLevelDeckIDs: model.decks.filter { $0.parentID == nil }.map(\.id))
+        #expect(home.controlIdentifiers.first == "mobileHome")
+        #expect(Set(home.controlIdentifiers).isDisjoint(with: learningSummaries))
         try await journey.addBasicItem(front: "Statistics question", back: "Statistics answer")
         let session = try await journey.study()
         session.revealAnswer()
         await session.grade(.good)
         await model.endStudy()
+        home = MobileHomePresentation(itemCount: model.allDecksSummary.itemCount,
+                                      topLevelDeckIDs: model.decks.filter { $0.parentID == nil }.map(\.id))
+        #expect(home.controlIdentifiers == ["mobileHome", "firstStudyGuide", "scopes"])
+        #expect(Set(home.controlIdentifiers).isDisjoint(with: learningSummaries), "Studying adds no summaries to Home")
 
         model.section = .statistics
         #expect(model.section.mobileTitle == "Statistics")
@@ -169,6 +177,14 @@ private func contrast(_ first: Color, _ second: Color) throws -> Double {
         let snapshot = try #require(statistics.snapshot, "Export CSV is enabled once a snapshot loads")
         #expect(snapshot.reviewCount == 1)
         #expect(!snapshot.csv.isEmpty)
+        // Statistics owns both summaries: learning time in the Overview
+        // totals and card progress as a Memory chart, each with data.
+        #expect(StatisticsScreenElement.learningTime.section == .overview)
+        #expect(StatisticsScreenElement.totalsIdentifier == "statisticsTotals")
+        #expect(StatisticsScreenElement.cardProgress.section == .memory)
+        #expect(!snapshot.phases.isEmpty)
+        statistics.section = StatisticsScreenElement.cardProgress.section
+        #expect(statistics.section == .memory)
         model.section = .home
         #expect(model.section == .home)
     }

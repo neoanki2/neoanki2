@@ -222,7 +222,7 @@ public struct StatisticsView: View {
                     Text("\(s.distinctItems) distinct items").foregroundStyle(.secondary)
                 }
                 GridRow {
-                    Text("Active time")
+                    Text(StatisticsScreenElement.learningTime.title)
                     Text(LearningTimeFormat.duration(s.activeMilliseconds)).monospacedDigit()
                     Text("Previous: " + LearningTimeFormat.duration(s.previousMilliseconds)).foregroundStyle(
                         .secondary)
@@ -233,7 +233,7 @@ public struct StatisticsView: View {
                         .monospacedDigit()
                     Text("\(s.recallPassed)/\(s.recallTotal) spaced reviews").foregroundStyle(.secondary)
                 }
-            }.font(.subheadline).accessibilityIdentifier("statisticsTotals")
+            }.font(.subheadline).accessibilityIdentifier(StatisticsScreenElement.totalsIdentifier)
             StatisticsDeckActivityView("Activity by deck", activity: s.deckActivity)
                 .accessibilityIdentifier("statisticsDeckActivity")
             Text(
@@ -306,7 +306,7 @@ public struct StatisticsView: View {
             Text("Current memory · as of \(s.asOf.formatted(date:.abbreviated,time:.shortened))").font(
                 .subheadline
             ).foregroundStyle(.secondary)
-            StatisticsBarChart(title: "Card progress", bins: s.phases)
+            StatisticsBarChart(title: StatisticsScreenElement.cardProgress.title, bins: s.phases)
             Text(
                 "Estimated remembered cards: \(s.estimatedRemembered.formatted(.number.precision(.fractionLength(1)))). This sums FSRS recall probabilities, not independently proven facts."
             ).font(.subheadline)

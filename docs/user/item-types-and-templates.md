@@ -217,7 +217,9 @@ silently replace your chosen layout or Learning route.
 
 For a large text prompt that should use the available Study Stage, turn on
 **Fit study area** in the Card setup's layout settings. This opt-in setting
-scales the question text to fit while keeping **Show Answer** available. It
+scales the question text to fit while keeping **Show Answer** available. The
+text size follows the stage's shorter side, so the prompt stays prominent in
+portrait and landscape and adjusts with your text size setting. It
 does not change the revealed answer's reading size, and existing Card setups
 leave it off by default. The setting is included in sync and deck transfers.
 

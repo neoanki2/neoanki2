@@ -259,3 +259,48 @@ public enum StatisticsDeckActivityLayout: Equatable, Sendable {
         self = isAccessibilitySize ? .stacked : .adaptive
     }
 }
+
+/// What Home shows, in order. Home is a launch point for study; learning
+/// time and card progress live in Statistics instead.
+public struct MobileHomePresentation: Equatable, Sendable {
+    public enum Element: String, CaseIterable, Sendable {
+        /// The due-now card, identified as "mobileHome" because Home has no title.
+        case dueNow = "mobileHome"
+        case addFirstItem
+        case trySampleDeck
+        case firstStudyGuide
+        /// All Decks, each top-level deck, and Unassigned.
+        case scopes
+    }
+
+    public let elements: [Element]
+    public let scopes: [DeckScope]
+
+    public init(itemCount: Int, topLevelDeckIDs: [UUID]) {
+        let first = MobileLibraryPresentation(itemCount: itemCount, concealsAnswers: true).showsAddFirstItem
+        elements = [.dueNow] + (first ? [.addFirstItem, .trySampleDeck] : []) + [.firstStudyGuide, .scopes]
+        scopes = [.allDecks] + topLevelDeckIDs.map { .deck($0) } + [.unassigned]
+    }
+
+    public var controlIdentifiers: [String] { elements.map(\.rawValue) }
+}
+
+/// Learning summaries that Statistics owns, and where each one appears.
+public enum StatisticsScreenElement: String, CaseIterable, Sendable {
+    /// Active study time, a row of the Overview totals.
+    case learningTime = "Active time"
+    /// Card progress by learning phase, a Memory chart.
+    case cardProgress = "Card progress"
+
+    public var title: String { rawValue }
+
+    public var section: StatisticsSection {
+        switch self {
+        case .learningTime: .overview
+        case .cardProgress: .memory
+        }
+    }
+
+    /// The Overview totals that include learning time.
+    public static let totalsIdentifier = "statisticsTotals"
+}

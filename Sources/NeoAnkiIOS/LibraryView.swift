@@ -234,7 +234,9 @@ struct LibraryView: View {
                                 .accessibilityAddTraits(selection.contains(item.id) ? .isSelected : [])
                                 .accessibilityIdentifier("library-select-\(item.id)")
                             } else {
-                                NavigationLink { ItemDetailView(model: model, itemID: item.id) } label: { itemRow(item) }
+                                // A value link records the detail in this tab's path, so
+                                // it survives tab switches and rotation.
+                                NavigationLink(value: item.id) { itemRow(item) }
                             }
                         }
                         .swipeActions {

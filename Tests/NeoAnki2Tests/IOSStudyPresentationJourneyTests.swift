@@ -570,17 +570,45 @@ struct MobileStudyScreen {
     }
 
     @Test func navigationRetentionBothGradingModesUndoAndSkip() async throws {
-        // Tab stacks and rotation are SwiftUI state; this covers the
-        // journey's study outcomes: undo, skip order, and Pass/Fail grades.
         let journey = try await MobileJourneyLibrary()
         defer { journey.cleanup() }
         for prompt in ["First practice question", "Second practice question"] {
             try await journey.addBasicItem(front: prompt, back: "Private practice answer")
         }
         let model = journey.model
-        model.section = .settings
-        model.section = .library
+        let navigation = MobileNavigationState(library: model)
+        navigation.updateLayout(isPad: false, isRegularWidth: false)
+        #expect(navigation.layout == .tabBar)
+
+        // Library → First practice question pushes its detail onto the Library stack.
+        navigation.selection = .library
+        let first = try #require(try await model.loadBrowse(scope: .allDecks)
+            .first { $0.title.hasPrefix("First practice question") })
+        #expect(try await model.item(id: first.id)?.itemType.name == "Basic")
+        var libraryPath = navigation.path(for: .library)
+        libraryPath.append(first.id)
+        navigation.binding(for: .library).wrappedValue = libraryPath
+        let detail = NavigationPath([first.id])
+
+        // Settings, then Library again: the detail is still on top.
+        navigation.selection = .settings
+        #expect(model.section == .settings)
+        #expect(navigation.path(for: .settings).isEmpty)
+        navigation.selection = .library
         #expect(model.section == .library)
+        #expect(navigation.path(for: .library) == detail)
+        #expect(navigation.path(for: .home).isEmpty, "Each tab keeps its own stack")
+
+        // Rotating to landscape and back, and an iPad width change between
+        // tab bar and sidebar, keep the selection and every stack.
+        for (isPad, isRegularWidth, layout) in [(false, true, MobileShellLayout.tabBar), (false, false, .tabBar),
+                                                (true, true, .sidebar), (true, false, .tabBar)] {
+            navigation.updateLayout(isPad: isPad, isRegularWidth: isRegularWidth)
+            #expect(navigation.layout == layout)
+            #expect(navigation.selection == .library)
+            #expect(navigation.path(for: .library) == detail)
+        }
+        navigation.selection = .home
 
         let session = try await journey.study()
         let current = try #require(try MobileStudyScreen(session).prompt.first)
