@@ -41,10 +41,13 @@ In **NeoAnki → Settings → Local API**, enter a port from `1024` through `655
 and choose **Apply**. If the API was running, NeoAnki closes the previous
 listener before trying the new port.
 
-When another process already owns the selected port, NeoAnki leaves the API
-disabled and reports that exact port conflict. It never scans for or silently
-chooses another port. Either stop the conflicting process or choose a different
-port, then enable the API again.
+When another process already owns the selected port, NeoAnki doesn't listen
+and reports that exact port conflict. It never scans for or silently chooses
+another port. The API stays enabled and NeoAnki keeps trying the same port: it
+starts listening as soon as the port is free, including after an update or
+restart, when the previous copy of NeoAnki may still be releasing it. To use a
+different port instead, enter it and choose **Apply**. Only turning off
+**Enable local automation API** turns the API off.
 
 ## Approve a client
 

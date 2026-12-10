@@ -53,10 +53,15 @@ extension PortableDeckTransferModel {
 
 @MainActor
 extension APIControlModel {
-    convenience init(store: ItemStore, vocabularyRootURL: URL) {
+    convenience init(
+        store: ItemStore, vocabularyRootURL: URL, retryDelays: [Duration] = [.seconds(30)],
+        defaults: UserDefaults = .standard
+    ) {
         self.init(
             library: SQLiteLibraryRepository(store: store),
-            vocabularyRootURL: vocabularyRootURL
+            vocabularyRootURL: vocabularyRootURL,
+            retryDelays: retryDelays,
+            defaults: defaults
         )
     }
 }
