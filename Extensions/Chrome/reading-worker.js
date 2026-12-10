@@ -59,7 +59,8 @@ async function snapshotFor(mode, since) {
     offline = true;
   }
   snapshots.set(key, snapshot);
-  const result = { version: snapshot.version, offline, dictionary: Boolean(state.config.packId) };
+  // Dictionary forms may come from any installed pack for the language, not only the selected one.
+  const result = { version: snapshot.version, offline, dictionary: true };
   return since && since === snapshot.version ? { ...result, unchanged: true } : { ...result, snapshot };
 }
 
@@ -69,23 +70,36 @@ async function details(message, mode) {
   return allPages(makeAPI(config), `/v1/known-words?${query}`);
 }
 
-// Dictionary forms of words the snapshot doesn't list, cached for this pack and language.
+// Dictionary forms of words the snapshot doesn't list, from the packs `model.formsPacks` picks
+// for the Reading Mode language, cached per pack and language. Forms from several packs are merged.
 async function dictionaryForms(message, mode) {
   const { config } = await readState();
-  if (!config.packId || !(await hasCapabilities(config, ['vocabulary.dictionary-forms']))) return {};
-  const cacheKey = `${config.packId}\u001f${mode.language}`;
-  const cache = resolvedForms.get(cacheKey) || new Map();
-  if (cache.size > 50000) cache.clear();
-  resolvedForms.set(cacheKey, cache);
+  if (!(await hasCapabilities(config, ['vocabulary.dictionary-forms']))) return {};
+  const api = makeAPI(config);
+  const listed = await api('/v1/vocabulary-packs').then(({ data }) => data, () => null);
+  // If the list is unavailable, the selected pack alone is asked, as before.
+  const packIds = listed ? model.formsPacks(listed, config.packId, mode.language) : (config.packId ? [config.packId] : []);
   const words = [...new Set(message.words)].filter(word => typeof word === 'string' && word
     && new TextEncoder().encode(word).length <= 256).slice(0, 20000);
-  const api = makeAPI(config);
-  for (const chunk of model.chunks(words.filter(word => !cache.has(word)), 2000)) {
-    const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/dictionary-forms`,
-      { method: 'POST', body: { language: mode.language, words: chunk } });
-    for (const word of chunk) cache.set(word, model.formsIn(data, word));
+  const caches = [];
+  let failure;
+  for (const packId of packIds) {
+    const cacheKey = `${packId}\u001f${mode.language}`;
+    const cache = resolvedForms.get(cacheKey) || new Map();
+    if (cache.size > 50000) cache.clear();
+    resolvedForms.set(cacheKey, cache);
+    try {
+      for (const chunk of model.chunks(words.filter(word => !cache.has(word)), 2000)) {
+        const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
+          { method: 'POST', body: { language: mode.language, words: chunk } });
+        for (const word of chunk) cache.set(word, model.formsIn(data, word));
+      }
+      caches.push(cache);
+    } catch (error) { failure ??= error; }
   }
-  return Object.fromEntries(words.map(word => [word, cache.get(word)]));
+  // One pack that fails is skipped; when every pack fails, the page retries later.
+  if (failure && !caches.length) throw failure;
+  return Object.fromEntries(words.map(word => [word, [...new Set(caches.flatMap(cache => cache.get(word) || []))]]));
 }
 
 const termFor = (term, mode) => ({ language: mode.language, expression: String(term?.expression || ''),

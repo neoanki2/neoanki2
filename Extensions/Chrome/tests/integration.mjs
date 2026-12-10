@@ -71,7 +71,7 @@ try {
       </main></html>`);
       return;
     }
-    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
+    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
   });
   sourceServer.listen(0, '127.0.0.1'); await once(sourceServer, 'listening');
   const sourceURL = `http://127.0.0.1:${sourceServer.address().port}/watch?v=fixture`;
@@ -531,6 +531,14 @@ try {
   assert.equal(judgment('evergreen'), undefined, 'The same Undo restores both statuses.');
   await source.goto(new URL('/next', sourceURL).href);
   await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-learning') || [], String).includes('subtlety'));
+  // On English pages a regular inflection of a known word is known, without any pack form.
+  await underlined('Lanterns', true, ['neoanki-unassessed']);
+  await apiCall(settings, '/v1/known-words/judgments', { method: 'POST', key: crypto.randomUUID(),
+    body: { term: { language: 'en', expression: 'lantern' }, judgment: 'known' } });
+  await source.reload();
+  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-learning') || [], String).includes('subtlety'));
+  await underlined('Lanterns', false);
+  await underlined('glowed', true, ['neoanki-unassessed']);
   await readingAction('neoankiReadingStop');
   await source.waitForFunction(() => ['unassessed', 'unfamiliar', 'learning'].every(state => !CSS.highlights.has(`neoanki-${state}`)));
   await readingAction('neoankiReadingStart', 'uk');
@@ -600,7 +608,7 @@ try {
   assert.equal(await composerDeck(), deckId, 'Returning to English restores its own deck.');
   await readingAction('neoankiReadingStop');
   await reading.close();
-  console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Create card, Cloze set, navigation, and cleanup');
+  console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Create card, Cloze set, navigation, English inflections, and cleanup');
 
   {
   // Card Creator release conditions (Milestone 1). Everything runs headless
