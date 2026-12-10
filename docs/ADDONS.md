@@ -7,33 +7,35 @@ parent: Developer Guide
 
 # Deck builder addons
 
-NeoAnki deck builders are app-level features that produce an authored `.neoanki`
-bundle. They do not extend `NeoAnkiCore`, receive an `ItemStore`, or write directly
-to a library database.
+NeoAnki deck builders are app-level features that produce a validated
+`PreparedGeneratedDeck`. They do not receive an `ItemStore` or write directly to
+a library database, and they never write deck files.
 
 ## Boundaries
 
-`NeoAnkiDeckBuilderKit` defines the host contract, temporary workspace ownership,
-builder metadata, and SwiftUI entry point. A bundled builder depends on that kit
-and may use the public authored-deck validation API. `NeoAnki2` explicitly
-registers the builders included in a release.
+`NeoAnkiDeckBuilderKit` defines the host contract, builder metadata, and SwiftUI
+entry point. A bundled builder depends on that kit and describes its deck as a
+`GeneratedDeckDraft`: a root deck title, text-field item types with their card
+setups, and text items with tags. `NeoAnki2` explicitly registers the builders
+included in a release.
 
 The data flow is:
 
 ```text
-builder input -> generated .neoanki -> AuthoredDeck validation -> normal import
+builder input -> GeneratedDeckDraft -> GeneratedDeck.prepare -> native creation
 ```
 
-The host creates a private temporary workspace for each build. The builder writes
-only inside that workspace, uses generated filesystem names, and returns the
-bundle URL. The host validates and imports the bundle through the existing
-authored-deck path, then removes the complete workspace.
+`GeneratedDeck.prepare` validates the complete draft and enforces
+`GeneratedDeckLimits` before anything is persisted. The host then creates the
+root deck beneath the chosen deck in one transaction. A stable command identity
+derived from the prepared content lets the host recover an uncertain result
+without creating a duplicate.
 
 This direction keeps Core domain-neutral:
 
 ```text
 NeoAnki2 -> bundled builder -> NeoAnkiDeckBuilderKit
-         -> NeoAnkiCore authored-deck import
+         -> NeoAnkiCore generated-deck creation
 ```
 
 `NeoAnkiCore` never depends on a builder.
@@ -66,8 +68,10 @@ vocabulary items remain ordinary library data and can still be studied and edite
 
 ### External builders
 
-A CLI, website, agent, or companion app can generate the same `.neoanki` format.
-Users import that document with NeoAnki2. This is the preferred third-party
+A CLI, website, agent, or companion app can produce a portable `.neodeck` file
+(see the [portable deck format]({{ '/PORTABLE_DECK_FORMAT/' | relative_url }})) or
+add content through the [local HTTP API]({{ '/user/local-api/' | relative_url }}).
+Users import a `.neodeck` file with **Import Deck…**. This is the preferred third-party
 extension model because it works on macOS and iOS without loading third-party
 code into NeoAnki2.
 
@@ -89,11 +93,11 @@ and App Review analysis. They are not part of the current builder contract.
 ## Adding a bundled builder
 
 1. Add a package target outside `NeoAnkiCore`.
-2. Implement generation into a host-provided workspace.
-3. Emit a versioned `.neoanki` bundle and validate it before returning.
+2. Build a `GeneratedDeckDraft` and prepare it with `GeneratedDeck.prepare`.
+3. Report the resulting `GeneratedDeckCreation` through the host callback.
 4. Expose an `AnyDeckBuilderFeature` with stable metadata and a SwiftUI form.
 5. Register the feature in the app composition root.
-6. Test generated JSONL, validation, import, schema reuse, and workspace cleanup.
+6. Test the prepared draft content, validation limits, creation, and schema reuse.
 
-Builders must not embed credentials, load executable code, derive paths from raw
-user input, follow symlinks, or bypass authored-deck limits and media validation.
+Builders must not embed credentials, load executable code, or bypass generated
+deck limits.

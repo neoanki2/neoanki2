@@ -58,16 +58,10 @@ import Testing
     #expect(prompts.count == units.count)
     #expect(prompts[0] == "Begin the passage.")
     #expect(Set(prompts).count == prompts.count)
-    let generated = try ProseDeckGenerator.generate(
+    let generated = try ProseDeckGenerator.prepare(
         input: .init(destinationDeckID: UUID(), title: "Passage", text: "Start. A. B. C. A. B. D.")
     )
-    defer { generated.cleanup() }
-    #expect(AuthoredDeck.validate(at: generated.bundleURL).isEmpty)
-    let lines = try String(
-        contentsOf: generated.bundleURL.appendingPathComponent("items/prose.jsonl"),
-        encoding: .utf8
-    ).split(separator: "\n")
-    #expect(lines.count == units.count)
+    #expect(generated.prepared.draft.items.count == units.count)
 }
 
 @Test func proseChildUsesParentDailyNewCardLimit() async throws {
@@ -77,15 +71,14 @@ import Testing
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()
     let parent = try await store.createDeck(Deck(name: "Speeches", newCardsPerDay: 2))
-    let generated = try ProseDeckGenerator.generate(
+    let generated = try ProseDeckGenerator.prepare(
         input: .init(
             destinationDeckID: parent.id,
             title: "Address",
             text: "First line. Second line. Third line. Fourth line."
         )
     )
-    defer { generated.cleanup() }
-    let result = try await AuthoredDeck.importDeck(from: generated.bundleURL, into: store)
+    let result = try await GeneratedDeck.importPrepared(generated.prepared, into: store, parentDeckID: nil)
     var child = try await store.deck(id: #require(result.deckIDs.first))
     #expect(child.newCardsPerDay == nil)
     child.parentID = parent.id
@@ -101,11 +94,10 @@ import Testing
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()
     let source = "Alpha starts. Bravo follows. Charlie turns. Delta rests. Echo returns. Foxtrot ends."
-    let generated = try ProseDeckGenerator.generate(
+    let generated = try ProseDeckGenerator.prepare(
         input: .init(destinationDeckID: UUID(), author: "Writer", title: "Passage", text: source)
     )
-    defer { generated.cleanup() }
-    let result = try await AuthoredDeck.importDeck(from: generated.bundleURL, into: store)
+    let result = try await GeneratedDeck.importPrepared(generated.prepared, into: store, parentDeckID: nil)
     let deckID = try #require(result.deckIDs.first)
     let summaries = try await store.listItems(scope: .deck(deckID, includeDescendants: false))
     let records = try await summaries.asyncMap { summary -> ProseDeckItemRecord in
@@ -186,11 +178,10 @@ import Testing
     }
     let source = sentences.prefix(180).joined(separator: " ") + "\n\n"
         + sentences.suffix(180).joined(separator: " ")
-    let generated = try ProseDeckGenerator.generate(
+    let generated = try ProseDeckGenerator.prepare(
         input: .init(destinationDeckID: UUID(), title: "Chapter", text: source)
     )
-    defer { generated.cleanup() }
-    let result = try await AuthoredDeck.importDeck(from: generated.bundleURL, into: store)
+    let result = try await GeneratedDeck.importPrepared(generated.prepared, into: store, parentDeckID: nil)
     let deckID = try #require(result.deckIDs.first)
     #expect(result.itemCount == 360)
     let summaries = try await store.listItems(scope: .deck(deckID, includeDescendants: false))
@@ -229,17 +220,13 @@ private extension Array {
 @Test func singleUnitProseAlreadyHasExactlyOneOpeningCard() throws {
     let units = [ProseUnit(text: "One sentence.", separator: "")]
     #expect(ProsePromptPlanner.prompts(for: units) == ["Begin the passage."])
-    let generated = try ProseDeckGenerator.generate(
+    let generated = try ProseDeckGenerator.prepare(
         input: .init(destinationDeckID: UUID(), title: "One sentence.", text: "One sentence."),
         reviewedUnits: units
     )
-    defer { generated.cleanup() }
-    let lines = try String(contentsOf: generated.bundleURL.appendingPathComponent("items/prose.jsonl"), encoding: .utf8)
-        .split(separator: "\n")
-    #expect(lines.count == 1)
-    let record = try #require(JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
-    let fields = try #require(record["fields"] as? [String: [String: String]])
-    #expect(fields["back"]?["text"] == "One sentence.")
+    let items = generated.prepared.draft.items
+    #expect(items.count == 1)
+    #expect(items.first?.fields["back"] == "One sentence.")
 }
 
 @Test func sourcePreviewRoundTripPreservesExactTextUnlessUnitsChange() {

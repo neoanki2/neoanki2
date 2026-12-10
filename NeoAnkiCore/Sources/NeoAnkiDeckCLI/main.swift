@@ -6,83 +6,16 @@ import NeoAnkiCore
 struct NeoAnkiDeckCLI {
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        guard let command = arguments.first else {
-            writeError("Usage: neoanki-deck build <source-directory> <output.neodeck>\n")
-            writeError("       neoanki-deck validate <source-directory>\n")
-            writeError("       neoanki-deck generate-ui-fixtures <output-directory>\n")
+        guard arguments.first == "generate-ui-fixtures", arguments.count == 2 else {
+            writeError("Usage: neoanki-deck generate-ui-fixtures <output-directory>\n")
             exit(EXIT_FAILURE)
         }
-
-        switch command {
-        case "validate":
-            guard arguments.count == 2 else {
-                writeError("Usage: neoanki-deck validate <source-directory>\n")
-                exit(EXIT_FAILURE)
-            }
-            validateAuthoredDeck(at: arguments[1])
-        case "build":
-            guard arguments.count == 3 else {
-                writeError("Usage: neoanki-deck build <source-directory> <output.neodeck>\n")
-                exit(EXIT_FAILURE)
-            }
-            do {
-                try await buildDeck(from: arguments[1], to: arguments[2])
-            } catch {
-                writeError("\(error.localizedDescription)\n")
-                exit(EXIT_FAILURE)
-            }
-        case "generate-ui-fixtures":
-            guard arguments.count == 2 else {
-                writeError("Usage: neoanki-deck generate-ui-fixtures <output-directory>\n")
-                exit(EXIT_FAILURE)
-            }
-            do {
-                try await generateUIFixtures(into: arguments[1])
-            } catch {
-                writeError("\(error.localizedDescription)\n")
-                exit(EXIT_FAILURE)
-            }
-        default:
-            writeError("Unknown command: \(command)\n")
+        do {
+            try await generateUIFixtures(into: arguments[1])
+        } catch {
+            writeError("\(error.localizedDescription)\n")
             exit(EXIT_FAILURE)
         }
-    }
-
-    private static func validateAuthoredDeck(at path: String) {
-        let source = URL(fileURLWithPath: path, isDirectory: true)
-        let diagnostics = AuthoredDeck.validate(at: source)
-        guard diagnostics.isEmpty else {
-            for diagnostic in diagnostics {
-                writeError("\(source.path)/\(diagnostic.localizedDescription)\n")
-            }
-            exit(EXIT_FAILURE)
-        }
-        print("Valid authored deck: \(source.path)")
-    }
-
-    private static func buildDeck(from sourcePath: String, to destinationPath: String) async throws {
-        let source = URL(fileURLWithPath: sourcePath, isDirectory: true)
-        let destination = URL(fileURLWithPath: destinationPath)
-        guard destination.pathExtension.lowercased() == PortableDeck.fileExtension else {
-            throw PortableDeckError.ioFailure("Build destination must end in .neodeck.")
-        }
-        let existing = try? destination.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard !destination.hasDirectoryPath, existing?.isDirectory != true, existing?.isSymbolicLink != true else {
-            throw PortableDeckError.ioFailure("Choose a regular file as the build destination.")
-        }
-        let work = FileManager.default.temporaryDirectory
-            .appendingPathComponent("neoanki-deck-build-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false,
-                                                 attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: work) }
-
-        let store = try await makeStore(in: work)
-        let result = try await AuthoredDeck.importDeck(from: source, into: store)
-        guard let rootID = result.deckIDs.first else {
-            throw PortableDeckError.invalidPackage("The source did not build a root deck.")
-        }
-        try await PortableDeck.export(deckID: rootID, from: store, to: destination)
-        print("Built deck: \(destination.path) (\(result.itemCount) items)")
     }
 
     private static func generateUIFixtures(into outputPath: String) async throws {
@@ -168,7 +101,44 @@ struct NeoAnkiDeckCLI {
             encoding: .utf8
         )
 
+        // The Store review journey imports image and voice decks. Its image is
+        // the committed media fixture, so the journey can verify exact bytes.
+        let cover = output.appendingPathComponent("media/cover.png")
+        if FileManager.default.fileExists(atPath: cover.path) {
+            let reviewSource = try await makeStore(in: work.appendingPathComponent("store-review", isDirectory: true))
+            try await writeStoreReviewDeck(from: reviewSource, image: Data(contentsOf: cover),
+                                           to: output.appendingPathComponent("store-review.neodeck"))
+        }
+
         print("Generated UI fixtures in \(output.path)")
+    }
+
+    private static func writeStoreReviewDeck(from store: ItemStore, image: Data, to destination: URL) async throws {
+        let prompt = FieldDef(name: "Prompt", type: .text, isRequired: true)
+        let picture = FieldDef(name: "Image", type: .image, isRequired: true)
+        let imageType = try await store.createItemType(ItemType(name: "Store Image", fields: [prompt, picture], templates: [
+            Template(name: "Image", prompt: Side(slots: [Slot(source: .field(prompt.id))]),
+                     answer: Side(slots: [Slot(source: .field(picture.id))]), interaction: .reveal,
+                     skill: Skill(input: .text, output: .text, operation: .recall)),
+        ]))
+        let voicePrompt = FieldDef(name: "Prompt", type: .text, isRequired: true)
+        let voiceType = try await store.createItemType(ItemType(name: "Store Voice", fields: [voicePrompt], templates: [
+            Template(name: "Private Response", prompt: Side(slots: [Slot(source: .field(voicePrompt.id))]),
+                     answer: Side(slots: []), interaction: .audioSubmission,
+                     skill: Skill(input: .text, output: .audio, operation: .reproduce)),
+        ]))
+        let root = try await store.createDeck(Deck(name: "Store Import"))
+        let images = try await store.createDeck(Deck(name: "Images", parentID: root.id))
+        let voice = try await store.createDeck(Deck(name: "Voice", parentID: root.id))
+        let reserved = try await store.reserveMedia(data: image, kind: .image, altText: "Store review cover")
+        _ = try await store.createItem(Item(itemTypeID: imageType.id, fields: [
+            FieldValue(fieldID: prompt.id, value: .text("Sandbox image question")),
+            FieldValue(fieldID: picture.id, value: .media(reserved.reference)),
+        ], deckID: images.id))
+        _ = try await store.createItem(Item(itemTypeID: voiceType.id, fields: [
+            FieldValue(fieldID: voicePrompt.id, value: .text("Describe what you learned today")),
+        ], deckID: voice.id))
+        try await PortableDeck.export(deckID: root.id, from: store, to: destination)
     }
 
     private static func makeStore(in directory: URL) async throws -> ItemStore {

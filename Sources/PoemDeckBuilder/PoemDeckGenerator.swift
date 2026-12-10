@@ -55,7 +55,7 @@ public enum PoemDeckBuilderError: Error, Sendable, Equatable, LocalizedError {
     case missingTitle
     case missingDestinationDeck
     case tooFewLines
-    case invalidGeneratedDeck([AuthoredDeckDiagnostic])
+    case invalidGeneratedDeck(GeneratedDeckError)
 
     public var errorDescription: String? {
         switch self {
@@ -67,24 +67,16 @@ public enum PoemDeckBuilderError: Error, Sendable, Equatable, LocalizedError {
             "Choose a root deck."
         case .tooFewLines:
             "Enter at least two nonblank lines."
-        case let .invalidGeneratedDeck(diagnostics):
-            diagnostics.first?.localizedDescription ?? "The generated deck is invalid."
+        case let .invalidGeneratedDeck(error):
+            error.localizedDescription
         }
     }
 }
 
 public enum PoemDeckGenerator {
-    public static func generate(
-        input: PoemDeckInput,
-        workspaceProvider: any DeckBuildWorkspaceProviding = SystemDeckBuildWorkspaceProvider(),
-        limits: AuthoredDeckLimits = .default
-    ) throws -> GeneratedDeckBundle {
-        try prepare(input: input, limits: limits).materialize(using: workspaceProvider)
-    }
-
     public static func prepare(
         input: PoemDeckInput,
-        limits: AuthoredDeckLimits = .default
+        limits: GeneratedDeckLimits = .default
     ) throws -> GeneratedDeckCreation {
         let author = input.author.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !author.isEmpty else { throw PoemDeckBuilderError.missingAuthor }
@@ -101,15 +93,15 @@ public enum PoemDeckGenerator {
 
         let attribution = "\(title) · \(author)"
         let items = PoemCardPlanner.cards(for: poem, title: title).map { card in
-            AuthoredDeckDraft.TextItem(fields: ["front": card.prompt, "back": card.answer, "attribution": attribution],
+            GeneratedDeckDraft.TextItem(fields: ["front": card.prompt, "back": card.answer, "attribution": attribution],
                 tags: ["author:\(author)"] + (card.isOpening ? [PoemCardPlanner.openingTag] : []))
         }
         do {
-            let prepared = try AuthoredDeck.prepare(.init(key: "poem", title: title,
+            let prepared = try GeneratedDeck.prepare(.init(key: "poem", title: title,
                 definition: poemTypeRecord, items: items), limits: limits)
             return GeneratedDeckCreation(prepared: prepared, parentDeckID: destinationDeckID)
-        } catch let AuthoredDeckError.invalid(diagnostics) {
-            throw PoemDeckBuilderError.invalidGeneratedDeck(diagnostics)
+        } catch let error as GeneratedDeckError {
+            throw PoemDeckBuilderError.invalidGeneratedDeck(error)
         }
     }
 
@@ -144,32 +136,32 @@ public enum PoemDeckGenerator {
         parse(text).lines.map(\.text)
     }
 
-    private static let poemTypeRecord = AuthoredDeckDraft.Definition(
+    private static let poemTypeRecord = GeneratedDeckDraft.Definition(
         id: "poem-line",
         name: "Poem Line",
         fields: [
-            AuthoredDeckDraft.Field(id: "front", name: "Front", type: .text, required: true),
-            AuthoredDeckDraft.Field(id: "back", name: "Back", type: .text, required: true),
-            AuthoredDeckDraft.Field(id: "attribution", name: "Attribution", type: .text, required: true),
+            GeneratedDeckDraft.Field(id: "front", name: "Front", required: true),
+            GeneratedDeckDraft.Field(id: "back", name: "Back", required: true),
+            GeneratedDeckDraft.Field(id: "attribution", name: "Attribution", required: true),
         ],
         templates: [
-            AuthoredDeckDraft.CardTemplate(
+            GeneratedDeckDraft.CardTemplate(
                 name: "Card",
                 layout: .focus,
                 components: [
-                    AuthoredDeckDraft.Component(
+                    GeneratedDeckDraft.Component(
                         region: .label,
                         purpose: .supporting,
                         field: "attribution",
                         reveal: .always
                     ),
-                    AuthoredDeckDraft.Component(
+                    GeneratedDeckDraft.Component(
                         region: .primary,
                         purpose: .question,
                         field: "front",
                         reveal: .always
                     ),
-                    AuthoredDeckDraft.Component(
+                    GeneratedDeckDraft.Component(
                         region: .secondary,
                         purpose: .expectedAnswer,
                         field: "back",

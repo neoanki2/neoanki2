@@ -71,7 +71,7 @@ primary:
     children:
       - title: Item types and templates
         url: /user/item-types-and-templates/
-      - title: Deck authoring CLI
+      - title: Command-line tools
         url: /user/cli/
   - title: Feature index
     short_title: Features
@@ -129,14 +129,8 @@ primary:
     children:
       - title: Local HTTP API
         url: /api/
-      - title: Authored deck format
-        url: /AUTHORED_DECK_FORMAT/
       - title: Portable deck format
         url: /PORTABLE_DECK_FORMAT/
-      - title: LLM deck authoring
-        url: /LLM_DECK_AUTHORING/
-      - title: JSON Schemas
-        url: /schemas/
       - title: Example deck
         url: /examples/
   - title: GitHub

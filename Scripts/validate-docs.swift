@@ -48,7 +48,6 @@ struct ClaimsRegistry: Decodable {
     let media: Evidence
     let itemImport: Evidence
     let portableDeck: Evidence
-    let authoredDeck: Evidence
     let scheduling: Evidence
     let dailyNewCards: Evidence
     let scheduler: Evidence
@@ -59,7 +58,7 @@ struct ClaimsRegistry: Decodable {
 
     var evidence: [Evidence] {
         [
-            media, itemImport, portableDeck, authoredDeck, scheduling, dailyNewCards,
+            media, itemImport, portableDeck, scheduling, dailyNewCards,
             scheduler, appData,
             Evidence(article: history.article, source: history.source),
             compatibility,
@@ -238,33 +237,6 @@ for assertion in claims.articleAssertions {
             "High-risk prose in docs/\(assertion.article) is missing registry text: \(expectedText)"
         )
     }
-}
-
-let authoredItemSchemaURL = docs.appendingPathComponent("schemas/authored-item.schema.json")
-if let schemaData = try? Data(contentsOf: authoredItemSchemaURL),
-   let schema = try? JSONSerialization.jsonObject(with: schemaData) as? [String: Any],
-   let definitions = schema["$defs"] as? [String: Any],
-   let media = definitions["media"] as? [String: Any],
-   let properties = media["properties"] as? [String: Any],
-   let path = properties["path"] as? [String: Any],
-   let pattern = path["pattern"] as? String,
-   let expression = try? NSRegularExpression(pattern: pattern) {
-    func schemaAccepts(_ value: String) -> Bool {
-        let range = NSRange(value.startIndex..., in: value)
-        return expression.firstMatch(in: value, range: range)?.range == range
-    }
-    for valid in ["media/image.png", "media/subdirectory/audio.m4a"]
-        where !schemaAccepts(valid) {
-        fail("Authored media schema rejects valid confined path: \(valid)")
-    }
-    for invalid in [
-        "media/./bad.png", "media/../bad.png", "media//bad.png",
-        "media/sub/../bad.png", "/media/bad.png", "bad.png",
-    ] where schemaAccepts(invalid) {
-        fail("Authored media schema accepts unsafe path: \(invalid)")
-    }
-} else {
-    fail("Could not validate authored media path schema")
 }
 
 var identifiers = Set<String>()

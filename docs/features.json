@@ -28,7 +28,7 @@
     "fullyMappedSourceRoots": [
       "NeoAnkiCore/Sources/NeoAnkiCore/Import",
       "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck",
-      "NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck",
+      "NeoAnkiCore/Sources/NeoAnkiCore/GeneratedDeck",
       "NeoAnkiCore/Sources/NeoAnkiCore/Media",
       "NeoAnkiCore/Sources/NeoAnkiDeckCLI",
       "Platforms/iOS",
@@ -445,7 +445,7 @@
       "tests": [
         "Tests/NeoAnkiFeaturesTests/ItemTypeAuthoringWorkflowTests.swift",
         "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift",
-        "UITests/NeoAnki2UITests/TemplatesUITests.swift", "UITests/NeoAnki2UITests/TemplatesAdvancedUITests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnki2Tests/UITestControlTests.swift", "Tests/NeoAnki2Tests/MobileRedesignFixtureTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "Tests/NeoAnkiFeaturesTests/ItemTypesFeatureModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemTypeAtomicUpdateTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/AuthoredDeckTests.swift", "Tests/NeoAnki2Tests/IOSItemTypeStudioJourneyTests.swift"],
+        "UITests/NeoAnki2UITests/TemplatesUITests.swift", "UITests/NeoAnki2UITests/TemplatesAdvancedUITests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnki2Tests/UITestControlTests.swift", "Tests/NeoAnki2Tests/MobileRedesignFixtureTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "Tests/NeoAnkiFeaturesTests/ItemTypesFeatureModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemTypeAtomicUpdateTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/GeneratedDeckTests.swift", "Tests/NeoAnki2Tests/IOSItemTypeStudioJourneyTests.swift"],
       "screenshot": "assets/screenshots/item-types.png"
     },
     {
@@ -488,12 +488,11 @@
       "screenshot": "assets/screenshots/portable-conflict.png"
     },
     {
-      "id": "authored-deck",
-      "name": "Build portable decks from editable source",
-      "article": "user/cli.md",
-      "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/AuthoredDeck.swift", "NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/ItemStore+AuthoredDeck.swift",
-        "NeoAnkiCore/Sources/NeoAnkiCore/AuthoredDeck/AuthoredDeckDraft.swift"],
-      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/AuthoredDeckTests.swift",
+      "id": "generated-deck",
+      "name": "Create builder decks directly in the library",
+      "article": "user/import-export.md",
+      "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/GeneratedDeck/GeneratedDeck.swift", "NeoAnkiCore/Sources/NeoAnkiCore/GeneratedDeck/ItemStore+GeneratedDeck.swift"],
+      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/GeneratedDeckTests.swift",
         "Tests/NeoAnki2Tests/GeneratedDeckCreationTests.swift"]
     },
     {
@@ -581,10 +580,10 @@
     },
     {
       "id": "deck-cli",
-      "name": "Build and validate deck source from the command line",
+      "name": "Generate portable deck UI-test fixtures from the command line",
       "article": "user/cli.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiDeckCLI/main.swift"],
-      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/AuthoredDeckTests.swift"]
+      "tests": ["UITests/NeoAnki2UITests/PortableDeckUITests.swift", "UITests/NeoAnki2UITests/MacStoreProductionReviewJourneyTests.swift"]
     },
     {
       "id": "statistics",

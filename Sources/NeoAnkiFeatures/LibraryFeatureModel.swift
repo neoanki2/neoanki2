@@ -820,7 +820,7 @@ public final class LibraryFeatureModel {
         return result
     }
 
-    public func createGeneratedDeck(_ prepared: PreparedAuthoredDeck, parentDeckID: UUID,
+    public func createGeneratedDeck(_ prepared: PreparedGeneratedDeck, parentDeckID: UUID,
                                     context: NativeCommandContext) async throws -> PortableDeckImportResult {
         let outcome = try await features.deckCreation.create(prepared, parentDeckID: parentDeckID, context: context)
         didMutate()

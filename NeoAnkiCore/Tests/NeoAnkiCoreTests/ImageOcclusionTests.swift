@@ -221,7 +221,7 @@ private func occlusionType() -> ItemType {
     #expect(try await store.mediaAsset(hash: image.assetHash) == nil)
 }
 
-@Test func occlusionStructuredJSONAndAuthoredVersionSixImportRealMedia() async throws {
+@Test func occlusionStructuredJSONImportsRealMedia() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -237,28 +237,6 @@ private func occlusionType() -> ItemType {
     #expect(try await store.importItems(from: JSONSerialization.data(withJSONObject: json), adapter: JSONImportAdapter(), itemTypeID: type.id, context: .init(baseDirectory: root)) == 1)
     #expect(try await store.dueCount() == 1)
     #expect(try await store.cards().count == 2)
-    let bundle = root.appendingPathComponent("Diagrams.neoanki")
-    try FileManager.default.createDirectory(at: bundle.appendingPathComponent("items"), withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: bundle.appendingPathComponent("media"), withIntermediateDirectories: true)
-    try bytes.write(to: bundle.appendingPathComponent("media/image.png"))
-    let records = [
-        #"{"kind":"neoanki","version":6,"root":"root","parts":["items/items.jsonl"]}"#,
-        #"{"kind":"deck","id":"root","name":"Diagrams","itemTypes":["Occlusion"],"defaultType":"Occlusion"}"#,
-        #"{"kind":"type","id":"Occlusion","name":"Occlusion","fields":[{"id":"image","name":"Image","type":"imageOcclusion","required":true}],"templates":[{"name":"Regions","prompt":[{"field":"image"}],"answer":[{"field":"image"}],"interaction":"imageOcclusion","skill":{"input":"image","output":"freeResponse","operation":"recall"}}]}"#,
-    ]
-    let manifest = bundle.appendingPathComponent("deck.jsonl")
-    try records.joined(separator: "\n").write(to: manifest, atomically: true, encoding: .utf8)
-    let itemRecord: [String: Any] = ["kind": "item", "deck": "root", "type": "Occlusion", "fields": ["image": ["imageOcclusion": ["image": ["path": "media/image.png", "alt": "Diagram"], "mode": "hideAllRevealOne", "masks": maskJSON, "nextGroup": 3]]]]
-    try JSONSerialization.data(withJSONObject: itemRecord).write(to: bundle.appendingPathComponent("items/items.jsonl"))
-    #expect(AuthoredDeck.validate(at: bundle).isEmpty)
-    let target = try ItemStore(databaseURL: root.appendingPathComponent("target/library.sqlite"))
-    try await target.bootstrap()
-    let imported = try await AuthoredDeck.importDeck(from: bundle, into: target)
-    #expect(imported.itemCount == 1)
-    #expect(try await target.dueCount() == 1)
-    #expect(try await target.cards().count == 2)
-    try records.joined(separator: "\n").replacingOccurrences(of: "\"version\":6", with: "\"version\":5").write(to: manifest, atomically: true, encoding: .utf8)
-    #expect(!AuthoredDeck.validate(at: bundle).isEmpty)
 }
 
 @Test func occlusionMigrationAddsColumnWithoutChangingExistingCards() async throws {

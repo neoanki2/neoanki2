@@ -41,7 +41,7 @@ and describe your recall:
 
 Each grade updates that card's memory state and appends a review outcome. A new
 or newly imported card starts never-reviewed and is due immediately. Portable
-and authored deck imports do not carry scheduling history.
+deck imports do not carry scheduling history.
 Synced review outcomes take precedence over older card schedules. Automatic
 repair keeps the recorded grade and interval rather than scheduling a new
 review, and respects explicit scheduling resets.

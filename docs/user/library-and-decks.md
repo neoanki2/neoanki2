@@ -171,8 +171,8 @@ Deferred relatives do not consume the deck's allowance or change maturity;
 their next opportunity is shown at study-day rollover. Poetry and prose builder
 cards retain their existing eligibility.
 
-Daily limits are local study preferences. They are not included in portable or
-authored deck files. See [Scheduling](../scheduling/) for first-grade accounting,
+Daily limits are local study preferences. They are not included in portable deck
+files. See [Scheduling](../scheduling/) for first-grade accounting,
 undo behavior, and the configurable study-day rollover. Undoing a new card's
 first grade, including several grades in a row, returns each slot to that
 deck's allowance.

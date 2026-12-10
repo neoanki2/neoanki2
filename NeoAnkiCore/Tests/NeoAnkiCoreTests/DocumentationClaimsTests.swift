@@ -42,15 +42,6 @@ private struct DocumentationClaims: Decodable {
         let maximumTotalMediaBytes: Int64
     }
 
-    struct AuthoredDeck: Decodable {
-        let article: String
-        let source: String
-        let maximumSourceBytes: Int
-        let maximumTotalSourceBytes: Int
-        let maximumLineBytes: Int
-        let maximumParts: Int
-    }
-
     struct Scheduling: Decodable {
         let article: String
         let source: String
@@ -75,7 +66,6 @@ private struct DocumentationClaims: Decodable {
     let media: Media
     let itemImport: ItemImport
     let portableDeck: PortableDeck
-    let authoredDeck: AuthoredDeck
     let scheduling: Scheduling
     let scheduler: Scheduler
 }
@@ -130,12 +120,6 @@ private func documentationClaims() throws -> DocumentationClaims {
     #expect(claims.portableDeck.maximumMediaAssets == portable.maximumMediaAssets)
     #expect(claims.portableDeck.maximumTotalMediaBytes == portable.maximumTotalMediaBytes)
 
-    let authored = AuthoredDeckLimits.default
-    #expect(claims.authoredDeck.maximumSourceBytes == authored.maximumSourceBytes)
-    #expect(claims.authoredDeck.maximumTotalSourceBytes == authored.maximumTotalSourceBytes)
-    #expect(claims.authoredDeck.maximumLineBytes == authored.maximumLineBytes)
-    #expect(claims.authoredDeck.maximumParts == authored.maximumParts)
-
     #expect(
         claims.scheduling.minimumReviewOutcomes
             == FSRSOptimizer.defaultMinimumObservations
@@ -176,4 +160,21 @@ private func documentationClaims() throws -> DocumentationClaims {
         claims.scheduler.defaultMaximumIntervalDays
             == scheduler.maximumInterval
     )
+}
+
+@Test func documentedExampleDeckImports() async throws {
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("example-deck-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
+    try await store.bootstrap()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let result = try await PortableDeck.importDeck(
+        from: repositoryRoot.appendingPathComponent("docs/examples/Biology.neodeck"), into: store
+    )
+    #expect(result.itemCount == 2)
+    #expect(try await store.deck(id: #require(result.deckIDs.first)).name == "Biology")
 }

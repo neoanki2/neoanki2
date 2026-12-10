@@ -21,37 +21,17 @@ func importContextualDeck(
     typeIDs: [String] = ["Special"],
     defaultType: String? = "Special"
 ) async throws -> UUID {
-    let root = FileManager.default.temporaryDirectory
-        .appendingPathComponent("neoanki2-contextual-model-\(UUID().uuidString)", isDirectory: true)
-    let bundle = root.appendingPathComponent("Context.neoanki", isDirectory: true)
-    let items = bundle.appendingPathComponent("items", isDirectory: true)
-    try FileManager.default.createDirectory(at: items, withIntermediateDirectories: true)
-    let types = typeIDs.map { id in
-        #"{"kind":"type","id":"\#(id)","name":"\#(id) Type","fields":[{"id":"prompt","name":"Prompt","type":"text","required":true},{"id":"answer","name":"Answer","type":"text","required":true}],"templates":[{"name":"Card","prompt":[{"field":"prompt"}],"answer":[{"field":"answer"}],"interaction":"reveal","skill":{"input":"text","output":"text","operation":"recall"}}]}"#
+    let definitions = typeIDs.map { id in
+        GeneratedDeckDraft.Definition.recall(
+            id: id, name: "\(id) Type",
+            prompt: .init(id: "prompt", name: "Prompt"), answer: .init(id: "answer", name: "Answer"),
+            templateName: "Card"
+        )
     }
-    var deckObject: [String: Any] = [
-        "kind": "deck",
-        "id": "root",
-        "name": "Context Deck",
-        "itemTypes": typeIDs,
-    ]
-    if let defaultType {
-        deckObject["defaultType"] = defaultType
-    }
-    let deck = try String(
-        data: JSONSerialization.data(withJSONObject: deckObject, options: [.sortedKeys]),
-        encoding: .utf8
-    )!
-    let records = [
-        #"{"kind":"neoanki","version":3,"root":"root","parts":["items/items.jsonl"]}"#,
-    ] + types + [deck]
-    try (records.joined(separator: "\n") + "\n").write(
-        to: bundle.appendingPathComponent("deck.jsonl"),
-        atomically: true,
-        encoding: .utf8
-    )
-    try Data().write(to: items.appendingPathComponent("items.jsonl"))
-    let result = try await AuthoredDeck.importDeck(from: bundle, into: store)
+    let prepared = try GeneratedDeck.prepare(GeneratedDeckDraft(
+        key: "root", title: "Context Deck", definitions: definitions, defaultType: defaultType, items: []
+    ))
+    let result = try await GeneratedDeck.importPrepared(prepared, into: store, parentDeckID: nil)
     return try #require(result.deckIDs.first)
 }
 

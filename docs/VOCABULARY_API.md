@@ -101,7 +101,7 @@ rejected.
 
 Search returns complete language-neutral `LexicalEntry` values in the exact
 deterministic order produced by the pack index. No network lookup or fallback
-is permitted, including fallback to authored-deck sources. Exact entry lookup
+is permitted. Exact entry lookup
 returns `404 resource_not_found` when the pack or entry is absent.
 
 The first access to an installed pack during an API service lifetime MUST

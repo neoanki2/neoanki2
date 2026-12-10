@@ -9,10 +9,10 @@ import Testing
     let requests = PortableDeckOpenRequests()
     let first = URL(fileURLWithPath: "/tmp/First.NEODECK")
     let second = URL(fileURLWithPath: "/tmp/Second.neodeck")
-    let authored = URL(fileURLWithPath: "/tmp/Skip.neoanki", isDirectory: true)
+    let directory = URL(fileURLWithPath: "/tmp/Skip", isDirectory: true)
     let remote = URL(string: "https://example.com/Skip.neodeck")!
 
-    requests.enqueue([authored, remote, first, first, second])
+    requests.enqueue([directory, remote, first, first, second])
     #expect(requests.next == first)
     #expect(requests.claimNext() == first)
     requests.enqueue([first, second])
@@ -37,10 +37,10 @@ import Testing
     #expect(requests.next == nil)
 }
 
-@Test func portableDeckImportSelectionRejectsAuthoredSourceDirectory() throws {
+@Test func portableDeckImportSelectionRejectsSourceDirectory() throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki2-import-selection-\(UUID().uuidString)", isDirectory: true)
-    let bundle = root.appendingPathComponent("Example.neoanki", isDirectory: true)
+    let bundle = root.appendingPathComponent("Example", isDirectory: true)
     try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
 
@@ -67,11 +67,11 @@ import Testing
     #expect(PortableDeckImportSelection.isValid(root) == false)
 }
 
-@Test func portableDeckImportSelectionRejectsNeoankiFile() throws {
+@Test func portableDeckImportSelectionRejectsOtherFileExtensions() throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("neoanki2-import-selection-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let file = root.appendingPathComponent("Example.neoanki")
+    let file = root.appendingPathComponent("Example.deck")
     try Data("deck".utf8).write(to: file)
     defer { try? FileManager.default.removeItem(at: root) }
 

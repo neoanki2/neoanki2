@@ -101,7 +101,7 @@ platform builds are maintained in the
 the official Mac release.
 The source checkout also provides `neoanki-poem-repair` for inspecting and
 repairing existing generated poem decks through the local API; see the
-[deck authoring CLI guide](../cli/#repair-local-poem-decks).
+[command-line tools guide](../cli/#repair-local-poem-decks).
 
 ## Update
 

@@ -131,25 +131,13 @@ enum MobileItemTypeStudioUITestSeeder {
     private static func importReadOnlyItemType(
         library: any LibraryRepository
     ) async throws {
-        let workspace = FileManager.default.temporaryDirectory
-            .appendingPathComponent("neoanki-ios-studio-\(UUID().uuidString)", isDirectory: true)
-        let bundle = workspace.appendingPathComponent("Fixture.neoanki", isDirectory: true)
-        let items = bundle.appendingPathComponent("items", isDirectory: true)
-        try FileManager.default.createDirectory(at: items, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: workspace) }
-
-        let records = [
-            #"{"kind":"neoanki","version":3,"root":"root","parts":["items/items.jsonl"]}"#,
-            #"{"kind":"type","id":"included","name":"Read-only Fixture","fields":[{"id":"prompt","name":"Prompt","type":"text","required":true},{"id":"answer","name":"Answer","type":"text","required":true}],"templates":[{"name":"Recall","prompt":[{"field":"prompt"}],"answer":[{"field":"answer"}],"interaction":"reveal","skill":{"input":"text","output":"text","operation":"recall"}}]}"#,
-            #"{"kind":"deck","id":"root","name":"Studio Fixtures","itemTypes":["included"],"defaultType":"included"}"#,
-        ]
-        try (records.joined(separator: "\n") + "\n").write(
-            to: bundle.appendingPathComponent(AuthoredDeck.manifestName),
-            atomically: true,
-            encoding: .utf8
+        let definition = GeneratedDeckDraft.Definition.recall(
+            id: "included", name: "Read-only Fixture",
+            prompt: .init(id: "prompt", name: "Prompt"), answer: .init(id: "answer", name: "Answer")
         )
-        try Data().write(to: items.appendingPathComponent("items.jsonl"))
-        _ = try await library.importAuthoredDeck(from: bundle)
+        _ = try await library.importGeneratedDeck(GeneratedDeck.prepare(
+            GeneratedDeckDraft(key: "root", title: "Studio Fixtures", definition: definition, items: [])
+        ))
     }
 }
 

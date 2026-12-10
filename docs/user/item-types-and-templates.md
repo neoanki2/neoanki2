@@ -268,8 +268,8 @@ The Answer method picker also supports Reveal, Type Answer, Choose, Arrange,
 Record, Audio Submission, and Cloze. Choose and Arrange ordinarily use textual
 answers. In a Choose setup with an image, GIF, or video in the question, a
 Study Exercise can supply the answer choices. The media stays visible while
-the learner selects an option. [Build a deck with the CLI](../cli/) to author
-this combination in source files.
+the learner selects an option. Use the [local HTTP API](../local-api/) to add
+Study Exercise values.
 
 Record is a temporary compare-and-grade exercise. During study,
 learners can record an answer or choose **Reveal & Self-Grade**. Audio

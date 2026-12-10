@@ -202,29 +202,13 @@ enum UITestScenarioSeeder {
         answerName: String,
         store: any LibraryScenarioSeeding
     ) async throws {
-        let workspace = FileManager.default.temporaryDirectory
-            .appendingPathComponent("neoanki-ui-included-\(UUID().uuidString)", isDirectory: true)
-        let bundle = workspace.appendingPathComponent("Fixture.neoanki", isDirectory: true)
-        let items = bundle.appendingPathComponent("items", isDirectory: true)
-        try FileManager.default.createDirectory(at: items, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: workspace) }
-
-        let records = [
-            #"{"kind":"neoanki","version":3,"root":"root","parts":["items/items.jsonl"]}"#,
-            """
-            {"kind":"type","id":"included","name":"\(typeName)","fields":[{"id":"prompt","name":"\(promptName)","type":"text","required":true},{"id":"answer","name":"\(answerName)","type":"text","required":true}],"templates":[{"name":"Recall","prompt":[{"field":"prompt"}],"answer":[{"field":"answer"}],"interaction":"reveal","skill":{"input":"text","output":"text","operation":"recall"}}]}
-            """,
-            """
-            {"kind":"deck","id":"root","name":"\(deckName)","itemTypes":["included"],"defaultType":"included"}
-            """,
-        ]
-        try (records.joined(separator: "\n") + "\n").write(
-            to: bundle.appendingPathComponent(AuthoredDeck.manifestName),
-            atomically: true,
-            encoding: .utf8
+        let definition = GeneratedDeckDraft.Definition.recall(
+            id: "included", name: typeName,
+            prompt: .init(id: "prompt", name: promptName), answer: .init(id: "answer", name: answerName)
         )
-        try Data().write(to: items.appendingPathComponent("items.jsonl"))
-        _ = try await store.importAuthoredDeck(from: bundle)
+        _ = try await store.importGeneratedDeck(GeneratedDeck.prepare(
+            GeneratedDeckDraft(key: "root", title: deckName, definition: definition, items: [])
+        ))
     }
 
     private static func seedTextInteraction(

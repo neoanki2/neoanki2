@@ -16,9 +16,7 @@ folder is both the Jekyll site source and the project reference library.
 | Document | Purpose |
 | --- | --- |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Domain model, three-layer architecture, learning-science mapping, FSRS rationale |
-| [`AUTHORED_DECK_FORMAT.md`](AUTHORED_DECK_FORMAT.md) | Normative import-only JSONL deck source format |
 | [`DESIGN.md`](DESIGN.md) | Visual design system — tokens, typography, layout, “The Quiet Desk” north star |
-| [`LLM_DECK_AUTHORING.md`](LLM_DECK_AUTHORING.md) | Validator-driven deck authoring workflow for coding agents |
 | [`LOCAL_API.md`](LOCAL_API.md) | Normative local automation API requirements and version-1 acceptance criteria |
 | [`api/index.md`](api/index.md) | Generated public HTTP API reference; never edit by hand |
 | [`VOCABULARY_API.md`](VOCABULARY_API.md) | Normative vocabulary-operation design requirements |

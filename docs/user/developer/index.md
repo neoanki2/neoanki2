@@ -23,7 +23,7 @@ documentation, and releases.
 
 - [Add or change a local API endpoint](api-development/).
 - [Maintain generated and hand-written documentation](documentation/).
-- [Work on authored and portable formats]({{ '/reference/' | relative_url }}).
+- [Work on the portable deck format]({{ '/reference/' | relative_url }}).
 - [Build deck-builder add-ons]({{ '/ADDONS/' | relative_url }}).
 - [Build offline vocabulary packs]({{ '/OFFLINE_VOCABULARY/' | relative_url }}).
 - [Review the vocabulary API requirements]({{ '/VOCABULARY_API/' | relative_url }}).

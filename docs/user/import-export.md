@@ -83,9 +83,8 @@ that the opening card and its progress will be retired. The editor continues to
 require the same number of source lines. To upgrade existing decks in bulk, see
 [Repair local poem decks](../cli/#repair-local-poem-decks).
 
-The builder first writes a temporary `.neoanki` bundle, validates the complete
-bundle with the same rules as the deck-building CLI, saves it atomically,
-and removes the temporary files. It does not write directly to the library.
+The builder validates the complete deck, including its size limits, before
+saving anything, then saves it in one step. It writes no temporary files.
 
 Creation saves the new deck and its selected parent together. If the parent was
 removed before the save, creation stops without leaving a top-level deck. The
@@ -107,8 +106,8 @@ passage; later cues show preceding prose. The opening card is kept even when
 the title matches the first unit.
 Repeated context is extended or given a position cue so each prompt identifies
 one continuation. The generated deck is a child of the selected root deck and
-inherits its daily new-card limit. Very large passages must fit the authored
-deck format limits; divide a passage into separate decks if validation reports
+inherits its daily new-card limit. Very large passages must fit the generated
+deck size limits; divide a passage into separate decks if validation reports
 a size limit.
 
 During study, say or write the next unit before choosing **Show Answer**, then
@@ -300,8 +299,8 @@ duplicates; there is no action that merges duplicates already in the library.
 ## Export a portable deck
 
 > **Format terminology:** the app displays a persisted Template as a **Card
-> setup**. Portable decks and editable source continue to use `template` because their
-> schema is unchanged.
+> setup**. Portable decks continue to use `template` because their schema is
+> unchanged.
 
 Select a real deck in the sidebar, then choose **File → Export Deck…**. Choose
 a destination; NeoAnki2 adds the `.neodeck` extension when needed. Export is
@@ -388,12 +387,6 @@ Portable imports are atomic. An unsupported version, malformed package,
 conflict left unresolved, media error, size limit, disk error, or cancellation
 does not leave a partial deck behind.
 
-## Build a deck from source files
-
-Use the [deck-building CLI](../cli/) to turn a directory with `deck.jsonl`, item files,
-and media into a single `.neodeck` file. Source directories with the former
-`.neoanki` suffix work as input to the build command.
-
 ## Choosing the right format
 
 - Use **CSV** for simple text rows targeting one existing item type.
@@ -405,8 +398,7 @@ and media into a single `.neodeck` file. Source directories with the former
 ## Image occlusion transfers
 
 Portable format 6 introduced support for occlusion images, rectangular masks,
-groups, masking mode, and the next-group allocator. Editable sources support
-image occlusion in manifest version 6.
+groups, masking mode, and the next-group allocator.
 
 Structured JSON import represents an occlusion cell as:
 

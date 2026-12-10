@@ -341,9 +341,8 @@ struct ContentView: View {
                 registry: deckBuilderRegistry,
                 context: deckBuilderContext,
                 isImporting: portableDeckTransfer.isBusy || isCreatingGeneratedDeck,
-                onGenerated: importGeneratedDeck,
-                onCancel: { isShowingDeckBuilder = false },
-                onPrepared: createPreparedDeck
+                onPrepared: createPreparedDeck,
+                onCancel: { isShowingDeckBuilder = false }
             )
         }
         .sheet(isPresented: vocabularyPacksPresentation) {
@@ -1026,22 +1025,6 @@ struct ContentView: View {
                 await refreshAfterPortableDeckImport(outcome.result)
                 portableDeckTransfer.notice = PortableDeckTransferNotice(title: "Deck Imported",
                     message: outcome.warnings.first ?? "\(outcome.result.itemCount) items imported.")
-                isShowingDeckBuilder = false
-            } catch {
-                portableDeckTransfer.notice = PortableDeckTransferNotice(title: "Could Not Create Deck", message: error.localizedDescription)
-            }
-        }
-    }
-
-    private func importGeneratedDeck(_ generated: GeneratedDeckBundle) {
-        guard !isCreatingGeneratedDeck else { generated.cleanup(); return }
-        isCreatingGeneratedDeck = true
-        Task {
-            defer { generated.cleanup(); isCreatingGeneratedDeck = false }
-            do {
-                let result = try await features.deckCreation.importGeneratedBundle(
-                    from: generated.bundleURL, parentDeckID: generated.destinationDeckID)
-                await refreshAfterPortableDeckImport(result)
                 isShowingDeckBuilder = false
             } catch {
                 portableDeckTransfer.notice = PortableDeckTransferNotice(title: "Could Not Create Deck", message: error.localizedDescription)

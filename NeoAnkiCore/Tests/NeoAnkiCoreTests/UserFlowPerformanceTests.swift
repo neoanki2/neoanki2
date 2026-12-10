@@ -406,28 +406,6 @@ func perfPortableDeckExportImport() async throws {
 }
 
 @Test(.enabled(if: requirePerformanceScale() != nil))
-func perfAuthoredDeckImport() async throws {
-
-    let bundle = PerformanceFixtures.exampleAuthoredDeckURL(name: "Biology")
-    guard FileManager.default.fileExists(atPath: bundle.path) else {
-        Issue.record("Missing example authored deck at \(bundle.path)")
-        return
-    }
-
-    let (store, directory) = try await PerformanceFixtures.makeStore(label: "authored-import")
-    defer { try? FileManager.default.removeItem(at: directory) }
-
-    _ = try await PerformanceHarness.measure(flow: "authored-deck-import") {
-        let result = try await AuthoredDeck.importDeck(from: bundle, into: store)
-        #expect(result.itemCount > 0)
-        return [
-            "imported_items": "\(result.itemCount)",
-            "imported_decks": "\(result.deckIDs.count)",
-        ]
-    }
-}
-
-@Test(.enabled(if: requirePerformanceScale() != nil))
 func perfRevertReviewBatch() async throws {
     let scale = try #require(requirePerformanceScale())
     let libraryCount = scale.itemCount

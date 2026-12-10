@@ -69,11 +69,10 @@ receives prompts or answers.
 
 ### Typed native deck creation
 
-Poem/prose builders produce `AuthoredDeckDraft`, then Core returns an opaque
-`PreparedAuthoredDeck` through the same semantic compiler as external authored
-files. A shared line writer counts encoded source limits without temporary files
-or JSON reparsing. Existing bundle APIs use that writer only for explicit legacy
-materialization. Native creation commits parent placement, imported identities,
+Poem/prose builders produce a `GeneratedDeckDraft`, then Core compiles it into
+an opaque `PreparedGeneratedDeck`. A canonical record writer counts encoded size
+limits and hashes the content without temporary files; no deck file is written
+or parsed. Native creation commits parent placement, imported identities,
 type ownership, cards and a durable result receipt together. Repeated operations
 recover the receipt; a new intentional creation allocates new identities.
 
@@ -347,19 +346,13 @@ CSV supports text fields only; cloze and media require JSON.
 
 ### Deck import
 
-Two full-deck paths share the same validated, atomic persistence plan:
-
-- `.neodeck` is the SQLite portable interchange format for application
-  round trips. It preserves item-type provenance and embeds verified media.
-- `.neoanki` is import-only JSON Lines source for coding-agent authoring. It
-  uses symbolic identifiers, inline cloze markers, explicit item shards, and
-  relative media beneath the source bundle.
-
-Both paths validate before mutation, resolve or create item types by canonical
-schema digest, allocate fresh deck/item/card IDs, stage media through
-reservations, and commit item types, decks, items, cards, and references in one
-database transaction. Authored source intentionally carries no scheduling or
-portable provenance.
+`.neodeck` is the SQLite portable interchange format for full decks. It
+preserves item-type provenance and embeds verified media. Import validates
+before mutation, resolves or creates item types by canonical schema digest,
+allocates fresh deck/item/card IDs, stages media through reservations, and
+commits item types, decks, items, cards, and references in one database
+transaction. Generated builder decks use the same persistence plan without
+media or provenance.
 
 On macOS, a Save panel grants access to the selected file rather than arbitrary
 siblings in its parent directory. The Mac export adapter asks Foundation for an
@@ -370,8 +363,7 @@ The security scope stays open through staging and commit. Failed exports clean
 their staging files, while any original-file recovery location reported by
 Foundation is retained. No broader folder entitlement is required.
 
-See [`AUTHORED_DECK_FORMAT.md`]({{ '/AUTHORED_DECK_FORMAT/' | relative_url }}) and
-[`PORTABLE_DECK_FORMAT.md`]({{ '/PORTABLE_DECK_FORMAT/' | relative_url }}).
+See [`PORTABLE_DECK_FORMAT.md`]({{ '/PORTABLE_DECK_FORMAT/' | relative_url }}).
 
 ### Study resolution
 
