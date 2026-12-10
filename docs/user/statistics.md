@@ -30,6 +30,10 @@ Today, 7/30/90 days, Year, All Time, or custom dates. More filters narrows revie
 by item type, card setup, skill, or answer method. Unknown means older evidence
 did not record that classification.
 
+After you study, edit, or move items, open reports update from just the changed
+cards while the previous figures stay visible. The first visit after launch
+reads the full history in the background and can be left at any time.
+
 - **Overview:** review and distinct-card totals, active learning time, activity
   by top-level deck, observed recall, streaks, the annual review and time
   heatmap, trends, and upcoming scheduled cards.
