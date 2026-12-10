@@ -669,3 +669,104 @@ private func statsReview(
     #expect(result.latenessRecall.reduce(0) { $0 + $1.count } == 3)
     #expect(result.latenessRecall[1].value == 0)  // A measured zero is still data.
 }
+
+// The maturity history is replayed card by card instead of sorting the whole
+// evidence history. This reference is the original library-wide replay.
+private func referenceMaintainingHistory(
+    events: [StatisticsEvent], included: Set<UUID>, began: Date, now: Date, day: (Date) -> Date
+) -> [Date: Int] {
+    var evidence: [UUID: CardMaturityEvidence] = [:]
+    var maintaining: Set<UUID> = []
+    var points: [Date: Int] = [:]
+    let ordered = events.filter { $0.occurredAt <= now }.sorted {
+        if $0.occurredAt != $1.occurredAt { return $0.occurredAt < $1.occurredAt }
+        return $0.id < $1.id
+    }
+    for event in ordered {
+        var value = evidence[event.cardID] ?? CardMaturityEvidence()
+        if event.kind == "review", let log = event.log, !included.contains(log.id) { continue }
+        if event.kind == "reset" { value = CardMaturityEvidence() }
+        if let log = event.log, included.contains(log.id) { value.observe(log) }
+        evidence[event.cardID] = value
+        if event.kind == "deleted" || event.suspended {
+            maintaining.remove(event.cardID)
+        } else if let memory = event.memoryAfter {
+            let card = Card(
+                id: event.cardID, itemID: event.itemID ?? event.cardID, templateID: event.templateID ?? event.cardID,
+                skill: .init(input: .text, output: .text, operation: .recall), memory: memory)
+            if CardMaturityStatus.evaluate(card: card, evidence: value) == .maintaining {
+                maintaining.insert(card.id)
+            } else {
+                maintaining.remove(card.id)
+            }
+        }
+        if event.occurredAt >= began { points[day(event.occurredAt)] = maintaining.count }
+    }
+    return points
+}
+
+@Test func perCardMaturityReplayEqualsTheLibraryWideReplay() {
+    var seed: UInt64 = 0x5eed
+    func next(_ bound: Int) -> Int {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Int((seed >> 33) % UInt64(bound))
+    }
+    let calendar = statsCalendar()
+    let now = statsDate()
+    let origin = now.addingTimeInterval(-400 * 86_400)
+    var events: [StatisticsEvent] = []
+    var included: Set<UUID> = []
+    for _ in 0..<60 {
+        let card = UUID()
+        var time = origin.addingTimeInterval(Double(next(40)) * 86_400)
+        var reps = 0
+        for step in 0..<(3 + next(14)) {
+            // Shared instants exercise the time-then-identifier tie order.
+            time = time.addingTimeInterval(next(5) == 0 ? 0 : Double(1 + next(30)) * 86_400 + Double(next(3_600)))
+            let memory = MemoryState(
+                stability: Double(5 + next(80)), difficulty: 5, due: time.addingTimeInterval(86_400),
+                lastReview: time, reps: reps, phase: next(6) == 0 ? .learning : .review)
+            switch next(10) {
+            case 0:
+                events.append(.init(id: "state:\(card):\(step)", kind: "state", occurredAt: time, cardID: card,
+                                    memoryAfter: memory, suspended: next(2) == 0))
+            case 1:
+                events.append(.init(id: "reset:\(card):\(step)", kind: "reset", occurredAt: time, cardID: card,
+                                    memoryAfter: MemoryState(due: time)))
+                reps = 0
+            case 2 where step > 4:
+                events.append(.init(id: "deleted:\(card):\(step)", kind: "deleted", occurredAt: time, cardID: card))
+            default:
+                reps += 1
+                let log = ReviewLog(
+                    cardID: card, reviewedAt: time, rating: ReviewRating.allCases[next(4)],
+                    elapsedDays: 10, scheduledDays: 10, phaseBefore: .review, durationMs: 5_000)
+                var after = memory
+                after.reps = reps
+                events.append(.init(id: "review:" + log.id.uuidString, kind: "review", occurredAt: time,
+                                    cardID: card, itemID: card, log: log, memoryAfter: after))
+                if next(8) == 0 {
+                    events.append(.init(id: "undo:\(log.id)", kind: "undo", occurredAt: time, cardID: card,
+                                        templateID: log.id))
+                } else if time <= now {
+                    included.insert(log.id)
+                }
+            }
+        }
+    }
+    var source = emptyStatsSource()
+    source.events = events.shuffled()
+    source.trackingStartedAt = origin.addingTimeInterval(120 * 86_400)
+    var query = StatisticsQuery()
+    query.period = .all
+    let result = StatisticsEngine.snapshot(source: source, query: query, now: now, calendar: calendar)
+    func day(_ date: Date) -> Date { StudyDay.start(for: date, rolloverMinutes: source.rollover, calendar: calendar) }
+    var expected = referenceMaintainingHistory(
+        events: events, included: included, began: source.trackingStartedAt!, now: now, day: day)
+    expected[day(now)] = 0
+    let rangeStart = day(result.range.start)
+    let points = expected.filter { $0.key >= rangeStart && $0.key <= result.range.end }.sorted { $0.key < $1.key }
+    #expect(points.contains { $0.value > 0 })
+    #expect(result.progress.map(\.date) == points.map(\.key))
+    #expect(result.progress.map(\.value) == points.map { Double($0.value) })
+}

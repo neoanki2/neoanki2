@@ -22,11 +22,15 @@ public enum CardMaturityStatus: String, Codable, Sendable, Equatable {
     }
 
     static func evaluate(card: Card, evidence: CardMaturityEvidence) -> Self {
-        if card.isSuspended { return .inactive }
-        if card.memory.phase == .new || card.memory.reps == 0 { return .notStarted }
-        guard card.memory.phase == .review,
-              card.memory.stability.isFinite,
-              card.memory.stability >= maintainingStabilityDays,
+        evaluate(memory: card.memory, isSuspended: card.isSuspended, evidence: evidence)
+    }
+
+    static func evaluate(memory: MemoryState, isSuspended: Bool, evidence: CardMaturityEvidence) -> Self {
+        if isSuspended { return .inactive }
+        if memory.phase == .new || memory.reps == 0 { return .notStarted }
+        guard memory.phase == .review,
+              memory.stability.isFinite,
+              memory.stability >= maintainingStabilityDays,
               evidence.spacedSuccesses >= 2 else {
             return .learning
         }

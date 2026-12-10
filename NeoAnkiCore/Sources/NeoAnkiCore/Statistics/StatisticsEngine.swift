@@ -45,7 +45,8 @@ public enum StatisticsEngine {
         }
         let itemAliases = Dictionary(
             source.aliases.map { ($0.id, $0.resolvedItemID) }, uniquingKeysWith: { a, _ in a })
-        let cardLookup = Dictionary(uniqueKeysWithValues: source.cards.map { ($0.card.id, $0) })
+        // Indices avoid copying every card entry into a second table.
+        let cardLookup = Dictionary(uniqueKeysWithValues: source.cards.indices.map { (source.cards[$0].card.id, $0) })
         var deckIDs: Set<UUID> = []
         if case .deck(let id, let descendants) = query.scope {
             deckIDs.insert(id)
@@ -74,15 +75,29 @@ public enum StatisticsEngine {
             case .deck: return assigned.map(deckIDs.contains) == true
             }
         }
-        func matches(_ type: UUID?, _ template: UUID?, _ skill: String?, _ interaction: String?) -> Bool {
+        // The skill name is formatted only when a skill filter needs it.
+        func matches(
+            _ type: UUID?, _ template: UUID?, _ skill: @autoclosure () -> String?, _ interaction: String?
+        ) -> Bool {
             (query.itemTypeID == nil || type == query.itemTypeID)
                 && (query.templateID == nil || template == query.templateID)
-                && (query.skill == nil || (skill ?? "Unknown") == query.skill)
+                && (query.skill == nil || (skill() ?? "Unknown") == query.skill)
                 && (query.interaction == nil || (interaction ?? "Unknown") == query.interaction)
         }
-        let identityAliases = Dictionary(
-            source.events.filter { $0.kind == "alias" }.map { ($0.id, $0.itemID) },
-            uniquingKeysWith: { a, _ in a })
+        // One pass over the evidence collects every kind read before
+        // normalization, instead of filtering the whole history per kind.
+        var aliasPairs: [(String, UUID?)] = []
+        var submissions: [StatisticsEvent] = []
+        var legacyExcludedCount = 0
+        for event in source.events {
+            switch event.kind {
+            case "alias": aliasPairs.append((event.id, event.itemID))
+            case "submission": submissions.append(event)
+            case "legacyExcluded": legacyExcludedCount += 1
+            default: break
+            }
+        }
+        let identityAliases = Dictionary(aliasPairs, uniquingKeysWith: { a, _ in a })
         func mapped(_ id: UUID?, _ kind: String, _ sourceID: UUID?) -> UUID? {
             guard let id, let sourceID else { return id }
             return identityAliases["alias:\(sourceID):\(kind):\(id)"] ?? id
@@ -116,18 +131,24 @@ public enum StatisticsEngine {
                 }
                 return value
             }
-        let context = Dictionary(
-            normalizedEvents.filter { $0.kind == "context" }.map {
-                ($0.id.replacingOccurrences(of: "context:", with: ""), $0)
-            }, uniquingKeysWith: { a, _ in a })
-        let preserved = Set(
-            normalizedEvents.filter { $0.kind == "preservedDeletion" }.compactMap(\.templateID))
-        let excluded = Set(
-            normalizedEvents.filter {
-                $0.kind == "undo" || $0.kind == "legacyExcluded"
-                    || ($0.kind == "reverted" && !($0.templateID.map(preserved.contains) ?? false))
-            }.compactMap(\.templateID))
-        let rawReviews = normalizedEvents.filter { $0.kind == "review" }
+        var contextPairs: [(String, StatisticsEvent)] = []
+        var preserved: Set<UUID> = []
+        var excluded: Set<UUID> = []
+        var reverted: [UUID] = []
+        var rawReviews: [StatisticsEvent] = []
+        for event in normalizedEvents {
+            switch event.kind {
+            case "review": rawReviews.append(event)
+            case "context": contextPairs.append((event.id.replacingOccurrences(of: "context:", with: ""), event))
+            case "preservedDeletion": if let id = event.templateID { preserved.insert(id) }
+            case "undo", "legacyExcluded": if let id = event.templateID { excluded.insert(id) }
+            case "reverted": if let id = event.templateID { reverted.append(id) }
+            default: break
+            }
+        }
+        // A preserved deletion keeps the reverted review it names.
+        for id in reverted where !preserved.contains(id) { excluded.insert(id) }
+        let context = Dictionary(contextPairs, uniquingKeysWith: { a, _ in a })
         let uniqueReviews =
             identityAliases.isEmpty
             ? rawReviews
@@ -135,34 +156,34 @@ public enum StatisticsEngine {
                 Dictionary(
                     rawReviews.map { ($0.id, $0) }, uniquingKeysWith: { a, b in a.sessionID != nil ? a : b }
                 ).values)
-        let reviewEvents = uniqueReviews.filter {
+        let reviewEvents = chronological(uniqueReviews.filter {
             $0.kind == "review" && $0.occurredAt <= now && $0.log.map { !excluded.contains($0.id) } == true
-        }
-        .sorted { $0.occurredAt == $1.occurredAt ? $0.id < $1.id : $0.occurredAt < $1.occurredAt }
+        })
         var all: [StatisticsReview] = []
         var selected: [StatisticsReview] = []
         var reviewedCardGroups: [UUID: StatisticsDeckActivity.Group] = [:]
-        for original in reviewEvents {
-            var event = original
-            if let sourceID = event.sourceLibraryID, let itemID = event.itemID {
-                event.itemID = itemAliases[sourceID.uuidString + ":" + itemID.uuidString] ?? itemID
+        for event in reviewEvents {
+            // Resolved without mutating the event, which would copy its payload.
+            var itemID = event.itemID
+            if !itemAliases.isEmpty, let sourceID = event.sourceLibraryID, let original = itemID {
+                itemID = itemAliases[sourceID.uuidString + ":" + original.uuidString] ?? original
             }
             guard let log = event.log else { continue }
             let extra = context[log.id.uuidString] ?? event
             let skill = extra.skill ?? event.skill
             let interaction = extra.interaction ?? event.interaction
             let historicalKnown =
-                event.log?.schedulingAudit != nil || event.deckID != nil || event.sessionID != nil
-            guard matchesScope(item: event.itemID, deck: event.deckID, historicalKnown: historicalKnown),
+                log.schedulingAudit != nil || event.deckID != nil || event.sessionID != nil
+            guard matchesScope(item: itemID, deck: event.deckID, historicalKnown: historicalKnown),
                 matches(event.itemTypeID, event.templateID, skill, interaction),
                 query.sessionID == nil || extra.sessionID == query.sessionID
             else { continue }
             let deck =
-                query.studyTimeAttribution ? event.deckID : event.itemID.flatMap { source.itemDecks[$0] }
+                query.studyTimeAttribution ? event.deckID : itemID.flatMap { source.itemDecks[$0] }
             let name: String
             if query.studyTimeAttribution && !historicalKnown {
                 name = "Unknown historical deck"
-            } else if event.itemID.map(source.liveItems.contains) == false {
+            } else if itemID.map(source.liveItems.contains) == false {
                 name = "Deleted Content"
             } else if let deck {
                 name = deckNames[deck] ?? "Deleted Deck"
@@ -170,7 +191,7 @@ public enum StatisticsEngine {
                 name = "Unassigned"
             }
             let review = StatisticsReview(
-                log: log, itemID: event.itemID, deckName: name, skill: skill ?? "Unknown",
+                log: log, itemID: itemID, deckName: name, skill: skill ?? "Unknown",
                 interaction: interaction ?? "Unknown", sessionID: extra.sessionID,
                 before: event.memoryBefore, after: event.memoryAfter,
                 promptMilliseconds: extra.promptMilliseconds,
@@ -180,7 +201,7 @@ public enum StatisticsEngine {
                 selected.append(review)
                 // Count a card in one slice, using its latest included review.
                 reviewedCardGroups[log.cardID] = query.studyTimeAttribution && !historicalKnown
-                    ? .unavailable : activityGroup(itemID: event.itemID, deckID: deck)
+                    ? .unavailable : activityGroup(itemID: itemID, deckID: deck)
             }
         }
         let previous = all.filter { $0.log.reviewedAt >= prior.start && $0.log.reviewedAt < prior.end }
@@ -190,12 +211,19 @@ public enum StatisticsEngine {
         // A UTC day overlaps at most three local study days. Resolve those
         // boundaries once, instead of invoking Calendar for every review.
         var dayCache: [Int64: [DateInterval]] = [:]
-        func day(_ date: Date) -> Date {
+        // Consecutive lookups usually fall in the same study day; intervals
+        // partition time, so the last hit is the only one containing them.
+        var lastDayInterval: DateInterval?
+        func dayInterval(_ date: Date) -> DateInterval? {
+            if let last = lastDayInterval, last.start <= date, date < last.end { return last }
+            let found = lookupDayInterval(date)
+            if let found { lastDayInterval = found }
+            return found
+        }
+        func lookupDayInterval(_ date: Date) -> DateInterval? {
             let key = Int64(floor(date.timeIntervalSince1970 / 86400))
-            if let intervals = dayCache[key],
-                let interval = intervals.first(where: { $0.start <= date && date < $0.end })
-            {
-                return interval.start
+            if let intervals = dayCache[key] {
+                return intervals.first(where: { $0.start <= date && date < $0.end })
             }
             let utcStart = Date(timeIntervalSince1970: Double(key) * 86400)
             var start = StudyDay.start(for: utcStart, rolloverMinutes: source.rollover, calendar: calendar)
@@ -208,7 +236,14 @@ public enum StatisticsEngine {
                 start = end
             }
             dayCache[key] = intervals
-            return intervals.first(where: { $0.start <= date && date < $0.end })?.start ?? date
+            return intervals.first(where: { $0.start <= date && date < $0.end })
+        }
+        func day(_ date: Date) -> Date { dayInterval(date)?.start ?? date }
+        // Each cached study day ends at the first rollover after its start,
+        // so that is also the first rollover after any instant within it.
+        func nextRollover(after date: Date) -> Date {
+            dayInterval(date)?.end
+                ?? StudyDay.nextRollover(after: date, rolloverMinutes: source.rollover, calendar: calendar)
         }
         let days = Set(all.map { day($0.log.reviewedAt) }).sorted()
         var longest = 0
@@ -245,18 +280,21 @@ public enum StatisticsEngine {
         var previousTime: Int64 = 0
         var pending: Int64 = 0
         var sessionTimes: [UUID: (Date, Int64, Set<UUID>, Set<UUID>)] = [:]
+        let heatFirstDay = StudyDay.start(
+            for: heatStart.addingTimeInterval(12 * 3600), rolloverMinutes: source.rollover, calendar: calendar)
+        let filtersCards =
+            query.itemTypeID != nil || query.templateID != nil || query.skill != nil || query.interaction != nil
         for segment in source.segments {
             let itemID =
-                itemAliases[segment.sourceLibraryID.uuidString + ":" + segment.itemID.uuidString]
-                ?? segment.itemID
-            let liveCard = cardLookup[segment.cardID]
+                itemAliases.isEmpty
+                ? segment.itemID
+                : itemAliases[segment.sourceLibraryID.uuidString + ":" + segment.itemID.uuidString]
+                    ?? segment.itemID
             guard matchesScope(item: itemID, deck: nil, forceCurrent: true),
                 query.sessionID == nil || segment.sessionID == query.sessionID
             else { continue }
-            if query.itemTypeID != nil || query.templateID != nil || query.skill != nil
-                || query.interaction != nil
-            {
-                guard let card = liveCard,
+            if filtersCards {
+                guard let index = cardLookup[segment.cardID], case let card = source.cards[index],
                     matches(
                         card.itemTypeID, card.card.templateID, skillName(card.card.skill), card.interaction)
                 else { continue }
@@ -285,18 +323,11 @@ public enum StatisticsEngine {
                 session.3.insert(itemID)
                 sessionTimes[segment.sessionID] = session
             }
-            var heatCursor = max(
-                segment.startedAt,
-                StudyDay.start(
-                    for: heatStart.addingTimeInterval(12 * 3600), rolloverMinutes: source.rollover,
-                    calendar: calendar))
+            var heatCursor = max(segment.startedAt, heatFirstDay)
             let heatLimit = min(
                 segment.endedAt, heatEnd.addingTimeInterval(Double(source.rollover) * 60), now)
             while heatCursor < heatLimit {
-                let next = min(
-                    heatLimit,
-                    StudyDay.nextRollover(
-                        after: heatCursor, rolloverMinutes: source.rollover, calendar: calendar))
+                let next = min(heatLimit, nextRollover(after: heatCursor))
                 guard next > heatCursor else { break }
                 heatMinutes[day(heatCursor), default: 0] += next.timeIntervalSince(heatCursor) / 60
                 heatCursor = next
@@ -304,9 +335,7 @@ public enum StatisticsEngine {
             var start = max(segment.startedAt, range.start)
             let end = min(segment.endedAt, range.end)
             while start < end {
-                let next = min(
-                    end,
-                    StudyDay.nextRollover(after: start, rolloverMinutes: source.rollover, calendar: calendar))
+                let next = min(end, nextRollover(after: start))
                 guard next > start else { break }
                 dailyTime[day(start), default: 0] += next.timeIntervalSince(start) / 60
                 start = next
@@ -320,12 +349,14 @@ public enum StatisticsEngine {
         let dayCount = max(1, calendar.dateComponents([.day], from: day(selectedStart), to: today).day ?? 1)
         // Limit plotted buckets without dropping records or changing totals.
         let component: Calendar.Component = dayCount > 730 ? .month : dayCount > 120 ? .weekOfYear : .day
+        var bucketCache: [Date: Date] = [:]
         func bucket(_ date: Date) -> Date {
-            component == .day
-                ? date
-                : day(
-                    (calendar.dateInterval(of: component, for: date)?.start ?? date).addingTimeInterval(
-                        12 * 3600))
+            guard component != .day else { return date }
+            if let cached = bucketCache[date] { return cached }
+            let value = day(
+                (calendar.dateInterval(of: component, for: date)?.start ?? date).addingTimeInterval(12 * 3600))
+            bucketCache[date] = value
+            return value
         }
         var grouped: [Date: [String: Double]] = [:]
         for (date, series) in dailyReviews {
@@ -381,8 +412,19 @@ public enum StatisticsEngine {
         }
         let active = scopedCards.filter { !$0.card.isSuspended }
         let studied = active.filter { $0.card.memory.reps > 0 && $0.card.memory.stability > 0 }
-        let remembered = studied.reduce(0.0) {
-            $0 + FSRSScheduler(parameters: $1.parameters).retrievability(of: $1.card.memory, asOf: now)
+        // Retrievability depends only on the weights; cards share a few
+        // parameter sets, so their engines are built once per set.
+        var retrievabilitySchedulers: [(weights: [Double], scheduler: FSRSScheduler)] = []
+        let remembered = studied.reduce(0.0) { total, entry in
+            let weights = entry.parameters.weights
+            let scheduler: FSRSScheduler
+            if let known = retrievabilitySchedulers.first(where: { $0.weights == weights }) {
+                scheduler = known.scheduler
+            } else {
+                scheduler = FSRSScheduler(parameters: entry.parameters)
+                retrievabilitySchedulers.append((weights, scheduler))
+            }
+            return total + scheduler.retrievability(of: entry.card.memory, asOf: now)
         }
         func histogram(_ values: [Double], edges: [Double], labels: [String], ids: [UUID]? = nil)
             -> [StatisticsBin]
@@ -462,8 +504,8 @@ public enum StatisticsEngine {
             grouping: selected.compactMap { review in review.sessionID.map { ($0, review) } }, by: { $0.0 }
         ).mapValues(\.count)
         let sessionSubmissions = Dictionary(
-            grouping: source.events.filter {
-                $0.kind == "submission" && $0.occurredAt >= range.start && $0.occurredAt <= range.end
+            grouping: submissions.filter {
+                $0.occurredAt >= range.start && $0.occurredAt <= range.end
             }.compactMap(\.sessionID), by: { $0 }
         ).mapValues(\.count)
         let sessions = sessionTimes.map { id, value in
@@ -480,17 +522,14 @@ public enum StatisticsEngine {
         for review in all where review.log.phaseBefore == .new && introductions[review.log.cardID] == nil {
             introductions[review.log.cardID] = review.log.reviewedAt
         }
-        for (id, date) in introductions where date >= range.start && date <= range.end {
-            _ = id
-            daily.append(.init(date: bucket(day(date)), series: "New introductions", value: 1))
-        }
         // Aggregate introductions into the same display buckets as the review series.
-        let introPoints = Dictionary(grouping: daily.filter { $0.series == "New introductions" }, by: \.date)
-            .map { date, rows in
-                StatisticsPoint(date: date, series: "New introductions", value: Double(rows.count))
-            }
-        daily.removeAll { $0.series == "New introductions" }
-        daily.append(contentsOf: introPoints)
+        var introductionCounts: [Date: Int] = [:]
+        for date in introductions.values where date >= range.start && date <= range.end {
+            introductionCounts[bucket(day(date)), default: 0] += 1
+        }
+        daily.append(contentsOf: introductionCounts.map { date, count in
+            StatisticsPoint(date: date, series: "New introductions", value: Double(count))
+        })
         let cohortGroups = Dictionary(grouping: introductions.keys) {
             calendar.dateInterval(of: .month, for: introductions[$0]!)!.start
         }
@@ -515,13 +554,13 @@ public enum StatisticsEngine {
                 effort[row.log.cardID] = row
             }
         }
-        let attention = effort.values.sorted { a, b in
-            let al = cardLookup[a.log.cardID]?.card.memory.lapses ?? 0
-            let bl = cardLookup[b.log.cardID]?.card.memory.lapses ?? 0
-            if al != bl { return al > bl }
-            if a.log.durationMs != b.log.durationMs { return a.log.durationMs > b.log.durationMs }
-            return a.log.id.uuidString < b.log.id.uuidString
-        }.prefix(10)
+        let attention = effort.values.map { row in
+            (row: row, lapses: cardLookup[row.log.cardID].map { source.cards[$0].card.memory.lapses } ?? 0)
+        }.sorted { a, b in
+            if a.lapses != b.lapses { return a.lapses > b.lapses }
+            if a.row.log.durationMs != b.row.log.durationMs { return a.row.log.durationMs > b.row.log.durationMs }
+            return a.row.log.id.uuidString < b.row.log.id.uuidString
+        }.prefix(10).map(\.row)
         let deckActivity = Set(cardsByDeck.keys).union(timeByDeck.keys).map { group in
             let name: String
             switch group {
@@ -545,10 +584,9 @@ public enum StatisticsEngine {
             }
         }
         let isHomeActivity = query.period == .today && query.scope == .allDecks && !query.studyTimeAttribution
+        let todayKey = StudyDay.key(for: now, rolloverMinutes: source.rollover, calendar: calendar)
         return StatisticsSnapshot(
-            todayIntroductions: source.introductions.filter {
-                $0.studyDay == StudyDay.key(for: now, rolloverMinutes: source.rollover, calendar: calendar)
-            }, range: range, asOf: now, reviews: selected.reversed(), attentionReviews: Array(attention),
+            todayIntroductions: source.introductions.filter { $0.studyDay == todayKey }, range: range, asOf: now, reviews: selected.reversed(), attentionReviews: Array(attention),
             reviewCount: selected.count,
             distinctCards: reviewedCardGroups.count,
             distinctItems: Set(selected.compactMap(\.itemID)).count,
@@ -621,7 +659,7 @@ public enum StatisticsEngine {
             coverage: .init(
                 historyStartedAt: all.first?.log.reviewedAt, progressStartedAt: source.trackingStartedAt,
                 timeStartedAt: source.segments.map(\.startedAt).min(),
-                unknownReviewCount: source.events.filter { $0.kind == "legacyExcluded" }.count,
+                unknownReviewCount: legacyExcludedCount,
                 pendingMilliseconds: pending),
             itemTypeNames: source.itemTypeNames, templateNames: source.templateNames, decks: source.decks,
             skills: Array(Set(reviewEvents.compactMap(\.skill))).sorted(),
@@ -640,6 +678,19 @@ public enum StatisticsEngine {
         return roots
     }
 
+    /// Orders evidence by time, then identifier. Sorting indices by
+    /// extracted times avoids retaining each event's shared payload for every
+    /// comparison; the stable sort keeps the result identical.
+    static func chronological(_ events: [StatisticsEvent]) -> [StatisticsEvent] {
+        let times = events.map { $0.occurredAt.timeIntervalSinceReferenceDate }
+        var order = Array(events.indices)
+        order.sort { a, b in
+            if times[a] != times[b] { return times[a] < times[b] }
+            return events[a].id < events[b].id
+        }
+        return order.map { events[$0] }
+    }
+
     public static func skillName(_ skill: Skill) -> String {
         "\(skill.input.rawValue) → \(skill.output.rawValue) · \(skill.operation.rawValue)"
     }
@@ -650,36 +701,109 @@ public enum StatisticsEngine {
     ) -> (points: [StatisticsPoint], milestones: [UUID: Date]) {
         guard let began = source.trackingStartedAt else { return ([], [:]) }
         let ids = Set(cards.map { $0.card.id }).union(reviews.map { $0.log.cardID })
-        let reviewLookup = Dictionary(uniqueKeysWithValues: reviews.map { ($0.log.id, $0) })
-        var evidence: [UUID: CardMaturityEvidence] = [:]
-        var maintaining: Set<UUID> = []
-        var points: [Date: Int] = [:]
-        var milestones: [UUID: Date] = [:]
-        let events = source.events.filter { $0.occurredAt <= now }.sorted {
-            if $0.occurredAt != $1.occurredAt { return $0.occurredAt < $1.occurredAt }
-            return $0.id < $1.id
+        let included = Set(reviews.map { $0.log.id })
+        // Each card's maturity evolves independently, so the history is
+        // replayed card by card (in time, then identifier, order) instead of
+        // sorting every event in the library. A day's point is the number of
+        // maintaining cards after its last recorded event: every maturity
+        // change on or before that day.
+        var cardIndex: [UUID: Int32] = [:]
+        cardIndex.reserveCapacity(ids.count)
+        var cardIDs: [UUID] = []
+        for id in ids {
+            cardIndex[id] = Int32(cardIDs.count)
+            cardIDs.append(id)
         }
-        for event in events where ids.contains(event.cardID) {
-            var value = evidence[event.cardID] ?? CardMaturityEvidence()
-            if event.kind == "review", let log = event.log, reviewLookup[log.id] == nil { continue }
-            if event.kind == "reset" { value = CardMaturityEvidence() }
-            if let log = event.log, reviewLookup[log.id] != nil { value.observe(log) }
-            evidence[event.cardID] = value
-            if event.kind == "deleted" || event.suspended {
-                maintaining.remove(event.cardID)
-            } else if let memory = event.memoryAfter {
-                let card = Card(
-                    id: event.cardID, itemID: event.itemID ?? event.cardID,
-                    templateID: event.templateID ?? event.cardID,
-                    skill: .init(input: .text, output: .text, operation: .recall), memory: memory)
-                if CardMaturityStatus.evaluate(card: card, evidence: value) == .maintaining {
-                    maintaining.insert(card.id)
-                    if milestones[card.id] == nil { milestones[card.id] = event.occurredAt }
-                } else {
-                    maintaining.remove(card.id)
+        // Each replayed fact is extracted once, so the replay never copies a
+        // review log or re-reads an event's shared payload.
+        struct Fact {
+            var card: Int32
+            var time: Double
+            var event: Int32
+            var observed: Bool
+            var rating: ReviewRating
+            var reviewedAt: Date
+            var reset: Bool
+            var clears: Bool
+            var memory: MemoryState?
+        }
+        let events = source.events
+        var facts: [Fact] = []
+        facts.reserveCapacity(events.count)
+        var perCard = [Int32](repeating: 0, count: cardIDs.count + 1)
+        for index in events.indices {
+            let event = events[index]
+            let occurredAt = event.occurredAt
+            guard occurredAt <= now, let card = cardIndex[event.cardID] else { continue }
+            let kind = event.kind
+            let logID = event.logID
+            let observed = logID.map(included.contains) ?? false
+            if kind == "review", logID != nil, !observed { continue }
+            facts.append(
+                Fact(
+                    card: card, time: occurredAt.timeIntervalSinceReferenceDate, event: Int32(index),
+                    observed: observed, rating: observed ? event.logRating! : .good,
+                    reviewedAt: observed ? event.logReviewedAt! : occurredAt,
+                    reset: kind == "reset", clears: kind == "deleted" || event.suspended,
+                    memory: event.memoryAfter))
+            perCard[Int(card) + 1] += 1
+        }
+        // Bucket by card, then order each card's few facts by time and
+        // identifier, which equals sorting the whole history by those keys.
+        for card in 0..<cardIDs.count { perCard[card + 1] += perCard[card] }
+        var order = [Int32](repeating: 0, count: facts.count)
+        var cursor = perCard
+        for (index, fact) in facts.enumerated() {
+            order[Int(cursor[Int(fact.card)])] = Int32(index)
+            cursor[Int(fact.card)] += 1
+        }
+        var changes: [Date: Int] = [:]
+        var recordedDays: Set<Date> = []
+        var milestones: [UUID: Date] = [:]
+        for card in 0..<cardIDs.count {
+            let range = Int(perCard[card])..<Int(perCard[card + 1])
+            guard !range.isEmpty else { continue }
+            if range.count > 1 {
+                order[range].sort { a, b in
+                    let left = facts[Int(a)], right = facts[Int(b)]
+                    if left.time != right.time { return left.time < right.time }
+                    return events[Int(left.event)].id < events[Int(right.event)].id
                 }
             }
-            if event.occurredAt >= began { points[day(event.occurredAt)] = maintaining.count }
+            var evidence = CardMaturityEvidence()
+            var maintaining = false
+            for position in range {
+                let fact = facts[Int(order[position])]
+                let occurredAt = Date(timeIntervalSinceReferenceDate: fact.time)
+                if fact.reset { evidence = CardMaturityEvidence() }
+                if fact.observed { evidence.observe(reviewedAt: fact.reviewedAt, rating: fact.rating) }
+                let before = maintaining
+                if fact.clears {
+                    maintaining = false
+                } else if let memory = fact.memory {
+                    // Evaluated as an unsuspended card with this memory.
+                    maintaining =
+                        CardMaturityStatus.evaluate(memory: memory, isSuspended: false, evidence: evidence)
+                        == .maintaining
+                    if maintaining, milestones[cardIDs[card]] == nil { milestones[cardIDs[card]] = occurredAt }
+                }
+                let recorded = occurredAt >= began
+                if maintaining != before || recorded {
+                    let date = day(occurredAt)
+                    if maintaining != before { changes[date, default: 0] += maintaining ? 1 : -1 }
+                    if recorded { recordedDays.insert(date) }
+                }
+            }
+        }
+        var points: [Date: Int] = [:]
+        var count = 0
+        var pending = changes.sorted { $0.key < $1.key }[...]
+        for date in recordedDays.sorted() {
+            while let next = pending.first, next.key <= date {
+                count += next.value
+                pending = pending.dropFirst()
+            }
+            points[date] = count
         }
         points[day(now)] = cards.filter { !$0.card.isSuspended && $0.maintaining }.count
         return (

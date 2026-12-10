@@ -727,6 +727,18 @@ private struct RealLibraryInteractionBenchmark {
 
     private func statistics(library: SQLiteLibraryRepository, deckScopes: [DeckScope]) async throws {
         let factory = LibraryFeatureFactory(library: library)
+        // A newly opened library has no decoded statistics evidence at all:
+        // the first Statistics visit after launch pays the full read.
+        var launched: SQLiteLibraryRepository?
+        await bench.measure("Open Statistics (first after launch)", path: "StatisticsWorkspace.report().refresh on a newly opened library",
+                            kind: .navigation, iterations: max(3, bench.iterations / 4), prepare: { _ in
+            let fresh = try SQLiteLibraryRepository(databaseURL: copy.databaseURL)
+            try await fresh.bootstrap()
+            launched = fresh
+        }, cleanup: { _ in launched = nil }) { _ in
+            guard let launched else { return }
+            await LibraryFeatureFactory(library: launched).makeStatisticsWorkspace().report().refresh(now: .now, force: true)
+        }
         await bench.measure("Open Statistics (cold evidence)", path: "StatisticsFeatureModel.refresh with an empty source cache (iOS before this change)",
                             kind: .navigation, iterations: max(5, bench.iterations / 2)) { _ in
             let workspace = factory.makeStatisticsWorkspace()

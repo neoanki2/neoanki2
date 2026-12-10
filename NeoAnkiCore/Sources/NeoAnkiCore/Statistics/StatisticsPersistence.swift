@@ -52,6 +52,8 @@ struct StatisticsDatabaseCache {
     var segmentSequence: Int64 = 0
     var events: [StatisticsEvent] = []
     var segments: [LearningTimeSegment] = []
+    var library: StatisticsLibraryProjection?
+    var readStatistics = StatisticsProjectionReadStatistics()
 }
 
 extension SQLiteDatabase {
@@ -245,6 +247,32 @@ extension SQLiteDatabase {
         }
     }
 
+    /// The same rows as `readStatisticsEvents`, decoded across cores. A
+    /// first read decodes the whole evidence history.
+    private func readStatisticsEventsConcurrently(after cursor: Int64, limit: Int) throws
+        -> [StatisticsStoredEvent]
+    {
+        var rows: [(sequence: Int64, payload: Data)] = []
+        try forEachRow(
+            "SELECT sequence,payload FROM statistics_events WHERE sequence > ? ORDER BY sequence LIMIT ?;",
+            bindings: [.int(cursor), .int(Int64(limit))]
+        ) { row in
+            guard let seq = row["sequence"] as? Int64, let data = payload(row, "payload") else {
+                throw DatabaseError.decodingFailed
+            }
+            rows.append((seq, data))
+        }
+        let decoded = StatisticsParallelDecoding.decode(StatisticsEvent.self, rows.map(\.payload))
+        return try zip(rows, decoded).map { row, event in
+            guard let event else {
+                // Rethrows the decoder's own error, as a sequential read would.
+                _ = try JSONDecoder().decode(StatisticsEvent.self, from: row.payload)
+                throw DatabaseError.decodingFailed
+            }
+            return StatisticsStoredEvent(sequence: row.sequence, event: event)
+        }
+    }
+
     func statisticsRevision() throws -> String {
         // Statistics also depend on presets, cohorts, and learned parameters
         // that do not all participate in the API/evidence journals. Observe
@@ -260,11 +288,14 @@ extension SQLiteDatabase {
             // opening the snapshot. Never omit unpublished evidence.
             if readOnly, try statisticsEvidencePending() { throw DueProjectionNeedsRefresh() }
             try refreshStudyRelationsIfNeeded()
-            let source = try readStatisticsSource()
-            let requiresReplay = source.cards.contains {
+            let library = try refreshStatisticsLibraryProjection()
+            let source = try readStatisticsSource(library)
+            let replay = source.cards.filter {
                 $0.card.memory.reps > 0 && $0.parameters.weights != $0.forecastParameters?.weights
             }
-            return (source, requiresReplay ? try fetchActiveReviewLogs() : [])
+            // Parameter replay needs only the affected cards' active histories,
+            // already decoded by the projection in review order.
+            return (source, replay.flatMap { library.logs[$0.card.id] ?? [] })
         }
     }
 
@@ -277,9 +308,13 @@ extension SQLiteDatabase {
         !(try query("SELECT 1 FROM statistics_changes LIMIT 1;")).isEmpty
     }
 
-    private func readStatisticsSource() throws -> StatisticsSource {
+    private func readStatisticsSource(_ library: StatisticsLibraryProjection) throws -> StatisticsSource {
         while true {
-            let page = try readStatisticsEvents(after: statisticsCache.eventSequence, limit: 1000)
+            // The cache only ever holds whole pages up to its cursor, so a
+            // cancelled first read keeps its progress for the next visit.
+            try Task.checkCancellation()
+            let page = try readStatisticsEventsConcurrently(
+                after: statisticsCache.eventSequence, limit: StatisticsParallelDecoding.batchSize)
             guard let last = page.last else { break }
             statisticsCache.events.append(contentsOf: page.map(\.event))
             statisticsCache.eventSequence = last.sequence
@@ -291,74 +326,12 @@ extension SQLiteDatabase {
             statisticsCache.segmentSequence = last.sequence
         }
         let decks = try fetchAllDecks()
-        let deckLimits = Dictionary(uniqueKeysWithValues: decks.compactMap { deck in
-            deck.newCardsPerDay.map { (deck.id, $0) }
-        })
-        let items = try query("SELECT id,deck_id,item_type_id FROM items;")
-        var itemDecks: [UUID: UUID] = [:]
-        var types: [UUID: UUID] = [:]
-        var live: Set<UUID> = []
-        for row in items {
-            guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)),
-                let type = (row["item_type_id"] as? String).flatMap(UUID.init(uuidString:))
-            else { continue }
-            live.insert(id)
-            types[id] = type
-            itemDecks[id] = (row["deck_id"] as? String).flatMap(UUID.init(uuidString:))
-        }
-        let itemTypes = try fetchAllItemTypes()
+        let itemTypes = library.itemTypes
         let templates = itemTypes.flatMap(\.templates)
-        let templateLookup = Dictionary(
-            templates.map { ($0.id, $0.interaction.rawValue) }, uniquingKeysWith: { a, _ in a })
-        let preset = try fetchSchedulerPreset(id: SchedulerPersistenceConstants.sharedPresetID)
-        let parameterSets = Dictionary(uniqueKeysWithValues: try fetchFSRSParameterSets().map { ($0.id, $0) })
-        let assignments = try fetchSchedulerCardHistories()
-        let cohorts = Dictionary(uniqueKeysWithValues: try fetchSchedulerCohorts().map { ($0.id, $0) })
-        let global = cohorts[SchedulerPersistenceConstants.globalCohortID]?.activeParameterSetID
-        let allCards = try fetchAllCards()
-        let maturity = try maturityStatuses(ids: Set(allCards.map(\.id)))
-        let relations = try studyRelations(itemIDs: Set(allCards.map(\.itemID)))
-        let cards = allCards.compactMap { card -> StatisticsCard? in
-            guard let type = types[card.itemID] else { return nil }
-            let weights =
-                card.memoryParameterSetID.flatMap { parameterSets[$0]?.weights } ?? preset?
-                .activeParameterSetID.flatMap { parameterSets[$0]?.weights }
-                ?? FSRSScheduler.Parameters.defaultWeights
-            let activeID =
-                assignments[card.id].flatMap { cohorts[$0.cohortID]?.activeParameterSetID } ?? global
-                ?? preset?.activeParameterSetID
-            let futureWeights =
-                activeID.flatMap { parameterSets[$0]?.weights } ?? FSRSScheduler.Parameters.defaultWeights
-            return StatisticsCard(
-                card: card, itemTypeID: type, interaction: templateLookup[card.templateID] ?? "Unknown",
-                maintaining: maturity[card.id] == .maintaining,
-                parameters: .init(
-                    weights: weights, requestRetention: preset?.desiredRetention ?? 0.9,
-                    maximumInterval: preset?.maximumIntervalDays ?? 36500),
-                newCardsPerDay: card.deckID.flatMap { deckLimits[$0] },
-                forecastParameters: .init(
-                    weights: futureWeights, requestRetention: preset?.desiredRetention ?? 0.9,
-                    maximumInterval: preset?.maximumIntervalDays ?? 36500),
-                orderedWork: relations[card.itemID]?.work != nil)
-        }
-        let deleted = Set(
-            try query(
-                "SELECT resource_id FROM resource_revisions WHERE resource_type='item' AND is_deleted=1;"
-            ).compactMap { ($0["resource_id"] as? String).flatMap(UUID.init(uuidString:)) })
-        let introductions = try query(
-            "SELECT DISTINCT review_logs.card_id, new_card_introductions.deck_id, new_card_introductions.study_day FROM new_card_introductions JOIN review_logs ON review_logs.id=new_card_introductions.review_log_id;"
-        ).compactMap { row -> StatisticsIntroduction? in
-            guard let card = (row["card_id"] as? String).flatMap(UUID.init(uuidString:)),
-                let day = row["study_day"] as? String
-            else { return nil }
-            return .init(
-                cardID: card, deckID: (row["deck_id"] as? String).flatMap(UUID.init(uuidString:)),
-                studyDay: day)
-        }
         return StatisticsSource(
-            introductions: introductions, events: statisticsCache.events, segments: statisticsCache.segments,
-            cards: cards, decks: decks, itemDecks: itemDecks,
-            liveItems: live, deletedItems: deleted, aliases: try learningTimeItemAliases(),
+            introductions: library.introductions, events: statisticsCache.events,
+            segments: statisticsCache.segments, cards: library.entries, decks: decks, itemDecks: library.itemDecks,
+            liveItems: library.liveItems, deletedItems: library.deletedItems, aliases: try learningTimeItemAliases(),
             trackingStartedAt: (try query("SELECT value FROM statistics_metadata WHERE key='started';")
                 .first?["value"] as? Double).map(Date.init(timeIntervalSince1970:)),
             rollover: Int(try metadataValue(forKey: "study_day_rollover_minutes") ?? "")
