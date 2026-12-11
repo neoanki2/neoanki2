@@ -2,7 +2,7 @@ import './reading-model.js';
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
 import { allPages, APIError, hasCapabilities, hasClosedClassEntry, lookupSpellings, makeAPI,
-  inWordsAlphabet, onlyOtherCapitalization, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
+  inWordsAlphabet, onlyOtherCapitalization, ownCapitalized, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
   requireCapabilities, safeSource,
   undoJudgmentBatches, withNotes } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
@@ -150,7 +150,11 @@ async function lookUpMeanings(api, packId, expression, mode, { initial = false }
     const definition = readingDefinitions(referred, mode).find(value => !ukrainianReference.test(value.meaning));
     return definition ? { ...gloss, meaning: `${reference} — ${definition.meaning.replace(/^\)\.\s+/u, '')}` } : null;
   }))).filter(Boolean);
-  return { meanings, ...(other ? { otherCapitalization: true } : { lemma: model.lemmaFromEntries(entries, mode.language) }),
+  // Only other capitals, but spelled as written (a sentence-initial Mr): a last resort that is
+  // the word's own (`ownCapitalized`).
+  const capitalized = other && ownCapitalized(entries, expression);
+  return { meanings, ...(other ? { otherCapitalization: true } : {}), ...(capitalized ? { ownCapitalized: true } : {}),
+    ...(!other || capitalized ? { lemma: model.lemmaFromEntries(entries, mode.language) } : {}),
     closedClass: hasClosedClassEntry(entries), spelling: expression,
     ownSpelling: entries.some(entry => entry.canonicalForm?.text?.value?.trim() === expression) };
 }
@@ -205,6 +209,10 @@ async function dictionaryMeanings(api, selectedPack, expression, mode, { initial
   for (const lemma of lemmas) {
     const result = await inPacks(lemma);
     if (result.meanings.length) found.push({ ...result, lemma: result.lemma ?? lemma });
+  }
+  if (!found.length && otherCase?.ownCapitalized) {
+    const { otherCapitalization, ownCapitalized: own, ...value } = otherCase;
+    return value;
   }
   if (!found.length) return otherCase ? { ...otherCase, lemma: undefined } : itself;
   // Several dictionary forms (いた: 居る, 射る) offer all their meanings and save no lemma.

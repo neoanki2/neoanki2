@@ -288,11 +288,18 @@ export function rankedEntries(entries, text, { initial = false } = {}) {
 
 // Whether exact-lookup entries are only other capitalizations of a lowercase word (it: only the
 // acronym IT; windows: only Windows), so the word has no entry of its own. A capitalized word
-// that starts a sentence counts as lowercase.
+// that starts a sentence counts as lowercase: its base forms come first (Windows: window), and
+// entries spelled as written are its own only when there are none (`ownCapitalized`: Mr, Christmas).
 export function onlyOtherCapitalization(entries, text, { initial = false } = {}) {
   const word = String(text || '').trim();
   return Boolean(entries?.length) && readsLowercase(word, initial)
     && entries.every(entry => !isLowercase(canonicalOf(entry)));
+}
+
+// Whether a capitalized word has an entry spelled exactly as written (Mr, Christmas, May).
+export function ownCapitalized(entries, text) {
+  const word = String(text || '').trim();
+  return word !== word.toLowerCase() && (entries || []).some(entry => canonicalOf(entry) === word);
 }
 
 // English function words whose Open English WordNet entries are other words, `{ word: [class,
@@ -373,12 +380,14 @@ export function functionWord(text, language, { initial = false, ownSpelling = tr
     automatic: value[1] >= FUNCTION_WORD_NO_MEANING } : null;
 }
 
-// The function word behind a lookup of `text`: the word itself, or the base `spelling` whose
-// entries were used (cannot: can), read with the word's capitalization.
+// The function word behind a lookup of `text`: the word itself, or, for cannot and contractions
+// (can't, won't), the base `spelling` whose entries were used, read with the word's
+// capitalization. Regular inflections are other words: cans are containers, wills documents.
+const throughBase = word => word.toLowerCase() === 'cannot' || /['\u2019]/u.test(word);
 export function functionWordOf(text, spelling, language, { initial = false, ownSpelling = true } = {}) {
   const word = String(text || '').trim();
   const itself = functionWord(word, language, { initial, ownSpelling });
-  if (itself || !spelling || spelling.toLowerCase() === word.toLowerCase()
+  if (itself || !spelling || spelling.toLowerCase() === word.toLowerCase() || !throughBase(word)
     || !readsAsFunctionWord(word, initial, ownSpelling)) return itself;
   const base = functionWord(spelling.toLowerCase(), language);
   return base && { ...base, spelling: base.word };
@@ -397,7 +406,7 @@ export function functionWordNote(word, listed) {
   const kind = `Function word (${word.kind}).`;
   if (!listed) return `${kind} The dictionary has no entry for it. You can enter a meaning in the card set.`;
   return word.automatic ? `${kind} The dictionary's meanings cover only some of its uses.`
-    : `${kind} The dictionary lists only other words spelled ${word.spelling ? `“${word.spelling}”` : 'this way'}.`;
+    : `${kind} The dictionary's entries for ${word.spelling ? `“${word.spelling}”` : 'this spelling'} cover little of its use.`;
 }
 
 // The word panel's result for `expression` with its notes. An English function word whose
@@ -505,17 +514,25 @@ export function lookupSpellings(text, language, helper) {
 // function word itself. Returns `{ spelling, entries }` or null.
 export async function oneClickEntries(text, language, helper, search, { initial = false } = {}) {
   const word = String(text || '').trim();
-  for (const spelling of lookupSpellings(word, language, helper)) {
-    const options = spelling === word ? { initial } : {};
-    const entries = rankedEntries(await search(spelling), spelling, options);
-    if (!entries.length || onlyOtherCapitalization(entries, spelling, options)) continue;
+  const accept = (spelling, entries) => {
     // The function word may be the base that supplied the entries (cannot: can).
     const functional = functionWordOf(word, spelling, language,
       { initial, ownSpelling: entries.some(entry => canonicalOf(entry) === word) });
-    if (functional && !functional.automatic && !hasClosedClassEntry(entries)) return null;
-    return { spelling, entries };
+    return functional && !functional.automatic && !hasClosedClassEntry(entries) ? null : { spelling, entries };
+  };
+  let capitalized;
+  for (const spelling of lookupSpellings(word, language, helper)) {
+    const options = spelling === word ? { initial } : {};
+    const entries = rankedEntries(await search(spelling), spelling, options);
+    if (!entries.length) continue;
+    if (onlyOtherCapitalization(entries, spelling, options)) {
+      // A sentence-initial Mr or Christmas: its own entries, unless a base form has some.
+      if (spelling === word && ownCapitalized(entries, word)) capitalized ??= entries;
+      continue;
+    }
+    return accept(spelling, entries);
   }
-  return null;
+  return capitalized ? accept(word, capitalized) : null;
 }
 
 export function renderEntry(entry) {

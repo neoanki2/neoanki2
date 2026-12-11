@@ -667,4 +667,12 @@ test('function words: the committed map, notes, and no automatic meaning below t
   assert.equal((await oneClickEntries('it', 'en', null, async () => pronoun)).entries[0], pronoun[0]);
   assert.equal(await oneClickEntries('it', 'en', null, async () => [lexical('IT', 'noun')]), null);
   assert.equal(await oneClickEntries('will', 'en', null, async () => [lexical('will', 'noun')]), null);
+  // A sentence-initial capitalized word whose entries share its spelling keeps them (January),
+  // unless a base form has lowercase entries; It, with only IT, gets none.
+  const january = [lexical('January', 'noun', { gloss: 'the first month' })];
+  const only = entries => async spelling => (spelling === 'January' || spelling === 'English' ? entries : []);
+  assert.equal((await oneClickEntries('January', 'en', null, only(january), { initial: true })).entries[0], january[0]);
+  const english = [lexical('English', 'noun'), lexical('English', 'adjective')];
+  assert.equal((await oneClickEntries('English', 'en', null, only(english), { initial: true })).entries.length, 2);
+  assert.equal(await oneClickEntries('It', 'en', null, async () => [lexical('IT', 'noun')], { initial: true }), null);
 });

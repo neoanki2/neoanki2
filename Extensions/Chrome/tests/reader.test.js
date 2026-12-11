@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { functionWord, functionWordNote, functionWordOf, hasClosedClassEntry, inWordsAlphabet, lookupSpellings, oneClickEntries,
-  onlyOtherCapitalization, rankedEntries, readingDefinitions, withNotes } from '../core.js';
+  onlyOtherCapitalization, ownCapitalized, rankedEntries, readingDefinitions, withNotes } from '../core.js';
 import {
   initialDraft, itemBody, meaningFromEntry, oldestPending, pendingKey, pendingMessage, readingCapture, rememberDefaults,
   rememberedDefaults, resolveChoice, sourceFor, suggestRoles,
@@ -201,11 +201,16 @@ function panel(word, { initial = false } = {}) {
     const entries = rankedEntries(recorded?.[packOf('en')] || [], spelling, options);
     return { meanings: readingDefinitions(entries, mode), spelling, closedClass: hasClosedClassEntry(entries),
       ownSpelling: entries.some(value => value.canonicalForm.text.value === spelling),
-      ...(onlyOtherCapitalization(entries, spelling, options) ? { otherCapitalization: true } : {}) };
+      ...(onlyOtherCapitalization(entries, spelling, options)
+        ? { otherCapitalization: true, ...(ownCapitalized(entries, spelling) ? { ownCapitalized: true } : {}) } : {}) };
   });
-  const found = results.find(value => value.meanings.length && !value.otherCapitalization)
-    ?? results.find(value => value.meanings.length) ?? results[0];
-  return withNotes(found, word, 'en', { initial });
+  const found = results.find(value => value.meanings.length && !value.otherCapitalization);
+  const capitalized = results.find(value => value.meanings.length && value.ownCapitalized && value.spelling === word);
+  if (!found && capitalized) {
+    const { otherCapitalization, ownCapitalized: own, ...value } = capitalized;
+    return withNotes(value, word, 'en', { initial });
+  }
+  return withNotes(found ?? results.find(value => value.meanings.length) ?? results[0], word, 'en', { initial });
 }
 const head = entries => entries[0] && [entries[0].canonicalForm.text.value,
   entries[0].canonicalForm.grammaticalFeatures.find(trait => trait.name === 'partOfSpeech')?.value];
@@ -282,7 +287,7 @@ test('English: homographs rank by use, capitals by position, and function words 
   assert.equal(await oneClickEntries('cannot', 'en', model, search('en')), null);
   const cannot = panel('cannot');
   assert.equal(cannot.automatic, false);
-  assert.equal(cannot.note, 'Function word (modal verb). The dictionary lists only other words spelled “can”.');
+  assert.equal(cannot.note, 'Function word (modal verb). The dictionary\'s entries for “can” cover little of its use.');
   assert.equal(functionWordOf('cannot', 'can', 'en').word, 'can');
   // The panel, like One-Click, starts am with be, offered automatically and without a note.
   const am = panel('am');
@@ -297,6 +302,31 @@ test('English: homographs rank by use, capitals by position, and function words 
     assert.match(value.note, /^Function word \((pronoun|modal verb)\)\. /, word);
   }
   assert.equal(panel('US').note, undefined);
+  // Only cannot and contractions are checked through their base: regular inflections are other
+  // words (cans: containers), and likes is not the preposition.
+  assert.match(panel('cans').meanings[0].meaning, /^airtight sealed metal container/);
+  assert.equal(panel('cans').note, undefined);
+  assert.deepEqual(head((await oneClickEntries('cans', 'en', model, search('en'))).entries), ['can', 'noun']);
+  assert.equal(panel('likes').note, undefined);
+  assert.ok((await oneClickEntries('likes', 'en', model, search('en'))).entries.length);
+  // A sentence-initial capitalized word whose entries all share its spelling has its own
+  // meaning: Mr, Mrs, Christmas (English and January in tests/unit.test.js). Windows still reads
+  // as window.
+  for (const word of ['Mr', 'Mrs', 'Christmas']) {
+    const value = panel(word, { initial: true });
+    assert.ok(value.meanings.length && value.automatic === undefined && value.note === undefined, word);
+    // Regular bases such as christma were not recorded; the pack has no entry for them.
+    const recordedOrNone = async spelling => (lookups.en[spelling] ?? lookups.en[spelling.toLowerCase()])?.[packOf('en')] ?? [];
+    assert.equal(head((await oneClickEntries(word, 'en', model, recordedOrNone, { initial: true })).entries)[0], word, word);
+  }
+  assert.deepEqual(head((await oneClickEntries('Windows', 'en', model, search('en'), { initial: true })).entries), ['window', 'noun']);
+  for (const word of ['It', 'In', 'A', 'May']) {
+    assert.equal(panel(word, { initial: true }).automatic, false, word);
+    assert.equal(await oneClickEntries(word, 'en', model, search('en'), { initial: true }), null, word);
+  }
+  // Quoted speech starts a sentence; a quoted word inside one does not.
+  assert.ok(model.startsSentence('He said, “'));
+  assert.ok(!model.startsSentence('It was in “'));
   // Where the dictionary covers enough of a function word's use (as, up, like) its meaning is
   // shown, and the note says it covers only some uses. Conjunctions are named so.
   for (const word of ['as', 'up', 'like']) {
@@ -338,8 +368,12 @@ test('English: a hyphenated compound is one word when the dictionary knows it', 
   assert.deepEqual(compoundForms('door-nail', 'en', forms, model), ['doornail']);
   assert.deepEqual(units('a whisk-tailed cat'), ['a', 'whisk', 'tailed', 'cat']);
   assert.deepEqual(compoundForms('whisk-tailed', 'en', forms, model), []);
-  // After re-, co-, and pre- the closed spelling is another word: re-cover is not recover.
+  // After re-, co-, and pre- the closed spelling is another word before a consonant (re-cover is
+  // not recover, re-sign not resign); before a vowel the hyphen only parts two vowels.
   assert.ok(!model.compoundSpellings('re-cover', 'en').includes('recover'));
+  assert.ok(!model.compoundSpellings('re-sign', 'en').includes('resign'));
+  for (const [word, closed] of [['co-operate', 'cooperate'], ['pre-eminent', 'preeminent'], ['re-establish', 'reestablish'],
+    ['co-ordinate', 'coordinate'], ['re-enter', 'reenter']]) assert.ok(model.compoundSpellings(word, 'en').includes(closed), word);
   assert.ok(model.compoundSpellings('rabbit-hole', 'en').includes('rabbithole'));
   // Dashes and doubled hyphens separate words.
   assert.deepEqual(units('door--nail door—nail'), ['door', 'nail', 'door', 'nail']);

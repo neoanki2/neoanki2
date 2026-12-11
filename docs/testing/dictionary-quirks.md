@@ -419,14 +419,20 @@ already treated these words as known. Their meanings were missing until the fix 
       feel, found → find, saw → see, spoke → speak, thought → think, and tried, made, heard, men.
       wound (wind 133, wound 54), ground (881), and lay (342; lie 554) keep their own entries.
       Measured on the full OEWN 2025 pack over the corpus: the panel's first meaning changed for
-      60 words (204 occurrences) and One-Click's for 59 (202). Two are worse: born → bear
-      ("have") and flatter → flat. One-Click asks for 20 exact entries, not 5: exact search sorts
+      60 words (204 occurrences) and One-Click's for 59 (202). The second audit found these
+      worse: born → bear ("have"), flatter → flat, crying → the noun cry, best in "like you the
+      best" → good, grown in grown-up → grow, and DRINK ME in capitals, whose ME lost the
+      function-word note; a note on likes was fixed (below). One-Click asks for 20 exact entries, not 5: exact search sorts
       alphabetically before it truncates, which cut be from am's entries.
     - Case: a capitalized word at the start of a sentence ranks lowercase entries first (Do → the
       verb, not DO; He → he, not helium; In → in, not indium). All caps and capitals inside a
-      sentence keep their own spelling first. A word after an opening quote inside a sentence
-      starts quoted speech ('No,' said Lizzie, 'No, no'). A lowercase word whose only entries are
-      capitalized has no entry of its own: windows → window, and it gets no automatic meaning.
+      sentence keep their own spelling first. An opening quote after punctuation starts quoted
+      speech ('No,' said Lizzie, 'No, no'); a quoted word inside a sentence (in “May”) does not.
+      A lowercase word whose only entries are capitalized has no entry of its own: windows →
+      window, and it gets no automatic meaning. A sentence-initial word whose entries are all
+      spelled as written keeps them when no base form has an entry: Mr, Mrs, Christmas,
+      English, January (9 corpus occurrences had no meaning after the first fix); Windows still
+      reads as window.
       Case errors in One-Click's meaning: 261 occurrences before (182 lowercase words shown a
       capitalized entry, 79 sentence-initial words shown a capitalized entry although a
       lowercase one exists), 0 after.
@@ -445,11 +451,18 @@ already treated these words as known. Their meanings were missing until the fix 
     - Function words follow case: lowercase, capitalized at the start of a sentence, or one
       letter (I, A). In capitals they are acronyms (IT: information technology; US); capitalized
       inside a sentence they are names when the dictionary has an entry spelled so (May: the
-      month) and function words otherwise (My, Oh). The check also applies to the base form
-      that supplied the meanings: cannot is looked up as can, the modal verb, so the noun "can"
-      ("airtight sealed metal container") is not offered.
+      month) and function words otherwise (My, Oh). For cannot and contractions the check also
+      applies to the base form that supplied the meanings: cannot is looked up as can, the modal
+      verb, so the noun "can" ("airtight sealed metal container") is not offered. Regular
+      inflections are other words: cans, wills, outs, and ins keep their meanings, and likes,
+      nears, and ups get no note. The note for a word whose meaning is withheld says the
+      dictionary's entries for the spelling cover little of its use: for it they are other
+      words (IT), for any, all, and alas rare uses of the same word.
     - The English rules read died → die (not "dy", dysprosium), women → woman, and cannot → can.
-      A hyphen after re-, co-, or pre- is kept: re-cover is not looked up as recover.
+      After re-, co-, or pre- the closed spelling is tried only before a vowel: co-operate,
+      co-ordinate, pre-eminent, and re-establish join as cooperate, coordinate, preeminent, and
+      reestablish, while re-cover and re-sign, with no entry hyphenated or spaced, stay two
+      words rather than becoming recover and resign.
     - The resolver change of item 5 also gives lowercase display forms and lemmas: be, book, and
       father no longer resolve to Be, Book, and Father.
 

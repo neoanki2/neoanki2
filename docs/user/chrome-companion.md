@@ -173,9 +173,11 @@ shows *fall*, and *said* shows *say*. A capital letter at the start of a
 sentence doesn't change the word: *He* is the pronoun, not helium, and *Do* is
 not a doctor's degree. A lowercase word that the pack lists only with capitals
 is treated as having no entry: *windows* shows the meaning of *window*, and
-*it* is not taken for the acronym *IT*. Function words such as *a*, *he*, *it*,
-*will*, and *cannot* show a short note instead, because an English WordNet pack
-lists only other words spelled the same way. You can still choose one of those
+*it* is not taken for the acronym *IT*. A capitalized word that is always
+written so, such as *Mr* or *Christmas*, keeps its meaning at the start of a
+sentence too. Function words such as *a*, *he*, *it*, *will*, and *cannot* show
+a short note instead, because an English WordNet pack covers little of their
+use. You can still choose one of those
 meanings, and One-Click leaves Meaning empty for them. For words such as *as*,
 *up*, and *like*, the panel shows the meaning with a note that the dictionary
 covers only some of the word's uses. Capitals keep their meaning: *IT* is
