@@ -74,7 +74,8 @@ phrase you already understand. You can also mark words from
 [Chrome Reading Mode](../chrome-companion/#use-reading-mode). A card set
 created there shows its word as **Not known** until you review one of its
 cards, just as it does here. A single card made there with **Create card** doesn't count toward
-a word's status.
+a word's status. With iCloud sync on, a word you mark is sent to your other
+devices right away.
 
 Choose **Create Cards** in **Add Word** to practice a term in context. Give it a short
 meaning and a sentence containing the term. **Understand in context** asks
