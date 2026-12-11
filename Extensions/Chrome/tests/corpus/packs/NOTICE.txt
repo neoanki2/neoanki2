@@ -1,0 +1,14 @@
+Licenses of the reading fixture packs in this folder. Sources, URLs and checksums are in
+manifest.json, which build-reading-fixture-packs.py writes with the packs.
+
+oewn-en.jsonl     Open English WordNet 2025, CC BY 4.0 (Open English WordNet Community).
+jmdict-ja.jsonl   JMdict, CC BY-SA 4.0 (Electronic Dictionary Research and Development
+                  Group); Tatoeba example sentences, CC BY 2.0 FR or CC0 per sentence.
+                  Its "fr" values are word counts from the BCCWJ short-unit frequency list
+                  1.0 (National Institute for Japanese Language and Linguistics, NINJAL,
+                  https://doi.org/10.15084/00003218), CC BY-NC-ND 3.0: free for research and
+                  educational use, not for commercial use.
+kaikki-uk.jsonl   Kaikki.org extraction of English Wiktionary, CC BY-SA 4.0 and GFDL.
+
+dictionary-forms.json and lookups.json are answers recorded from these packs and carry the
+same terms.

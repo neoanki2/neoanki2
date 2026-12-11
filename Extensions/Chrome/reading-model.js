@@ -281,14 +281,25 @@ globalThis.NeoAnkiReadingModel = (() => {
     const text = (start, end) => segments.slice(start, end).map(segment => segment.segment).join('');
     // Particles side by side stay particles: のに|と, not 二兎.
     if (segments.every(segment => !segment.fused && japaneseParticles.has(segment.segment))) return false;
-    // A word and the particle after it are two words (ない|と, これ|は); け|が is 怪我.
-    if (japaneseParticles.has(pieces[pieces.length - 1]) && word(text(0, segments.length - 1))) return false;
+    // A word and the particle after it are two words (ない|と, これ|は); け|が is 怪我. で and だ
+    // also end the te- and ta-forms of verbs in ぐ, ぬ, ぶ and む: かい|で is 嗅いで.
+    const last = pieces[pieces.length - 1];
+    if (japaneseParticles.has(last) && word(text(0, segments.length - 1))
+      && !(['で', 'だ'].includes(last) && forms.every(form => /[ぐぬぶむ]$/u.test(form)))) return false;
     // A particle followed by a word is that particle and that word: に|なって, not 担う, unless the
     // dictionary writes the whole span as a word of its own or it is the copula (である, でした).
     // No particle follows が or を, so after them the piece is part of the word: 霧|が|か|かって|いる
     // is かかっている. を is always a particle of its own.
+    // The particle's kana also begin a compound verb the dictionary writes with a kanji and the
+    // particle's last kana, followed by the next word's form: のみ|込み is 飲み込む (飲み + 込み).
+    const compound = () => (formsOf(text(1)) || []).some(rest => forms.some(form => {
+      const head = form.slice(0, -rest.length);
+      return form.length > rest.length && form.endsWith(rest) && /^\p{Script=Han}/u.test(head)
+        && head.length > 1 && head.endsWith(pieces[0].slice(-1));
+    }));
     if (pieces[0] === 'を' || (japaneseParticles.has(pieces[0]) && !japaneseFinalParticles.has(pieces[0]) && word(text(1))
-      && !forms.includes(text(0)) && !forms.some(form => japaneseCopula.has(form)) && !['が', 'を'].includes(previous))) return false;
+      && !forms.includes(text(0)) && !forms.some(form => japaneseCopula.has(form)) && !['が', 'を'].includes(previous)
+      && !compound())) return false;
     for (let index = 1; index < pieces.length - 1; index++) {
       const piece = pieces[index];
       // を only ever marks an object.
@@ -447,6 +458,42 @@ globalThis.NeoAnkiReadingModel = (() => {
     return result;
   }
 
+  // `items` from the nearest to the viewport to the farthest, by `distance(item)`: 0 on screen,
+  // otherwise pixels above or below it. Ties keep page order.
+  function nearestFirst(items, distance) {
+    return items.map((item, index) => [distance(item), index, item])
+      .sort((left, right) => left[0] - right[0] || left[1] - right[1]).map(([, , item]) => item);
+  }
+
+  // The next keys to ask the pack about, the screen first. `blocks` are segmented blocks nearest
+  // first, each `{ visible, words, spans }` of match keys; `open(key)` is whether a key still needs
+  // asking. While the screen has open keys, a small batch asks only for them, its words and
+  // shorter spans (most words are short) before its longer ones, so the screen joins within
+  // moments even on a long page. Otherwise a large batch takes the rest, nearest first.
+  // Returns `{ words, screen }`.
+  function formsBatch(blocks, open, { screen = 2000, page = 20000, short = 6 } = {}) {
+    const words = [], taken = new Set();
+    const take = (key, limit) => {
+      if (words.length >= limit || taken.has(key) || !open(key)) return;
+      taken.add(key);
+      words.push(key);
+    };
+    const visible = blocks.filter(block => block.visible);
+    for (const longest of [short, Infinity]) {
+      for (const block of visible) {
+        for (const key of block.words) take(key, screen);
+        for (const key of block.spans) if (key.length <= longest) take(key, screen);
+      }
+      if (words.length) return { words, screen: true };
+    }
+    for (const block of blocks) {
+      if (words.length >= page) break;
+      for (const key of block.words) take(key, page);
+      for (const key of block.spans) take(key, page);
+    }
+    return { words, screen: false };
+  }
+
   // Bands are `{ end, sample, known }` from most frequent. Returns how many top words to mark:
   // every band up to the first one where the learner knows less than 80% of the sample.
   function placementTarget(bands, total = Infinity) {
@@ -458,6 +505,6 @@ globalThis.NeoAnkiReadingModel = (() => {
     return Math.min(end, total);
   }
 
-  return { batchLimit, chunks, coverage, describe, englishBases, formsIn, formsPacks, isCountableWord, japaneseSpans, japaneseWords, lemmaFromEntries, lookup, matchKey, placementTarget,
-    primaryLanguage, record, restOfPage, stateFor, withoutStress };
+  return { batchLimit, chunks, coverage, describe, englishBases, formsBatch, formsIn, formsPacks, isCountableWord, japaneseSpans, japaneseWords, lemmaFromEntries, lookup, matchKey,
+    nearestFirst, placementTarget, primaryLanguage, record, restOfPage, stateFor, withoutStress };
 })();

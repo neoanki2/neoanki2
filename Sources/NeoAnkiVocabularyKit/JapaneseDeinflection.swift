@@ -140,8 +140,9 @@ public enum JapaneseDeinflection {
         /// Every sense is an expression, interjection, or prenominal use (来た "here goes!",
         /// 困った, 飛んで "zero"): such an entry does not stop a conjugation from being undone.
         public let phrase: Bool
-        /// How often the word is used, from the pack's frequency column (JMdict priority tags);
-        /// nil in packs built without it.
+        /// How often the word is used, from the pack's frequency column: its count in the BCCWJ
+        /// corpus (付く 44,047, 吐く read つく 1,471), or in older packs JMdict's priority score
+        /// (at most `priorityScoreLimit`); nil in packs built without either.
         public let frequency: Double?
         /// How much the dictionary says about the entry: its senses and their examples.
         public let senses: Int
@@ -258,7 +259,10 @@ public enum JapaneseDeinflection {
             // adjective usually written in kana (した → 為る, いた → 居る, きた → 来る).
             // An entry that attests the spelling as its inflection (経つ for たって) confirms that
             // reading, so the verbs it may be compete: 立つ before 経つ.
-            if !readings.isEmpty, !found.contains(where: { $0.written || $0.usuallyKana }), !own.contains(where: \.inflected) {
+            // So does a verb the pack's frequencies show is far more common than every word read
+            // so (はいた: 履く, 3,145 uses, over 排他, 350, and 歯痛).
+            if !readings.isEmpty, !found.contains(where: { $0.written || $0.usuallyKana }), !own.contains(where: \.inflected),
+               !dominates(found, readings) {
                 found = []
             }
             // A word written in kana before the copula (もん|だ, "it's a thing") is not the past of a
@@ -288,6 +292,17 @@ public enum JapaneseDeinflection {
         return result
     }
 
+    /// The highest JMdict priority score (nf01, 48, and four first-tier tags, 8 each) that older
+    /// packs store as frequencies; larger values are corpus counts.
+    static let priorityScoreLimit = 80.0
+
+    /// Whether the most frequent of `entries` is used over four times as often as any of `others`
+    /// (and at least 100 times, so above any priority score), by the pack's frequencies.
+    static func dominates(_ entries: [Entry], _ others: [Entry]) -> Bool {
+        guard let best = entries.compactMap(\.frequency).max(), best >= 100 else { return false }
+        return best > 4 * (others.compactMap(\.frequency).max() ?? 0)
+    }
+
     /// Entries from the likeliest reading of `word` to the least: ordinary words before archaic,
     /// rare, or affix-only ones; then entries other than those written so only as a variant; then
     /// by a score of how common the word is and how well it suits the spelling.
@@ -296,17 +311,21 @@ public enum JapaneseDeinflection {
         // A kana spelling favors words usually written in kana, by how many of their senses
         // JMdict marks so (あった: 有る, 6, before 会う, 1; いった: 行く, 3, before 要る, 1), or
         // written that way. Use is estimated from Tatoeba examples, attested inflections, and
-        // senses (どう: 如何 before 道). A pack frequency (JMdict priority tags) adds to the score
-        // rather than overruling it, so packs without one still rank sensibly. It is capped at one
-        // first-tier tag (8): newspaper bands would otherwise put 行う, nf02, above 行く, which has
-        // only ichi1, for 行った, and every listed word is common, while untagged words are not.
+        // senses (どう: 如何 before 道). A pack frequency (BCCWJ corpus counts) adds its logarithm,
+        // so a word used thirty times as often outranks those notes (ついた: 付く, not 吐く, which
+        // is usually kana when read つく), and packs without one still rank by them.
+        // Older packs hold JMdict priority scores instead, at most `priorityScoreLimit`; those are
+        // capped at one first-tier tag (8): newspaper bands would otherwise put 行う, nf02, above
+        // 行く, which has only ichi1, for 行った.
         let conjugatingHeadword = !kana && entries.contains {
             $0.written && $0.headword && !$0.classes.isSubset(of: [.suruNoun, .copula])
         }
+        let counts = entries.contains { ($0.frequency ?? 0) > priorityScoreLimit }
         func key(_ entry: Entry) -> [Double] {
             let suits = kana ? 1.5 * log2(Double(entry.usuallyKanaSenses) + 1) + (entry.written ? 1 : 0) : 0
             let use = (log2(Double(entry.examples + entry.attestations) + 1) + log2(Double(entry.senses) + 1)) / 2
-            let common = log2(min(max(entry.frequency ?? 0, 0), 8) + 1)
+            let frequency = max(entry.frequency ?? 0, 0)
+            let common = log2((counts ? frequency : min(frequency, 8)) + 1)
             // An entry that lists the word as an inflection seen in its examples is likelier (して: 為る),
             // but not above a word usually written so (ため: 為 before 溜める).
             // A kanji verb or adjective that is a headword is that word before any entry whose

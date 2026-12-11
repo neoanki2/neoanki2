@@ -101,7 +101,7 @@ already treated these words as known. Their meanings were missing until the fix 
    (詫まって, 吠って), and one っ in the sound word どうっと.
 
    Coverage reflects real vocabulary. A learner who knows the 300 most frequent dictionary
-   forms knows 43% of Botchan's first five paragraphs (435 words). Counted over pieces, the
+   forms knows 44% of Botchan's first five paragraphs (435 words). Counted over pieces, the
    figure was 60%, because endings such as た, て, and し counted as known words.
 
    *JS: Japanese segmenter, kana pieces, corpus, reader, and learner tests; unit tests for
@@ -154,6 +154,42 @@ already treated these words as known. Their meanings were missing until the fix 
    sample (220 units) has 5 wrong units in modern text (2.3%): つづけ → 続く (続ける),
    擲 | きつけて, ついたり → 吐く (付く), はいた → 歯痛 (履く), and きちん → 木賃 (きちんと).
    The seed-12345 sample (160 units) has 2 or 3 (木片, 認め, and 内察 split). These stay open.
+
+   **Fixed (fourth audit):** measured on a full JMdict pack rebuilt with `--bccwj`, whose
+   frequency column holds counts from the NINJAL BCCWJ short-unit word frequency list
+   (CC BY-NC-ND 3.0; see `Tools/VocabularySources/README.md`):
+   - Kana homophones of verbs follow how often written Japanese uses them. All 8 corpus
+     occurrences of つく, ついた, ついたり, ついて, つかない, and つかなく → 付く (44,047 uses),
+     not 吐く (1,471), which JMdict marks usually kana when read つく; 藁草履をはいた → 履く
+     (3,145, over 排他, 350); ねられそう → 寝る (10,679), not 練る (893). A verb the counts
+     show far more common than every word written so (over four times, at least 100 uses)
+     is no longer dropped for that word (`JapaneseDeinflection.dominates`).
+   - The counts are joined by part of speech, so a kana adverb filed under its kana
+     (然う as そう) is not credited to unrelated words read so, and a kana verb that BCCWJ
+     does not tell apart (its つく is any of several verbs) is not credited to 点く. Entries the
+     list does not match take the median count of matched entries with the same JMdict
+     priority score, so the kana entry いい stays ahead of 謂.
+   - Packs whose frequencies are JMdict priority scores (at most 80) rank as before, with the
+     score capped at one first-tier tag: 行った → 行く, いった → 行く, あった → 有る.
+   - かい | で → 嗅いで and ぬい | で → 脱いで: で and だ also end the te- and ta-forms of verbs
+     in ぐ, ぬ, ぶ, and む. のみ | 込み → 飲み込む: a particle's kana begin a compound verb that the
+     dictionary writes with a kanji and that kana (飲み + 込み).
+   - The regressions hold: 行った/いった → 行く, あった → 有る, いた → 居る, した → 為る, 208 of 208
+     target occurrences, and the 130-word learner knows 27.3% of the corpus (26.7% before).
+     In the auditor's seed-4242 sample (220 units), three top forms changed, all for the better
+     or neutral: ねられそう → 寝る (was 練る), かいで → 嗅ぐ and のみ込み → 飲み込む (were split),
+     and ああ → ああ before 嗚呼. No unit became wrong.
+   - A page opened scrolled down segments and asks about the text on screen first: the first
+     Forms batch holds only on-screen words, then their longer spans, then the rest of the page,
+     and a pass that segmented the screen asks before segmenting further. On the 150,057-character
+     page scrolled to 60% (five on-screen paragraphs, 2,247 characters, about 9,900 words and
+     spans), with load averages of 26 to 40 on 12 cores, the screen joined in 5.4 to 9.7 seconds,
+     against 13.9 to 23.2 seconds for the third audit's code under the same load. At the top of
+     the page under the same load it took 4.1 to 7.4 seconds (9.4 before). The time follows
+     the number of words and spans on screen; the pack answers about 0.25 ms each.
+   - After a failed request, the worker stops its other request loops for that batch.
+   - The known-word form cache folder is named for `KnownWordFormCache.resolverVersion`, so a
+     resolver change starts a fresh cache and removes the older folders.
 
 2. **Fixed:** Ukrainian words had no meaning when the dictionary stores the headword with
    stress marks. 559 corpus words were affected: лісу → ліс, кни́жка, and м'яса in all three
@@ -222,7 +258,7 @@ already treated these words as known. Their meanings were missing until the fix 
 | Segmenter splits versus JMdict | 下人 → 下 \| 人 (22 times); 科学者 → 科学 \| 者 | Joined into the JMdict word (**Fixed**). Spans that end with a particle or join words across one stay apart: これ \| は, 何 \| か, 立派 \| な, 事 \| が \| ある. で \| ある joins as the copula である. | JS segmenter; unit tests |
 | Conjugations | 云った, 抜かした, 飛び降りて, 思わなかった | One word with its dictionary form: knowing 飛び降りる covers 飛び降りて, and judgments save the lemma (**Fixed**). | JS reader; Swift conjugations |
 | Kana conjugations of homophones | なって → 成る, 鳴る, 綯う, 生る; いた → 居る, 射る, 鋳る | Ranked best first; the first form decides and is saved as the lemma (**Fixed**). | JS reader and learner; Swift conjugations |
-| Kana homophones of common words | だれ → 誰, not 垂れ ("sauce"); とうとう → 到頭, not 滔々 | Ranked by JMdict priority tags in packs built with them (**Fixed**); older packs rank by JMdict's other notes and should be rebuilt. | JS reader; Swift conjugations |
+| Kana homophones of common words | だれ → 誰, not 垂れ ("sauce"); とうとう → 到頭, not 滔々 | Ranked by BCCWJ corpus counts in packs built with `--bccwj`, by capped JMdict priority tags in packs built with them (**Fixed**); packs without frequencies rank by JMdict's other notes and should be rebuilt. | JS reader; Swift conjugations |
 | Archaic entries written like conjugations | 出ず (classical 出る), 混ず | The modern verb comes first: 出ずに → 出る (**Fixed**). | JS reader; Swift conjugations and labels |
 | Expressions written like conjugations | 来た ("here it comes"), 困った, 飛んで ("zero") | The verb comes first, the expression after it (**Fixed**). | JS reader; Swift conjugations |
 | Fused kana pieces | にわか\|っ\|た, 見\|く\|び\|っ\|たん\|だ, あまりの, ん\|だが | Split at any character and rejoined as the dictionary reads them (**Fixed**). | JS kana pieces |

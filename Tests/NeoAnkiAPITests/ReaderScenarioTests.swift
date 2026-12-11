@@ -351,16 +351,21 @@ func readerScenarioResolvesJapaneseConjugations(withoutFrequencies: Bool) async 
         // A kanji verb is its own headword before an entry whose examples tag it as an inflection (振れる).
         "触れる": "触れる",
     ]
-    // Kana homophones by how common JMdict's priority tags say each word is: 誰, not the sauce
-    // だれ. A pack compiled without them still lists the same words, ranked by JMdict's other notes.
-    let common: [String: String] = ["だれ": "誰", "とうとう": "到頭", "つれて": "連れる", "いと": "意図"]
+    // Kana homophones by how often the BCCWJ corpus uses each word: 誰, not the sauce だれ; 付く
+    // (44,047 uses), not 吐く, which JMdict marks usually kana when read つく (1,471); 履く for
+    // はいた (3,145, over 排他, 350); 寝る (10,679), not 練る (893). A pack compiled without
+    // frequencies still lists the same words, ranked by JMdict's other notes, except はいた: only
+    // the counts show 履く is common enough to read before the words written はいた.
+    var common: [String: String] = ["だれ": "誰", "とうとう": "到頭", "つれて": "連れる", "いと": "意図",
+                                    "はいた": "履く", "ねられそう": "寝る", "そう": "然う", "どう": "如何"]
+    for word in ["つく", "ついた", "ついたり", "ついて", "つかない", "つかなく"] { common[word] = "付く" }
     let forms = try await reader.dictionaryForms(pack: "fixture.jmdict.ja-en", language: "ja",
                                                  words: Array(top.keys) + Array(common.keys) + ["二階", "だ", "です", "もんだ", "れた", "てく", "云", "っ"])
     for (word, form) in top.sorted(by: { $0.key < $1.key }) {
         #expect(forms[word]?.first == form, "\(word): \(forms[word] ?? [])")
     }
     for (word, form) in common.sorted(by: { $0.key < $1.key }) {
-        if withoutFrequencies { #expect(forms[word]?.contains(form) == true, "\(word): \(forms[word] ?? [])") }
+        if withoutFrequencies { if word != "はいた" { #expect(forms[word]?.contains(form) == true, "\(word): \(forms[word] ?? [])") } }
         else { #expect(forms[word]?.first == form, "\(word): \(forms[word] ?? [])") }
     }
     #expect(forms["来た"]?.contains("来た") == true, "The interjection follows the verb.")

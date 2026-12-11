@@ -1,4 +1,4 @@
-import NeoAnkiVocabularyKit
+@testable import NeoAnkiVocabularyKit
 import Testing
 
 // Japanese conjugations undone by NeoAnki2's own rules, and word classes read from JMdict
@@ -74,3 +74,21 @@ private func has(_ word: String, _ base: String, _ wordClass: JapaneseDeinflecti
     #expect(polite.marginal && !polite.archaic)
 }
 
+
+@Test
+func japaneseCorpusCountsRankHomophonesAndPriorityScoresStayCapped() {
+    typealias Entry = JapaneseDeinflection.Entry
+    // BCCWJ counts: 付く, used 44,047 times, before 吐く (1,471), though JMdict marks 吐く
+    // usually kana when read つく.
+    let counted = [Entry(canonical: "吐く", match: .reading, classes: [.godanK], usuallyKana: true, frequency: 1471),
+                   Entry(canonical: "付く", match: .reading, classes: [.godanK], frequency: 44047)]
+    #expect(JapaneseDeinflection.ranked(counted, for: "つく").map(\.canonical) == ["付く", "吐く"])
+    // Priority scores (older packs) are capped at one first-tier tag, so the kana mark decides.
+    let scored = [Entry(canonical: "吐く", match: .reading, classes: [.godanK], usuallyKana: true, frequency: 8),
+                  Entry(canonical: "付く", match: .reading, classes: [.godanK], frequency: 60)]
+    #expect(JapaneseDeinflection.ranked(scored, for: "つく").map(\.canonical) == ["吐く", "付く"])
+    // 履く (3,145) dominates 排他 (350) and 歯痛; a priority score never dominates.
+    let readings = [Entry(canonical: "排他", match: .reading, classes: [], frequency: 350)]
+    #expect(JapaneseDeinflection.dominates([Entry(canonical: "履く", match: .inflected, classes: [.godanK], frequency: 3145)], readings))
+    #expect(!JapaneseDeinflection.dominates([Entry(canonical: "履く", match: .inflected, classes: [.godanK], frequency: 80)], []))
+}

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
-from normalize_learning_dictionaries import jmdict_entries, wordnet_entries
+from normalize_learning_dictionaries import bccwj_frequencies, jmdict_entries, wordnet_entries
 
 
 class LearningDictionaryTests(unittest.TestCase):
@@ -74,3 +74,45 @@ class LearningDictionaryTests(unittest.TestCase):
         """, lambda path: jmdict_entries(path, {}, set()))
         frequency = {entry["canonicalForm"]["text"]["value"]: entry.get("frequency") for entry in entries}
         self.assertEqual(frequency, {"立つ": 8 + 8 + 28, "経つ": 8 + 4 + 8, "絶つ": None})
+
+    def test_bccwj_counts_become_the_entry_frequency_by_spelling_reading_and_part_of_speech(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory) / "suw.tsv"
+            corpus.write_text("rank\tlForm\tlemma\tpos\tsubLemma\twType\tfrequency\n" + "".join(
+                f"{index}\t{reading}\t{lemma}\t{pos}\t\t和\t{count}\n" for index, (reading, lemma, pos, count) in enumerate([
+                    ("ツク", "付く", "動詞-非自立可能", 44047), ("ツク", "つく", "動詞-一般", 114674),
+                    ("ツク", "吐く", "動詞-一般", 1471), ("ソウ", "そう", "副詞", 131102),
+                    ("ソウ", "そう", "形状詞-助動詞語幹", 38826), ("ソウ", "層", "名詞-普通名詞-一般", 7110),
+                    ("ヨイ", "良い", "形容詞-非自立可能", 198994),
+                ], start=1)), encoding="utf-8")
+            counts = bccwj_frequencies(corpus)
+            entries = self.convert("""
+                <!DOCTYPE JMdict [<!ENTITY v5k "Godan verb with 'ku' ending"><!ENTITY adv "adverb (fukushi)">
+                <!ENTITY uk "word usually written using kana alone"><!ENTITY n "noun (common) (futsuumeishi)">
+                <!ENTITY adj-ix "adjective (keiyoushi) - yoi/ii class">]>
+                <JMdict><entry><ent_seq>1</ent_seq>
+                  <k_ele><keb>付く</keb></k_ele><r_ele><reb>つく</reb></r_ele>
+                  <sense><pos>&v5k;</pos><gloss>to be attached</gloss></sense>
+                </entry><entry><ent_seq>2</ent_seq>
+                  <k_ele><keb>点く</keb></k_ele><r_ele><reb>つく</reb></r_ele>
+                  <sense><pos>&v5k;</pos><misc>&uk;</misc><gloss>to be lit</gloss></sense>
+                </entry><entry><ent_seq>3</ent_seq>
+                  <k_ele><keb>然う</keb></k_ele><r_ele><reb>そう</reb></r_ele>
+                  <sense><pos>&adv;</pos><misc>&uk;</misc><gloss>so</gloss></sense>
+                </entry><entry><ent_seq>4</ent_seq>
+                  <k_ele><keb>層</keb></k_ele><r_ele><reb>そう</reb></r_ele>
+                  <sense><pos>&n;</pos><gloss>layer</gloss></sense>
+                </entry><entry><ent_seq>5</ent_seq>
+                  <k_ele><keb>良い</keb><ke_pri>ichi1</ke_pri></k_ele><r_ele><reb>よい</reb><re_pri>ichi1</re_pri></r_ele>
+                  <sense><pos>&adj-ix;</pos><gloss>good</gloss></sense>
+                </entry><entry><ent_seq>6</ent_seq>
+                  <r_ele><reb>いい</reb><re_pri>ichi1</re_pri></r_ele>
+                  <sense><pos>&adj-ix;</pos><gloss>good</gloss></sense>
+                </entry></JMdict>
+            """, lambda path: jmdict_entries(path, {}, set(), frequencies=counts))
+        frequency = {entry["canonicalForm"]["text"]["value"]: entry.get("frequency") for entry in entries}
+        # 点く is usually kana, but BCCWJ's kana verb つく is any of several verbs; 然う takes the
+        # kana adverb そう but not the auxiliary stem; いい, which BCCWJ files under 良い, takes the
+        # count of the entries with its priority score.
+        self.assertEqual(frequency, {"付く": 44047, "点く": None, "然う": 131102, "層": 7110,
+                                     "良い": 198994, "いい": 198994})

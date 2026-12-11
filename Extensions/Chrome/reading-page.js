@@ -35,8 +35,6 @@
   const spanBlocks = new Map();
   // Block → the span keys its pieces could form, so the blocks on screen are asked about first.
   const blockSpans = new Map();
-  // Forms batches asked in this session. The first is small, so the screen joins its words quickly.
-  let formsBatches = 0;
   let japanese = false;
   // Words opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
@@ -207,17 +205,21 @@
       dirty.add(root);
     }
     const seen = new Set();
-    // Blocks that just changed go before those still waiting from an earlier pass, so a block
-    // on screen whose words joined is redrawn before the rest of a long page is first segmented.
-    const waiting = [...pending];
-    pending.clear();
     for (const scope of dirty) {
       if (!scope.isConnected || hasDirtyAncestor(scope)) continue;
       const collected = collect(scope);
       if (!collected.has(scope)) forget(scope);
       for (const [block, group] of collected) { pending.set(block, group); seen.add(block); }
     }
-    for (const [block, group] of waiting) if (!pending.has(block)) pending.set(block, group);
+    // Blocks on screen are segmented first, then the nearest, even when the page opened scrolled
+    // down a long text: their words are asked about and joined before the rest of the page.
+    // Measured before any block is redrawn, so the page is laid out once.
+    const distance = new Map([...pending.keys()].map(block => [block, viewportDistance(block)]));
+    if (pending.size > 1) {
+      const ordered = model.nearestFirst([...pending], ([block]) => distance.get(block));
+      pending.clear();
+      for (const [block, group] of ordered) pending.set(block, group);
+    }
     // A block hidden by an attribute change is still connected but no longer collected.
     if (restyled) {
       for (const block of [...blockData.keys()]) {
@@ -227,10 +229,14 @@
     }
     dirty.clear();
     for (const block of [...blockData.keys()]) if (!block.isConnected) forget(block);
-    let budget = passLimit;
+    let budget = passLimit, onScreen = false;
     for (const [block, group] of pending) {
+      // A pass that segmented the screen ends there, so its words are asked about before the
+      // rest of the page is segmented again.
+      if (onScreen && distance.get(block) > 0) break;
       pending.delete(block);
       if (unchanged(block, group)) { stale?.delete(block); continue; }
+      onScreen ||= distance.get(block) === 0;
       budget -= segment(block, group);
       if (budget <= 0) break;
     }
@@ -343,15 +349,15 @@
     } else restate();
   }
 
-  // Segmented blocks from the nearest to the viewport to the farthest; with `visible`, only
-  // those on screen.
-  function byViewport(visible = false) {
-    const height = innerHeight;
-    return [...blockData.keys()].map(block => {
-      const rect = block.getBoundingClientRect();
-      return [rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - height), block];
-    }).filter(([distance]) => !visible || distance === 0)
-      .sort((left, right) => left[0] - right[0]).map(([, block]) => block);
+  // How far `block` is from the viewport: 0 on screen, otherwise pixels above or below it.
+  function viewportDistance(block) {
+    const rect = block.getBoundingClientRect();
+    return rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - innerHeight);
+  }
+
+  // Segmented blocks from the nearest to the viewport to the farthest.
+  function byViewport() {
+    return model.nearestFirst([...blockData.keys()], viewportDistance);
   }
 
   // Ask the pack for the dictionary forms of words the snapshot doesn't list, and of the spans
@@ -359,42 +365,25 @@
   function resolveForms() {
     if (!dictionary || formsRequest || !snapshot || Date.now() < formsRetryAt) return formsRequest;
     // The worker answers at most 20,000 words a message.
-    const words = [];
-    let limit = 20000;
-    const ask = key => {
-      if (words.length >= limit || forms.has(key) || asked.has(key)) return;
-      asked.add(key);
-      words.push(key);
-    };
-    const gather = (ordered, longest = Infinity) => {
-      for (const block of ordered) {
-        if (words.length >= limit) break;
-        for (const word of blockData.get(block).words) {
-          if (!word.phrase && !Object.hasOwn(snapshot.expressions, word.key)) ask(word.key);
-        }
-        for (const key of blockSpans.get(block) || []) {
-          if (words.length >= limit) break;
-          if (key.length <= longest && spans.delete(key)) ask(key);
-        }
-      }
-    };
-    // The first batch is the screen alone, and only its shorter spans, which most words are, so
-    // its words join within moments even on a long page; longer spans follow with the rest.
-    if (!formsBatches) {
-      limit = 2000;
-      gather(byViewport(true), 6);
-      limit = 20000;
-    }
-    if (!words.length) {
-      gather(byViewport());
+    const blocks = byViewport().map(block => ({
+      visible: viewportDistance(block) === 0,
+      words: blockData.get(block).words.filter(word => !word.phrase && !Object.hasOwn(snapshot.expressions, word.key))
+        .map(word => word.key),
+      spans: [...(blockSpans.get(block) || [])],
+    }));
+    const open = key => !forms.has(key) && !asked.has(key);
+    const { words, screen } = model.formsBatch(blocks, open, { page: 20000 });
+    // Spans whose blocks are gone are still asked about, after the page's own.
+    if (!screen) {
+      const chosen = new Set(words);
       for (const key of spans) {
-        if (words.length >= limit) break;
-        spans.delete(key);
-        ask(key);
+        if (words.length >= 20000) break;
+        if (!open(key)) spans.delete(key);
+        else if (!chosen.has(key)) words.push(key);
       }
     }
+    for (const key of words) { asked.add(key); spans.delete(key); }
     if (!words.length) return null;
-    formsBatches++;
     const requested = session;
     formsRequest = send('Forms', { words }).then(result => {
       if (requested !== session) return;
@@ -1103,7 +1092,6 @@
     spans.clear();
     spanBlocks.clear();
     blockSpans.clear();
-    formsBatches = 0;
     japanese = false;
     touched.clear();
     positions = new WeakMap();

@@ -63,12 +63,12 @@
         "sourceURL": "https://tatoeba.org/en/sentences/show/{recordID}"
       },
       "frequency": {
-        "source": "JMdict priority tags (ke_pri, re_pri) of the same JMdict file",
-        "license": "CC BY-SA 4.0 (EDRDG), attribution as in provenance",
-        "scoring": "jmdict_priority() in Tools/VocabularySources/normalize_learning_dictionaries.py: 8 per news1/ichi1/spec1/gai1 tag, 4 per news2/ichi2/spec2/gai2 tag, 49 - NN for nfNN; the highest of the entry's spellings"
+        "source": "BCCWJ short-unit word frequency list 1.0 (BCCWJ_frequencylist_suw_ver1_0), National Institute for Japanese Language and Linguistics (NINJAL), https://doi.org/10.15084/00003218; JMdict priority tags (ke_pri, re_pri) of the same JMdict file for entries the list lacks",
+        "license": "The fr values of jmdict-ja.jsonl are derived from the BCCWJ frequency list, CC BY-NC-ND 3.0 (NINJAL repository record 3234; free for research and educational use, not for commercial use); the priority fallback is CC BY-SA 4.0 (EDRDG)",
+        "scoring": "corpus_frequency() in Tools/VocabularySources/normalize_learning_dictionaries.py: the BCCWJ count, in the entry's parts of speech, of each kanji spelling with the readings JMdict pairs with it (a kana group of a kanji entry: its readings with the entry's kanji; an entry usually written in kana or without kanji: its kana as lemmas, leaving out kana verbs and adjectives for kanji entries); an entry the list does not match takes the median count of the matched entries with its jmdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per second-tier tag, 49 - NN for nfNN)"
       },
       "entries": 6812,
-      "bytes": 2796450,
+      "bytes": 2824100,
       "inputs": [
         {
           "url": "https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz",
@@ -81,6 +81,10 @@
         {
           "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2",
           "sha256": "39e6768de61f901a0904d9e74e554772d4e12286121ec3e2c6bd5307ce543465"
+        },
+        {
+          "url": "https://repository.ninjal.ac.jp/record/3234/files/BCCWJ_frequencylist_suw_ver1_0.zip",
+          "sha256": "4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba"
         }
       ],
       "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."

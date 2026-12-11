@@ -95,12 +95,13 @@ async function dictionaryForms(message, mode) {
       // A few requests at a time, so NeoAnki2 can answer one while the next is on its way.
       const missing = words.filter(word => !cache.has(word));
       const chunks = model.chunks(missing, Math.min(2000, Math.max(250, Math.ceil(missing.length / FORMS_REQUESTS))));
-      let next = 0;
+      // After one request fails, the others send nothing more.
+      let next = 0, failed = false;
       const ask = async () => {
-        while (next < chunks.length) {
+        while (!failed && next < chunks.length) {
           const chunk = chunks[next++];
           const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
-            { method: 'POST', body: { language: mode.language, words: chunk } });
+            { method: 'POST', body: { language: mode.language, words: chunk } }).catch(error => { failed = true; throw error; });
           for (const word of chunk) {
             const found = model.formsIn(data, word);
             cache.set(word, found.length ? found : NO_FORMS);

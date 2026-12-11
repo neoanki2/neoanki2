@@ -301,7 +301,7 @@ test('Japanese: a reader knows dictionary words, and conjugations read as their 
   // paragraphs' COUNTED words. Counting segmenter pieces instead gave 60% of 657, because endings
   // such as た, て, and し were frequent "words" every learner knew.
   const coverage = model.coverage(page(snapshotOf('ja', frequentLearner('ja', 300)), botchan, 5));
-  assert.deepEqual(plain(coverage), { counted: 435, known: 191, newWords: 218, percent: 43 });
+  assert.deepEqual(plain(coverage), { counted: 435, known: 192, newWords: 219, percent: 44 });
 });
 
 test('Japanese: a learner who knows the commonest words sees their kana spellings as known', () => {

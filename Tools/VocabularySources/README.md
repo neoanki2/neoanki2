@@ -35,16 +35,35 @@ The Japanese Tatoeba exports supply sentence-owner attribution and CC0
 information. Examples retain their source links and use their exact surface
 form when it occurs once.
 
-Each JMdict entry's frequency is derived from JMdict's own priority tags
-(`ke_pri`, `re_pri`; same file and license, CC BY-SA 4.0): 8 for each of
-`news1`, `ichi1`, `spec1`, `gai1`, 4 for each second-tier tag, and `49 - NN`
-for the newspaper band `nfNN`, taking the best of the entry's spellings.
-Entries without tags have no frequency. Reading Mode uses it, capped at one first-tier
-tag, to put common words before rare homophones (`がら` → 柄 before 殻), and the pack's
-frequency bands rank Japanese words for "Estimate my level". Packs built before
-this have no Japanese frequencies. They still work, but rank homophones only by
-JMdict's other notes and often pick a rare one (だれ as the dipping sauce rather
-than 誰), so rebuild them with the commands below.
+Each JMdict entry's frequency is its count in the NINJAL BCCWJ short-unit word
+frequency list (`--bccwj`; 100 million words of written Japanese): the count of
+each kanji spelling with the readings JMdict pairs with it, in the entry's parts
+of speech (付く read つく: 44,047; 吐く read つく: 1,471; 履く with its variant 穿く: 3,145). BCCWJ lists
+some words usually written in kana under the kana (然う as そう, 副詞), so those
+entries and entries without kanji count their kana as lemmas; kana verbs and
+adjectives are left out of that, because BCCWJ's kana つく is any of several verbs.
+A kana group of a kanji entry (きょう of 今日) counts its readings with the
+entry's kanji. An entry the list does not match (the kana entry いい, which
+BCCWJ files under 良い) takes the median count of the matched entries with the
+same JMdict priority score: 8 for each of `news1`, `ichi1`, `spec1`, `gai1`, 4
+for each second-tier tag, and `49 - NN` for the newspaper band `nfNN`. Without
+`--bccwj`, the priority score itself is the frequency.
+
+Reading Mode adds the logarithm of the count to put common words before rare
+homophones (ついた → 付く, ねられそう → 寝る), and the pack's frequency bands rank
+Japanese words for "Estimate my level". Packs whose frequencies are priority
+scores (at most 80) still work: the score is capped at one first-tier tag, as
+before. Packs without frequencies rank homophones only by JMdict's other notes
+and often pick a rare one (だれ as the dipping sauce rather than 誰), so rebuild
+them with the commands below.
+
+**BCCWJ license.** The frequency list is © National Institute for Japanese
+Language and Linguistics (NINJAL), "Balanced Corpus of Contemporary Written
+Japanese (BCCWJ) short-unit word frequency list, version 1.0",
+<https://doi.org/10.15084/00003218>, distributed under CC BY-NC-ND 3.0 and free
+for research and educational use. A pack built with `--bccwj` carries
+NC-licensed derived data: record that in its license, as the command below does,
+and do not use such a pack commercially.
 
 | Local input | Source | SHA-256 of the verified snapshot |
 | --- | --- | --- |
@@ -52,6 +71,7 @@ than 誰), so rebuild them with the commands below.
 | `japanese/JMdict_e_examp.gz` | [JMdict example edition](https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz), November 27, 2026 | `bbb29cd085e090f93aeafdcfa5a9d7a35dd0b2d9bdd47151da861cf3860f9672` |
 | `japanese/jpn_sentences_detailed.tsv.bz2` | [Tatoeba sentence details](https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2) | `7725f5e04795db081c20d615a66a79780e77df1577c088074bfe72a477dab543` |
 | `japanese/jpn_sentences_CC0.tsv.bz2` | [Tatoeba CC0 sentences](https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2) | `39e6768de61f901a0904d9e74e554772d4e12286121ec3e2c6bd5307ce543465` |
+| `japanese/BCCWJ_frequencylist_suw_ver1_0.zip` | [BCCWJ short-unit word frequency list 1.0](https://repository.ninjal.ac.jp/record/3234/files/BCCWJ_frequencylist_suw_ver1_0.zip), NINJAL, CC BY-NC-ND 3.0; the TSV inside is `abdc1e9b1a4618cd4662f4d1469e62cab082167afb526267da4c7919d8d69801` | `4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba` |
 
 Place the inputs under `.local/vocab-sources/` and normalize them locally.
 
@@ -63,6 +83,7 @@ python3 Tools/VocabularySources/normalize_learning_dictionaries.py jmdict \
   --input .local/vocab-sources/japanese/JMdict_e_examp.gz \
   --tatoeba-details .local/vocab-sources/japanese/jpn_sentences_detailed.tsv.bz2 \
   --tatoeba-cc0 .local/vocab-sources/japanese/jpn_sentences_CC0.tsv.bz2 \
+  --bccwj .local/vocab-sources/japanese/BCCWJ_frequencylist_suw_ver1_0.zip \
   --output .local/vocab-packs/japanese-jmdict.jsonl
 
 swift run neoanki-vocab compile --input .local/vocab-packs/english-wordnet.jsonl \
@@ -76,9 +97,9 @@ swift run neoanki-vocab compile --input .local/vocab-packs/japanese-jmdict.jsonl
   --output .local/vocab-packs/Japanese-English-JMdict.neovocab \
   --id edrdg.jmdict.ja-en --title 'Japanese → English — JMdict with examples' \
   --language ja --capability lexicon --capability corpus --capability morphology --capability frequency \
-  --source-id edrdg-jmdict --source-name 'JMdict and Tatoeba' \
-  --attribution 'Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors' \
-  --license 'JMdict CC BY-SA 4.0; Tatoeba per-sentence terms' \
+  --source-id edrdg-jmdict --source-name 'JMdict, Tatoeba and BCCWJ' \
+  --attribution 'Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors; word frequencies from the BCCWJ frequency list, National Institute for Japanese Language and Linguistics (NINJAL)' \
+  --license 'JMdict CC BY-SA 4.0; Tatoeba per-sentence terms; BCCWJ frequency list CC BY-NC-ND 3.0, free for research and educational use' \
   --source-url https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
 ```
 

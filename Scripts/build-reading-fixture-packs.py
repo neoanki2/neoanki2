@@ -56,6 +56,9 @@ SOURCES = {
                             local="japanese/jpn_sentences_detailed.tsv.bz2"),
     "tatoeba-cc0": dict(url="https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2",
                         local="japanese/jpn_sentences_CC0.tsv.bz2"),
+    "bccwj": dict(url="https://repository.ninjal.ac.jp/record/3234/files/BCCWJ_frequencylist_suw_ver1_0.zip",
+                  local="japanese/BCCWJ_frequencylist_suw_ver1_0.zip",
+                  sha256="4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba"),
     "kaikki-uk": dict(url="https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
                       local="ukrainian/archives/kaikki.org-dictionary-Ukrainian.jsonl.gz"),
 }
@@ -78,12 +81,21 @@ PACKS = [
          exampleProvenance=dict(sourceID="tatoeba", sourceName="Tatoeba via JMdict",
                                 license="CC BY 2.0 FR (Tatoeba default)",
                                 sourceURL="https://tatoeba.org/en/sentences/show/{recordID}"),
-         frequency=dict(source="JMdict priority tags (ke_pri, re_pri) of the same JMdict file",
-                        license="CC BY-SA 4.0 (EDRDG), attribution as in provenance",
-                        scoring="jmdict_priority() in Tools/VocabularySources/normalize_learning_dictionaries.py: "
-                                "8 per news1/ichi1/spec1/gai1 tag, 4 per news2/ichi2/spec2/gai2 tag, 49 - NN for nfNN; "
-                                "the highest of the entry's spellings"),
-         sources=["jmdict", "tatoeba-details", "tatoeba-cc0"]),
+         frequency=dict(source="BCCWJ short-unit word frequency list 1.0 (BCCWJ_frequencylist_suw_ver1_0), "
+                               "National Institute for Japanese Language and Linguistics (NINJAL), "
+                               "https://doi.org/10.15084/00003218; JMdict priority tags (ke_pri, re_pri) of the same "
+                               "JMdict file for entries the list lacks",
+                        license="The fr values of jmdict-ja.jsonl are derived from the BCCWJ frequency list, "
+                                "CC BY-NC-ND 3.0 (NINJAL repository record 3234; free for research and educational use, "
+                                "not for commercial use); the priority fallback is CC BY-SA 4.0 (EDRDG)",
+                        scoring=("corpus_frequency() in Tools/VocabularySources/normalize_learning_dictionaries.py: the BCCWJ coun"
+                                 "t, in the entry's parts of speech, of each kanji spelling with the readings JMdict pairs with it"
+                                 " (a kana group of a kanji entry: its readings with the entry's kanji; an entry usually written i"
+                                 "n kana or without kanji: its kana as lemmas, leaving out kana verbs and adjectives for kanji ent"
+                                 "ries); an entry the list does not match takes the median count of the matched entries with its j"
+                                 "mdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per second-tier tag, 49 - NN for nfN"
+                                 "N)")),
+         sources=["jmdict", "tatoeba-details", "tatoeba-cc0", "bccwj"]),
     dict(id="fixture.kaikki.uk", file="kaikki-uk", title="Kaikki / English Wiktionary — Ukrainian (corpus extract)",
          languages=["uk"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
          provenance=dict(sourceID="kaikki-wiktionary", sourceName="Kaikki.org extraction of Wiktionary",
@@ -152,7 +164,7 @@ def encode(entry: dict, pack: dict) -> dict:
     Format, by key: id; w/k/g canonical text, kind, traits; f forms (a string is an inflected
     form in the pack language, otherwise {t, k, l}); ipa [[value, label]]; s senses
     {d definitions, dl their language, l labels, x examples {t, e target, o its scalar offset, r record, a attribution,
-    lic license}}; r/u the entry's source record and URL; fr the entry's frequency (JMdict: from its priority tags).
+    lic license}}; r/u the entry's source record and URL; fr the entry's frequency (JMdict: its BCCWJ corpus count, CC BY-NC-ND 3.0, or its priority score).
     """
     language = pack["languages"][0]
     canonical = entry["canonicalForm"]
@@ -244,7 +256,8 @@ def entries(pack: dict, paths: dict[str, pathlib.Path]):
     elif pack["file"] == "jmdict-ja":
         module = load("normalize_learning_dictionaries")
         owners, open_ids = module.tatoeba_metadata(paths["tatoeba-details"], paths["tatoeba-cc0"])
-        yield from module.jmdict_entries(paths["jmdict"], owners, open_ids)
+        yield from module.jmdict_entries(paths["jmdict"], owners, open_ids,
+                                         frequencies=module.bccwj_frequencies(paths["bccwj"]))
     else:
         module = load("normalize_kaikki")
         with gzip.open(paths["kaikki-uk"], "rt", encoding="utf-8") as raw:

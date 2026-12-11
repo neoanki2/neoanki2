@@ -561,3 +561,43 @@ test('bulk judgments chunk at 20,000, keep their keys, and undo in reverse', asy
     ['/v1/known-words/judgment-batches/c/undo', 'undo-c'], ['/v1/known-words/judgment-batches/a%2Fb/undo', 'undo-a'],
   ]);
 });
+
+test('a page opened scrolled down segments and asks about the screen first', () => {
+  // Thirty Japanese paragraphs, 40 px tall, in a 120 px viewport scrolled about 60% down:
+  // paragraphs 18-21 are on screen. Reading Mode segments blocks nearest first, and its first dictionary batches
+  // hold only the screen's keys, shorter spans first, so the screen joins before the page.
+  const segmenter = new Intl.Segmenter('ja', { granularity: 'word' });
+  const text = index => `第${index}章、下人は門の下で雨やみを待っていたが、とうとう踏みつぶされてしまった。`;
+  const paragraphs = Array.from({ length: 30 }, (_, index) => ({ index, text: text(index) }));
+  const top = 725, height = 120;
+  const distance = block => {
+    const start = block.index * 40 - top, end = start + 40;
+    return end <= 0 ? -end : Math.max(0, start - height);
+  };
+  const order = plain(model.nearestFirst(paragraphs, distance).map(block => block.index));
+  assert.deepEqual(order.slice(0, 6), [18, 19, 20, 21, 17, 22]);
+  const blocks = model.nearestFirst(paragraphs, distance).map(block => {
+    const pieces = Array.from(segmenter.segment(block.text)).filter(piece => piece.isWordLike);
+    return { index: block.index, visible: distance(block) === 0, words: pieces.map(piece => piece.segment),
+      spans: [...new Set(model.japaneseSpans(pieces))] };
+  });
+  const asked = new Set();
+  const next = () => {
+    const batch = model.formsBatch(blocks, key => !asked.has(key), { screen: 2000, page: 20000 });
+    for (const key of batch.words) asked.add(key);
+    return batch;
+  };
+  const onScreen = new Set(blocks.filter(block => block.visible).flatMap(block => [...block.words, ...block.spans]));
+  const first = next();
+  assert.equal(first.screen, true);
+  assert.ok(first.words.length > 0 && first.words.every(key => onScreen.has(key)), 'Only the screen is asked first.');
+  assert.ok(first.words.every(key => key.length <= 6 || blocks.some(block => block.words.includes(key))));
+  assert.ok(first.words.includes('待っていた') && !first.words.includes('踏みつぶされてしまった'));
+  const second = next();
+  assert.equal(second.screen, true, "The screen's longer spans follow in a second small batch.");
+  assert.ok(second.words.includes('踏みつぶされてしまった') && second.words.every(key => onScreen.has(key)));
+  const third = next();
+  assert.equal(third.screen, false);
+  assert.ok(third.words.length > 0 && third.words.every(key => !onScreen.has(key)));
+  assert.equal(next().words.length, 0);
+});
