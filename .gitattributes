@@ -1,0 +1,2 @@
+# Vendored ICU 78.3 sources stay byte-identical to upstream (Sources/CNeoAnkiICU/README.md).
+Sources/CNeoAnkiICU/icu/** -whitespace

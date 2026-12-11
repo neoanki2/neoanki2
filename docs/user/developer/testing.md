@@ -226,8 +226,9 @@ the API suite, and cover Milestone 1:
 Each test defines its own known words.
 
 ```bash
-cd Extensions/Chrome && npm test                        # tests/reader.test.js
+swift test --filter NeoAnkiReadingTests                 # analysis, lookup, and quirk scenarios
 swift test --filter readerScenario                      # Tests/NeoAnkiAPITests/ReaderScenarioTests.swift
+cd Extensions/Chrome && npm test                        # tests/reader.test.js: the Card Creator
 ```
 
 The committed inputs are in `Extensions/Chrome/tests/corpus/`:
@@ -243,7 +244,7 @@ The committed inputs are in `Extensions/Chrome/tests/corpus/`:
   - JMdict with Tatoeba examples (CC BY-SA 4.0; sentences CC BY 2.0 FR or CC0);
   - Kaikki's extraction of English Wiktionary for Ukrainian (CC BY-SA 4.0 and GFDL).
 - **Recorded answers:** the Swift tests compile the packs and serve them through
-  `NeoAnkiAPIService`. They check two recorded files that the JavaScript tests replay:
+  `NeoAnkiAPIService`. They check two recorded files that the parity tests replay:
   - `packs/dictionary-forms.json`, every corpus word's dictionary forms;
   - `packs/lookups.json`, exact lookups of sample words.
 
@@ -252,9 +253,22 @@ network:
 
 ```bash
 python3 Scripts/fetch-reading-corpus.py                 # texts and manifest
-python3 Scripts/build-reading-fixture-packs.py          # packs, corpus-words.json
+python3 Scripts/build-reading-fixture-packs.py          # packs; corpus keys from the app's analysis
 NEOANKI_RECORD_READING_FORMS=1 swift test --filter readerScenarioRecorded
 ```
+
+The Swift Reading Mode lookup (`Sources/NeoAnkiReading/Lookup`) is checked against what the
+companion's JavaScript lookup answered over the same packs. The goldens are
+`Tests/NeoAnkiReadingTests/Lookup/Fixtures/js-lookup-*.json`. They cover every `lookupSamples`
+word and every distinct corpus word. Each case records the ranked entries, the panel's meanings,
+notes and lemma, and the One-Click meaning. They are frozen: the JavaScript and its recorder
+were removed when the companion moved onto the app's endpoints.
+
+The Swift Reading Mode analysis (`Sources/NeoAnkiReading/Analysis`) is checked against the
+companion's JavaScript segmentation, joining, states, coverage, and "Mark the rest as known"
+over the corpus. The goldens are `Tests/NeoAnkiReadingTests/Fixtures/js-golden-*.json`, frozen
+like the lookup goldens; see
+[Reading Mode analysis parity]({{ '/testing/reading-parity/' | relative_url }}).
 
 The [dictionary quirk catalogue]({{ '/testing/dictionary-quirks/' | relative_url }})
 lists what real dictionary data does to Reading Mode, with counts and the test that pins

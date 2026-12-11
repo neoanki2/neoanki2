@@ -19,7 +19,8 @@ documentation, and releases.
 2. [Run the supported test and validation commands](testing/).
 3. [Measure interaction latency against a library copy](performance-benchmarks/).
 4. [Know the dictionary quirks Reading Mode meets in real books]({{ '/testing/dictionary-quirks/' | relative_url }}).
-5. Read the [architecture and dependency rules]({{ '/ARCHITECTURE/' | relative_url }}).
+5. [Check Reading Mode analysis against the companion's JavaScript]({{ '/testing/reading-parity/' | relative_url }}).
+6. Read the [architecture and dependency rules]({{ '/ARCHITECTURE/' | relative_url }}).
 
 ## Change a contract
 
@@ -46,6 +47,7 @@ documentation, and releases.
 - [Graded card schedules ahead of bulk sync ADR]({{ '/adr/0009-review-schedules-ahead-of-bulk-sync/' | relative_url }})
 - [Apply staged sync changes without waiting for CloudKit ADR]({{ '/adr/0010-apply-staged-sync-changes-locally/' | relative_url }})
 - [Item source provenance ADR]({{ '/adr/0011-item-source-provenance/' | relative_url }})
+- [Reading analysis in the app ADR]({{ '/adr/0012-reading-analysis-in-the-app/' | relative_url }})
 
 - [Whole-system architecture audit and source atlas (November 17, 2026)]({{ '/audits/architecture-2026-11-17/' | relative_url }})
 

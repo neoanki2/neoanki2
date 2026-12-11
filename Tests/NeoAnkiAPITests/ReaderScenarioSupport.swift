@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 @testable import NeoAnkiAPI
 import NeoAnkiCore
+import NeoAnkiReading
 import NeoAnkiVocabularyKit
 import Testing
 
@@ -44,6 +45,45 @@ enum ReadingCorpus {
     static func packs() throws -> [Pack] {
         struct Manifest: Decodable { let packs: [Pack] }
         return try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: packsDirectory.appendingPathComponent("manifest.json"))).packs
+    }
+
+    /// Paragraphs as Reading Mode sees them (corpus.mjs `paragraphs`): text between blank lines, trimmed.
+    static func paragraphs(_ text: String) -> [String] {
+        var blocks: [String] = []
+        var current: [UInt16] = []
+        let units = Array(text.utf16)
+        var index = 0
+        while index < units.count {
+            if units[index] == 0x0A, index + 1 < units.count, units[index + 1] == 0x0A {
+                blocks.append(String(decoding: current, as: UTF16.self))
+                current = []
+                while index < units.count, units[index] == 0x0A { index += 1 }
+                continue
+            }
+            current.append(units[index])
+            index += 1
+        }
+        blocks.append(String(decoding: current, as: UTF16.self))
+        return blocks.map(ReadingSegmenter.trim).filter { !$0.isEmpty }
+    }
+
+    /// Each corpus text of `language`, in manifest order, as Reading Mode's blocks.
+    static func texts(_ language: String) throws -> [(slug: String, blocks: [String])] {
+        struct Manifest: Decodable {
+            struct Text: Decodable { let slug: String; let language: String; let file: String }
+            let texts: [Text]
+        }
+        let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: directory.appendingPathComponent("manifest.json")))
+        return try manifest.texts.filter { $0.language == language }.map { text in
+            (text.slug, paragraphs(try String(contentsOf: directory.appendingPathComponent(text.file), encoding: .utf8)))
+        }
+    }
+
+    /// The dictionary forms `pack` resolves, as recorded from it (packs/dictionary-forms.json).
+    static func recordedForms(pack: String) throws -> [String: [String]] {
+        let forms = try JSONDecoder().decode([String: [String: [String]]].self,
+                                             from: Data(contentsOf: packsDirectory.appendingPathComponent("dictionary-forms.json")))
+        return forms[pack] ?? [:]
     }
 
     /// Each language's corpus words, as Reading Mode keys them, with how often they occur.

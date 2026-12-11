@@ -159,6 +159,11 @@ actor APIVocabularyLibrary {
         try await installedPacks().map(\.representation)
     }
 
+    /// Installed packs in list order, for Reading Mode, which reads several at once.
+    func readingPacks() async throws -> [(pack: VocabularyPack, representation: APIVocabularyPack)] {
+        try await installedPacks().map { ($0.pack, $0.representation) }
+    }
+
     func pack(id: String) async throws -> (VocabularyPack, APIVocabularyPack) {
         let normalizedID = try validateIdentifier(id, pointer: "/id")
         guard let installed = try await installedPacks().first(where: {

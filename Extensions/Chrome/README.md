@@ -45,6 +45,23 @@ NeoAnki2 if the extension reports that Basic is incompatible; create a type name
 Basic with that setup if it was deleted. No item types,
 decks, or dictionaries are created by the extension.
 
+## Reading Mode and the app
+
+Reading Mode, One-Click meanings, and **Estimate my level** need a NeoAnki2 with
+the `reading.analysis` capability. The app does the language work through its
+local API: `/v1/reading/analysis` segments page text and gives each word's
+dictionary forms and known-word state, `/v1/reading/lookups` gives a word's
+meanings, sentence, and One-Click meaning, and `/v1/reading/placements` turns the
+level-estimate answers into words to mark. The extension keeps only the page:
+DOM text blocks and highlights, batching (the visible screen first, several
+requests at once, each answer drawn as it arrives), the panel, drafts, and
+retries. An older app gets "Update NeoAnki2 to use Reading Mode." There is no
+JavaScript fallback.
+
+`node tests/reading-speed.mjs` times Reading Mode on a 150,000-character
+Japanese page against a release build of the fixture with the corpus's JMdict
+extract (`swift build -c release --product neoanki-chrome-fixture` first).
+
 ## Privacy and access
 
 The companion uses `activeTab`, `scripting`, `storage`, and HTTP access to
@@ -80,7 +97,9 @@ temporary profile, SQLite library, vocabulary pack, and loopback ports. They
 never open the installed NeoAnki2 app or the user's Chrome profile.
 
 The integration check covers local citations, dictionary-only contexts, and
-reading sentences paired with a separate dictionary Cloze.
+reading sentences paired with a separate dictionary Cloze. It also drives Reading
+Mode, lookups, Mark the rest, One-Click, and Estimate my level through the
+fixture's real reading endpoints, and the update message for an older app.
 
 The fixture's automatic approval is test-only and requires `--test-fixture` and
 an empty `neoanki-chrome-*` directory. It exits when its parent's stdin closes.

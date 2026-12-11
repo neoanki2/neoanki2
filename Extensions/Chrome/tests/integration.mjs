@@ -71,7 +71,7 @@ try {
       </main></html>`);
       return;
     }
-    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><p id="japanese" lang="ja">下人は<em>云った</em>。</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
+    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="surrogate"></p><script>document.getElementById('surrogate').textContent = 'cats \\uD83D dogs';</script><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><p id="japanese" lang="ja">下人は<em>云った</em>。</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
   });
   sourceServer.listen(0, '127.0.0.1'); await once(sourceServer, 'listening');
   const sourceURL = `http://127.0.0.1:${sourceServer.address().port}/watch?v=fixture`;
@@ -96,6 +96,19 @@ try {
     }
   });
   context.on('page', page => page.on('pageerror', error => failures.push(error.message)));
+  // Bodies of the Reading requests the extension sends, by path, to check it uses the app's endpoints.
+  const readingRequests = { analysis: [], lookups: [], placements: [] };
+  context.on('request', request => {
+    const name = request.url().startsWith(base + '/v1/reading/') && request.url().slice((base + '/v1/reading/').length);
+    if (readingRequests[name]) readingRequests[name].push(request.postDataJSON());
+  });
+  // Reading requests the app rejected, by path and status; none are expected.
+  const readingRejections = [];
+  context.on('response', response => {
+    if (response.url().startsWith(base + '/v1/reading/') && response.status() >= 400) {
+      readingRejections.push(`${new URL(response.url()).pathname} ${response.status()}`);
+    }
+  });
   const browserCDP = await context.browser().newBrowserCDPSession();
   await browserCDP.send('Target.setDiscoverTargets', { discover: true, filter: [{}] });
   const extensions = await browserCDP.send('Extensions.getExtensions');
@@ -317,6 +330,15 @@ try {
     return result.value;
   }, { type, language, meaningLanguage, sourceURL });
   assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-unassessed')), false);
+  // An app without Reading analysis is told to update; the companion has no fallback.
+  const realMeta = await apiCall(settings, '/v1/meta');
+  assert.ok(realMeta.capabilities.includes('reading.analysis'), 'The fixture app advertises Reading analysis.');
+  const outdatedMeta = route => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ ...realMeta, capabilities: realMeta.capabilities.filter(value => value !== 'reading.analysis') }) });
+  await context.route(base + '/v1/meta', outdatedMeta);
+  await assert.rejects(readingAction('neoankiReadingStart'), /Error: Update NeoAnki2 to use Reading Mode\.$/m);
+  await context.unroute(base + '/v1/meta', outdatedMeta);
+  assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-unassessed')), false, 'Nothing is underlined without the app.');
   await readingAction('neoankiReadingStart');
   await source.waitForFunction(() => CSS.highlights.get('neoanki-unassessed')?.size > 0);
   const sourceCDP = await context.newCDPSession(source);
@@ -373,6 +395,22 @@ try {
   assert.ok(!known.some(row => row.term.expression === 'serendipity' && row.judgment === 'known'));
   await underlined('42', false);
   assert.match(await badgeText(), /\d+% known · \d+ new/, 'The badge shows page coverage.');
+  // A lone UTF-16 surrogate (a split emoji) goes to the app as U+FFFD, so the block's words are
+  // underlined at their own offsets rather than the whole batch being rejected.
+  await underlined('dogs');
+  assert.deepEqual(await source.evaluate(() => Array.from(CSS.highlights.get('neoanki-unassessed'))
+    .filter(range => range.startContainer.parentElement?.id === 'surrogate')
+    .map(range => [String(range), range.startOffset, range.endOffset])), [['cats', 0, 4], ['dogs', 7, 11]]);
+  assert.ok(readingRequests.analysis.some(body => body.blocks.some(block => block.text === 'cats \uFFFD dogs')),
+    'The block is sent well formed, with the same length.');
+  // Reading Mode sends the page's blocks to the app and underlines the units it returns.
+  const analyzed = readingRequests.analysis.flatMap(body => body.blocks.map(block => block.text));
+  assert.ok(analyzed.includes('serendipity') && analyzed.includes('The novel revealed a subtlety she had missed.'),
+    'The page blocks go to POST /v1/reading/analysis.');
+  assert.ok(readingRequests.analysis.every(body => body.language === 'en' && body.packId === 'companion-fixture'));
+  // The word panel asks the app, with the word's block, so the app finds its sentence.
+  assert.deepEqual(readingRequests.lookups.find(body => body.text === 'serendipity')?.context?.block,
+    { text: 'serendipity', start: 0, end: 11 });
 
   // "Create card" opens the in-page Card Creator with the word, its sentence, and the panel's meaning.
   async function sourceValue(role, name) {
@@ -504,6 +542,7 @@ try {
   assert.ok(words.footerVisible, 'The confirmation buttons remain visible when the list scrolls.');
   assert.deepEqual(words.actions, ['×'], 'The full list uses compact controls at narrow widths.');
   assert.deepEqual(words.entries.filter(word => bulkWords.includes(word)), bulkWords, 'The preview includes every bulk word in page order.');
+  assert.ok(words.entries.includes('cats') && words.entries.includes('dogs'), 'Mark the rest includes the words around a lone surrogate.');
   assert.ok(['serendipity', 'subtlety', 'bank', 'Zorblax'].every(word => !words.entries.includes(word)),
     'The full preview omits every word excluded from the batch.');
   await tap('button', 'Ignore evergreen');
@@ -512,6 +551,9 @@ try {
   await underlined('evergreen', true, ['neoanki-unassessed']);
   known = (await apiCall(settings, '/v1/known-words?language=en&expression=evergreen')).data;
   assert.equal(known.length, 0, 'Preview choices are saved only on confirmation.');
+  const restRequest = readingRequests.analysis.findLast(body => body.restOfPage);
+  assert.ok(restRequest?.restOfPage.touched.includes('serendipity'), 'Mark the rest asks the app, leaving out opened words.');
+  assert.ok(restRequest.blocks.some(block => block.text.includes('evergreen')));
   await tap('button', 'Apply changes');
   await underlined('revealed', false);
   await underlined('evergreen', false);
@@ -521,6 +563,9 @@ try {
   known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   const judgment = word => known.find(row => !row.term.sense && row.term.expression === word)?.judgment;
   assert.equal(judgment('revealed'), 'known');
+  assert.equal(judgment('dogs'), 'known');
+  await underlined('dogs', false);
+  assert.deepEqual(readingRejections, [], 'The app accepts every Reading request.');
   assert.equal(judgment('pathway'), 'known', 'Keep restores the word to the known portion of the batch.');
   assert.equal(judgment('evergreen'), 'ignored', 'Ignore saves the word as ignored, even at the end of the full list.');
   await tap('button', 'Undo');
@@ -622,6 +667,34 @@ try {
   assert.equal(await composerDeck(), deckId, 'Returning to English restores its own deck.');
   await readingAction('neoankiReadingStop');
   await reading.close();
+
+  // "Estimate my level" in Settings: the app picks how many top words to mark from the ticked
+  // samples (POST /v1/reading/placements) and lists them; one undoable batch marks them.
+  await settings.bringToFront();
+  await settings.locator('#placement:not([hidden])').waitFor();
+  await settings.locator('#placement-language').selectOption('uk');
+  await settings.locator('#placement-start').click();
+  await settings.locator('#placement-status').filter({ hasText: 'Tick every word you know' }).waitFor();
+  const samples = settings.locator('#placement-bands input[type="checkbox"]');
+  assert.deepEqual((await samples.evaluateAll(boxes => boxes.map(box => box.value))).sort(), ['кни́жка', 'ха́та']);
+  await samples.first().check();
+  await settings.locator('#placement-band-0').filter({ hasText: 'You know 1 of 2.' }).waitFor();
+  assert.equal(await settings.locator('#placement-mark').isHidden(), true, 'Half of a band known marks nothing.');
+  await samples.nth(1).check();
+  await settings.locator('#placement-mark').filter({ hasText: 'Mark the top 2 words as known' }).waitFor();
+  await settings.locator('#placement-mark').click();
+  await settings.locator('#placement-status').filter({ hasText: 'Marked 2 words as known.' }).waitFor();
+  const placed = (await apiCall(settings, '/v1/known-words?language=uk')).data.filter(row => row.origin !== 'archivedReviews');
+  assert.deepEqual(placed.filter(row => ['книжка', 'хата'].includes(row.term.expression))
+    .map(row => [row.term.expression, row.term.lemma, row.judgment]).sort(),
+    [['книжка', 'кни́жка', 'known'], ['хата', 'ха́та', 'known']], 'Placement saves each word without stress marks, with its lemma.');
+  await settings.locator('#placement-undo').click();
+  await settings.locator('#placement-status').filter({ hasText: 'Undone.' }).waitFor();
+  const unplaced = (await apiCall(settings, '/v1/known-words?language=uk')).data;
+  assert.ok(!unplaced.some(row => ['книжка', 'хата'].includes(row.term.expression) && row.judgment === 'known'));
+  assert.ok(readingRequests.placements.length >= 2 && readingRequests.placements.every(body => body.language === 'uk'
+    && body.packId === 'companion-fixture'), 'Estimate my level asks POST /v1/reading/placements.');
+  console.log('PASS: Estimate my level through the app’s placement, and Undo');
   console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Create card, Cloze set, navigation, English inflections, Japanese conjugations, and cleanup');
 
   {
@@ -769,6 +842,9 @@ try {
   fresh = added(before, await allItems());
   assert.equal(fresh.length, 1, 'One-Click creates exactly one item.');
   const [oneClick] = fresh;
+  const oneClickLookup = readingRequests.lookups.findLast(body => body.text === 'thylakoid');
+  assert.equal(oneClickLookup?.packId, 'companion-fixture', 'One-Click takes its meaning from POST /v1/reading/lookups.');
+  assert.equal(oneClickLookup.context.block.text.slice(oneClickLookup.context.block.start, oneClickLookup.context.block.end), 'thylakoid');
   assert.equal(oneClick.deckId, scienceDeck.id, 'One-Click uses the deck remembered for English pages.');
   assert.equal(oneClick.cardIds.length, 1);
   assert.deepEqual(oneClick.fields.map(field => field.value.text),

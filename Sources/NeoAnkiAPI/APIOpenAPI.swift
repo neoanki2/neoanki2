@@ -29,7 +29,9 @@ package enum APIOpenAPI {
             if path.hasPrefix("/v1/study-responses") || path.hasPrefix("/v1/media") {
                 return .responses
             }
-            if path.hasPrefix("/v1/vocabulary") || path.hasPrefix("/v1/known-words") { return .vocabulary }
+            if path.hasPrefix("/v1/vocabulary") || path.hasPrefix("/v1/known-words") || path.hasPrefix("/v1/reading/") {
+                return .vocabulary
+            }
             if path.hasPrefix("/v1/imports") || path.hasPrefix("/v1/exports") {
                 return .transfers
             }
@@ -80,8 +82,10 @@ package enum APIOpenAPI {
             let operationID = handler.rawValue
             let methodName = method.rawValue.lowercased()
             let scope = authorization.requiredScope
+            // Reading Mode's POSTs only read: no idempotency key, no change cursor.
             let isProtectedMutation = authorization.isProtected
                 && [.post, .put, .patch, .delete].contains(method)
+                && !path.hasPrefix("/v1/reading/")
             var operationResponses = responses(
                 success: success,
                 schema: response,
@@ -372,6 +376,10 @@ package enum APIOpenAPI {
         add("/v1/vocabulary-packs/{id}/frequency-band", .get, .getVocabularyFrequencyBand, authorization: .scope(.vocabularyRead), response: "VocabularyFrequencyBand", query: ["language", "offset", "limit", "sample"], requiredQuery: ["language"])
         add("/v1/vocabulary-packs/{id}/media", .get, .downloadVocabularyMedia, authorization: .scope(.vocabularyRead), response: "Binary", responseContentType: "application/octet-stream", query: ["path"], requiredQuery: ["path"], successHeaders: vocabularyMediaHeaders)
         add("/v1/vocabulary-packs/{id}/media", .head, .headVocabularyMedia, authorization: .scope(.vocabularyRead), response: nil, responseContentType: "application/octet-stream", query: ["path"], requiredQuery: ["path"], successHeaders: vocabularyMediaHeaders)
+
+        add("/v1/reading/analysis", .post, .analyzeReading, authorization: .scope(.knownWordsRead), request: "ReadingAnalysisInput", response: "ReadingAnalysis")
+        add("/v1/reading/lookups", .post, .lookUpReading, authorization: .scope(.vocabularyRead), request: "ReadingLookupInput", response: "ReadingLookup")
+        add("/v1/reading/placements", .post, .planReadingPlacement, authorization: .scope(.knownWordsRead), request: "ReadingPlacementInput", response: "ReadingPlacement")
 
         add("/v1/vocabulary-pack-imports", .post, .createVocabularyPackImport, authorization: .scope(.vocabularyWrite), success: 201, request: "CreateVocabularyPackImportInput", response: "VocabularyPackImport", successHeaders: ["ETag": vocabularyETagHeader, "Location": vocabularyLocationHeader])
         add("/v1/vocabulary-pack-imports/{id}", .get, .getVocabularyPackImport, authorization: .scope(.vocabularyWrite), response: "VocabularyPackImport", successHeaders: ["ETag": vocabularyETagHeader])
@@ -776,6 +784,93 @@ package enum APIOpenAPI {
             ]),
             "DictionaryForms": object(["data"], [
                 "data": ["type": "object", "additionalProperties": array(["type": "string"], min: 1, max: 8)],
+            ]),
+            "ReadingBlockInput": object(["id", "text"], [
+                "id": ["type": "string", "minLength": 1, "maxLength": APIReadingLimits.maximumBlockIDBytes],
+                "text": ["type": "string"],
+            ]),
+            "ReadingAnalysisInput": object(["language", "blocks"], [
+                "language": ["type": "string", "minLength": 2],
+                "packId": ["type": "string", "minLength": 1, "maxLength": 65_536],
+                "blocks": array(reference("ReadingBlockInput"), min: 1, max: APIReadingLimits.maximumBlocks),
+                "restOfPage": object([], [
+                    "touched": array(["type": "string", "maxLength": APIReadingLimits.maximumExpressionBytes],
+                                     max: APIReadingLimits.maximumTouched),
+                ]),
+            ]),
+            "ReadingUnit": object(["start", "end", "text", "key", "kind", "forms", "state", "countable"], [
+                "start": nonnegative, "end": nonnegative, "text": ["type": "string"], "key": ["type": "string"],
+                "kind": ["type": "string", "enum": ["word", "compound", "phrase"]],
+                "forms": array(["type": "string"]),
+                "lemma": ["type": "string"], "judgmentLemma": ["type": "string"],
+                "state": reference("VocabularyReadingState"), "countable": ["type": "boolean"],
+            ]),
+            "ReadingBlockAnalysis": object(["id", "units"], [
+                "id": ["type": "string"], "units": array(reference("ReadingUnit")),
+            ]),
+            "ReadingCoverage": object(["counted", "known", "newWords"], [
+                "counted": nonnegative, "known": nonnegative, "newWords": nonnegative,
+                "percent": ["type": "integer", "minimum": 0, "maximum": 100],
+            ]),
+            "ReadingRestEntry": object(["key", "expression", "judgment"], [
+                "key": ["type": "string"], "expression": ["type": "string"], "lemma": ["type": "string"],
+                "judgment": ["type": "string", "const": "known"],
+            ]),
+            "ReadingAnalysis": object(["language", "version", "packIds", "blocks", "coverage"], [
+                "language": ["type": "string"], "version": ["type": "string", "minLength": 1],
+                "packIds": array(["type": "string"], max: 3),
+                "blocks": array(reference("ReadingBlockAnalysis")),
+                "coverage": reference("ReadingCoverage"),
+                "restOfPage": array(reference("ReadingRestEntry")),
+            ]),
+            "ReadingLookupInput": object(["text", "language"], [
+                "text": ["type": "string", "minLength": 1, "maxLength": APIReadingLimits.maximumExpressionBytes],
+                "language": ["type": "string", "minLength": 2], "meaningLanguage": ["type": "string", "minLength": 2],
+                "packId": ["type": "string", "minLength": 1, "maxLength": 65_536],
+                "context": object([], [
+                    "before": ["type": "string", "maxLength": APIReadingLimits.maximumContextCharacters],
+                    "initial": ["type": "boolean"],
+                    "block": object(["text", "start", "end"], [
+                        "text": ["type": "string", "maxLength": APIReadingLimits.maximumContextCharacters],
+                        "start": nonnegative, "end": nonnegative,
+                    ]),
+                ]),
+            ]),
+            "ReadingExample": object(["sentence", "form", "source"], [
+                "sentence": ["type": "string"], "form": ["type": "string"], "source": ["type": "string"],
+            ]),
+            "ReadingMeaning": object(["meaning", "language", "examples"], [
+                "meaning": ["type": "string"], "language": ["type": "string"], "examples": array(reference("ReadingExample")),
+            ]),
+            "ReadingOneClick": object(["spelling", "entryIDs", "meaning"], [
+                "spelling": ["type": "string"], "entryIDs": array(["type": "string"], min: 1), "meaning": ["type": "string"],
+            ]),
+            "ReadingContext": object(["sentence", "occurrence", "prefix", "suffix", "initial"], [
+                "sentence": ["type": "string"], "occurrence": nonnegative,
+                "prefix": ["type": "string", "maxLength": 32], "suffix": ["type": "string", "maxLength": 32],
+                "initial": ["type": "boolean"],
+            ]),
+            "ReadingLookup": object(["key", "forms", "meanings", "automatic", "packIds"], [
+                "key": ["type": "string"], "forms": array(["type": "string"]),
+                "lemma": ["type": "string"], "judgmentLemma": ["type": "string"],
+                "meanings": array(reference("ReadingMeaning")), "note": ["type": "string"],
+                "automatic": ["type": "boolean"], "oneClick": reference("ReadingOneClick"),
+                "oneClickMeaning": ["type": "string", "minLength": 1],
+                "state": reference("VocabularyReadingState"), "context": reference("ReadingContext"),
+                "packIds": array(["type": "string"], max: 3),
+            ]),
+            "ReadingPlacementInput": object(["language", "packId", "bands"], [
+                "language": ["type": "string", "minLength": 2],
+                "packId": ["type": "string", "minLength": 1, "maxLength": 65_536],
+                "bands": array(object(["end", "sample", "known"], [
+                    "end": ["type": "integer", "minimum": 1, "maximum": APIReadingLimits.maximumPlacementWords],
+                    "sample": nonnegative, "known": nonnegative,
+                    "unknown": array(["type": "string", "minLength": 1, "maxLength": 256]),
+                ]), min: 1, max: APIReadingLimits.maximumPlacementBands),
+            ]),
+            "ReadingPlacement": object(["target", "total", "entries"], [
+                "target": nonnegative, "total": nonnegative,
+                "entries": array(reference("VocabularyJudgmentInput"), max: APIReadingLimits.maximumPlacementWords),
             ]),
             "VocabularyFrequencyBand": object(["words", "total"], [
                 "words": array(["type": "string"], max: 20_000), "total": nonnegative,

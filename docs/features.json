@@ -67,7 +67,12 @@
         "Sources/NeoAnkiSharedUI/KnownWordsView.swift",
         "Extensions/Chrome/reading-model.js",
         "Extensions/Chrome/reading-worker.js",
-        "Extensions/Chrome/reading-page.js"
+        "Extensions/Chrome/reading-page.js",
+        "Sources/NeoAnkiReading/Analysis/ReadingAnalyzer.swift",
+        "Sources/NeoAnkiReading/Analysis/ReadingSegmenter.swift",
+        "Sources/NeoAnkiReading/Analysis/JapaneseWords.swift",
+        "Sources/NeoAnkiReading/Analysis/ReadingKnownWords.swift",
+        "Sources/NeoAnkiAPI/APIReading.swift"
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/PersonalVocabularyTests.swift",
@@ -84,7 +89,13 @@
         "Extensions/Chrome/tests/integration.mjs",
         "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
         "Tests/NeoAnkiFeaturesTests/KnownWordGroupingEquivalenceTests.swift",
-        "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift"
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingParityTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingModelTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReaderCorpusTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReaderQuirkTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingCorpusKeysTests.swift",
+        "Tests/NeoAnkiAPITests/APIReadingTests.swift"
       ]
     },
     {
@@ -298,6 +309,8 @@
         "Extensions/Chrome/core.js",
         "Extensions/Chrome/popup.js",
         "Extensions/Chrome/manifest.json",
+        "Sources/NeoAnkiReading/Lookup/ReadingLookup.swift",
+        "Sources/NeoAnkiReading/Lookup/ReadingMeanings.swift",
         "Tools/ChromeCompanionFixture/main.swift"
       ],
       "tests": [
@@ -305,6 +318,7 @@
         "Extensions/Chrome/tests/unit.test.js",
         "Extensions/Chrome/tests/reader.test.js",
         "Extensions/Chrome/tests/integration.mjs",
+        "Tests/NeoAnkiReadingTests/Lookup/LookupBehaviourTests.swift",
         "Tests/NeoAnkiAPITests/APIItemSourceTests.swift",
         "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
         "Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift"
@@ -581,8 +595,8 @@
       "id": "local-http-api-contract",
       "name": "Integrate with the local HTTP API contract",
       "article": "api/index.md",
-      "sources": ["Sources/NeoAnkiAPI/APIEndpointRegistry.swift", "Sources/NeoAnkiAPI/APIOpenAPI.swift", "Sources/NeoAnkiAPI/NeoAnkiAPIService.swift"],
-      "tests": ["Tests/NeoAnkiAPITests/NeoAnkiAPIServiceTests.swift"]
+      "sources": ["Sources/NeoAnkiAPI/APIEndpointRegistry.swift", "Sources/NeoAnkiAPI/APIOpenAPI.swift", "Sources/NeoAnkiAPI/NeoAnkiAPIService.swift", "Sources/NeoAnkiAPI/APIReading.swift"],
+      "tests": ["Tests/NeoAnkiAPITests/NeoAnkiAPIServiceTests.swift", "Tests/NeoAnkiAPITests/APIReadingTests.swift"]
     },
     {
       "id": "learn-in-context",

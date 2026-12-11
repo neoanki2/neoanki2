@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:ad1f82ea074f6c18b2ab362f331eaa3257d72262f57dd50bd48064fe96f56c48
+contract_digest: sha256:4dca6942c8ea7c58a81458a89a512d7d39cc7c46f4225f39d48b92d00df8b33f
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -129,6 +129,66 @@ Get known words snapshot through the loopback-only NeoAnki API. Returns the comb
 curl --request GET \
   'http://127.0.0.1:8766/v1/known-words/snapshot' \
   --header 'Authorization: Bearer <token>'
+```
+## `POST /v1/reading/analysis`
+
+Analyze reading through the loopback-only NeoAnki API. Reading Mode's analysis of page text, done in the app: each block is split into words as Chrome's Intl.Segmenter splits them (ICU), Japanese pieces join into dictionary words, hyphenated compounds the dictionary knows (door-nail) join into one, and Known Words spellings of several words become phrase units. Every unit has UTF-16 offsets into its block, its match key, its dictionary forms from the installed packs, its Known Words state, and whether it counts as vocabulary; coverage counts the countable units of the request. Dictionary forms come from packId when it covers the language with morphology, otherwise from it and up to two other installed packs with morphology for the language, merged in that order; with no such pack, units have no forms. Blocks are analyzed independently, so a page may be sent in screen-sized batches, visible blocks first; answers are cached per pack revision, so analyzing again after a judgment is cheap. Send at most 10,000 blocks and 1,000,000 UTF-16 code units of text (413 otherwise). With restOfPage, the response also lists what Mark the rest as known records: each distinct unassessed single word, except the touched expressions the reader opened and their words.
+
+- **Operation ID:** `analyzeReading`
+- **Authorization:** Bearer token with `known-words.read`
+- **Success:** `200` with [ReadingAnalysis]({{ '/api/schemas/#schema-readinganalysis' | relative_url }})
+- **Request body:** [ReadingAnalysisInput]({{ '/api/schemas/#schema-readinganalysisinput' | relative_url }})
+- **Success headers:** None
+- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
+
+### Example request
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:8766/v1/reading/analysis' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '<request-json>'
+```
+## `POST /v1/reading/lookups`
+
+Look up reading through the loopback-only NeoAnki API. The word panel's and One-Click's answer for an expression on a page: meanings from packId first, then other installed packs for the language, with regular English base forms, compound spellings, and dictionary forms tried in turn; a note for function words and words the dictionary lists only in other capitals, in which case automatic is false and no meaning is preselected; the dictionary form a judgment saves (judgmentLemma); and One-Click's entries and meaning from packId alone. context.initial, or the sentence context of context.block (start and end are UTF-16 offsets), or context.before tells whether a capitalized word starts its sentence and may be an ordinary word (He). state is included when the client may also read Known Words.
+
+- **Operation ID:** `lookUpReading`
+- **Authorization:** Bearer token with `vocabulary.read`
+- **Success:** `200` with [ReadingLookup]({{ '/api/schemas/#schema-readinglookup' | relative_url }})
+- **Request body:** [ReadingLookupInput]({{ '/api/schemas/#schema-readinglookupinput' | relative_url }})
+- **Success headers:** None
+- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
+
+### Example request
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:8766/v1/reading/lookups' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '<request-json>'
+```
+## `POST /v1/reading/placements`
+
+Plan reading placement through the loopback-only NeoAnki API. Plans Estimate my level: bands are the frequency bands the reader checked, most frequent first, each with its end, the number of sample words shown, how many the reader knows, and the unknown sample words. target is the end of the last band before the first where the reader knows less than 80% of the sample. entries are the judgments that mark the pack's top target words known, leaving out words with a status and unknown sample words in the marked bands; post them with POST /v1/known-words/judgment-batches.
+
+- **Operation ID:** `planReadingPlacement`
+- **Authorization:** Bearer token with `known-words.read`
+- **Success:** `200` with [ReadingPlacement]({{ '/api/schemas/#schema-readingplacement' | relative_url }})
+- **Request body:** [ReadingPlacementInput]({{ '/api/schemas/#schema-readingplacementinput' | relative_url }})
+- **Success headers:** None
+- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
+
+### Example request
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:8766/v1/reading/placements' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '<request-json>'
 ```
 ## `POST /v1/vocabulary-pack-imports`
 
@@ -509,6 +569,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:ad1f82ea074f6c18b2ab362f331eaa3257d72262f57dd50bd48064fe96f56c48`.
+Contract digest: `sha256:4dca6942c8ea7c58a81458a89a512d7d39cc7c46f4225f39d48b92d00df8b33f`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

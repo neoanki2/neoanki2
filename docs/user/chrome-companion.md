@@ -29,6 +29,18 @@ the answer yourself.
    extension settings tab open until it says it is connected.
 6. Choose a local vocabulary pack, or **None** for manual answers.
 
+Reading Mode, One-Click meanings, and **Estimate my level** need a NeoAnki2
+version with Reading analysis: the app segments the page, looks up words, and
+places your level, and the extension only shows the results. With an older
+app the companion says "Update NeoAnki2 to use Reading Mode"; saving cards
+from the popup still works.
+
+One-Click and the Card Creator look a word up in the page's language. When a
+page declares none, they use the Reading Mode language you last chose, then
+the language of the selected vocabulary pack, or the only language your
+installed packs cover. If none of these settles a language, the card is
+created without an automatic meaning.
+
 This is a local unpacked extension, not a Store download. After updating the
 checkout, choose **Reload** for the extension on `chrome://extensions`. Moving
 its folder may require pairing again.
@@ -299,14 +311,14 @@ Words that already have a status and sample words you left unticked are skipped.
 
 ### When NeoAnki2 isn't running
 
-Reading Mode keeps a copy of your known words in Chrome. If NeoAnki2 is closed,
-the badge says "NeoAnki2 is not running — showing saved words" and the
-underlines use that copy. Changes need NeoAnki2 running.
+Reading Mode asks NeoAnki2 about each part of the page as you scroll to it. If
+NeoAnki2 is closed, the badge says "NeoAnki2 is not running — showing words
+already read": underlines already on the page stay, and the rest of the page
+and any changes wait until NeoAnki2 is running again.
 
 If you paired the companion before Reading Mode was added, reconnect in
 **Settings** and approve Known Words access in NeoAnki2. If the companion says
-"Update NeoAnki2 to use this version of Reading Mode", the app is older than
-the extension; update NeoAnki2, then start Reading Mode or open **Settings**
+"Update NeoAnki2 to use Reading Mode", the app is older than the extension; update NeoAnki2, then start Reading Mode or open **Settings**
 again.
 
 ## Recover an unfinished card
@@ -333,8 +345,10 @@ title, link, and language only when you invoke it, and uses IPv4 loopback
 through this local connection.
 It requests `library.read`, `items.write`, and
 `vocabulary.read`. Reading Mode and **Estimate my level** also use
-`known-words.read` and `known-words.write`. Its token, unfinished draft, and the
-saved copy of your known words are stored locally in Chrome, with access
+`known-words.read` and `known-words.write`. Reading Mode sends the text of the
+page parts it underlines to NeoAnki2 on this Mac, never elsewhere, and keeps no
+copy of your known words in Chrome. The token and unfinished draft are stored
+locally in Chrome, with access
 restricted to trusted extension contexts, rather than Chrome sync. The Card
 Creator stores its unfinished cards and remembered choices the same way. The
 panel on the page never receives the token. The creator uses the existing

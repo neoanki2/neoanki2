@@ -18,7 +18,8 @@ private struct FixtureApprover: APIPairingApprover {
 struct ChromeCompanionFixture {
     static func main() async throws {
         let arguments = CommandLine.arguments
-        guard arguments.count == 4, arguments[1] == "--test-fixture",
+        // `--corpus-packs DIR` also installs the reading corpus's real dictionaries, for timings.
+        guard arguments.count == 4 || (arguments.count == 6 && arguments[4] == "--corpus-packs"), arguments[1] == "--test-fixture",
               let port = UInt16(arguments[2]), port >= 1024 else {
             throw FixtureError.usage
         }
@@ -76,6 +77,9 @@ struct ChromeCompanionFixture {
         ], descriptor: .init(
             id: "ukrainian-fixture", title: "Ukrainian Test Dictionary", languages: ["uk"], capabilities: [.lexicon]
         ), root: root, packs: packs)
+        if arguments.count == 6 {
+            try await CorpusPacks.install(from: URL(fileURLWithPath: arguments[5], isDirectory: true), root: root, packs: packs)
+        }
         let service = NeoAnkiAPIService(
             library: SQLiteLibraryRepository(store: store),
             authorization: APIAuthorizationStore(persistence: InMemoryAPICredentialPersistence()),

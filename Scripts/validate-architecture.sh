@@ -42,6 +42,8 @@ reject_imports "Sources/NeoAnkiCloudSync" "SwiftUI|AppKit|UIKit" \
   "NeoAnkiCloudSync cannot own presentation code."
 reject_imports "Sources/NeoAnkiDeckBuilderCore" "SwiftUI|AppKit|UIKit" \
   "Deck-builder contracts cannot depend on UI type erasure."
+reject_imports "Sources/NeoAnkiReading" "SwiftUI|AppKit|UIKit|CloudKit|NeoAnkiAPI|NeoAnkiApplication" \
+  "NeoAnkiReading must stay a pure, UI-free language library."
 reject_imports "NeoAnkiCore/Sources/NeoAnkiCore" "SwiftUI|AppKit|UIKit|CloudKit" \
   "NeoAnkiCore cannot depend on UI or cloud transports."
 

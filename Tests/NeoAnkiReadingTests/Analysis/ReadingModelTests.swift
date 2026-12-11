@@ -1,0 +1,279 @@
+import Foundation
+import NeoAnkiCore
+@testable import NeoAnkiReading
+import Testing
+
+// The analysis rules of the Chrome companion's unit tests (Extensions/Chrome/tests/unit.test.js):
+// match keys, states, English inflections, pack choice, countable words, Japanese joining,
+// coverage, panel status, lemmas, and placement.
+
+private func known(_ language: String, expressions: [String: VocabularyReadingState] = [:],
+                   lemmas: [String: VocabularyReadingState] = [:]) -> ReadingKnownWords {
+    ReadingKnownWords(language: language, expressions: expressions, lemmas: lemmas)
+}
+
+@Test func matchKeysMirrorNeoAnkiCoreForEverySharedVector() throws {
+    let url = ReadingCorpus.root.appendingPathComponent("NeoAnkiCore/Tests/Fixtures/vocabulary-match-keys.json")
+    let fixture = try ReadingCorpus.json(url) as! [String: Any]
+    let vectors = fixture["vectors"] as! [[String: String]]
+    #expect(vectors.count > 10)
+    for vector in vectors {
+        #expect(ReadingText.matchKey(vector["input"]!, language: vector["language"]!) == vector["key"]!, "\(vector)")
+    }
+    #expect(ReadingText.matchKey("a\u{a0}b\u{3000}c", language: "en") == "a b c")
+    #expect(ReadingText.matchKey("ΟΔΟΣ", language: "el") == ReadingText.matchKey("οδος", language: "el"))
+    #expect(ReadingText.matchKey("Σοφός", language: "el") == "σοφόσ")
+}
+
+@Test func snapshotStatesMirrorVocabularySnapshot() {
+    let snapshot = known("uk", expressions: ["книжки": .known, "київ": .known, "мати": .learning, "мама": .unfamiliar, "нато": .ignored, "знову": .unassessed],
+                         lemmas: ["книжка": .known, "мати": .learning, "нато": .ignored, "бути": .known])
+    #expect(snapshot.state(of: "Ки́їв") == .known, "The spelling itself wins, after stress marks are removed")
+    #expect(snapshot.state(of: "книжку", forms: ["кни́жка"]) == .known)
+    #expect(snapshot.state(of: "книжкою") == .unassessed, "Without dictionary forms only spellings match")
+    #expect(snapshot.state(of: "мамі", forms: ["мати", "мама"]) == .learning)
+    #expect(snapshot.state(of: "буде", forms: ["бути", "будувати"]) == .unassessed, "Every form must be known or ignored")
+    #expect(snapshot.state(of: "нату", forms: ["нато"]) == .ignored)
+    #expect(snapshot.state(of: "нату", forms: ["нато", "бути"]) == .known)
+    #expect(snapshot.state(of: "знову", forms: ["бути"]) == .unassessed, "A listed spelling is never overridden by its forms")
+    #expect(known("en").state(of: "constructor") == .unassessed)
+    #expect(known("en").state(of: "word", forms: ["toString"]) == .unassessed)
+}
+
+@Test func englishReadingModeRecognizesInflectionsOfKnownWords() {
+    let words = "be have go day fish take tell catch order parent boy run stop city happy big nice agree box go you i we do can will say"
+        .split(separator: " ").map(String.init)
+    let snapshot = known("en", expressions: ["glass": .known, "mile": .learning, "grass": .ignored, "ban": .unfamiliar],
+                         lemmas: Dictionary(words.map { ($0, VocabularyReadingState.known) }) { first, _ in first })
+    #expect(snapshot.state(of: "was", forms: ["be"]) == .known)
+    #expect(snapshot.state(of: "had", forms: ["have"]) == .known)
+    #expect(snapshot.state(of: "told", forms: ["tell"]) == .known)
+    let regular: [(String, [String])] = [("days", ["days"]), ("fished", []), ("taking", ["taking"]), ("orders", []), ("parents", []),
+                                        ("boy's", []), ("Boy’s", []), ("parents'", []), ("running", []), ("stopped", []), ("cities", []),
+                                        ("happier", []), ("happiest", []), ("bigger", []), ("nicest", []), ("agreed", []), ("boxes", []),
+                                        ("goes", []), ("Days", []), ("glasses", [])]
+    for (word, forms) in regular { #expect(snapshot.state(of: word, forms: forms) == .known, "\(word)") }
+    #expect(snapshot.state(of: "said", forms: ["said", "say"]) == .known)
+    #expect(snapshot.state(of: "banned", forms: ["ban", "say"]) == .unassessed)
+    for word in ["You’re", "you're", "I'm", "we've", "don't", "can't", "won't", "you'll", "I'd"] {
+        #expect(snapshot.state(of: word) == .known, "\(word)")
+    }
+    #expect(snapshot.state(of: "they're") == .unassessed)
+    #expect(snapshot.state(of: "miles") == .learning)
+    #expect(snapshot.state(of: "grasses") == .unassessed, "A rule never makes a word ignored")
+    #expect(snapshot.state(of: "bans") == .unassessed, "A rule never makes a word not known")
+    for word in ["glowed", "lanterns", "unknowns", "jumping"] { #expect(snapshot.state(of: word) == .unassessed, "\(word)") }
+    let lookalikes = known("en", lemmas: Dictionary(uniqueKeysWithValues: "bu bo ba hi thi new even not hop car the she see bee for let sum numb"
+            .split(separator: " ").map { (String($0), VocabularyReadingState.known) }))
+    for word in ["bus", "boss", "bass", "this", "his", "news", "evening", "notes", "noted", "hoping", "cares", "caring",
+                 "thing", "shed", "seed", "being", "forest", "letter", "summer", "number"] {
+        #expect(lookalikes.state(of: word) == .unassessed, "\(word)")
+    }
+    #expect(EnglishMorphology.bases("taking") == ["take"])
+    #expect(EnglishMorphology.bases("running").contains("run"))
+    #expect(EnglishMorphology.bases("hoping").contains("hope") && !EnglishMorphology.bases("hoping").contains("hop"))
+    #expect(snapshot.state(of: "fishes", forms: ["fishes"]) == .known)
+    #expect(known("es", lemmas: ["casa": .known, "día": .known]).state(of: "casas") == .unassessed)
+    #expect(known("es", lemmas: ["casa": .known, "día": .known]).state(of: "días", forms: ["día"]) == .known)
+    #expect(known("uk", lemmas: ["day": .known]).state(of: "days") == .unassessed)
+    let occurrences = ["days", "fished", "lanterns", "was"].map { (key: $0, state: snapshot.state(of: $0, forms: $0 == "was" ? ["be"] : [])) }
+    #expect(ReadingCoverage(occurrences) == ReadingCoverage(counted: 4, known: 3, newWords: 1, percent: 75))
+}
+
+@Test func englishRegularRulesReachDiedWomenAndCannot() {
+    #expect(!EnglishMorphology.bases("died").contains("dy"))
+    #expect(EnglishMorphology.bases("died").contains("die"))
+    #expect(EnglishMorphology.bases("carried").contains("carry"))
+    #expect(EnglishMorphology.bases("women") == ["woman"])
+    #expect(EnglishMorphology.bases("cannot") == ["can"])
+    #expect(EnglishMorphology.bases("its") == [])
+}
+
+@Test func readingModeAsksPacksForThePageLanguageForDictionaryForms() {
+    let packs: [(id: String, languages: [String], capabilities: [String])] = [
+        ("sum.uk", ["uk"], ["lexicon", "morphology"]),
+        ("oewn.en.2025", ["en"], ["lexicon", "pronunciation", "morphology", "corpus"]),
+        ("glossary.en", ["en-GB"], ["lexicon"]),
+        ("wiktionary.en", ["en", "es"], ["morphology"]),
+    ]
+    #expect(ReadingRules.formsPacks(packs, selectedID: "sum.uk", language: "en") == ["oewn.en.2025", "wiktionary.en"])
+    #expect(ReadingRules.formsPacks(packs, selectedID: "sum.uk", language: "uk") == ["sum.uk"])
+    #expect(ReadingRules.formsPacks(packs, selectedID: "glossary.en", language: "en_US") == ["glossary.en", "oewn.en.2025", "wiktionary.en"])
+    #expect(ReadingRules.formsPacks(packs, selectedID: "", language: "es") == ["wiktionary.en"])
+    #expect(ReadingRules.formsPacks(packs, selectedID: "sum.uk", language: "fr") == [])
+    #expect(ReadingRules.formsPacks(packs, selectedID: "glossary.en", language: "en", limit: 2) == ["glossary.en", "oewn.en.2025"])
+    #expect(ReadingRules.formsPacks([], selectedID: "sum.uk", language: "uk") == [])
+}
+
+@Test func wordsNamedLikeObjectPropertiesReadNoInheritedValues() {
+    for word in ["constructor", "__proto__", "toString", "hasOwnProperty"] { #expect(known("en").state(of: word) == .unassessed) }
+    var snapshot = known("en", expressions: ["__proto__": .known])
+    #expect(snapshot.state(of: "__proto__") == .known)
+    snapshot.expressions["constructor"] = .ignored
+    #expect(snapshot.state(of: "constructor") == .ignored)
+    snapshot.lemmas["__proto__"] = .learning
+    #expect(snapshot.state(of: "protos", forms: ["__proto__"]) == .learning)
+}
+
+@Test func placementWordsDropStressMarksOnlyWhereMatchKeysDo() {
+    #expect(ReadingText.withoutStress("кни́жка", language: "uk") == "книжка")
+    #expect(ReadingText.withoutStress("Сло̀во", language: "uk-UA") == "Слово")
+    #expect(ReadingText.withoutStress("молоко́", language: "ru") == "молоко")
+    #expect(ReadingText.withoutStress("сло́ва", language: "be") == "слова")
+    #expect(ReadingText.withoutStress("й", language: "uk") == "й")
+    #expect(ReadingText.withoutStress("ёж", language: "ru") == "ёж")
+    #expect(ReadingText.withoutStress("Cáfé", language: "fr") == "Cáfé")
+    #expect(ReadingText.matchKey(ReadingText.withoutStress("Кни́жка", language: "uk"), language: "uk") == ReadingText.matchKey("Кни́жка", language: "uk"))
+}
+
+@Test func numbersAndSymbolsAreNotCountableWords() {
+    #expect(ReadingRules.isCountableWord("книга", language: "uk"))
+    #expect(ReadingRules.isCountableWord("3D", language: "en"))
+    #expect(!ReadingRules.isCountableWord("2024", language: "en"))
+    #expect(!ReadingRules.isCountableWord("1,000", language: "en"))
+    let text = "In 2024, 12 cats sat."
+    let block = UTF16Text(text)
+    let words = ReadingSegmenter(language: "en").wordLike(text).map { block.slice($0.index, $0.end) }
+        .filter { ReadingRules.isCountableWord($0, language: "en") }
+    #expect(words == ["In", "cats", "sat"])
+    for particle in ["の", "は", "が", "を", "に", "で", "と", "も", "から", "まで"] {
+        #expect(!ReadingRules.isCountableWord(particle, language: "ja"))
+        #expect(!ReadingRules.isCountableWord(particle, language: "ja-JP"))
+    }
+    #expect(ReadingRules.isCountableWord("の", language: "en"), "Only Japanese pages leave particles out.")
+    for word in ["っ", "食べました", "下人", "ある"] { #expect(ReadingRules.isCountableWord(word, language: "ja")) }
+}
+
+// MARK: - Japanese joining
+
+/// Segmenter-like pieces from "a|b|c" (no gaps), or several runs from "a|b c|d", and the text they make.
+private func pieces(_ text: String) -> (pieces: [JapanesePiece], block: UTF16Text) {
+    var result: [JapanesePiece] = []
+    var index = 0
+    var block = ""
+    for (position, run) in text.split(separator: " ", omittingEmptySubsequences: false).enumerated() {
+        if position > 0 { index += 1; block += " " }
+        for segment in run.split(separator: "|", omittingEmptySubsequences: false).map(String.init) {
+            result.append(JapanesePiece(index: index, length: segment.utf16.count, text: segment))
+            index += segment.utf16.count
+            block += segment
+        }
+    }
+    return (result, UTF16Text(block))
+}
+
+private func joined(_ text: String, _ forms: [String: [String]], marked: @escaping (String) -> Bool = { _ in false }) -> [String] {
+    let (pieces, block) = pieces(text)
+    return JapaneseWords.words(pieces, block: block, formsOf: { forms[$0] ?? [] }, marked: marked).map(\.text)
+}
+
+@Test func japaneseSegmenterPiecesJoinIntoTheDictionaryWordsThePackResolves() {
+    let forms: [String: [String]] = [
+        "食べました": ["食べる"], "云った": ["云う"], "下人": ["下人"], "行かない": ["行く"], "分からない": ["分かる"],
+        "抜かした": ["抜かす"], "飛びかかって": ["飛びかかる"], "かかって": ["掛かる"], "よかった": ["良い"], "かった": ["買う"], "食べ": ["食べる"],
+        "私": ["私"], "行く": ["行く"], "腰": ["腰"], "腰を抜かした": ["腰を抜かす"], "事": ["事"], "ある": ["有る"], "事がある": ["事がある"],
+        "なって": ["成る"], "になって": ["担う"], "して": ["為る"], "をして": ["をして"], "ないと": ["ないと"], "ない": ["無い"], "これ": ["此れ"],
+        "これは": ["これは"], "使った": ["使う"], "可愛がって": ["可愛がる"], "可愛": ["可愛"], "って": ["って"], "なかなか": ["中々"],
+        "手": ["手"], "振ったら": ["振る"], "手を振ったら": ["手を振る"], "仲": ["仲"], "よく": ["良い"], "仲がよく": ["仲がいい"],
+    ]
+    #expect(joined("食|べ|ま|した", forms) == ["食べました"])
+    #expect(joined("云|っ|た", forms) == ["云った"])
+    #expect(joined("下|人", forms) == ["下人"])
+    #expect(joined("行|か|ない", forms) == ["行かない"])
+    #expect(joined("分|から|ない", forms) == ["分からない"])
+    #expect(joined("抜|か|した", forms) == ["抜かした"])
+    #expect(joined("飛び|か|かって", forms) == ["飛びかかって"])
+    #expect(joined("可愛|が|って", forms) == ["可愛がって"], "って here is an ending, not a word")
+    #expect(joined("よ|かっ|た", forms) == ["よかった"])
+    #expect(joined("に|なっ|て", forms) == ["に", "なって"], "not 担う")
+    #expect(joined("を|して", forms) == ["を", "して"])
+    #expect(joined("私|は|行く", forms.merging(["は行く": ["羽行く"], "私は": ["私は"]]) { $1 }) == ["私", "は", "行く"])
+    #expect(joined("腰|を|抜|か|した", forms) == ["腰", "を", "抜かした"])
+    #expect(joined("事|が|ある", forms) == ["事", "が", "ある"])
+    #expect(joined("手|を|振っ|たら", forms) == ["手", "を", "振ったら"])
+    #expect(joined("仲|が|よく", forms) == ["仲", "が", "よく"])
+    #expect(joined("ない|と", forms) == ["ない", "と"])
+    #expect(joined("これ|は", forms) == ["これ", "は"])
+    #expect(joined("使|っ|たか", forms) == ["使った", "か"])
+    #expect(joined("なかなか", forms) == ["なかなか"])
+    let kanji: [String: [String]] = ["上": ["上"], "一方": ["一方"], "同時": ["同時"], "確か": ["確か"], "確かに": ["確かに"]]
+    #expect(joined("上の", kanji) == ["上", "の"])
+    #expect(joined("一方で", kanji) == ["一方", "で"])
+    #expect(joined("と同時に", kanji) == ["と", "同時", "に"])
+    #expect(joined("確かに", kanji) == ["確かに"])
+    #expect(joined("もの", ["もの": ["物"]]) == ["もの"], "Kana words ending like a particle stay whole.")
+    #expect(joined("云|っ た", forms) == ["云", "っ", "た"])
+    #expect(joined("勘|太郎", [:]) == ["勘", "太郎"])
+    #expect(joined("食|べ|ま|した", [:]) == ["食", "べ", "ま", "した"], "Before the pack answers, the segmenter's pieces")
+    #expect(joined("勘|太郎", [:]) { $0 == "勘太郎" } == ["勘太郎"], "A span the reader marked counts as a word")
+    let (split, block) = pieces("下|人|は|云|っ|た")
+    let words = JapaneseWords.words(split, block: block, formsOf: { forms[$0] ?? [] }, marked: { _ in false })
+    #expect(words == [JapaneseWord(index: 0, length: 2, text: "下人"), JapaneseWord(index: 2, length: 1, text: "は"),
+                      JapaneseWord(index: 3, length: 3, text: "云った")])
+}
+
+@Test func japaneseSpansReadingModeAsksAbout() {
+    func spans(_ text: String) -> [String] { let (pieces, block) = pieces(text); return JapaneseWords.spans(pieces, block: block) }
+    #expect(spans("云|っ|た は") == ["云っ", "云った"], "No word begins with a small kana")
+    #expect(spans("a|b|c|d|e|f|g|h|i|j|k|l|m").contains("abcdefghijkl"))
+    #expect(!spans("a|b|c|d|e|f|g|h|i|j|k|l|m").contains("abcdefghijklm"))
+    #expect(!spans("一二三四五六|七八九十一二|三").contains("一二三四五六七八九十一二三"))
+    #expect(spans("使|っ|たか").contains("使った"), "Fused endings are asked without their particle")
+}
+
+// MARK: - Coverage, status, lemmas, placement
+
+@Test func coverageCountsKnownOccurrencesAndLeavesIgnoredWordsOut() {
+    let words: [(key: String, state: VocabularyReadingState)] = [("the", .known), ("the", .known), ("cat", .unassessed), ("cat", .unassessed),
+                                                               ("sat", .learning), ("zorblax", .ignored), ("mat", .unfamiliar), ("on", .known)]
+    #expect(ReadingCoverage(words) == ReadingCoverage(counted: 7, known: 3, newWords: 1, percent: 42))
+    #expect(ReadingCoverage([(key: String, state: VocabularyReadingState)]()).percent == nil)
+    #expect(ReadingCoverage([(key: "x", state: .ignored)]).percent == nil)
+}
+
+@Test func panelStatusExplainsWhyAWordIsKnown() {
+    func row(_ judgment: VocabularyJudgment? = nil, sense: String? = nil, state: VocabularyReadingState, origin: VocabularyJudgmentOrigin? = nil,
+             readingMature: Bool = false, clozeMature: Bool = false) -> VocabularyStatus {
+        VocabularyStatus(term: VocabularyTerm(language: "en", expression: "bank", sense: sense), judgment: judgment, readingMature: readingMature,
+                         clozeMature: clozeMature, expressionState: state, origin: origin)
+    }
+    var info = ReadingRules.describe([row(.known, state: .known)])
+    #expect([info.label, info.detail, info.previous] == ["Known", "Marked by you", "known"] && info.explicit)
+    info = ReadingRules.describe([row(.known, state: .known, origin: .archivedReviews)])
+    #expect(info.detail == "Kept from deleted cards")
+    info = ReadingRules.describe([row(sense: "river", state: .known, readingMature: true, clozeMature: true)])
+    #expect(info.detail == "From reviews" && info.clozeMature && !info.explicit && info.previous == "reviewHistory")
+    info = ReadingRules.describe([row(.known, sense: "river", state: .known), row(sense: "money", state: .known)])
+    #expect(info.detail == "Marked by you", "A known meaning makes the spelling known")
+    #expect(ReadingRules.describe([], fallback: .known).detail == "Through its dictionary form")
+    #expect(ReadingRules.describe([row(.unfamiliar, state: .unfamiliar)]).label == "Not known")
+    #expect(ReadingRules.describe([row(.ignored, state: .ignored)]).explicit)
+    #expect(!ReadingRules.describe([row(.reviewHistory, state: .unassessed)]).explicit)
+    #expect(ReadingRules.describe([], fallback: .learning).label == "Learning")
+    #expect(ReadingRules.describe([]).label == "Unassessed")
+}
+
+@Test func aLemmaIsSentOnlyWhenEveryExactDictionaryEntryAgreesOnOneForm() {
+    #expect(ReadingRules.lemma(fromCanonicalForms: ["кни́жка", "книжка"], language: "uk") == "кни́жка")
+    #expect(ReadingRules.lemma(fromCanonicalForms: ["bank", "bank"], language: "en") == "bank")
+    #expect(ReadingRules.lemma(fromCanonicalForms: ["мати", "мама"], language: "uk") == nil)
+    #expect(ReadingRules.lemma(fromCanonicalForms: [], language: "uk") == nil)
+    // A judgment's lemma: the one form, the best Japanese form, never the word in other capitals.
+    #expect(ReadingAnalyzer.judgmentLemma(ReadingAnalyzer.lemma(of: ["IT"], japanese: false), key: "it", language: "en") == nil)
+    #expect(ReadingAnalyzer.judgmentLemma(ReadingAnalyzer.lemma(of: ["ліс"], japanese: false), key: "лісі", language: "uk") == "ліс")
+    #expect(ReadingAnalyzer.lemma(of: ["有る", "或る"], japanese: true) == "有る")
+    #expect(ReadingAnalyzer.lemma(of: ["said", "say"], japanese: false) == nil)
+}
+
+@Test func placementMarksEveryBandUpToTheFirstOneKnownBelow80Percent() {
+    let bands = [(end: 1000, sample: 20, known: 19), (end: 3000, sample: 20, known: 16), (end: 5000, sample: 20, known: 15), (end: 10000, sample: 20, known: 20)]
+    #expect(ReadingRules.placementTarget(bands) == 3000)
+    #expect(ReadingRules.placementTarget(bands, total: 2500) == 2500)
+    #expect(ReadingRules.placementTarget([(end: 1000, sample: 20, known: 15)]) == 0)
+    #expect(ReadingRules.placementTarget([]) == 0)
+}
+
+@Test func aWordStartsItsSentenceAfterOpeningPunctuationOnly() {
+    for before in ["", "  ", "“", "(", "— ", "\"*", "'No,' said Lizzie, '"] { #expect(ReadingRules.startsSentence(before), "\(before)") }
+    for before in ["in “", "The ", "said, ", "word"] { #expect(!ReadingRules.startsSentence(before), "\(before)") }
+}

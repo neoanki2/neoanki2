@@ -33,6 +33,7 @@ public actor NeoAnkiAPIService {
     private let applicationVersion: String
     private let authority: String
     let vocabularyLibrary: APIVocabularyLibrary
+    let readingCaches = APIReadingCaches()
     private let pairingRequestLifetime: TimeInterval
     private let transferJobLifetime: TimeInterval
     private let faultInjector: any APIFaultInjector
@@ -125,7 +126,8 @@ public actor NeoAnkiAPIService {
     }
 
     public func handle(_ request: APIRequest) async -> APIResponse {
-        let serializedMutation = request.path != "/v1/pairings"
+        // Reading analysis and lookups only read, and can take a while on a long page.
+        let serializedMutation = request.path != "/v1/pairings" && !request.path.hasPrefix("/v1/reading/")
             && [.delete, .patch, .post, .put].contains(request.method)
         if serializedMutation {
             return await store.withAPIMutation { [self] in
@@ -253,6 +255,7 @@ public actor NeoAnkiAPIService {
                         "vocabulary.frequency-bands",
                         "vocabulary.card-sets",
                         "vocabulary.pack-lifecycle",
+                        "reading.analysis",
                     ]
                 )
             )
@@ -413,6 +416,15 @@ public actor NeoAnkiAPIService {
         case (.get, "/v1/vocabulary-packs"):
             try require(grant, scope: .vocabularyRead)
             return try await listVocabularyPacks(request)
+        case (.post, "/v1/reading/analysis"):
+            try require(grant, scope: .knownWordsRead)
+            return try await readingAnalysis(request)
+        case (.post, "/v1/reading/lookups"):
+            try require(grant, scope: .vocabularyRead)
+            return try await readingLookup(request, grant: grant)
+        case (.post, "/v1/reading/placements"):
+            try require(grant, scope: .knownWordsRead)
+            return try await readingPlacement(request)
         case (.post, "/v1/vocabulary-pack-imports"):
             try require(grant, scope: .vocabularyWrite)
             return try await createVocabularyImport(request)
@@ -834,6 +846,8 @@ public actor NeoAnkiAPIService {
             return false
         }
         let path = request.path
+        // Reading Mode only reads; its answers are never stored for replay.
+        if path.hasPrefix("/v1/reading/") { return false }
         if request.method == .post,
            path == "/v1/decks"
             || path == "/v1/items"
@@ -3104,7 +3118,7 @@ public actor NeoAnkiAPIService {
         let cardCount: Int
     }
 
-    private func personalVocabulary() throws -> any PersonalVocabulary {
+    func personalVocabulary() throws -> any PersonalVocabulary {
         guard let vocabulary = store as? any PersonalVocabulary else {
             throw APIServiceError.notFound("Known Words is unavailable in this library.")
         }

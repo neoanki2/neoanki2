@@ -1,10 +1,9 @@
 // In-page Card Creator: the worker captures the selection, talks to NeoAnki2,
 // and drives a panel injected into the active tab. The page never receives
 // the token; it only sends the learner's choices back.
-import './reading-model.js';
-import { allPages, APIError, BASIC_ID, inWordsAlphabet, makeAPI, oneClickEntries, readCapture } from './core.js';
+import { allPages, APIError, BASIC_ID, hasCapabilities, makeAPI, READING_ANALYSIS, readCapture, wellFormed } from './core.js';
 import {
-  effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
+  effectiveRoles, initialDraft, isUUID, itemBody, missingRequired, normalizedTags, oldestPending,
   pendingKey, pendingMessage, pendingSource, primaryLanguage, rememberDefaults, rememberedDefaults, resolveChoice,
   sourceFor, textFields, valuesForEdit,
 } from './creator-model.js';
@@ -84,23 +83,39 @@ async function library(api) {
   return { decks, types: types.filter(type => textFields(type).length) };
 }
 
-// Dictionary meaning for a short selection (a word or phrase), from the chosen pack: the best
-// ranked entry for the selection, else for its regular English base form ("animals" → animal)
-// or the spellings of a hyphenated compound (to-morrow → tomorrow). See `oneClickEntries`:
-// lowercase words skip entries that are only capitalized (it: IT), and function words such as
-// "a" or "will" get no automatic meaning.
-async function lookUpMeaning(api, config, text, language, { initial = false } = {}) {
-  if (!config.packId || !text || text.split(/\s+/).length > 4) return '';
-  const search = async spelling => {
-    // Exact search sorts alphabetically before it truncates; 20 keeps be among am's entries.
-    const query = new URLSearchParams({ query: spelling, mode: 'exact', limit: '20',
-      ...(primaryLanguage(language) ? { language: primaryLanguage(language) } : {}) });
-    return inWordsAlphabet((await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`)).data, spelling);
-  };
+// What NeoAnki2 reads from a capture (POST /v1/reading/lookups): the sentence the selection sits
+// in, found in its block, and One-Click's meaning for a short selection (a word or phrase) from
+// the chosen pack. The app ranks the entries, finds regular English base forms ("animals" →
+// animal) and compound spellings (to-morrow → tomorrow), skips lowercase words' capitalized
+// entries (it: IT), gives function words such as "a" or "will" no automatic meaning, and treats
+// a capitalized word that starts its sentence ("He") as lowercase. Returns `{ sentence?, meaning,
+// outdated }`; `outdated` when the app has no Reading analysis.
+// The language of the selected pack when it has one, else the one language every installed pack
+// is for; '' when that is ambiguous.
+async function packLanguage(api, config) {
+  if (!config.packId) return '';
   try {
-    const found = await oneClickEntries(text, language, globalThis.NeoAnkiReadingModel, search, { initial });
-    return found ? meaningFromEntry(found.entries[0]) : '';
+    const { data: packs } = await api('/v1/vocabulary-packs');
+    const selected = packs.find(pack => pack.id === config.packId);
+    const one = languages => { const set = new Set(languages.map(primaryLanguage)); return set.size === 1 ? [...set][0] : ''; };
+    return (selected && one(selected.languages || [])) || one(packs.flatMap(pack => pack.languages || []));
   } catch { return ''; }
+}
+
+async function readingLookup(api, config, capture, { wantMeaning, language }) {
+  const text = capture.text || '';
+  const wantSentence = Boolean(capture.block);
+  wantMeaning &&= Boolean(config.packId) && Boolean(text) && text.split(/\s+/).length <= 4;
+  if ((!wantSentence && !wantMeaning) || !language) return { meaning: '' };
+  if (!(await hasCapabilities(config, [READING_ANALYSIS]).catch(() => false))) return { meaning: '', outdated: true };
+  const at = capture.sentence ? capture.sentence.indexOf(text) : -1;
+  const context = capture.block ? { block: { ...capture.block, text: wellFormed(capture.block.text) } }
+    : at >= 0 ? { before: wellFormed(capture.sentence.slice(0, at)) } : undefined;
+  try {
+    const found = await api('/v1/reading/lookups', { method: 'POST', body: { text: wellFormed(text), language,
+      ...(config.packId ? { packId: config.packId } : {}), ...(context ? { context } : {}) } });
+    return { meaning: wantMeaning ? found.oneClickMeaning || '' : '', sentence: found.context?.sentence };
+  } catch { return { meaning: '' }; }
 }
 
 async function duplicates(api, body) {
@@ -161,13 +176,20 @@ export async function openCreator(tabId, capture, { origin, oneClick = false, me
     await show(tabId, { type: 'neoankiCreatorShow', view: pendingView(waiting) });
     return { opened: true };
   }
-  const stored = await local([MAPPINGS, DEFAULTS, PINNED]);
+  const stored = await local([MAPPINGS, DEFAULTS, PINNED, 'readingLanguages']);
   const defaults = rememberedDefaults({ creatorDefaults: stored[DEFAULTS], creatorPinned: stored[PINNED] }, capture.language);
   const choice = resolveChoice(defaults, lib.decks, lib.types, BASIC_ID);
-  // A capitalized selection that starts its sentence ("He") is looked up as a lowercase word.
-  const at = capture.sentence ? capture.sentence.indexOf(capture.text) : -1;
-  const initial = at >= 0 && Boolean(globalThis.NeoAnkiReadingModel?.startsSentence(capture.sentence.slice(0, at)));
-  const filled = meaning.trim() ? meaning : await lookUpMeaning(api, config, capture.text, capture.language, { initial });
+  // A page without a declared language is read in the Reading Mode language last chosen, else in
+  // the language of the dictionary.
+  const language = primaryLanguage(capture.language) || primaryLanguage(stored.readingLanguages?.language)
+    || await packLanguage(api, config);
+  const found = await readingLookup(api, config, capture, { wantMeaning: !meaning.trim(), language });
+  if (found.sentence !== undefined) {
+    capture.sentence = found.sentence.length <= 2000 ? found.sentence : '';
+  }
+  delete capture.block;
+  await chrome.storage.session.set({ [sessionKey(tabId)]: { origin, capture } });
+  const filled = meaning.trim() ? meaning : found.meaning;
   const draft = initialDraft(capture, { meaning: filled, ...choice, tags: defaults.tags });
   const types = viewTypes(lib.types, stored[MAPPINGS] || {});
   const type = lib.types.find(value => value.id === draft.itemTypeId);
@@ -180,7 +202,8 @@ export async function openCreator(tabId, capture, { origin, oneClick = false, me
     mode: 'create', draft, decks: deckLabels(lib.decks), types, duplicateCount,
     source: source ? { title: source.title || '', host: source.url ? new URL(source.url).hostname : '' } : null,
   };
-  if (oneClick && type) {
+  // Without the app's Reading analysis, One-Click opens the creator instead of saving a card without its meaning.
+  if (oneClick && type && !found.outdated) {
     const missing = missingRequired(type, mapping, draft.values);
     if (!missing.length && draft.values.selection) {
       try {
@@ -196,6 +219,7 @@ export async function openCreator(tabId, capture, { origin, oneClick = false, me
       view.notice = draft.values.selection ? `Fill ${missing.join(', ')} to create this card.` : 'Select text on the page first.';
     }
   }
+  if (found.outdated && !view.notice) view.notice = 'Update NeoAnki2 to use One-Click and its dictionary meanings.';
   await show(tabId, { type: 'neoankiCreatorShow', view });
   return { opened: true };
 }
