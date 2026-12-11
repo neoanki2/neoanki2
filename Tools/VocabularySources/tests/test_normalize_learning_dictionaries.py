@@ -5,7 +5,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
-from normalize_learning_dictionaries import bccwj_frequencies, jmdict_entries, wordnet_entries
+from normalize_learning_dictionaries import (ENGLISH_DATA, WORDNET_PACK_LICENSE, bccwj_frequencies, english_data,
+                                             jmdict_entries, wordnet_entries)
 
 
 class LearningDictionaryTests(unittest.TestCase):
@@ -32,6 +33,79 @@ class LearningDictionaryTests(unittest.TestCase):
         self.assertEqual(sense["definitions"][0]["text"]["language"], "en")
         self.assertEqual(example["target"], {"exactText": "ran", "scalarRange": {"location": 6, "length": 3}})
         self.assertEqual(example["provenance"]["recordID"], "speed")
+
+    WORDNET_HOMOGRAPHS = """
+        <LexicalResource><Lexicon>
+          <LexicalEntry id="come-n"><Lemma writtenForm="come" partOfSpeech="n"/><Sense id="come-n-1" synset="semen"/></LexicalEntry>
+          <LexicalEntry id="come-v"><Lemma writtenForm="come" partOfSpeech="v"/><Form writtenForm="came"/>
+            <Sense id="come-v-1" synset="arrive"/></LexicalEntry>
+          <LexicalEntry id="Come-n"><Lemma writtenForm="COME" partOfSpeech="n"/><Sense id="COME-1" synset="acronym"/></LexicalEntry>
+          <LexicalEntry id="a-n"><Lemma writtenForm="a" partOfSpeech="n"/>
+            <Sense id="a-n-1" synset="letter-a"/><Sense id="a-n-2" synset="vitamin"/></LexicalEntry>
+          <LexicalEntry id="musick-target"><Lemma writtenForm="music" partOfSpeech="n"/><Sense id="music-1" synset="sound"/></LexicalEntry>
+          <LexicalEntry id="show-v"><Lemma writtenForm="show" partOfSpeech="v"/><Form writtenForm="shown"/>
+            <Sense id="show-1" synset="display"/></LexicalEntry>
+          <Synset id="semen"><Definition>the thick white fluid containing spermatozoa</Definition></Synset>
+          <Synset id="arrive"><Definition>move toward, travel toward something or somebody</Definition></Synset>
+          <Synset id="acronym"><Definition>a made-up acronym</Definition></Synset>
+          <Synset id="letter-a"><Definition>the 1st letter of the Roman alphabet</Definition></Synset>
+          <Synset id="vitamin"><Definition>any of several fat-soluble vitamins</Definition></Synset>
+          <Synset id="sound"><Definition>an artistic form of auditory communication</Definition></Synset>
+          <Synset id="display"><Definition>make visible or noticeable</Definition></Synset>
+        </Lexicon></LexicalResource>
+    """
+    SAMPLE_DATA = {
+        "usage": {"oanc": {"come": {"n": 36, "v": 4067}, "music": {"n": 900}},
+                  "semcor": {"come": {"v": 814}, "a": {"n": 13}}},
+        "variants": {"sourceURL": "https://en.wiktionary.org/wiki/{variant}",
+                     "variants": {"musick": ["music", "obsolete"], "shewn": ["shown", "archaic"],
+                                  "comen": ["COME", "obsolete"]}},
+    }
+
+    def test_wordnet_usage_counts_are_traits_of_lowercase_entries_not_frequency(self):
+        entries = self.convert(self.WORDNET_HOMOGRAPHS, lambda path: wordnet_entries(path, self.SAMPLE_DATA))
+        traits = {entry["id"]: entry["canonicalForm"]["grammaticalFeatures"] for entry in entries}
+        self.assertEqual(traits["come-v"], [{"name": "partOfSpeech", "value": "verb"},
+                                            {"name": "neoanki.usageCount", "value": "4067"},
+                                            {"name": "neoanki.senseTagCount", "value": "814"}])
+        self.assertEqual(traits["come-n"][1:], [{"name": "neoanki.usageCount", "value": "36"}])
+        # The acronym is capitalized, so the counts of "come" are not its own; SemCor alone counts too.
+        self.assertEqual(traits["Come-n"], [{"name": "partOfSpeech", "value": "noun"}])
+        self.assertEqual(traits["a-n"][1:], [{"name": "neoanki.senseTagCount", "value": "13"}])
+        self.assertTrue(all("frequency" not in entry for entry in entries))
+        # Without the data, entries are as before apart from letter labels.
+        plain = self.convert(self.WORDNET_HOMOGRAPHS, wordnet_entries)
+        self.assertTrue(all(len(entry["canonicalForm"]["grammaticalFeatures"]) == 1 for entry in plain))
+
+    def test_wordnet_labels_letter_senses(self):
+        for data in (None, self.SAMPLE_DATA):
+            entries = self.convert(self.WORDNET_HOMOGRAPHS, lambda path: wordnet_entries(path, data))
+            letter = next(entry for entry in entries if entry["id"] == "a-n")
+            self.assertEqual([sense["labels"] for sense in letter["senses"]], [["letter"], []])
+            self.assertTrue(all(sense["labels"] == [] for entry in entries if entry["id"] != "a-n" for sense in entry["senses"]))
+
+    def test_wordnet_archaic_spellings_are_variant_forms_with_wiktionary_provenance(self):
+        entries = {entry["id"]: entry for entry in self.convert(
+            self.WORDNET_HOMOGRAPHS, lambda path: wordnet_entries(path, self.SAMPLE_DATA))}
+        musick, = [value for value in entries["musick-target"]["forms"]]
+        self.assertEqual(musick["text"], {"value": "musick", "language": "en"})
+        self.assertEqual(musick["kind"], "variant")
+        self.assertEqual(musick["provenance"]["sourceID"], "kaikki-wiktionary")
+        self.assertEqual(musick["provenance"]["license"], "CC BY-SA 4.0 and GFDL")
+        self.assertEqual(musick["provenance"]["sourceURL"], "https://en.wiktionary.org/wiki/musick")
+        # A variant of an inflected form goes on the entry that lists the form.
+        self.assertEqual([(value["text"]["value"], value["kind"]) for value in entries["show-v"]["forms"]],
+                         [("shown", "inflected"), ("shewn", "variant")])
+        # Capitalized headwords get none; the entry's own provenance stays OEWN's.
+        self.assertEqual(entries["Come-n"]["forms"], [])
+        self.assertEqual(entries["musick-target"]["provenance"]["license"], "CC BY 4.0")
+
+    def test_committed_english_data_ranks_the_verb_come_and_maps_develope(self):
+        data = english_data(ENGLISH_DATA)
+        self.assertGreater(data["usage"]["oanc"]["come"]["v"], data["usage"]["oanc"]["come"]["n"])
+        self.assertEqual(data["variants"]["variants"]["develope"][0], "develop")
+        for source in ("Open English WordNet", "OANC", "SemCor", "Wiktionary", "CC BY-SA 4.0"):
+            self.assertIn(source, WORDNET_PACK_LICENSE)
 
     def test_jmdict_retains_reading_restrictions_and_japanese_example_attribution(self):
         entries = self.convert("""

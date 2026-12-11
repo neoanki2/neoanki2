@@ -36,6 +36,9 @@
   // Block → the span keys its pieces could form, so the blocks on screen are asked about first.
   const blockSpans = new Map();
   let japanese = false;
+  // Hyphenated compounds (door-nail), by match key: `compounds` the dictionary knows, joined
+  // into one word; `chains` still to be asked about, with the blocks they occur in.
+  const compounds = new Set(), chains = new Map();
   // Words opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
 
@@ -112,7 +115,15 @@
   // the spans they could form (`model.japaneseWords`). Other languages keep the segmenter's words.
   function wordsOf(text, block) {
     const pieces = Array.from(wordSegmenter.segment(text)).filter(value => value.isWordLike);
-    if (!japanese) return pieces;
+    if (!japanese) {
+      for (const chain of model.hyphenChains(pieces, text)) {
+        const key = keyOf(chain.text);
+        if (compounds.has(key) || forms.has(key)) continue;
+        if (!chains.has(key)) chains.set(key, new Set());
+        chains.get(key).add(block);
+      }
+      return model.joinCompounds(pieces, text, value => compounds.has(keyOf(value)));
+    }
     const own = new Set();
     blockSpans.set(block, own);
     for (const span of model.japaneseSpans(pieces)) {
@@ -382,6 +393,15 @@
         else if (!chosen.has(key)) words.push(key);
       }
     }
+    // Hyphenated compounds are asked about by every spelling a dictionary may list them under.
+    const compoundsAsked = new Map();
+    for (const [key, blocksOf] of chains) {
+      if (words.length >= 20000) break;
+      const spellings = [...new Set([key, ...model.compoundSpellings(key, mode.language).map(keyOf)])];
+      compoundsAsked.set(key, { spellings, blocks: blocksOf });
+      chains.delete(key);
+      for (const spelling of spellings) if (open(spelling) && !words.includes(spelling)) words.push(spelling);
+    }
     for (const key of words) { asked.add(key); spans.delete(key); }
     if (!words.length) return null;
     const requested = session;
@@ -395,6 +415,15 @@
           for (const block of spanBlocks.get(word) || []) joined.add(block);
         }
         spanBlocks.delete(word);
+      }
+      // A compound the dictionary knows under one of its spellings joins into one word with
+      // that spelling's forms (door-nail: doornail); otherwise its parts stay apart.
+      for (const [key, { spellings, blocks: blocksOf }] of compoundsAsked) {
+        const found = spellings.map(spelling => forms.get(spelling) || []).find(value => value.length);
+        if (!found) continue;
+        compounds.add(key);
+        forms.set(key, found);
+        for (const block of blocksOf) joined.add(block);
       }
       formsRequest = null;
       formsBackoff = 0;
@@ -411,6 +440,7 @@
         asked.delete(word);
         if (japanese) spans.add(word);
       }
+      for (const [key, { blocks: blocksOf }] of compoundsAsked) chains.set(key, blocksOf);
       formsRequest = null;
       formsBackoff = Math.min(formsBackoff * 2 || 30000, 300000);
       formsRetryAt = Date.now() + formsBackoff;
@@ -420,9 +450,12 @@
 
   function lemmaFor(key, options) {
     if (options?.lemma) return options.lemma;
+    if (options?.otherCapitalization) return undefined;
     const resolved = forms.get(key);
-    // Japanese forms come best first; the first is the word's dictionary form.
-    return resolved?.length === 1 || (japanese && resolved?.length) ? resolved[0] : undefined;
+    // Japanese forms come best first; the first is the word's dictionary form. A form that is
+    // the word itself in other capitals (it: IT) is not a lemma.
+    const lemma = resolved?.length === 1 || (japanese && resolved?.length) ? resolved[0] : undefined;
+    return lemma !== undefined && keyOf(lemma) === key && lemma !== lemma.toLowerCase() ? undefined : lemma;
   }
 
   function updateBadge() {
@@ -451,6 +484,8 @@
       ? Array.from(sentenceSegmenter.segment(group.text)).find(value => start >= value.index && end <= value.index + value.segment.length)
       : null;
     const sentence = context?.segment?.trim() || '';
+    // A capitalized word that starts its sentence (He, Do) may be an ordinary lowercase word.
+    const initial = Boolean(context) && model.startsSentence(context.segment.slice(0, start - context.index));
     let occurrence = 0;
     if (context) {
       const prefix = context.segment.slice(0, start - context.index).toLocaleLowerCase(mode.language);
@@ -464,7 +499,7 @@
     const collapse = value => value.replace(/\s+/g, ' ');
     const prefix = start !== undefined ? collapse(group.text.slice(0, start)).trimStart().slice(-32) : '';
     const suffix = end !== undefined ? collapse(group.text.slice(end)).trimEnd().slice(0, 32) : '';
-    return { expression, sentence, occurrence, prefix, suffix, rect: range.getBoundingClientRect() };
+    return { expression, sentence, occurrence, prefix, suffix, initial, rect: range.getBoundingClientRect() };
   }
 
   // Click an underlined word to open it. Known and ignored words open with Option/Alt-click,
@@ -572,7 +607,7 @@
     renderPanel();
     void loadDetails(picked);
     try {
-      picked.options = await send('Options', { expression: picked.expression });
+      picked.options = await send('Options', { expression: picked.expression, initial: picked.initial === true });
     } catch (error) {
       picked.options = { decks: [], meanings: [] };
       if (selection === picked) errorText(error);
@@ -629,6 +664,7 @@
         renderPanel();
       });
       const definition = node('p', '', panel, { class: 'definition' });
+      const note = node('p', '', panel, { class: 'hint' });
       const status = node('div', '', panel, { class: 'status' });
       const cloze = node('div', 'Cloze recall', panel);
       const actions = node('div', '', panel, { class: 'actions' });
@@ -642,20 +678,26 @@
       const card = button(actions, 'Create card', () => { void openCreator(); });
       const create = button(actions, 'Create card set', () => { void showComposer(); });
       const hint = node('p', 'Choose a meaning to create a card set.', panel, { class: 'hint' });
-      picked.controls = { label, choices, definition, status, cloze, mark, ignore, undo, history, card, create, hint };
+      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, undo, history, card, create, hint };
     }
     const controls = picked.controls;
     const meanings = picked.options?.meanings || [];
-    controls.label.hidden = meanings.length < 2;
-    if (meanings.length > 1 && !controls.choices.options.length) {
+    // Function words (a, he, will) and words found only in other capitals (it: IT) show a note
+    // and offer the dictionary's meanings only by choice.
+    const automatic = picked.options?.automatic !== false;
+    controls.label.hidden = meanings.length < (automatic ? 2 : 1);
+    if (!controls.label.hidden && !controls.choices.options.length) {
       controls.choices.add(new Option('Choose the meaning', ''));
       for (const [index, gloss] of meanings.entries()) controls.choices.add(new Option(gloss.meaning, String(index)));
       if (picked.choice !== undefined) controls.choices.value = String(picked.choice);
     }
-    const gloss = meanings[picked.choice ?? 0];
+    const gloss = chosenGloss(picked);
+    const note = picked.options?.note;
     controls.definition.hidden = !picked.options;
-    controls.definition.textContent = gloss?.meaning || 'No definition found. You can enter one in the card set.';
-    controls.definition.lang = gloss?.language || '';
+    controls.definition.textContent = gloss?.meaning || note || 'No definition found. You can enter one in the card set.';
+    controls.definition.lang = gloss?.meaning ? gloss.language || '' : '';
+    controls.note.hidden = !(gloss?.meaning && note);
+    controls.note.textContent = gloss?.meaning && note ? note : '';
 
     const info = model.describe(picked.rows || [], stateOf(picked.match));
     controls.status.textContent = [info.label, picked.rows && info.detail].filter(Boolean).join(' — ');
@@ -669,12 +711,19 @@
     controls.undo.disabled = picked.pending;
     controls.history.hidden = !info.explicit;
     controls.history.disabled = picked.pending;
-    const unresolved = meanings.length > 1 && picked.choice === undefined;
+    const unresolved = automatic && meanings.length > 1 && picked.choice === undefined;
     controls.card.disabled = picked.pending;
     controls.create.disabled = picked.pending || !picked.options || unresolved;
     controls.hint.hidden = !unresolved;
     positionPanel();
     if (focus) controls.mark.focus();
+  }
+
+  // The meaning shown for a word: the one chosen, else the first unless the meanings are
+  // offered only by choice (`automatic: false`).
+  function chosenGloss(picked) {
+    const meanings = picked.options?.meanings || [];
+    return picked.choice !== undefined ? meanings[picked.choice] : picked.options?.automatic === false ? undefined : meanings[0];
   }
 
   function termOf(picked, sense) {
@@ -875,8 +924,8 @@
     const picked = selection;
     if (!picked || picked.pending) return;
     const meanings = picked.options?.meanings || [];
-    const unresolved = meanings.length > 1 && picked.choice === undefined;
-    const meaning = unresolved ? '' : meanings[picked.choice ?? 0]?.meaning || '';
+    const unresolved = picked.options?.automatic !== false && meanings.length > 1 && picked.choice === undefined;
+    const meaning = unresolved ? '' : chosenGloss(picked)?.meaning || '';
     close();
     try {
       await send('OpenCreator', { text: picked.expression, sentence: picked.sentence, prefix: picked.prefix,
@@ -893,7 +942,7 @@
     node('strong', 'Create card set', top);
     const back = button(top, 'Back', () => { picked.composing = false; renderPanel(); });
     const form = node('form', '', panel);
-    const gloss = picked.options?.meanings?.[picked.choice ?? 0];
+    const gloss = chosenGloss(picked);
     const meaning = node('input', '', node('label', 'Meaning', form), { required: '', maxlength: '1000' });
     const meaningLanguage = node('input', '', node('label', 'Meaning language', form), { required: '' });
     const sentence = node('textarea', '', node('label', 'Example sentence', form), { rows: '3', required: '', maxlength: '2000' });
@@ -1092,6 +1141,8 @@
     spans.clear();
     spanBlocks.clear();
     blockSpans.clear();
+    compounds.clear();
+    chains.clear();
     japanese = false;
     touched.clear();
     positions = new WeakMap();

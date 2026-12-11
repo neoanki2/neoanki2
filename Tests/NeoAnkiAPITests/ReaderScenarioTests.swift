@@ -18,7 +18,12 @@ private let lookupSamples: [String: [String]] = [
     "en": ["said", "say", "bank", "lead", "days", "taking", "was", "went", "better", "rabbit", "alice", "sister",
            "pictures", "don't", "o'clock", "shew", "to-day", "colour", "favourable", "the", "netherfield", "a",
            "variation", "door-nail", "pigeons", "goblin", "cherries", "wanted", "animals", "animal", "looked", "look", "its", "it", "i", "am", "be",
-           "good", "picture", "pictures", "xvii", "mr", "scrooge's", "scrooge", "fortune", "truth"],
+           "good", "picture", "pictures", "xvii", "mr", "scrooge's", "scrooge", "fortune", "truth",
+           // Homographs, capitals, function words, compounds, and archaic spellings (docs/testing/dictionary-quirks.md).
+           "come", "see", "have", "do", "in", "he", "no", "windows", "window", "will", "can", "cannot", "at", "may",
+           "died", "die", "dy", "di", "women", "woman", "develope", "develop", "door-nail", "door nail", "doornail",
+           "to-morrow", "to morrow", "tomorrow", "whisk-tailed", "whisk tailed", "whisktailed", "whisk-tail",
+           "whisk tail", "whisktail", "whisk-taile", "whisk taile", "whisktaile", "pine-apples", "pineapple"],
     "ja": ["親譲り", "無鉄砲", "損", "小学校", "二階", "飛び降りる", "飛び降りて", "腰", "事", "ある", "知れぬ", "冗談",
            "紳士", "鉄砲", "犬", "山奥", "下人", "羅生門", "雨", "科学者", "あたま", "頭", "食べる", "云う", "云った",
            "大門", "見返り柳", "々", "一週間", "ぴかぴか", "下", "人", "云", "思う", "っ", "の", "ない", "地震",
@@ -112,6 +117,7 @@ private let lookupSamples: [String: [String]] = [
                             "canonical": (canonical?["text"] as? [String: Any])?["value"] as Any,
                             "traits": canonical?["grammaticalFeatures"] as Any,
                             "senses": senses.count,
+                            "labels": senses.map { $0["labels"] as? [String] ?? [] },
                             "definitions": senses.prefix(3).map { sense in
                                 (sense["definitions"] as? [[String: Any]] ?? []).map { ($0["text"] as? [String: Any]) as Any }
                             },

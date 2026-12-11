@@ -10,9 +10,13 @@ import gzip
 import io
 import json
 import re
+import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from english_usage import OEWN_POS, is_letter_sense  # noqa: E402
 
 
 WORDNET = {
@@ -22,6 +26,27 @@ WORDNET = {
     "license": "CC BY 4.0",
     "sourceURL": "https://en-word.net/downloads",
 }
+# Committed English usage data (Scripts/generate-english-usage-data.py): OANC and SemCor usage
+# counts and archaic Wiktionary spellings, see data/english/manifest.json and NOTICE.txt.
+ENGLISH_DATA = Path(__file__).resolve().parent / "data/english"
+# Traits on the canonical form of a lowercase OEWN entry: the OANC written count of the lemma
+# in the entry's part of speech, and its SemCor sense tag count, which breaks ties. Reading Mode
+# ranks homographs by them (come: the verb, 4,067 uses, before the noun, 36). They are traits,
+# not `frequency`, which would change the pack's frequency bands.
+USAGE_COUNT = "neoanki.usageCount"
+SENSE_TAG_COUNT = "neoanki.senseTagCount"
+WIKTIONARY = {
+    "sourceID": "kaikki-wiktionary",
+    "sourceName": "Kaikki.org extraction of English Wiktionary",
+    "attribution": "Wiktionary contributors, extracted by Kaikki.org (Tatu Ylonen, wiktextract)",
+    "license": "CC BY-SA 4.0 and GFDL",
+}
+# The license of a pack built with the English data: name every source whose data it holds.
+WORDNET_PACK_LICENSE = (
+    "Open English WordNet CC BY 4.0; usage counts from the OANC written word list by Lingevo "
+    "(unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 license); archaic "
+    "spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL"
+)
 JMDICT = {
     "sourceID": "edrdg-jmdict",
     "sourceName": "JMdict",
@@ -84,11 +109,56 @@ def unique_target(sentence, spellings, language):
     return {"exactText": target[0], "scalarRange": {"location": target.start(), "length": len(target[0])}}
 
 
-def wordnet_entries(path):
+def english_data(directory=ENGLISH_DATA):
+    """The committed usage counts and archaic variants: ``{"usage": ..., "variants": ...}``."""
+    directory = Path(directory)
+    with gzip.open(directory / "usage-counts.json.gz", "rt", encoding="utf-8") as source:
+        usage = json.load(source)
+    with gzip.open(directory / "archaic-variants.json.gz", "rt", encoding="utf-8") as source:
+        variants = json.load(source)
+    return {"usage": usage, "variants": variants}
+
+
+def usage_traits(headword, part_of_speech, usage):
+    """The usage-count traits of a lowercase entry, from ``usage_counts()`` output."""
+    pos = OEWN_POS.get(part_of_speech)
+    if not usage or not pos or headword != headword.lower():
+        return []
+    traits = []
+    for name, table in ((USAGE_COUNT, "oanc"), (SENSE_TAG_COUNT, "semcor")):
+        if count := usage.get(table, {}).get(headword, {}).get(pos):
+            traits.append({"name": name, "value": str(count)})
+    return traits
+
+
+def variant_forms(variants):
+    """Archaic spellings by the OEWN spelling they stand for: target -> [variant form].
+
+    The table maps variant -> [target, tags]; a target that is a lowercase headword gets the
+    variant on its entries; another target (an inflected form) on the entries listing it."""
+    table = (variants or {}).get("variants", {})
+    url = (variants or {}).get("sourceURL", "https://en.wiktionary.org/wiki/{variant}")
+    result = {}
+    for variant, (target, _tags) in sorted(table.items()):
+        value = form(variant, "en", "variant")
+        value["provenance"] = {**WIKTIONARY, "recordID": variant, "sourceURL": url.replace("{variant}", variant)}
+        result.setdefault(target, []).append(value)
+    return result
+
+
+def wordnet_entries(path, data=None):
+    """Normalized OEWN entries. With ``data`` (``english_data()``), lowercase entries carry
+    usage-count traits and archaic spellings as `variant` forms; letter senses ("the 1st letter
+    of the Roman alphabet") are labelled ``letter`` either way."""
     synsets = {}
+    headwords = set()
     for synset in elements(path, {"LexicalEntry", "Synset"}, "Lexicon"):
         if synset.tag == "Synset":
             synsets[synset.attrib["id"]] = (values(synset, "Definition"), values(synset, "Example"))
+        else:
+            headwords.add(synset.find("Lemma").attrib["writtenForm"])
+    usage = (data or {}).get("usage")
+    variants = variant_forms((data or {}).get("variants"))
     for entry in elements(path, {"LexicalEntry", "Synset"}, "Lexicon"):
         if entry.tag != "LexicalEntry":
             continue
@@ -103,13 +173,13 @@ def wordnet_entries(path):
             if not definitions:
                 continue
             provenance = {**WORDNET, "recordID": synset_id, "sourceURL": f"https://en-word.net/id/{synset_id}"}
-            usage = []
+            linked = []
             for sentence in sorted(dict.fromkeys(examples), key=lambda text: len(text.split()) < 5):
                 if target := unique_target(sentence, [headword, *shapes], "en"):
-                    usage.append({"text": localized(sentence, "en"), "target": target, "provenance": provenance})
+                    linked.append({"text": localized(sentence, "en"), "target": target, "provenance": provenance})
             senses.append({"id": sense.attrib["id"], "definitions": [
                 {"text": localized(definition, "en"), "provenance": provenance} for definition in definitions
-            ], "examples": usage, "labels": []})
+            ], "examples": linked, "labels": ["letter"] if any(map(is_letter_sense, definitions)) else []})
         if not senses:
             continue
         pronunciation = []
@@ -120,11 +190,18 @@ def wordnet_entries(path):
                     "label": node.attrib.get("variety", "IPA"),
                     "representations": [{"text": {"_0": {"value": node.text.strip()}}}],
                 })
+        part_of_speech = lemma.attrib["partOfSpeech"]
+        canonical = form(headword, "en", "lemma", PARTS_OF_SPEECH.get(part_of_speech))
+        canonical["grammaticalFeatures"] += usage_traits(headword, part_of_speech, usage)
+        archaic = list(variants.get(headword, [])) if headword == headword.lower() else []
+        for shape in shapes:
+            if shape != headword and shape not in headwords:
+                archaic += variants.get(shape, [])
         yield {
             "id": entry_id,
             "language": "en",
-            "canonicalForm": form(headword, "en", "lemma", PARTS_OF_SPEECH.get(lemma.attrib["partOfSpeech"])),
-            "forms": [form(shape, "en", "inflected") for shape in shapes if shape != headword],
+            "canonicalForm": canonical,
+            "forms": [form(shape, "en", "inflected") for shape in shapes if shape != headword] + archaic,
             "senses": senses,
             "pronunciations": pronunciation,
             "provenance": {**WORDNET, "recordID": entry_id},
@@ -380,12 +457,17 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tatoeba-details", type=Path)
     parser.add_argument("--tatoeba-cc0", type=Path)
+    parser.add_argument("--english-data", type=Path, default=ENGLISH_DATA,
+                        help="English usage data directory for OEWN (default: the committed data/english)")
+    parser.add_argument("--no-english-data", action="store_true",
+                        help="Build OEWN entries without usage counts and archaic spellings")
     parser.add_argument("--bccwj", type=Path,
                         help="BCCWJ short-unit frequency list (TSV or zip) for JMdict entry frequencies")
     args = parser.parse_args()
     if args.dictionary == "jmdict" and (not args.tatoeba_details or not args.tatoeba_cc0):
         parser.error("JMdict requires both Japanese Tatoeba attribution exports.")
-    entries = (wordnet_entries(args.input) if args.dictionary == "wordnet"
+    entries = (wordnet_entries(args.input, None if args.no_english_data else english_data(args.english_data))
+               if args.dictionary == "wordnet"
                else jmdict_entries(args.input, *tatoeba_metadata(args.tatoeba_details, args.tatoeba_cc0),
                                    frequencies=bccwj_frequencies(args.bccwj) if args.bccwj else None))
     with args.output.open("x", encoding="utf-8") as output:

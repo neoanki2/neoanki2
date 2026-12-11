@@ -16,8 +16,8 @@
       "provenance": {
         "sourceID": "open-english-wordnet",
         "sourceName": "Open English WordNet",
-        "attribution": "Open English WordNet Community, derived from Princeton WordNet",
-        "license": "CC BY 4.0",
+        "attribution": "Open English WordNet Community, derived from Princeton WordNet; usage counts from Lingevo's OANC word list and Princeton WordNet 3.1 SemCor; archaic spellings from Wiktionary contributors via Kaikki.org",
+        "license": "Open English WordNet CC BY 4.0; usage counts from the OANC written word list by Lingevo (unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 license); archaic spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL",
         "sourceURL": "https://en-word.net/downloads"
       },
       "exampleProvenance": {
@@ -27,12 +27,27 @@
         "license": "CC BY 4.0",
         "sourceURL": "https://en-word.net/id/{recordID}"
       },
-      "entries": 2854,
-      "bytes": 1199871,
+      "formProvenance": {
+        "sourceID": "kaikki-wiktionary",
+        "sourceName": "Kaikki.org extraction of English Wiktionary",
+        "attribution": "Wiktionary contributors, extracted by Kaikki.org (Tatu Ylonen, wiktextract)",
+        "license": "CC BY-SA 4.0 and GFDL",
+        "sourceURL": "https://en.wiktionary.org/wiki/{recordID}"
+      },
+      "entries": 2899,
+      "bytes": 1432842,
       "inputs": [
         {
           "url": "https://en-word.net/static/english-wordnet-2025.xml.gz",
           "sha256": "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
+        },
+        {
+          "url": "Tools/VocabularySources/data/english/usage-counts.json.gz",
+          "sha256": "60740361fa072dcda8bbe808f8682b87914d396bccb19153b198a0ef4c7b1e8f"
+        },
+        {
+          "url": "Tools/VocabularySources/data/english/archaic-variants.json.gz",
+          "sha256": "c6612fc2d5d1dba958236748304b8861c632ea8d067508f0e8b5d9f40410d3f8"
         }
       ],
       "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."

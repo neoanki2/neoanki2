@@ -7,12 +7,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { lookupSpellings, rankedEntries, readingDefinitions } from '../core.js';
+import { functionWord, functionWordNote, lookupSpellings, oneClickEntries, onlyOtherCapitalization, rankedEntries,
+  readingDefinitions } from '../core.js';
 import {
   initialDraft, itemBody, meaningFromEntry, oldestPending, pendingKey, pendingMessage, readingCapture, rememberDefaults,
   rememberedDefaults, resolveChoice, sourceFor, suggestRoles,
 } from '../creator-model.js';
-import { manifest, occurrences, packManifest, paragraphs, readingModel, recordedForms, text, texts, wordCounts } from './corpus.mjs';
+import { compoundForms, manifest, occurrences, packManifest, paragraphs, readingModel, recordedForms, text, texts, wordCounts } from './corpus.mjs';
 
 const model = readingModel();
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -79,7 +80,9 @@ test('the corpus is large, varied, and public domain in each language', () => {
     assert.ok(new Set(values.map(value => value.style)).size === values.length);
   }
   assert.equal(manifest.texts.length, 16);
-  assert.deepEqual(packs.map(pack => pack.provenance.license), ['CC BY 4.0',
+  assert.deepEqual(packs.map(pack => pack.provenance.license), ['Open English WordNet CC BY 4.0; usage counts from the OANC '
+    + 'written word list by Lingevo (unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 license); archaic '
+    + 'spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL',
     'JMdict CC BY-SA 4.0; Tatoeba sentences CC BY 2.0 FR or CC0 per sentence', 'CC BY-SA 4.0 and GFDL']);
 });
 
@@ -91,8 +94,8 @@ test('English: inflections of known words read as known, through the pack and th
   // OEWN lists "said" both as an adjective and as a form of say; knowing say is enough.
   assert.deepEqual(formsOf('en', 'said'), ['said', 'say']);
   assert.equal(stateOf(learner, 'said'), 'known');
-  // "am" resolves to the acronym AM and to be.
-  assert.deepEqual(formsOf('en', 'am'), ['AM', 'be']);
+  // "am" resolves to its own lowercase entry (the time of day) and to be; the acronym AM is left out.
+  assert.deepEqual(formsOf('en', 'am'), ['am', 'be']);
   assert.equal(stateOf(learner, 'am'), 'known');
   assert.deepEqual(formsOf('en', 'better'), ['better', 'good', 'well']);
   assert.equal(stateOf(learner, 'better'), 'known');
@@ -118,8 +121,9 @@ test('English: a reader marks words on a page, ignores a name, marks the rest, a
   const judgments = frequentLearner('en', 300).filter(value => value.lemma !== 'alice');
   let snapshot = snapshotOf('en', judgments);
   const before = model.coverage(page(snapshot, alice, 6));
-  // 322 words on the first six paragraphs, 56 distinct words new to this reader.
-  assert.deepEqual(plain(before), { counted: 322, known: 252, newWords: 56, percent: 78 });
+  // 318 words on the first six paragraphs, 57 distinct words new to this reader. The pack knows
+  // rabbit-hole (as "rabbit hole") and daisy-chain, so each reads as one word: four fewer words.
+  assert.deepEqual(plain(before), { counted: 318, known: 244, newWords: 57, percent: 76 });
   // Opening words: one known, a name ignored, one not known.
   const opened = ['rabbit', 'alice', 'waistcoat'];
   judgments.push({ expression: 'rabbit', lemma: 'rabbit', judgment: 'known' }, { expression: 'Alice', judgment: 'ignored' },
@@ -128,7 +132,7 @@ test('English: a reader marks words on a page, ignores a name, marks the rest, a
   const marked = page(snapshot, alice, 6);
   const after = model.coverage(marked);
   // Alice occurs six times and leaves the count; rabbit was already known; waistcoat is no longer new.
-  assert.deepEqual(plain(after), { counted: 316, known: 252, newWords: 54, percent: 79 });
+  assert.deepEqual(plain(after), { counted: 312, known: 244, newWords: 55, percent: 78 });
   assert.ok(marked.filter(word => word.key === 'rabbit').every(word => word.state === 'known'));
   assert.ok(marked.filter(word => word.key === 'alice').every(word => word.state === 'ignored'));
   // Mark the rest: every other unassessed word, once, lowercase, with its dictionary form.
@@ -169,10 +173,102 @@ test('English: meanings come from the best entry, and regular forms find their b
   // Function words have no OEWN entry at all; numerals are not words.
   for (const word of ['the', 'and', 'of']) assert.deepEqual(formsOf('en', word), []);
   assert.equal(model.isCountableWord('1859'), false);
-  // Archaic spellings: "colour" is in OEWN, "shew" and "to-day" are not (to-day splits into to | day).
+  // British spellings: "colour" is in OEWN. "shew" is too (verb, form shewn), but no corpus text uses it, so
+  // the corpus extract leaves it out. to-day is not in the corpus either; on a page it splits into to | day
+  // until the pack answers, then joins as today (see the compound test).
   assert.ok(lookUp('en', 'colour').length);
   assert.deepEqual(lookUp('en', 'shew'), []);
   assert.deepEqual(occurrences('to-day', 'en', model).map(value => value.text), ['to', 'day']);
+});
+
+// An exact search as the pack answers it, for the spellings recorded in lookups.json.
+const search = language => async spelling => {
+  const recorded = lookups[language][spelling];
+  assert.ok(recorded, `lookups.json records ${spelling}`);
+  return recorded[packOf(language)];
+};
+const head = entries => entries[0] && [entries[0].canonicalForm.text.value,
+  entries[0].canonicalForm.grammaticalFeatures.find(trait => trait.name === 'partOfSpeech')?.value];
+
+test('English: homographs rank by use, capitals by position, and function words get a note', async () => {
+  const mode = { language: 'en', meaningLanguage: 'en' };
+  // OEWN lists nouns before verbs; usage counts from the OANC word list put the common verb first
+  // (come: 4,067 uses as a verb, 36 as the noun "semen").
+  for (const word of ['come', 'see', 'have', 'do']) assert.deepEqual(head(lookUp('en', word)), [word, 'verb'], word);
+  assert.equal(readingDefinitions(lookUp('en', 'come'), mode)[0].meaning,
+    'move toward, travel toward something or somebody or approach something or somebody');
+  // A capitalized word that starts a sentence reads as the lowercase word: Do is the verb, not
+  // the degree DO; In is not indium, He is not helium. Inside a sentence, He keeps its spelling.
+  const initial = (word, text) => head(rankedEntries(lookups.en[word][packOf('en')], text, { initial: true }));
+  assert.deepEqual(initial('do', 'Do'), ['do', 'verb']);
+  assert.equal(initial('in', 'In')[0], 'in');
+  assert.equal(initial('he', 'He')[0], 'he');
+  assert.equal(head(rankedEntries(lookups.en.he[packOf('en')], 'He'))[0], 'He');
+  // A lowercase word found only in capitals has no entry of its own: "it" (only the acronym IT)
+  // gets no One-Click meaning; "windows" (only the trademark) takes the meaning of window.
+  assert.ok(onlyOtherCapitalization(lookUp('en', 'it'), 'it'));
+  assert.equal(await oneClickEntries('it', 'en', model, search('en')), null);
+  assert.equal(onlyOtherCapitalization(lookUp('en', 'it'), 'IT'), false, 'All caps is its own spelling.');
+  assert.deepEqual(head((await oneClickEntries('windows', 'en', model, search('en'))).entries), ['window', 'noun']);
+  // Function words: a note, and no automatic meaning where OEWN covers almost none of their use.
+  for (const word of ['a', 'he', 'will']) {
+    const value = functionWord(word, 'en');
+    assert.ok(value && !value.automatic, word);
+    assert.match(functionWordNote(value, lookUp('en', word).length > 0), /^Function word \((determiner|pronoun|modal verb)\)\. /);
+    assert.equal(await oneClickEntries(word, 'en', model, search('en')), null, word);
+  }
+  assert.equal(functionWordNote(functionWord('the', 'en'), false),
+    'Function word (determiner). The dictionary has no entry for it. You can enter a meaning in the card set.');
+  assert.ok(functionWord('like', 'en').automatic, 'like: OEWN covers enough of its use for a meaning.');
+  assert.equal(functionWord('come', 'en'), null);
+  assert.equal(functionWord('it', 'uk'), null);
+  // Letter senses ("the 1st letter of the Roman alphabet") yield to any other meaning.
+  assert.ok(!readingDefinitions(lookUp('en', 'a'), mode).some(value => /letter of the/.test(value.meaning)));
+  assert.ok(readingDefinitions(lookUp('en', 'he'), mode).every(value => !/letter of the/.test(value.meaning)));
+});
+
+test('English: regular rules reach died, women, and cannot; archaic spellings reach their modern word', async () => {
+  // died is die, not "dy" (dysprosium): -ied → -y only for longer words (carried → carry).
+  assert.ok(!model.englishBases('died').includes('dy'));
+  assert.ok(model.englishBases('died').includes('die'));
+  assert.ok(model.englishBases('carried').includes('carry'));
+  assert.deepEqual(head((await oneClickEntries('died', 'en', model, search('en'))).entries), ['die', 'verb']);
+  // OEWN lists few plurals in -men; cannot is can.
+  assert.deepEqual(plain(model.englishBases('women')), ['woman']);
+  assert.deepEqual(plain(model.englishBases('cannot')), ['can']);
+  const learner = snapshotOf('en', ['woman', 'can'].map(word => ({ expression: word, lemma: word, judgment: 'known' })));
+  for (const word of ['women', 'cannot']) assert.equal(stateOf(learner, word), 'known', word);
+  // Archaic spellings from Wiktionary are variant forms of the OEWN entry: develope → develop.
+  assert.deepEqual(formsOf('en', 'develope'), ['develop']);
+  const develop = lookUp('en', 'develope')[0];
+  const variant = develop.forms.find(form => form.text.value === 'develope');
+  assert.equal(variant.kind, 'variant');
+  assert.equal(variant.provenance.sourceURL, 'https://en.wiktionary.org/wiki/develope');
+});
+
+test('English: a hyphenated compound is one word when the dictionary knows it', async () => {
+  const forms = key => formsOf('en', key);
+  const units = block => plain(occurrences(block, 'en', model, forms).map(value => value.text));
+  // door-nail is in OEWN as doornail; whisk-tailed is not a dictionary word, so it stays two words.
+  assert.deepEqual(units('as dead as a door-nail.'), ['as', 'dead', 'as', 'a', 'door-nail']);
+  assert.deepEqual(compoundForms('door-nail', 'en', forms, model), ['doornail']);
+  assert.deepEqual(units('a whisk-tailed cat'), ['a', 'whisk', 'tailed', 'cat']);
+  assert.deepEqual(compoundForms('whisk-tailed', 'en', forms, model), []);
+  // Dashes and doubled hyphens separate words.
+  assert.deepEqual(units('door--nail door—nail'), ['door', 'nail', 'door', 'nail']);
+  // Every corpus compound the pack knows: dated spellings (to-morrow → tomorrow) and closed or
+  // spaced spellings (rabbit-hole → rabbit hole), from the corpus texts.
+  assert.deepEqual(compoundForms('to-morrow', 'en', forms, model), ['tomorrow']);
+  assert.deepEqual(compoundForms('rabbit-hole', 'en', forms, model), ['rabbit hole']);
+  assert.deepEqual(compoundForms('pine-apples', 'en', forms, model), ['pineapple']);
+  // The panel and One-Click find to-morrow's meanings under tomorrow.
+  assert.deepEqual(plain(lookupSpellings('to-morrow', 'en', model)), ['to-morrow', 'to morrow', 'tomorrow']);
+  assert.deepEqual(head((await oneClickEntries('to-morrow', 'en', model, search('en'))).entries), ['tomorrow', 'noun']);
+  assert.deepEqual(head((await oneClickEntries('door-nail', 'en', model, search('en'))).entries), ['doornail', 'noun']);
+  assert.equal(await oneClickEntries('whisk-tailed', 'en', model, search('en')), null);
+  // A learner who knows tomorrow knows to-morrow on the page.
+  const learner = snapshotOf('en', [{ expression: 'tomorrow', lemma: 'tomorrow', judgment: 'known' }]);
+  assert.equal(stateOf(learner, 'to-morrow'), 'known');
 });
 
 test('English Card Creator: a sentence from Pride and Prejudice becomes a sourced Basic card', () => {
@@ -444,8 +540,10 @@ test('dictionary quirk catalogue: each recorded quirk stays as documented', () =
   assert.equal(meaningFromEntry(lookUp('en', 'i')[0]), 'used of a single unit or thing; not two or more');
   assert.deepEqual(formsOf('en', 'mr'), ['Mr']);
   assert.deepEqual(formsOf('en', 'netherfield'), [], 'Proper nouns from the novels have no entry.');
-  // Hyphenated words split; o'clock and contractions stay whole; roman numerals count as words.
+  // Hyphenated words split until the pack answers; door-nail then joins as doornail (see the
+  // compound test). o'clock and contractions stay whole; roman numerals count as words.
   assert.deepEqual(occurrences('door-nail', 'en', model).map(value => value.text), ['door', 'nail']);
+  assert.deepEqual(plain(occurrences('door-nail', 'en', model, key => formsOf('en', key)).map(value => value.text)), ['door-nail']);
   assert.deepEqual(canonical('en', "o'clock"), ["o'clock"]);
   assert.deepEqual(plain(occurrences('CHAPTER XVII. 1843', 'en', model).map(value => value.key)), ['chapter', 'xvii']);
   // British spellings are in OEWN; the texts mix straight (71) and curly (36) apostrophes.

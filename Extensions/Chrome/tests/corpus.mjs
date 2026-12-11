@@ -2,8 +2,9 @@
 // tests. Texts come from Scripts/fetch-reading-corpus.py; packs (real dictionary entries
 // restricted to the corpus) from Scripts/build-reading-fixture-packs.py.
 // `node tests/corpus.mjs --keys` prints the candidate lookup keys the pack builder uses;
-// `--words` prints each language's word keys with their counts (packs/corpus-words.json), and
-// `--spans` the Japanese spans Reading Mode asks about (packs/japanese-spans.json).
+// `--words` prints each language's word keys with their counts (packs/corpus-words.json),
+// `--spans` the Japanese spans Reading Mode asks about (packs/japanese-spans.json), and
+// `--compounds` the spellings Reading Mode asks for hyphenated compounds (packs/compound-spellings.json).
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -25,12 +26,15 @@ export const paragraphs = entry => text(entry).split(/\n\n+/u).map(value => valu
 // Word occurrences as Reading Mode segments a block: word-like segments with a letter. Japanese
 // pieces are joined into dictionary words with `formsOf(key)`, the dictionary forms Reading Mode
 // received for a span (none: the segmenter's pieces, as before the pack answers); particles are
-// left out.
+// left out. In other languages, a hyphenated compound is one word when `formsOf` gives forms for
+// one of its spellings (`compoundForms`), as Reading Mode joins it.
 export function occurrences(block, language, model = readingModel(), formsOf = null) {
   const segmenter = new Intl.Segmenter(language, { granularity: 'word' });
   let segments = Array.from(segmenter.segment(block)).filter(segment => segment.isWordLike);
   if (model.primaryLanguage(language) === 'ja') {
     segments = model.japaneseWords(segments, text => formsOf?.(model.matchKey(text, language)));
+  } else if (formsOf) {
+    segments = model.joinCompounds(segments, block, text => compoundForms(text, language, formsOf, model).length > 0);
   }
   return segments.filter(segment => model.isCountableWord(segment, language))
     .map(segment => ({ text: segment.segment, index: segment.index, key: model.matchKey(segment.segment, language) }));
@@ -44,6 +48,32 @@ export function japaneseSpans(model = readingModel()) {
     for (const block of paragraphs(entry)) {
       const pieces = Array.from(segmenter.segment(block)).filter(segment => segment.isWordLike);
       for (const span of model.japaneseSpans(pieces)) keys.add(model.matchKey(span, 'ja'));
+    }
+  }
+  return [...keys].sort();
+}
+
+// The dictionary forms Reading Mode gives a hyphenated compound: those of its first spelling
+// with forms (door-nail: doornail), as reading-page.js resolves it; [] keeps its parts apart.
+export function compoundForms(text, language, formsOf, model = readingModel()) {
+  const key = model.matchKey(text, language);
+  const spellings = [...new Set([key, ...model.compoundSpellings(key, language).map(value => model.matchKey(value, language))])];
+  return spellings.map(spelling => formsOf(spelling) || []).find(value => value.length) || [];
+}
+
+// Each hyphenated compound of the corpus with every spelling Reading Mode asks about for it.
+export function compoundSpellings(language, model = readingModel()) {
+  const keys = new Set();
+  if (model.primaryLanguage(language) === 'ja') return [];
+  const segmenter = new Intl.Segmenter(language, { granularity: 'word' });
+  for (const entry of texts(language)) {
+    for (const block of paragraphs(entry)) {
+      const pieces = Array.from(segmenter.segment(block)).filter(segment => segment.isWordLike);
+      for (const chain of model.hyphenChains(pieces, block)) {
+        const key = model.matchKey(chain.text, language);
+        keys.add(key);
+        for (const spelling of model.compoundSpellings(key, language)) keys.add(model.matchKey(spelling, language));
+      }
     }
   }
   return [...keys].sort();
@@ -63,7 +93,7 @@ export const recordedForms = () => JSON.parse(readFileSync(new URL('packs/dictio
 // (multiword expressions), and the Japanese spans Reading Mode asks about.
 export function candidateKeys(language, span = language === 'ja' ? 4 : 3) {
   const model = readingModel();
-  const keys = new Set(language === 'ja' ? japaneseSpans(model) : []);
+  const keys = new Set(language === 'ja' ? japaneseSpans(model) : compoundSpellings(language, model));
   for (const entry of texts(language)) {
     for (const block of paragraphs(entry)) {
       const words = occurrences(block, language, model);
@@ -98,6 +128,9 @@ export function wordCounts(language, formsOf = null) {
 
 if (process.argv[2] === '--words') {
   process.stdout.write(JSON.stringify(Object.fromEntries(['en', 'ja', 'uk'].map(language => [language, wordCounts(language)])), null, 1) + '\n');
+}
+if (process.argv[2] === '--compounds') {
+  process.stdout.write(JSON.stringify(Object.fromEntries(['en', 'uk'].map(language => [language, compoundSpellings(language)])), null, 1) + '\n');
 }
 if (process.argv[2] === '--spans') process.stdout.write(JSON.stringify(japaneseSpans(), null, 1) + '\n');
 if (process.argv[2] === '--keys') {

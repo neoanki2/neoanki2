@@ -36,6 +36,8 @@ enum ReadingCorpus {
         let capabilities: [String]
         let provenance: PackProvenance
         let exampleProvenance: PackProvenance
+        /// The source of forms whose `p` is a record ID (English archaic spellings from Wiktionary).
+        let formProvenance: PackProvenance?
         var language: String { languages[0] }
     }
 
@@ -50,13 +52,17 @@ enum ReadingCorpus {
                                  from: Data(contentsOf: packsDirectory.appendingPathComponent("corpus-words.json")))
     }
 
-    /// The keys Reading Mode asks a language's pack to resolve: every corpus word and, in
-    /// Japanese, the runs of segmenter pieces that may join into one word (packs/japanese-spans.json).
+    /// The keys Reading Mode asks a language's pack to resolve: every corpus word; in Japanese,
+    /// the runs of segmenter pieces that may join into one word (packs/japanese-spans.json); in
+    /// other languages, the spellings of hyphenated compounds (packs/compound-spellings.json).
     static func requestedKeys() throws -> [String: [String]] {
         let spans = try JSONDecoder().decode([String].self,
                                              from: Data(contentsOf: packsDirectory.appendingPathComponent("japanese-spans.json")))
+        let compounds = try JSONDecoder().decode([String: [String]].self,
+                                                 from: Data(contentsOf: packsDirectory.appendingPathComponent("compound-spellings.json")))
         return try wordCounts().reduce(into: [:]) { result, entry in
-            result[entry.key] = Array(Set(entry.value.keys).union(entry.key == "ja" ? spans : [])).sorted()
+            let extra = entry.key == "ja" ? spans : compounds[entry.key] ?? []
+            result[entry.key] = Array(Set(entry.value.keys).union(extra)).sorted()
         }
     }
 
@@ -66,17 +72,22 @@ enum ReadingCorpus {
             let t: String
             let k: String?
             let l: String?
+            /// The form's own source: a whole provenance, or a record of the pack's `formProvenance`.
+            let p: Provenance?
+            let record: String?
             init(from decoder: Decoder) throws {
                 if let text = try? decoder.singleValueContainer().decode(String.self) {
-                    t = text; k = "inflected"; l = ""
+                    t = text; k = "inflected"; l = ""; p = nil; record = nil
                 } else {
                     let container = try decoder.container(keyedBy: CodingKeys.self)
                     t = try container.decode(String.self, forKey: .t)
                     k = try container.decodeIfPresent(String.self, forKey: .k)
                     l = try container.decodeIfPresent(String.self, forKey: .l)
+                    record = try? container.decodeIfPresent(String.self, forKey: .p)
+                    p = record == nil ? try container.decodeIfPresent(Provenance.self, forKey: .p) : nil
                 }
             }
-            private enum CodingKeys: String, CodingKey { case t, k, l }
+            private enum CodingKeys: String, CodingKey { case t, k, l, p }
         }
         struct Example: Decodable { let t: String; let e: String?; let o: Int?; let r: String?; let a: String?; let lic: String?; let u: String? }
         struct Sense: Decodable { let d: [String]; let dl: String?; let l: [String]?; let x: [Example]? }
@@ -128,7 +139,14 @@ enum ReadingCorpus {
                     grammaticalFeatures: (line.g ?? []).map { LexicalTrait(name: $0[0], value: $0[1]) }
                 ),
                 forms: (line.f ?? []).map { form in
-                    LexicalForm(text: LocalizedText(form.t, language: form.l == "" ? pack.language : form.l), kind: form.k)
+                    LexicalForm(text: LocalizedText(form.t, language: form.l == "" ? pack.language : form.l), kind: form.k,
+                                provenance: form.p ?? form.record.flatMap { record in
+                                    pack.formProvenance.map { shared in
+                                        Provenance(sourceID: shared.sourceID, sourceName: shared.sourceName, recordID: record,
+                                                   attribution: shared.attribution, license: shared.license,
+                                                   sourceURL: shared.sourceURL.replacingOccurrences(of: "{recordID}", with: record))
+                                    }
+                                })
                 },
                 pronunciations: (line.ipa ?? []).map { value in
                     Pronunciation(scheme: "ipa", label: value.count > 1 ? value[1] : nil,

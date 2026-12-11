@@ -60,13 +60,16 @@ the conjugation fix: segmenter pieces joined into dictionary words, particles le
 | | English (OEWN) | Japanese (JMdict) | Ukrainian (Kaikki) |
 |---|---|---|---|
 | Distinct words / occurrences | 1,834 / 7,782 | 2,399 / 4,498, from 2,028 / 8,759 segmenter pieces | 2,097 / 4,298 |
-| No dictionary form | 436 (2,743 occurrences) | 100 (166), down from 178 (484) | 456 (526) |
+| No dictionary form | 434 (2,741 occurrences), from 436 (2,743) | 100 (166), down from 178 (484) | 456 (526) |
 | Self only | 1,281 | 1,065 | 324 |
-| One other dictionary form | 47 | 790 | 539 |
-| Several dictionary forms (Japanese: ranked, the first decides) | 70 | 444 (1,188 occurrences) | 778 |
+| One other dictionary form | 53, from 47 | 790 | 539 |
+| Several dictionary forms (Japanese: ranked, the first decides) | 66, from 70 | 444 (1,188 occurrences) | 778 |
 | Forms cut at the eight-form cap | 0 | 38 | 34 |
-| No exact entry | 436 | 100 have neither an entry nor a dictionary form; conjugations show their dictionary form's entry | 456, down from 1,015 before the fix |
-| Several exact entries | 684 | 649 (segmenter pieces, before the fix) | 890 |
+| No exact entry | 434, from 436 | 100 have neither an entry nor a dictionary form; conjugations show their dictionary form's entry | 456, down from 1,015 before the fix |
+| Several exact entries | 685, from 684 | 649 (segmenter pieces, before the fix) | 890 |
+
+The English figures are for the fixture pack rebuilt with the current Open English WordNet
+adapter (usage counts, letter labels, archaic spellings) and the current resolver (item 11).
 
 English needs one more number. 322 of its words have no entry of their own, but their
 regular base has one: *animals*, *looked*, *girls*, *pictures*. Reading Mode's English rules
@@ -209,8 +212,9 @@ already treated these words as known. Their meanings were missing until the fix 
    from мене's forms, so knowing я never makes мене known. Мен is also a proper noun that leaks
    in by case folding. *JS: Ukrainian forms test.*
 6. **Open:** Function words resolve to rare homographs:
-   - *it* → IT (the acronym only);
-   - *i* → I, the element iodine, which ranks first by case;
+   - *it* → IT (the acronym only), and *i* → I, the element iodine. **Fixed** for meanings in
+     English (item 11): the panel shows a function-word note, and neither the panel nor One-Click
+     offers IT or iodine automatically. The dictionary forms stay: *it* still resolves to IT;
    - ない includes 地震;
    - в → the letter В and у.
 
@@ -221,34 +225,90 @@ already treated these words as known. Their meanings were missing until the fix 
    lemma, because the snapshot requires every candidate form to be known. *JS: Ukrainian forms
    test.*
 8. **Open:** Archaic spellings have no entry:
-   - English: *shew*, *to-day*;
    - Ukrainian: ґ spellings from the 1920s (соціольоґії), ї for і from 1903 (осїннї), and ъ from
      1876 (кровъю);
    - Japanese: historical kana (といふ).
 
    This is expected for modern dictionaries. *JS: English, Ukrainian, and Japanese tests.*
-9. **Open:** Intl.Segmenter splits English hyphenated words (door-nail, to-day,
-   Rabbit-Hole), so their parts are judged separately. *JS: quirk catalogue test.*
+
+   **Fixed** for English (item 11): rebuilt Open English WordNet packs list 8,663 archaic,
+   obsolete, and dated Wiktionary spellings as variants of their modern word. In the corpus,
+   *develope* → develop and *skurry* → scurry; *to-morrow* and *to-night* reach tomorrow and
+   tonight. An earlier version of this catalogue listed *shew* and *to-day* here. Both were
+   wrong: OEWN has *shew* (a verb, with the form *shewn*), which the fixture leaves out only
+   because no corpus text uses it, and *to-day* does not occur in the corpus.
+9. **Fixed:** Intl.Segmenter splits hyphenated words (door-nail, to-morrow, Rabbit-Hole), so
+   their parts were judged separately. Reading Mode now asks the pack about each run of two to
+   four parts joined by single hyphens (not "--" or dashes), in English also spaced, closed, and
+   with the base of the last part: door-nail, door nail, doornail. When one of those spellings
+   has a dictionary form, the run is one word with that form; otherwise its parts stay apart.
+   Of the corpus's 45 English compounds (53 occurrences), 28 (35) join: door-nail → doornail,
+   to-morrow → tomorrow, rabbit-hole → rabbit hole, pine-apples → pineapple, book-shelves →
+   bookshelf. The 17 left are mostly poetic coinages (whisk-tailed, rat-faced, cat-faced) and
+   phrases (three-and-twenty, cherry-tart). The panel and One-Click look up the same spellings.
+   Other languages try the hyphenated spelling only. *JS: English compound test, quirk catalogue.*
 10. **Open:** Wiktionary romanizations carry no language, so Latin words on a Ukrainian
     page can match: *ja* finds я, and *i* finds І. *JS: Ukrainian meanings test.*
+
+11. **Fixed:** English homographs, capitals, and function words. Measured on the fixture
+    pack rebuilt with the current adapter, over the corpus's 5,039 occurrences that have an exact
+    entry:
+    - Open English WordNet lists a word's entries noun, then adjective, adverb, verb, and the
+      first one was the meaning shown: come → semen, see → a bishop's seat, have → a wealthy
+      person, do → a party. The adapter now gives each lowercase entry its count in the OANC
+      written word list for its part of speech, with Princeton WordNet 3.1 SemCor counts to break
+      ties (traits `neoanki.usageCount` and `neoanki.senseTagCount`, not `frequency`), and entries
+      rank by them (`rankedEntries`). The first entry changed for 1,319 occurrences, 1,185 of them
+      to the part of speech the word is used in most: have, so, very, no, see, do, come → the verb
+      or adverb. Packs without the counts rank by the number of senses.
+    - Case: a capitalized word at the start of a sentence ranks lowercase entries first (Do → the
+      verb, not DO; He → he, not helium; In → in, not indium). All caps and capitals inside a
+      sentence keep their own spelling first. A lowercase word whose only entries are
+      capitalized has no entry of its own: windows → window, and it gets no automatic meaning.
+      Case errors in the automatic meaning: 255 occurrences before (183 lowercase words shown a
+      capitalized entry, 72 sentence-initial words shown a capitalized entry although a
+      lowercase one exists), 0 after.
+    - Letter senses ("the 1st letter of the Roman alphabet") are labelled `letter` by the
+      adapter, rank after other entries, and are hidden when another meaning exists.
+    - 143 function words (`Tools/VocabularySources/data/english/function-words.json`, from the
+      OANC list): those whose closed-class uses carry at least half of their count while OEWN's
+      parts of speech carry less than a fifth. The panel shows a note ("Function word
+      (pronoun)."); below 5% coverage (128 words: a, i, it, he, at, in, on, by, but, will, can,
+      may) neither the panel nor One-Click offers a meaning automatically: 1,060 occurrences. 219
+      occurrences (like, up, there, as) get the note beside their meaning, and 2,057 with no entry
+      (the, and, of) get it instead of "No definition found". A pack that lists the word as a
+      function word itself (a Wiktionary pronoun entry) keeps its meaning.
+    - The English rules read died → die (not "dy", dysprosium), women → woman, and cannot → can.
+    - With the resolver's preference for lowercase forms (see the Ukrainian fix), be, book, and
+      father no longer resolve to Be, Book, and Father, and am resolves to am and be.
+
+    Words without a dictionary form: 434 (2,741 occurrences), from 436 (2,743); develope and
+    skurry gained one. Most of the rest are function words (2,057 occurrences, now with the
+    note), regular inflections the English rules reach, and names.
+    *JS: English homograph, rules, and compound tests; unit tests for ranking and the
+    function-word map. Python: `test_normalize_learning_dictionaries.py`.*
 
 ## English
 
 | Quirk | Example from the corpus | Behavior | Test |
 |---|---|---|---|
 | Homographs | *bank* (noun, verb), *said* (adjective, form of say) | Several entries; *said* has dictionary forms said and say. Knowing say is enough unless say is marked not known. | JS inflections; quirk catalogue |
+| Rare part of speech first | *come* (noun "semen", verb), *see*, *have*, *do* | Entries rank by OANC usage counts: the verb first (**Fixed**). | JS homographs; unit ranking |
+| Sentence-initial capitals | *He*, *Do*, *In*, *No* at the start of a sentence | Read as the lowercase word, not helium, DO, indium, nobelium (**Fixed**). | JS homographs; unit ranking |
+| Letters as entries | *a*, *he* (the Hebrew letter), *i* | Letter senses rank last and are hidden when another meaning exists (**Fixed**). | JS homographs; unit ranking |
 | Self-only forms | *days*, *taking* | OEWN has its own entries for them, so the pack gives no base. The English rules reach day and take. | JS quirk catalogue |
 | Missing regular inflections | *animals*, *looked*, *pictures* | No entry and no forms. Known through the English rules; meanings come from the base (**Fixed**). | JS inflections; meanings |
 | Irregular forms | was → be, went → go, men → man, better → better/good/well | Resolved by OEWN forms. An exact lookup of *was* returns the be entry. | JS inflections; Swift lookups |
 | *its* | *its* | Was treated as a plural of *it* (IT). Now a word of its own (**Fixed**: `englishLexical`). | JS inflections |
-| Capitals and acronyms | *am* → AM and be; *it* → IT; *Mr* | The exact lowercase spelling now ranks first (**Fixed**). Acronym-only matches remain (**Open**). | JS meanings; quirk catalogue |
+| Capitals and acronyms | *am* → am and be; *it* → IT; *windows* → Windows; *Mr* | The exact lowercase spelling ranks first (**Fixed**). A lowercase word with only capitalized entries has no entry of its own: windows shows window's meaning, it gets no automatic meaning and is saved without a lemma (**Fixed**). *it* still resolves to IT. *us* has no entry: OEWN has no lemma US. | JS meanings; homographs; quirk catalogue |
 | Proper nouns | *Netherfield*, *Alice* | No entry. Readers ignore them; ignoring removes them from coverage. | JS page marking |
-| Hyphenated and compound words | *door-nail*, *to-day* | Split into parts by the segmenter (**Open**). | JS quirk catalogue |
+| Hyphenated and compound words | *door-nail*, *to-morrow*, *whisk-tailed* | Joined into one word when the pack knows a spelling of it: doornail, tomorrow (**Fixed**); whisk-tailed stays two words. | JS compounds; quirk catalogue |
 | Contractions and possessives | *don't*, *Scrooge’s*, *o'clock* | Stay one token. o'clock has an entry; the others resolve through the English rules for straight and curly apostrophes. | JS inflections; quirk catalogue |
 | Curly and straight quotes | 71 straight and 36 curly apostrophes | Both fold in the English rules. | JS quirk catalogue |
 | Numerals | 1859, XVII | Arabic numerals are not words. Roman numerals count as words and have no entry (**Open**). | JS meanings; quirk catalogue |
-| Archaic and British spelling | *colour*, *favourable* (present); *shew*, *to-day* (absent) | | JS meanings; quirk catalogue |
-| Function words | *the*, *and*, *of*, *to*, *she* | OEWN has no entry (436 words, 2,743 occurrences). They stay unassessed until marked, typically with Mark the rest. | JS meanings |
+| Archaic and British spelling | *colour*, *favourable*, *shew* (in OEWN); *develope*, *skurry* (archaic) | British spellings are OEWN entries. Archaic Wiktionary spellings are variants of their modern word in rebuilt packs: develope → develop (**Fixed**). | JS rules; meanings; quirk catalogue |
+| Irregular rules | *died*, *women*, *cannot* | die, woman, can (**Fixed**: died no longer becomes "dy"). | JS rules |
+| Function words | *the*, *and*, *of*, *to*, *she*; *a*, *it*, *will* | The panel shows a function-word note; below 5% OEWN coverage there is no automatic meaning (**Fixed**). They stay unassessed until marked, typically with Mark the rest. | JS meanings; homographs |
 | Long definitions | *father* (430 characters in the audit) | One-Click joins the first sense's definitions; the panel shows each one. | Audit only |
 
 ## Japanese

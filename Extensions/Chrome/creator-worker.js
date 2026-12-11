@@ -2,7 +2,7 @@
 // and drives a panel injected into the active tab. The page never receives
 // the token; it only sends the learner's choices back.
 import './reading-model.js';
-import { allPages, APIError, BASIC_ID, lookupSpellings, makeAPI, rankedEntries, readCapture } from './core.js';
+import { allPages, APIError, BASIC_ID, makeAPI, oneClickEntries, readCapture } from './core.js';
 import {
   effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
   pendingKey, pendingMessage, pendingSource, primaryLanguage, rememberDefaults, rememberedDefaults, resolveChoice,
@@ -85,19 +85,21 @@ async function library(api) {
 }
 
 // Dictionary meaning for a short selection (a word or phrase), from the chosen pack: the best
-// ranked entry for the selection, else for its regular English base form ("animals" → animal).
-async function lookUpMeaning(api, config, text, language) {
+// ranked entry for the selection, else for its regular English base form ("animals" → animal)
+// or the spellings of a hyphenated compound (to-morrow → tomorrow). See `oneClickEntries`:
+// lowercase words skip entries that are only capitalized (it: IT), and function words such as
+// "a" or "will" get no automatic meaning.
+async function lookUpMeaning(api, config, text, language, { initial = false } = {}) {
   if (!config.packId || !text || text.split(/\s+/).length > 4) return '';
-  for (const spelling of lookupSpellings(text, language, globalThis.NeoAnkiReadingModel?.englishBases)) {
+  const search = async spelling => {
     const query = new URLSearchParams({ query: spelling, mode: 'exact', limit: '5',
       ...(primaryLanguage(language) ? { language: primaryLanguage(language) } : {}) });
-    try {
-      const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`);
-      const meaning = meaningFromEntry(rankedEntries(data, spelling)[0]);
-      if (meaning) return meaning;
-    } catch { return ''; }
-  }
-  return '';
+    return (await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`)).data;
+  };
+  try {
+    const found = await oneClickEntries(text, language, globalThis.NeoAnkiReadingModel, search, { initial });
+    return found ? meaningFromEntry(found.entries[0]) : '';
+  } catch { return ''; }
 }
 
 async function duplicates(api, body) {
@@ -161,7 +163,10 @@ export async function openCreator(tabId, capture, { origin, oneClick = false, me
   const stored = await local([MAPPINGS, DEFAULTS, PINNED]);
   const defaults = rememberedDefaults({ creatorDefaults: stored[DEFAULTS], creatorPinned: stored[PINNED] }, capture.language);
   const choice = resolveChoice(defaults, lib.decks, lib.types, BASIC_ID);
-  const filled = meaning.trim() ? meaning : await lookUpMeaning(api, config, capture.text, capture.language);
+  // A capitalized selection that starts its sentence ("He") is looked up as a lowercase word.
+  const at = capture.sentence ? capture.sentence.indexOf(capture.text) : -1;
+  const initial = at >= 0 && Boolean(globalThis.NeoAnkiReadingModel?.startsSentence(capture.sentence.slice(0, at)));
+  const filled = meaning.trim() ? meaning : await lookUpMeaning(api, config, capture.text, capture.language, { initial });
   const draft = initialDraft(capture, { meaning: filled, ...choice, tags: defaults.tags });
   const types = viewTypes(lib.types, stored[MAPPINGS] || {});
   const type = lib.types.find(value => value.id === draft.itemTypeId);

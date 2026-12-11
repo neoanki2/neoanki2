@@ -73,6 +73,25 @@ and do not use such a pack commercially.
 | `japanese/jpn_sentences_CC0.tsv.bz2` | [Tatoeba CC0 sentences](https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2) | `39e6768de61f901a0904d9e74e554772d4e12286121ec3e2c6bd5307ce543465` |
 | `japanese/BCCWJ_frequencylist_suw_ver1_0.zip` | [BCCWJ short-unit word frequency list 1.0](https://repository.ninjal.ac.jp/record/3234/files/BCCWJ_frequencylist_suw_ver1_0.zip), NINJAL, CC BY-NC-ND 3.0; the TSV inside is `abdc1e9b1a4618cd4662f4d1469e62cab082167afb526267da4c7919d8d69801` | `4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba` |
 
+The English adapter also reads the committed English usage data in
+`data/english/` (made by `Scripts/generate-english-usage-data.py`; sources,
+checksums, and licenses are in its `manifest.json` and `NOTICE.txt`):
+
+- Each lowercase entry's canonical form gets the traits `neoanki.usageCount`
+  and `neoanki.senseTagCount`. The first is the lemma's count in that part of
+  speech in the OANC written word list by Lingevo; the second is its Princeton
+  WordNet 3.1 SemCor tag count, which breaks ties. Reading Mode ranks
+  homographs by them (*come*: the verb, 4,067 uses, before the noun, 36). They
+  are traits, not `frequency`, so they don't change the pack's frequency bands.
+- Senses that name a letter of an alphabet are labelled `letter`.
+- 8,663 archaic, obsolete, or dated spellings from English Wiktionary (via
+  Kaikki.org) become `variant` forms of their Open English WordNet word, each
+  with its Wiktionary provenance: *develope* → *develop*, *to-morrow* →
+  *tomorrow*. This data is share-alike (CC BY-SA 4.0), so a pack built with it
+  names that license, as the command below does.
+
+Pass `--no-english-data` to build an Open English WordNet pack without them.
+
 Place the inputs under `.local/vocab-sources/` and normalize them locally.
 
 ```sh
@@ -90,9 +109,10 @@ swift run neoanki-vocab compile --input .local/vocab-packs/english-wordnet.jsonl
   --output .local/vocab-packs/English-WordNet-2025.neovocab \
   --id oewn.en.2025 --title 'English → English — Open English WordNet 2025' \
   --language en --capability lexicon --capability corpus --capability morphology --capability pronunciation \
-  --source-id open-english-wordnet --source-name 'Open English WordNet' \
-  --attribution 'Open English WordNet Community, derived from Princeton WordNet' \
-  --license 'CC BY 4.0' --source-url https://en-word.net/downloads
+  --source-id open-english-wordnet --source-name 'Open English WordNet, OANC, SemCor and Wiktionary' \
+  --attribution 'Open English WordNet Community, derived from Princeton WordNet; usage counts from the OANC word list by Lingevo and Princeton WordNet 3.1 SemCor; archaic spellings from Wiktionary contributors via Kaikki.org' \
+  --license 'Open English WordNet CC BY 4.0; usage counts from the OANC written word list by Lingevo (unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 license); archaic spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL' \
+  --source-url https://en-word.net/downloads
 swift run neoanki-vocab compile --input .local/vocab-packs/japanese-jmdict.jsonl \
   --output .local/vocab-packs/Japanese-English-JMdict.neovocab \
   --id edrdg.jmdict.ja-en --title 'Japanese → English — JMdict with examples' \

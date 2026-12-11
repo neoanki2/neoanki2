@@ -1,0 +1,82 @@
+{
+ "generator": "Scripts/generate-english-usage-data.py",
+ "inputs": [
+  {
+   "id": "oanc",
+   "url": "https://lingevo.com/resources/oanc/oanc_wordfreq_written.csv",
+   "sha256": "855339c4623c94dd106e9f967e7b018f450019f97e0d8bf3eae27fc39f83e6e7",
+   "name": "OANC written word frequency list (lemma + POS), derived by Lingevo",
+   "license": "Unrestricted use and redistribution, including commercial use (OANC terms)",
+   "attribution": "Word lists by Lingevo (https://lingevo.com/resources/), derived from the Open American National Corpus (OANC, https://anc.org/data/oanc/)"
+  },
+  {
+   "id": "wordnet31",
+   "url": "https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz",
+   "sha256": "3f7d8be8ef6ecc7167d39b10d66954ec734280b5bdcd57f7d9eafe429d11c22a",
+   "member": "dict/cntlist.rev",
+   "memberSha256": "a198580b8f705fa02797bba8b13e5cbe4a9f9f40cb1697e774c7fc6a5865b035",
+   "name": "Princeton WordNet 3.1 cntlist.rev (SemCor sense tag counts)",
+   "license": "WordNet 3.1 license (permissive; notice must be retained)",
+   "attribution": "WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved."
+  },
+  {
+   "id": "oewn",
+   "url": "https://en-word.net/static/english-wordnet-2025.xml.gz",
+   "sha256": "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe",
+   "name": "Open English WordNet 2025",
+   "license": "CC BY 4.0",
+   "attribution": "Open English WordNet Community, derived from Princeton WordNet"
+  },
+  {
+   "id": "kaikki-en",
+   "url": "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz",
+   "sha256": "4d03b6cba283744756c57ff661c2c6cbfe34fcf8ff513a966576cf7d97e91a99",
+   "snapshot": "Kaikki extraction published 2026-10-30 (Last-Modified Fri, 30 Oct 2026 23:09:26 GMT)",
+   "name": "Kaikki.org extraction of English Wiktionary (English entries)",
+   "license": "CC BY-SA 4.0 and GFDL",
+   "attribution": "Wiktionary contributors, extracted by Kaikki.org (Tatu Ylonen, wiktextract)"
+  }
+ ],
+ "outputs": [
+  {
+   "file": "usage-counts.json.gz",
+   "bytes": 207887,
+   "sha256": "60740361fa072dcda8bbe808f8682b87914d396bccb19153b198a0ef4c7b1e8f",
+   "counts": {
+    "oancLemmas": 19378,
+    "oancPairs": 22339,
+    "semcorLemmas": 20893,
+    "semcorPairs": 23093
+   }
+  },
+  {
+   "file": "function-words.json",
+   "bytes": 16521,
+   "sha256": "872c7785d6bb80740ebedff4664a525707a40c2b30d30dee8a0d6f674bdfcdc9",
+   "counts": {
+    "words": 143
+   }
+  },
+  {
+   "file": "archaic-variants.json.gz",
+   "bytes": 62918,
+   "sha256": "c6612fc2d5d1dba958236748304b8861c632ea8d067508f0e8b5d9f40410d3f8",
+   "counts": {
+    "pairs": 8663
+   }
+  },
+  {
+   "file": "letter-senses.json",
+   "bytes": 2997,
+   "sha256": "8234eb29aa8d9870800c7a27cee88e6a901cdcd97ca1d2f5325a06da0d7045a4",
+   "counts": {
+    "senses": 110
+   }
+  },
+  {
+   "file": "NOTICE.txt",
+   "bytes": 2320,
+   "sha256": "dbee5e40c44504b5b90f62a1d98cdecc22d3c417d51a3630a3368cc37c569c06"
+  }
+ ]
+}

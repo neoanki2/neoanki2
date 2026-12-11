@@ -161,9 +161,23 @@ first, then tries other installed packs for the learning language when it needs
 a definition in your chosen meaning language. A word with no entry of its own,
 such as *looked* or *лісу*, shows the meaning of its dictionary form, and a
 word written without stress marks still finds an entry stored with them. Notes
-such as "genitive of …" are hidden when the pack has a real meaning. The
+such as "genitive of …" are hidden when the pack has a real meaning, and so are
+letters of the alphabet ("the 1st letter of the Roman alphabet"). The
 selected definition fills
 **Meaning** in the card set and serves as the Cloze hint.
+
+In English, the panel and One-Click start with the meaning people use most. For
+*come*, *see*, *have*, and *do* that is the verb, not a rarer noun. A capital
+letter at the start of a sentence doesn't change the word: *He* is the pronoun,
+not helium, and *Do* is not a doctor's degree. A lowercase word that the pack
+lists only with capitals is treated as having no entry: *windows* shows the
+meaning of *window*, and *it* is not taken for the acronym *IT*. Function words
+such as *a*, *he*, *it*, and *will* show a short note instead, because an
+English WordNet pack lists only other words spelled the same way. You can still
+choose one of those meanings, and One-Click leaves Meaning empty for them. For
+the best results, rebuild an English WordNet pack with the current tools: it
+then ranks meanings by how often each is used. Older packs still work and rank
+by the number of meanings.
 
 For Ukrainian definitions and literary examples, install the СУМ-11 examples
 pack in NeoAnki2 and select it in the companion’s **Settings**. If the local
@@ -207,7 +221,15 @@ for that language. On English pages it also recognizes regular inflections of
 words you know: plurals, *-ed*, *-ing*, comparatives, possessives, and
 contractions such as *you're* and *don't*. An English word a pack lists under
 several dictionary forms, such as *said*, counts as known when you know one of
-them and none is marked **Not known**.
+them and none is marked **Not known**. The English rules also read *women* as
+*woman*, *died* as *die*, and *cannot* as *can*.
+
+A hyphenated English word is one word when the dictionary knows it, under any
+spelling: *door-nail* is *doornail*, *to-morrow* is *tomorrow*, and
+*rabbit-hole* is *rabbit hole*. Until the pack answers, and for words it doesn't
+know, such as *whisk-tailed*, the parts count separately. Old spellings that
+Wiktionary marks archaic, such as *develope* or *chuse*, count as their modern
+word in an English WordNet pack built with the current tools.
 
 On Japanese pages, a conjugated verb or adjective is one word. For example,
 *食べました* and *云った* are each underlined once. Each counts as known when you

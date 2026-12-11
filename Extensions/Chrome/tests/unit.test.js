@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, hasCapabilities, isUkrainianDefinition, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, READING_CAPABILITIES, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
+import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, FUNCTION_WORD_NO_MEANING, functionWord, hasCapabilities, hasClosedClassEntry, isUkrainianDefinition, makeAPI, oneClickEntries, PLACEMENT_CAPABILITIES, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -600,4 +600,56 @@ test('a page opened scrolled down segments and asks about the screen first', () 
   assert.equal(third.screen, false);
   assert.ok(third.words.length > 0 && third.words.every(key => !onScreen.has(key)));
   assert.equal(next().words.length, 0);
+});
+
+// Entries as packs return them: canonical spelling, part of speech, usage counts, and senses.
+const lexical = (word, pos, { usage, senses = 1, labels = [], gloss = `${word} (${pos})`, language = 'en' } = {}) => ({
+  language, canonicalForm: { text: { value: word }, grammaticalFeatures: [{ name: 'partOfSpeech', value: pos },
+    ...(usage ? [{ name: 'neoanki.usageCount', value: String(usage) }] : [])] }, forms: [],
+  senses: Array.from({ length: senses }, (_, index) => ({ labels, definitions: [{ text: { value: `${gloss} ${index + 1}`, language: 'en' } }] })),
+});
+const order = (entries, text, options) => rankedEntries(entries, text, options).map(entry =>
+  `${entry.canonicalForm.text.value}:${entry.canonicalForm.grammaticalFeatures[0].value}`);
+
+test('rankedEntries: form-of, other capitals, letters, case, then usage and senses', () => {
+  const come = [lexical('come', 'noun', { usage: 36 }), lexical('come', 'verb', { usage: 4067, senses: 6 })];
+  assert.deepEqual(order(come, 'come'), ['come:verb', 'come:noun']);
+  // Older packs without usage counts: the entry with more senses.
+  assert.deepEqual(order([lexical('see', 'noun'), lexical('see', 'verb', { senses: 6 })], 'see'), ['see:verb', 'see:noun']);
+  // Sentence-initial capitals read as lowercase; inside a sentence and in all caps, the spelling wins.
+  const he = [lexical('He', 'noun', { gloss: 'helium' }), lexical('he', 'noun', { labels: ['letter'] })];
+  assert.deepEqual(order(he, 'He', { initial: true }), ['he:noun', 'He:noun']);
+  assert.deepEqual(order(he, 'He'), ['He:noun', 'he:noun']);
+  assert.deepEqual(order(he, 'he'), ['he:noun', 'He:noun']);
+  const doing = [lexical('DO', 'noun'), lexical('do', 'noun', { usage: 22 }), lexical('do', 'verb', { usage: 13272 })];
+  assert.deepEqual(order(doing, 'Do', { initial: true }), ['do:verb', 'do:noun', 'DO:noun']);
+  assert.deepEqual(order(doing, 'DO'), ['DO:noun', 'do:verb', 'do:noun']);
+  // A letter entry comes after a real word with the same spelling (Ukrainian й: "and", then the letter).
+  const short = [lexical('й', 'character', { labels: ['letter', 'lowercase'], language: 'uk' }), lexical('й', 'conj', { language: 'uk' })];
+  assert.deepEqual(order(short, 'й'), ['й:conj', 'й:character']);
+  // Usage and sense counts rank English entries only; other languages keep dictionary order.
+  const uk = [lexical('рука', 'noun', { language: 'uk' }), lexical('рука', 'noun', { senses: 5, gloss: 'more', language: 'uk' })];
+  assert.equal(rankedEntries(uk, 'рука')[0], uk[0]);
+  // Letter senses are hidden when another sense has a meaning; alone they are shown.
+  const mode = { language: 'en', meaningLanguage: 'en' };
+  const letter = lexical('a', 'noun', { gloss: 'the 1st letter of the Roman alphabet' });
+  assert.deepEqual(readingDefinitions([letter, lexical('A', 'noun', { gloss: 'angstrom' })], mode).map(value => value.meaning), ['angstrom 1']);
+  assert.deepEqual(readingDefinitions([letter], mode).map(value => value.meaning), ['the 1st letter of the Roman alphabet 1']);
+});
+
+test('function words: the committed map, notes, and no automatic meaning below the threshold', async () => {
+  const data = JSON.parse(readFileSync(new URL('../../../Tools/VocabularySources/data/english/function-words.json', import.meta.url)));
+  assert.equal(FUNCTION_WORD_NO_MEANING, data.thresholds.noMeaningCoverageMax);
+  for (const [word, value] of Object.entries(data.words)) {
+    assert.deepEqual(functionWord(word, 'en'), { word, kind: value.class, coverage: value.oewnCoverage,
+      automatic: value.oewnCoverage >= FUNCTION_WORD_NO_MEANING }, word);
+  }
+  assert.equal(functionWord('constructor', 'en'), null);
+  assert.equal(functionWord('THE', 'en-GB').kind, 'determiner');
+  // A pack that lists the function word itself (Wiktionary: "it", pronoun) still gives its meaning.
+  const pronoun = [lexical('it', 'pronoun', { gloss: 'The thing being discussed' })];
+  assert.ok(hasClosedClassEntry(pronoun));
+  assert.equal((await oneClickEntries('it', 'en', null, async () => pronoun)).entries[0], pronoun[0]);
+  assert.equal(await oneClickEntries('it', 'en', null, async () => [lexical('IT', 'noun')]), null);
+  assert.equal(await oneClickEntries('will', 'en', null, async () => [lexical('will', 'noun')]), null);
 });

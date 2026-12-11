@@ -75,6 +75,8 @@ tooling_checks() {
   python_suites sync-test-sensitivity editor-test-sensitivity editor-save-ui \
     performance-runner validate-architecture
   python3 -m unittest discover -s Scripts/tests -p 'test_*.py'
+  # Dictionary adapters and data selection (Tools/VocabularySources), with inline samples only.
+  python3 -m unittest discover -s Tools/VocabularySources/tests -p 'test_*.py'
 }
 
 run_parallel() {

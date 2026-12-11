@@ -69,7 +69,8 @@ globalThis.NeoAnkiReadingModel = (() => {
       }
       if (value.endsWith('ed') && value.length >= 4) {
         const stem = value.slice(0, -2);
-        if (value.endsWith('ied')) add(value.slice(0, -3) + 'y');
+        // carried → carry, but died → die, not "dy".
+        if (value.endsWith('ied') && value.length > 4) add(value.slice(0, -3) + 'y');
         if (vowel.test(stem)) {
           plain(stem);
           if (undoubled(stem)) add(undoubled(stem));
@@ -87,6 +88,9 @@ globalThis.NeoAnkiReadingModel = (() => {
           else if (/[^aeiouy]$/.test(stem)) add(stem + 'e');
         }
       }
+      // women → woman, gentlemen → gentleman: dictionaries such as Open English WordNet rarely
+      // list the plural of a noun in -man.
+      if (value.endsWith('men') && value.length > 4) add(value.slice(0, -3) + 'man');
       for (const suffix of ['er', 'est']) {
         if (!value.endsWith(suffix) || value.length < suffix.length + 3) continue;
         const stem = value.slice(0, -suffix.length);
@@ -98,6 +102,7 @@ globalThis.NeoAnkiReadingModel = (() => {
       }
     }
     const key = String(word);
+    if (key === 'cannot') return ['can'];
     // Contractions: you're → you, we've → we, don't → do, can't → can, won't → will.
     const negative = /^(.+)n['\u2019]t$/u.exec(key);
     if (negative) {
@@ -118,6 +123,64 @@ globalThis.NeoAnkiReadingModel = (() => {
       inflections(possessive[1]);
     } else inflections(key);
     return [...bases];
+  }
+
+  // Whether a word starts its sentence, given the sentence's text before it: nothing but spaces,
+  // opening quotes, brackets, and dashes. A capitalized word there may be an ordinary lowercase
+  // word (He, Do, In), which dictionary lookups rank accordingly.
+  const startsSentence = before => /^[\s\p{Ps}\p{Pi}\p{Pd}"'*_]*$/u.test(String(before ?? ''));
+
+  // Hyphenated compounds. Intl.Segmenter splits door-nail into door | nail; Reading Mode joins
+  // the parts again when the dictionary knows the compound (`joinCompounds`), and otherwise keeps
+  // them apart (whisk-tailed). Parts are joined by exactly one hyphen (U+002D, U+2010, U+2011);
+  // "--" and dashes separate words. A compound has at most `compoundParts` parts.
+  const hyphen = /^[-\u2010\u2011]$/u;
+  const compoundParts = 4;
+
+  // Runs of 2 to `compoundParts` word pieces joined by single hyphens in `text`, from word-like
+  // segmenter output: `{ first, last, text }`, with indexes into `pieces`.
+  function hyphenChains(pieces, text) {
+    const chains = [];
+    const letters = piece => /\p{L}/u.test(piece.segment);
+    for (let first = 0; first < pieces.length;) {
+      let last = first;
+      while (last + 1 < pieces.length
+        && hyphen.test(text.slice(pieces[last].index + pieces[last].segment.length, pieces[last + 1].index))) last++;
+      const size = last - first + 1;
+      if (size >= 2 && size <= compoundParts && pieces.slice(first, last + 1).every(letters)) {
+        chains.push({ first, last, text: text.slice(pieces[first].index, pieces[last].index + pieces[last].segment.length) });
+      }
+      first = last + 1;
+    }
+    return chains;
+  }
+
+  // The spellings a dictionary may list a hyphenated compound under, or [] for other words:
+  // hyphenated with U+002D; in English also spaced and closed (rabbit-hole: rabbit hole,
+  // to-morrow: tomorrow), then each with a regular base of its last part (pine-apples: pineapple).
+  function compoundSpellings(word, language) {
+    const parts = String(word).split(/[-\u2010\u2011]/u);
+    if (parts.length < 2 || parts.length > compoundParts || parts.some(part => !/^[\p{L}\p{M}'\u2019]+$/u.test(part))) return [];
+    if (primaryLanguage(language) !== 'en') return [parts.join('-')];
+    const spellings = new Set();
+    const add = values => { for (const gap of ['-', ' ', '']) spellings.add(values.join(gap)); };
+    add(parts);
+    const head = parts.slice(0, -1);
+    for (const base of englishBases(parts[parts.length - 1].toLowerCase())) add([...head, base]);
+    return [...spellings];
+  }
+
+  // Segmenter pieces with each hyphenated compound that `known(text)` accepts joined into one
+  // piece (`compound: true`).
+  function joinCompounds(pieces, text, known) {
+    const result = [];
+    let next = 0;
+    for (const chain of hyphenChains(pieces, text)) {
+      if (!known(chain.text)) continue;
+      result.push(...pieces.slice(next, chain.first), { ...pieces[chain.first], segment: chain.text, compound: true });
+      next = chain.last + 1;
+    }
+    return next ? [...result, ...pieces.slice(next)] : pieces;
   }
 
   // The packs Reading Mode asks for dictionary forms in `language`, from `GET /v1/vocabulary-packs`:
@@ -505,6 +568,7 @@ globalThis.NeoAnkiReadingModel = (() => {
     return Math.min(end, total);
   }
 
-  return { batchLimit, chunks, coverage, describe, englishBases, formsBatch, formsIn, formsPacks, isCountableWord, japaneseSpans, japaneseWords, lemmaFromEntries, lookup, matchKey,
+  return { batchLimit, chunks, compoundSpellings, coverage, describe, englishBases, formsBatch, formsIn, formsPacks, hyphenChains, isCountableWord,
+    japaneseSpans, japaneseWords, joinCompounds, lemmaFromEntries, lookup, matchKey, startsSentence,
     nearestFirst, placementTarget, primaryLanguage, record, restOfPage, stateFor, withoutStress };
 })();
