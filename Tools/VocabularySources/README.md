@@ -42,8 +42,9 @@ for the newspaper band `nfNN`, taking the best of the entry's spellings.
 Entries without tags have no frequency. Reading Mode uses it, capped at one first-tier
 tag, to put common words before rare homophones (`がら` → 柄 before 殻), and the pack's
 frequency bands rank Japanese words for "Estimate my level". Packs built before
-this have no Japanese frequencies and rank homophones by JMdict's other
-signals.
+this have no Japanese frequencies. They still work, but rank homophones only by
+JMdict's other notes and often pick a rare one (だれ as the dipping sauce rather
+than 誰), so rebuild them with the commands below.
 
 | Local input | Source | SHA-256 of the verified snapshot |
 | --- | --- | --- |

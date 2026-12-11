@@ -283,6 +283,16 @@ test('Japanese: a reader knows dictionary words, and conjugations read as their 
   for (const [word, verb] of [['来た', '来る'], ['困った', '困る'], ['飛んで', '飛ぶ'], ['出来た', '出来る'], ['構わない', '構う']]) {
     assert.equal(formsOf('ja', word)[0], verb, word);
   }
+  // An archaic entry (出ず, the classical 出る) does not stop the conjugation; a verb in がる is that
+  // verb; kana homophones go by JMdict's priority tags; a kanji verb is its own headword.
+  const rashomon = plain(words('勇気が出ずにいた', 'ja').map(value => value.text));
+  assert.deepEqual(rashomon, ['勇気', '出ず', 'いた']);
+  for (const [word, form] of [['出ず', '出る'], ['こわがる', '怖がる'], ['だれ', '誰'], ['とうとう', '到頭'], ['つれて', '連れる'],
+    ['いと', '意図'], ['触れる', '触れる']]) {
+    assert.equal(formsOf('ja', word)[0], form, word);
+  }
+  assert.equal(stateOf(snapshotOf('ja', [{ expression: '出る', judgment: 'known' }]), '出ず'), 'known');
+  assert.equal(stateOf(snapshotOf('ja', [{ expression: '誰', judgment: 'known' }]), 'だれ'), 'known');
   // A judgment is saved with the best dictionary form, kana homophones included.
   assert.equal(lemmaOf('ja', '抜かした'), '抜かす');
   assert.equal(lemmaOf('ja', 'なって'), '成る');

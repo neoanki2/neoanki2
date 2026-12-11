@@ -345,11 +345,23 @@ func readerScenarioResolvesJapaneseConjugations(withoutFrequencies: Bool) async 
         // verb stem (見え), an attested conjugation (とまっている, たって), and a listed kana-kanji spelling.
         "はずし": "外す", "白くって": "白い", "さびれ方": "寂れる", "見え": "見える", "とまっている": "止まる",
         "たって": "立つ", "つき出した": "突き出す",
+        // An entry that is only archaic (出ず, the classical 出る) does not stop the conjugation either,
+        // and a verb in がる that JMdict lists is that verb (こわがる: 怖がる, not 怖い).
+        "出ず": "出る", "出ずに": "出る", "こわがる": "怖がる",
+        // A kanji verb is its own headword before an entry whose examples tag it as an inflection (振れる).
+        "触れる": "触れる",
     ]
+    // Kana homophones by how common JMdict's priority tags say each word is: 誰, not the sauce
+    // だれ. A pack compiled without them still lists the same words, ranked by JMdict's other notes.
+    let common: [String: String] = ["だれ": "誰", "とうとう": "到頭", "つれて": "連れる", "いと": "意図"]
     let forms = try await reader.dictionaryForms(pack: "fixture.jmdict.ja-en", language: "ja",
-                                                 words: Array(top.keys) + ["二階", "だ", "です", "もんだ", "れた", "てく", "云", "っ"])
+                                                 words: Array(top.keys) + Array(common.keys) + ["二階", "だ", "です", "もんだ", "れた", "てく", "云", "っ"])
     for (word, form) in top.sorted(by: { $0.key < $1.key }) {
         #expect(forms[word]?.first == form, "\(word): \(forms[word] ?? [])")
+    }
+    for (word, form) in common.sorted(by: { $0.key < $1.key }) {
+        if withoutFrequencies { #expect(forms[word]?.contains(form) == true, "\(word): \(forms[word] ?? [])") }
+        else { #expect(forms[word]?.first == form, "\(word): \(forms[word] ?? [])") }
     }
     #expect(forms["来た"]?.contains("来た") == true, "The interjection follows the verb.")
     #expect(forms["とまっている"]?.contains("とまっている") == true, "An attested kana spelling is listed so the reader can join it.")

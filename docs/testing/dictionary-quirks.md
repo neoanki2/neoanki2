@@ -130,6 +130,31 @@ already treated these words as known. Their meanings were missing until the fix 
    modern text (木片 split as 松の木 | 片; 認め kept as the noun before そうして); the rest are
    right or archaic Takekurabe spellings (樣, 校舍, classical -き and -し), which stay open.
 
+   **Fixed (third audit):** measured on a full JMdict pack rebuilt with the current builder
+   (`--capability frequency`, JMdict priority tags in the frequency column):
+   - Common kana homophones come first: だれ → 誰 (not the dipping sauce), とうとう → 到頭,
+     つれて → 連れる, いと → 意図. Packs built without priority tags still work, but rank these
+     by JMdict's other notes and often pick the rarer word; rebuild them.
+   - A kanji verb or adjective is its own headword before entries whose Tatoeba examples tag it
+     as an inflection: 触れる → 触れる, not 振れる. Kanji nouns that are also verb stems keep the
+     verb first (持ち → 持つ).
+   - Entries that are only archaic or rare no longer stop a conjugation: 出ずに → 出る, then the
+     classical 出ず. Affix and auxiliary entries (ません, ずして) still do.
+   - A verb in がる that JMdict lists is that verb: こわがる → 怖がる, not 怖い.
+   - Reading Mode asks for the text on screen first, in a small first batch, and redraws only
+     the blocks whose words joined, those on screen first. On a 150,057-character page (1,389
+     paragraphs) with the rebuilt pack, the screen's words joined 1.3 to 1.9 seconds after start
+     (9.2 seconds before), with 28 to 30 requests, one full redraw and four block redraws; the
+     page settled in 15 to 21 seconds (22 before), and the result matched the corpus model
+     exactly. Spans inside one segmenter piece (まって in まっていた) now redraw their blocks
+     too; before, some blocks kept stale pieces until the next full redraw.
+
+   On the rebuilt pack, the learner who knows 為る … 来る still knows 208 of 208 target
+   occurrences, and the 130-word learner knows 26.7% of the corpus. The auditor's seed-777
+   sample (220 units) has 5 wrong units in modern text (2.3%): つづけ → 続く (続ける),
+   擲 | きつけて, ついたり → 吐く (付く), はいた → 歯痛 (履く), and きちん → 木賃 (きちんと).
+   The seed-12345 sample (160 units) has 2 or 3 (木片, 認め, and 内察 split). These stay open.
+
 2. **Fixed:** Ukrainian words had no meaning when the dictionary stores the headword with
    stress marks. 559 corpus words were affected: лісу → ліс, кни́жка, and м'яса in all three
    apostrophe spellings. Exact search now also tries the stressed and apostrophe spellings
@@ -197,6 +222,8 @@ already treated these words as known. Their meanings were missing until the fix 
 | Segmenter splits versus JMdict | 下人 → 下 \| 人 (22 times); 科学者 → 科学 \| 者 | Joined into the JMdict word (**Fixed**). Spans that end with a particle or join words across one stay apart: これ \| は, 何 \| か, 立派 \| な, 事 \| が \| ある. で \| ある joins as the copula である. | JS segmenter; unit tests |
 | Conjugations | 云った, 抜かした, 飛び降りて, 思わなかった | One word with its dictionary form: knowing 飛び降りる covers 飛び降りて, and judgments save the lemma (**Fixed**). | JS reader; Swift conjugations |
 | Kana conjugations of homophones | なって → 成る, 鳴る, 綯う, 生る; いた → 居る, 射る, 鋳る | Ranked best first; the first form decides and is saved as the lemma (**Fixed**). | JS reader and learner; Swift conjugations |
+| Kana homophones of common words | だれ → 誰, not 垂れ ("sauce"); とうとう → 到頭, not 滔々 | Ranked by JMdict priority tags in packs built with them (**Fixed**); older packs rank by JMdict's other notes and should be rebuilt. | JS reader; Swift conjugations |
+| Archaic entries written like conjugations | 出ず (classical 出る), 混ず | The modern verb comes first: 出ずに → 出る (**Fixed**). | JS reader; Swift conjugations and labels |
 | Expressions written like conjugations | 来た ("here it comes"), 困った, 飛んで ("zero") | The verb comes first, the expression after it (**Fixed**). | JS reader; Swift conjugations |
 | Fused kana pieces | にわか\|っ\|た, 見\|く\|び\|っ\|たん\|だ, あまりの, ん\|だが | Split at any character and rejoined as the dictionary reads them (**Fixed**). | JS kana pieces |
 | Okurigana pieces | 飛び降りて → 飛 \| び \| 降り \| て; 威張って → 威 \| 張 \| って | Joined into the conjugated word (**Fixed**). Archaic okurigana (詫まって, 吠って) has no verb to join. | JS segmenter |

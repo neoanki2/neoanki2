@@ -33,6 +33,10 @@
   // Span key → the blocks whose pieces could join into it, so a span that turns out to be a word
   // redraws only those blocks.
   const spanBlocks = new Map();
+  // Block → the span keys its pieces could form, so the blocks on screen are asked about first.
+  const blockSpans = new Map();
+  // Forms batches asked in this session. The first is small, so the screen joins its words quickly.
+  let formsBatches = 0;
   let japanese = false;
   // Words opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
@@ -103,6 +107,7 @@
   function forget(block) {
     for (const word of blockData.get(block)?.words || []) highlights[word.state]?.delete(word.range);
     blockData.delete(block);
+    blockSpans.delete(block);
   }
 
   // Japanese pieces of the segmenter, joined into dictionary words once the pack has resolved
@@ -110,9 +115,12 @@
   function wordsOf(text, block) {
     const pieces = Array.from(wordSegmenter.segment(text)).filter(value => value.isWordLike);
     if (!japanese) return pieces;
+    const own = new Set();
+    blockSpans.set(block, own);
     for (const span of model.japaneseSpans(pieces)) {
       const key = keyOf(span);
       if (forms.has(key)) continue;
+      own.add(key);
       if (!asked.has(key)) spans.add(key);
       if (!spanBlocks.has(key)) spanBlocks.set(key, new Set());
       spanBlocks.get(key).add(block);
@@ -199,12 +207,17 @@
       dirty.add(root);
     }
     const seen = new Set();
+    // Blocks that just changed go before those still waiting from an earlier pass, so a block
+    // on screen whose words joined is redrawn before the rest of a long page is first segmented.
+    const waiting = [...pending];
+    pending.clear();
     for (const scope of dirty) {
       if (!scope.isConnected || hasDirtyAncestor(scope)) continue;
       const collected = collect(scope);
       if (!collected.has(scope)) forget(scope);
       for (const [block, group] of collected) { pending.set(block, group); seen.add(block); }
     }
+    for (const [block, group] of waiting) if (!pending.has(block)) pending.set(block, group);
     // A block hidden by an attribute change is still connected but no longer collected.
     if (restyled) {
       for (const block of [...blockData.keys()]) {
@@ -226,8 +239,9 @@
       stale = undefined;
     }
     updateBadge();
-    if (pending.size || dirty.size) { schedule(); return true; }
+    // Forms are asked for as soon as the first blocks are segmented, not after the whole page.
     void resolveForms();
+    if (pending.size || dirty.size) { schedule(); return true; }
     return false;
   }
 
@@ -322,35 +336,73 @@
     if (length > 1 && !phrases.has(key)) {
       phrases.add(key);
       phraseLimit = Math.max(phraseLimit, Math.min(32, length));
-      redrawAll();
+      // A judged Japanese word changes how only the blocks that contain it join their pieces.
+      if (!japanese) return redrawAll();
+      restate();
+      redrawBlocks([...blockData].filter(([, data]) => keyOf(data.text).includes(key)).map(([block]) => block));
     } else restate();
   }
 
-  // Ask the pack for the dictionary forms of words the snapshot doesn't list.
+  // Segmented blocks from the nearest to the viewport to the farthest; with `visible`, only
+  // those on screen.
+  function byViewport(visible = false) {
+    const height = innerHeight;
+    return [...blockData.keys()].map(block => {
+      const rect = block.getBoundingClientRect();
+      return [rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - height), block];
+    }).filter(([distance]) => !visible || distance === 0)
+      .sort((left, right) => left[0] - right[0]).map(([, block]) => block);
+  }
+
+  // Ask the pack for the dictionary forms of words the snapshot doesn't list, and of the spans
+  // Japanese pieces could form, starting with the blocks on screen.
   function resolveForms() {
     if (!dictionary || formsRequest || !snapshot || Date.now() < formsRetryAt) return formsRequest;
+    // The worker answers at most 20,000 words a message.
     const words = [];
-    for (const word of occurrences()) {
-      if (word.phrase || Object.hasOwn(snapshot.expressions, word.key) || forms.has(word.key) || asked.has(word.key)) continue;
-      asked.add(word.key);
-      words.push(word.key);
-      if (words.length >= 20000) break;
-    }
-    for (const key of spans) {
-      if (words.length >= 20000) break;
-      spans.delete(key);
-      if (forms.has(key) || asked.has(key)) continue;
+    let limit = 20000;
+    const ask = key => {
+      if (words.length >= limit || forms.has(key) || asked.has(key)) return;
       asked.add(key);
       words.push(key);
+    };
+    const gather = (ordered, longest = Infinity) => {
+      for (const block of ordered) {
+        if (words.length >= limit) break;
+        for (const word of blockData.get(block).words) {
+          if (!word.phrase && !Object.hasOwn(snapshot.expressions, word.key)) ask(word.key);
+        }
+        for (const key of blockSpans.get(block) || []) {
+          if (words.length >= limit) break;
+          if (key.length <= longest && spans.delete(key)) ask(key);
+        }
+      }
+    };
+    // The first batch is the screen alone, and only its shorter spans, which most words are, so
+    // its words join within moments even on a long page; longer spans follow with the rest.
+    if (!formsBatches) {
+      limit = 2000;
+      gather(byViewport(true), 6);
+      limit = 20000;
+    }
+    if (!words.length) {
+      gather(byViewport());
+      for (const key of spans) {
+        if (words.length >= limit) break;
+        spans.delete(key);
+        ask(key);
+      }
     }
     if (!words.length) return null;
+    formsBatches++;
     const requested = session;
     formsRequest = send('Forms', { words }).then(result => {
       if (requested !== session) return;
       const joined = new Set();
       for (const word of words) {
         forms.set(word, model.formsIn(result, word));
-        if (japanese && forms.get(word).length > 0 && wordCount(word) > 1) {
+        // Spans inside one segmenter piece (まって in まっていた) count too: kana pieces split.
+        if (japanese && forms.get(word).length > 0) {
           for (const block of spanBlocks.get(word) || []) joined.add(block);
         }
         spanBlocks.delete(word);
@@ -359,8 +411,9 @@
       formsBackoff = 0;
       if (!mode) return;
       restate();
-      // Pieces that turned out to form a word are joined when their blocks are segmented again.
-      if (redrawBlocks(joined)) return;
+      // Pieces that turned out to form a word are joined when their blocks are segmented again,
+      // those on screen first.
+      if (joined.size && redrawBlocks(byViewport().filter(block => joined.has(block)))) return;
       return resolveForms();
     }, () => {
       // Until a later refresh succeeds, Reading Mode matches exact spellings only.
@@ -1049,6 +1102,8 @@
     asked.clear();
     spans.clear();
     spanBlocks.clear();
+    blockSpans.clear();
+    formsBatches = 0;
     japanese = false;
     touched.clear();
     positions = new WeakMap();

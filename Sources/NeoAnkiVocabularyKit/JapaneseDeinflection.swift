@@ -128,6 +128,9 @@ public enum JapaneseDeinflection {
         /// Every sense is archaic, rare, slang, or vulgar, or the entry is only an affix or an
         /// auxiliary (なう, まう): a word is read as such an entry only when nothing else fits.
         public let marginal: Bool
+        /// Every sense is archaic, rare, slang, or vulgar (出ず, the classical 出る): unlike an affix,
+        /// such an entry does not stop a conjugation from being undone.
+        public let archaic: Bool
         /// Every sense is an auxiliary (れる, てく): a conjugation of one is an ending, not a word.
         public let auxiliary: Bool
         /// JMdict marks a sense as usually written in kana alone.
@@ -147,14 +150,15 @@ public enum JapaneseDeinflection {
         public let attestations: Int
 
         public init(canonical: String, match: Match, inflected: Bool = false, classes: Set<WordClass>,
-                    marginal: Bool = false, auxiliary: Bool = false, usuallyKana: Bool = false, usuallyKanaSenses: Int? = nil, phrase: Bool = false,
+                    marginal: Bool = false, archaic: Bool = false, auxiliary: Bool = false, usuallyKana: Bool = false, usuallyKanaSenses: Int? = nil, phrase: Bool = false,
                     frequency: Double? = nil, senses: Int = 1, examples: Int = 0, attestations: Int = 0, headword: Bool? = nil) {
             self.canonical = canonical
             self.match = match
             self.headword = headword ?? (match == .written)
             self.inflected = inflected || match == .inflected
             self.classes = classes
-            self.marginal = marginal || auxiliary
+            self.marginal = marginal || archaic || auxiliary
+            self.archaic = archaic
             self.auxiliary = auxiliary
             self.usuallyKana = usuallyKana
             self.usuallyKanaSenses = usuallyKanaSenses ?? (usuallyKana ? 1 : 0)
@@ -176,7 +180,7 @@ public enum JapaneseDeinflection {
             }
             let phrase = !senseLabels.isEmpty && senseLabels.allSatisfy { !Set($0).isDisjoint(with: JapaneseDeinflection.phraseLabels) }
             self.init(canonical: canonical, match: match, inflected: inflected,
-                      classes: JapaneseDeinflection.wordClasses(labels: labels), marginal: restricted || affix,
+                      classes: JapaneseDeinflection.wordClasses(labels: labels), marginal: affix, archaic: restricted,
                       auxiliary: !senseLabels.isEmpty && !labels.contains("copula")
                           && senseLabels.allSatisfy { $0.contains { $0.hasPrefix("auxiliary") } },
                       usuallyKana: labels.contains("word usually written using kana alone"),
@@ -207,9 +211,11 @@ public enum JapaneseDeinflection {
     /// conjugates from, and empty when it is a conjugation ending on its own. `entries` looks up one spelling.
     ///
     /// - A word the dictionary lists as written (して, 二階, 腰を抜かす), or as the reading of a word
-    ///   usually written in kana (つける for 付ける, そうして for 然うして), is not undone further.
+    ///   usually written in kana (つける for 付ける, そうして for 然うして) or of a verb in がる
+    ///   (こわがる for 怖がる), is not undone further.
     ///   Entries that are only expressions or interjections do not count: 来た is 来る first,
-    ///   then the interjection 来た.
+    ///   then the interjection 来た. Nor do entries that are only archaic or rare: 出ず is 出る
+    ///   first, then the classical verb 出ず.
     /// - A kana spelling an entry's examples attest is listed after the forms found
     ///   (とまっている: 止まる, …, とまっている).
     /// - Otherwise the verbs and adjectives it is a conjugation of, checked against each entry's
@@ -231,8 +237,12 @@ public enum JapaneseDeinflection {
         // So is a kana word that an entry's examples attest as its conjugation (たって for 経つ),
         // even when a word usually written in kana reads so too (達て).
         let attested = own.contains(where: \.inflected)
-        let listed = own.contains { !$0.phrase && (($0.written && ($0.headword || !kanji))
-            || ($0.match == .reading && $0.usuallyKana && !attested)) }
+        // Nor do entries that are only archaic or rare (出ず, the classical 出る): 出ずに is 出る first.
+        // So is the reading of a verb in がる, which JMdict lists as a word of its own: こわがる is
+        // 怖がる, not 怖い with がる. (Other kana verb readings are often fragments: しく, きそう.)
+        let listed = own.contains { !$0.phrase && !$0.archaic && (($0.written && ($0.headword || !kanji))
+            || ($0.match == .reading && $0.usuallyKana && !attested)
+            || ($0.match == .reading && !kanji && word.hasSuffix("がる") && $0.classes.contains(.godanR))) }
         // In kana, an expression written that way (こった for ことだ) is read as such unless the
         // conjugation is of a word usually written in kana too.
         let kana = !word.unicodeScalars.contains(where: isKanji)
@@ -290,13 +300,19 @@ public enum JapaneseDeinflection {
         // rather than overruling it, so packs without one still rank sensibly. It is capped at one
         // first-tier tag (8): newspaper bands would otherwise put 行う, nf02, above 行く, which has
         // only ichi1, for 行った, and every listed word is common, while untagged words are not.
+        let conjugatingHeadword = !kana && entries.contains {
+            $0.written && $0.headword && !$0.classes.isSubset(of: [.suruNoun, .copula])
+        }
         func key(_ entry: Entry) -> [Double] {
             let suits = kana ? 1.5 * log2(Double(entry.usuallyKanaSenses) + 1) + (entry.written ? 1 : 0) : 0
             let use = (log2(Double(entry.examples + entry.attestations) + 1) + log2(Double(entry.senses) + 1)) / 2
             let common = log2(min(max(entry.frequency ?? 0, 0), 8) + 1)
             // An entry that lists the word as an inflection seen in its examples is likelier (して: 為る),
             // but not above a word usually written so (ため: 為 before 溜める).
-            return [entry.marginal ? 0 : 1, entry.written && !entry.headword ? 0 : 1,
+            // A kanji verb or adjective that is a headword is that word before any entry whose
+            // examples merely tag it as an inflection (触れる, not 振れる). A kanji noun that is also
+            // a verb stem (持ち, 取り) stays the verb first.
+            return [entry.marginal ? 0 : 1, conjugatingHeadword && entry.match == .inflected ? 0 : 1, entry.written && !entry.headword ? 0 : 1,
                     suits + use + common + (entry.inflected ? 2 : 0)]
         }
         return entries.enumerated().sorted { left, right in

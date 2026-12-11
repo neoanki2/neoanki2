@@ -4,7 +4,7 @@ import Testing
 // Japanese conjugations undone by NeoAnki2's own rules, and word classes read from JMdict
 // part-of-speech labels. The words come from the reading corpus (Botchan, Rashomon, Takekurabe).
 // How the candidates are checked against real JMdict entries and ranked is tested on the corpus
-// pack in `readerScenarioResolvesJapaneseConjugations` and `readerScenarioRanksJapaneseHomophones`.
+// pack in `readerScenarioResolvesJapaneseConjugations`, with and without pack frequencies.
 
 private func has(_ word: String, _ base: String, _ wordClass: JapaneseDeinflection.WordClass) -> Bool {
     JapaneseDeinflection.candidates(of: word).contains { $0.base == base && $0.wordClass == wordClass }
@@ -66,5 +66,11 @@ private func has(_ word: String, _ base: String, _ wordClass: JapaneseDeinflecti
     let adverb = Entry(canonical: "又", match: .written, senseLabels: [["adverb (fukushi)"], ["prefix"]])
     #expect(!adverb.marginal)
     let poetic = Entry(canonical: "鳴る", match: .written, senseLabels: [["Godan verb with 'ru' ending", "poetical term"]])
-    #expect(poetic.marginal)
+    #expect(poetic.marginal && poetic.archaic)
+    // An entry only archaic does not stop 出ずに from being 出る; an affix such as ません does.
+    let classical = Entry(canonical: "出ず", match: .written, senseLabels: [["Nidan verb (lower class) with 'dzu' ending", "archaic"]])
+    #expect(classical.marginal && classical.archaic)
+    let polite = Entry(canonical: "ません", match: .written, senseLabels: [["polite (teineigo) language", "suffix"]])
+    #expect(polite.marginal && !polite.archaic)
 }
+

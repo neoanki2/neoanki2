@@ -75,6 +75,7 @@ async function details(message, mode) {
 // for the Reading Mode language, cached per pack and language. Forms from several packs are merged.
 const FORMS_CACHE_LIMIT = 200000;
 const NO_FORMS = Object.freeze([]);
+const FORMS_REQUESTS = 3;
 async function dictionaryForms(message, mode) {
   const { config } = await readState();
   if (!(await hasCapabilities(config, ['vocabulary.dictionary-forms']))) return {};
@@ -91,14 +92,22 @@ async function dictionaryForms(message, mode) {
     const cache = resolvedForms.get(cacheKey) || new Map();
     resolvedForms.set(cacheKey, cache);
     try {
-      for (const chunk of model.chunks(words.filter(word => !cache.has(word)), 2000)) {
-        const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
-          { method: 'POST', body: { language: mode.language, words: chunk } });
-        for (const word of chunk) {
-          const found = model.formsIn(data, word);
-          cache.set(word, found.length ? found : NO_FORMS);
+      // A few requests at a time, so NeoAnki2 can answer one while the next is on its way.
+      const missing = words.filter(word => !cache.has(word));
+      const chunks = model.chunks(missing, Math.min(2000, Math.max(250, Math.ceil(missing.length / FORMS_REQUESTS))));
+      let next = 0;
+      const ask = async () => {
+        while (next < chunks.length) {
+          const chunk = chunks[next++];
+          const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
+            { method: 'POST', body: { language: mode.language, words: chunk } });
+          for (const word of chunk) {
+            const found = model.formsIn(data, word);
+            cache.set(word, found.length ? found : NO_FORMS);
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(FORMS_REQUESTS, chunks.length) }, ask));
       caches.push(cache);
     } catch (error) { failure ??= error; }
   }

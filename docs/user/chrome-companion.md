@@ -216,7 +216,8 @@ meaning. Compounds in the dictionary, such as *下人*, also stay whole.
 Particles such as *は*, *の*, and *を* are not underlined or counted. This
 needs a Japanese pack with parts of speech, such as JMdict. Until the pack
 answers, or without one, Japanese text shows the smaller pieces the browser
-splits it into.
+splits it into. On a long page, the text on screen is joined first, usually
+within a second or two, and the rest of the page follows.
 
 A Japanese word written in kana can belong to several dictionary words: *ある*
 is *有る* or *或る*, and *なって* is *成る*, *鳴る*, or *生る*. Reading Mode uses
@@ -224,8 +225,9 @@ the likeliest one, which the pack lists first. *ある* counts as known when you
 know *有る*, unless you marked one of its other dictionary forms **Not known**.
 A Japanese word you mark is saved with that dictionary form, and the panel
 shows its meaning first. A pack built with JMdict's priority tags orders these
-words by how common they are; older JMdict packs use its other notes, such as
-"usually written in kana".
+words by how common they are. Older JMdict packs, built without them, use only
+its other notes, such as "usually written in kana", and often choose a rarer
+word; rebuild such a pack for better results.
 
 Words you mark are saved with their dictionary form when the packs agree on
 exactly one, or for Japanese, with the likeliest one. Without a pack for the
