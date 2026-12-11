@@ -75,9 +75,11 @@ enum ReadingCorpus {
             /// The form's own source: a whole provenance, or a record of the pack's `formProvenance`.
             let p: Provenance?
             let record: String?
+            /// A JMdict reading's own BCCWJ count.
+            let q: Double?
             init(from decoder: Decoder) throws {
                 if let text = try? decoder.singleValueContainer().decode(String.self) {
-                    t = text; k = "inflected"; l = ""; p = nil; record = nil
+                    t = text; k = "inflected"; l = ""; p = nil; record = nil; q = nil
                 } else {
                     let container = try decoder.container(keyedBy: CodingKeys.self)
                     t = try container.decode(String.self, forKey: .t)
@@ -85,9 +87,10 @@ enum ReadingCorpus {
                     l = try container.decodeIfPresent(String.self, forKey: .l)
                     record = try? container.decodeIfPresent(String.self, forKey: .p)
                     p = record == nil ? try container.decodeIfPresent(Provenance.self, forKey: .p) : nil
+                    q = try container.decodeIfPresent(Double.self, forKey: .q)
                 }
             }
-            private enum CodingKeys: String, CodingKey { case t, k, l, p }
+            private enum CodingKeys: String, CodingKey { case t, k, l, p, q }
         }
         struct Example: Decodable { let t: String; let e: String?; let o: Int?; let r: String?; let a: String?; let lic: String?; let u: String? }
         struct Sense: Decodable { let d: [String]; let dl: String?; let l: [String]?; let x: [Example]? }
@@ -140,6 +143,7 @@ enum ReadingCorpus {
                 ),
                 forms: (line.f ?? []).map { form in
                     LexicalForm(text: LocalizedText(form.t, language: form.l == "" ? pack.language : form.l), kind: form.k,
+                                grammaticalFeatures: form.q.map { [LexicalTrait(name: "frequency", value: String(Int($0)))] } ?? [],
                                 provenance: form.p ?? form.record.flatMap { record in
                                     pack.formProvenance.map { shared in
                                         Provenance(sourceID: shared.sourceID, sourceName: shared.sourceName, recordID: record,
@@ -193,7 +197,10 @@ enum ReadingCorpus {
                 for pack in try ReadingCorpus.packs() {
                     var bytes = Data()
                     for var entry in try ReadingCorpus.entries(pack) {
-                        if !frequencies { entry.frequency = nil }
+                        if !frequencies {
+                            entry.frequency = nil
+                            for index in entry.forms.indices { entry.forms[index].grammaticalFeatures.removeAll { $0.name == "frequency" } }
+                        }
                         bytes.append(try encoder.encode(entry))
                         bytes.append(0x0A)
                     }

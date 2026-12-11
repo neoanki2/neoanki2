@@ -77,7 +77,11 @@ public enum JapaneseDeinflection {
             var next: [State] = []
             for current in frontier {
                 guard let last = current.text.last else { continue }
-                for rule in (rulesByLastCharacter[last] ?? []) + stemRules where rule.from.contains(current.state) {
+                // 動かされる is the passive of 動かす, a word, before the causative passive of 動く.
+                var passiveOfWord = false
+                let all = (rulesByLastCharacter[last] ?? []) + stemRules
+                let rules = all.filter { !$0.causativePassive } + all.filter(\.causativePassive)
+                for rule in rules where rule.from.contains(current.state) && !(rule.causativePassive && passiveOfWord) {
                     guard current.text.hasSuffix(rule.inflected),
                           rule.requiresKanji == false || hasKanji else { continue }
                     let base = String(current.text.dropLast(rule.inflected.count)) + rule.base
@@ -90,7 +94,10 @@ public enum JapaneseDeinflection {
                     if case let .word(wordClass) = rule.to {
                         let candidate = Candidate(base: base, wordClass: wordClass, weak: state.weak)
                         record(candidate)
-                        if isWord(candidate) { continue }
+                        if isWord(candidate) {
+                            passiveOfWord = passiveOfWord || current.text.hasSuffix("される")
+                            continue
+                        }
                     }
                     next.append(state)
                 }
@@ -324,7 +331,13 @@ public enum JapaneseDeinflection {
         func key(_ entry: Entry) -> [Double] {
             let suits = kana ? 1.5 * log2(Double(entry.usuallyKanaSenses) + 1) + (entry.written ? 1 : 0) : 0
             let use = (log2(Double(entry.examples + entry.attestations) + 1) + log2(Double(entry.senses) + 1)) / 2
-            let frequency = max(entry.frequency ?? 0, 0)
+            // BCCWJ counts a word however it is written. Verbs and adjectives are often written
+            // in kana, but a noun JMdict does not mark usually kana seldom is, so its count says
+            // little about a kana spelling: おや is the interjection (853 uses), not 親 (14,637), and
+            // しない is 竹刀's kana, not 市内. Such a reading counts a 32nd.
+            let seldomKana = kana && entry.match == .reading && entry.usuallyKanaSenses == 0
+                && entry.classes.isSubset(of: [.suruNoun])
+            let frequency = max(entry.frequency ?? 0, 0) / (counts && seldomKana ? 32 : 1)
             let common = log2((counts ? frequency : min(frequency, 8)) + 1)
             // An entry that lists the word as an inflection seen in its examples is likelier (して: 為る),
             // but not above a word usually written so (ため: 為 before 溜める).
@@ -378,6 +391,9 @@ public enum JapaneseDeinflection {
         let requiresKanji: Bool
         /// See `Candidate.weak`.
         let weak: Bool
+        /// The short causative passive (動かされる from 動く), which is also the passive of a verb
+        /// in す (動かす).
+        var causativePassive = false
     }
 
     private static let labelClasses: [String: Set<WordClass>] = [
@@ -487,7 +503,8 @@ public enum JapaneseDeinflection {
             add(verb.passive, base, from: [.start, ichidan], to: to)
             add(verb.causative, base, from: [.start, ichidan], to: to)
             if !verb.suruIrregular, verb.wordClass != .ichidan, verb.wordClass != .kuru, verb.wordClass != .godanAru {
-                add(negative + "される", base, from: [.start, ichidan], to: to)
+                rules.append(Rule(inflected: negative + "される", base: base, from: [.start, ichidan], to: to,
+                                  requiresKanji: false, weak: false, causativePassive: true))
             }
             if let potential = verb.potential { add(potential, base, from: [.start, ichidan], to: to) }
             // Polite ます, desire たい, and other endings on the continuative stem.

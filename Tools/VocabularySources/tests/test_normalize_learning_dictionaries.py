@@ -190,3 +190,42 @@ class LearningDictionaryTests(unittest.TestCase):
         # count of the entries with its priority score.
         self.assertEqual(frequency, {"付く": 44047, "点く": None, "然う": 131102, "層": 7110,
                                      "良い": 198994, "いい": 198994})
+
+    def test_bccwj_counts_follow_the_reading_merged_lemmas_and_noun_uses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = pathlib.Path(directory) / "suw.tsv"
+            corpus.write_text("rank\tlForm\tlemma\tpos\tsubLemma\twType\tfrequency\n" + "".join(
+                f"{index}\t{reading}\t{lemma}\t{pos}\t\t和\t{count}\n" for index, (reading, lemma, pos, count) in enumerate([
+                    ("ナミダ", "涙", "名詞-普通名詞-サ変可能", 6050), ("カエル", "返る", "動詞-一般", 24094),
+                    ("セイ", "性", "接尾辞-名詞的-一般", 75759), ("セイ", "性", "名詞-普通名詞-一般", 3660),
+                    ("セイ", "所為", "名詞-普通名詞-一般", 8380),
+                ], start=1)), encoding="utf-8")
+            counts = bccwj_frequencies(corpus)
+            entries = self.convert("""
+                <!DOCTYPE JMdict [<!ENTITY v5r "Godan verb with 'ru' ending"><!ENTITY n "noun (common) (futsuumeishi)">
+                <!ENTITY suf "suffix">]>
+                <JMdict><entry><ent_seq>1</ent_seq>
+                  <k_ele><keb>涙</keb></k_ele><r_ele><reb>なみだ</reb></r_ele><r_ele><reb>なんだ</reb></r_ele>
+                  <sense><pos>&n;</pos><gloss>tears</gloss></sense>
+                </entry><entry><ent_seq>2</ent_seq>
+                  <k_ele><keb>返る</keb><ke_pri>ichi1</ke_pri><ke_pri>news2</ke_pri><ke_pri>nf42</ke_pri></k_ele>
+                  <r_ele><reb>かえる</reb></r_ele><sense><pos>&v5r;</pos><gloss>to return</gloss></sense>
+                </entry><entry><ent_seq>3</ent_seq>
+                  <k_ele><keb>帰る</keb><ke_pri>ichi1</ke_pri><ke_pri>news2</ke_pri><ke_pri>nf37</ke_pri></k_ele>
+                  <r_ele><reb>かえる</reb></r_ele><sense><pos>&v5r;</pos><gloss>to go home</gloss></sense>
+                </entry><entry><ent_seq>4</ent_seq>
+                  <k_ele><keb>性</keb></k_ele><r_ele><reb>せい</reb></r_ele>
+                  <sense><pos>&n;</pos><pos>&suf;</pos><gloss>nature</gloss></sense>
+                </entry><entry><ent_seq>5</ent_seq>
+                  <k_ele><keb>所為</keb></k_ele><r_ele><reb>せい</reb></r_ele>
+                  <sense><pos>&n;</pos><gloss>cause</gloss></sense>
+                </entry></JMdict>
+            """, lambda path: jmdict_entries(path, {}, set(), frequencies=counts))
+        own = {(entry["canonicalForm"]["text"]["value"], form["text"]["value"]): form["grammaticalFeatures"]
+               for entry in entries for form in entry["forms"]}
+        frequency = {entry["canonicalForm"]["text"]["value"]: entry.get("frequency") for entry in entries}
+        # 涙's uses are all read なみだ; BCCWJ's 返る also counts 帰る, which JMdict ranks above it, so
+        # both take its count; 性 counts its uses as a noun, not as the suffix 〜性.
+        self.assertEqual(own[("涙", "なみだ")], [{"name": "frequency", "value": "6050"}])
+        self.assertEqual(own[("涙", "なんだ")], [{"name": "frequency", "value": "0"}])
+        self.assertEqual(frequency, {"涙": 6050, "返る": 24094, "帰る": 24094, "性": 3660, "所為": 8380})

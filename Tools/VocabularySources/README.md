@@ -38,24 +38,38 @@ form when it occurs once.
 Each JMdict entry's frequency is its count in the NINJAL BCCWJ short-unit word
 frequency list (`--bccwj`; 100 million words of written Japanese): the count of
 each kanji spelling with the readings JMdict pairs with it, in the entry's parts
-of speech (付く read つく: 44,047; 吐く read つく: 1,471; 履く with its variant 穿く: 3,145). BCCWJ lists
-some words usually written in kana under the kana (然う as そう, 副詞), so those
-entries and entries without kanji count their kana as lemmas; kana verbs and
-adjectives are left out of that, because BCCWJ's kana つく is any of several verbs.
-A kana group of a kanji entry (きょう of 今日) counts its readings with the
-entry's kanji. An entry the list does not match (the kana entry いい, which
+of speech (付く read つく: 44,047; 吐く read つく: 1,471; 履く with its variant 穿く: 3,145).
+Affix uses do not count for a word that is more than an affix: 性 has 3,660 uses
+as a noun, and the 75,759 of the suffix 〜性 are left out. Each reading and
+variant form also carries its own count as a `frequency` trait, credited only to
+that reading: 涙's 6,050 uses are all read なみだ, so its reading なんだ has none,
+and BCCWJ files 向う under 向こう, so the variant itself has none.
+
+BCCWJ lists some words usually written in kana under the kana (然う as そう,
+副詞), so those entries and entries without kanji count their kana as lemmas;
+kana verbs and adjectives are left out of that, because BCCWJ's kana つく is any
+of several verbs. A kana group of a kanji entry (きょう of 今日) counts its
+readings with the entry's kanji. BCCWJ also files some words under another
+lemma: its 返る (24,094) counts 帰る, which it does not list under any reading.
+An entry BCCWJ lacks so, which JMdict ranks above the most frequent matched
+entry with the same reading and part of speech (帰る's priority score 24 over
+返る's 19), takes that entry's count, and the ranking's other evidence decides
+between them. Any other entry the list does not match (the kana entry いい, which
 BCCWJ files under 良い) takes the median count of the matched entries with the
 same JMdict priority score: 8 for each of `news1`, `ichi1`, `spec1`, `gai1`, 4
 for each second-tier tag, and `49 - NN` for the newspaper band `nfNN`. Without
 `--bccwj`, the priority score itself is the frequency.
 
-Reading Mode adds the logarithm of the count to put common words before rare
-homophones (ついた → 付く, ねられそう → 寝る), and the pack's frequency bands rank
-Japanese words for "Estimate my level". Packs whose frequencies are priority
-scores (at most 80) still work: the score is capped at one first-tier tag, as
-before. Packs without frequencies rank homophones only by JMdict's other notes
-and often pick a rare one (だれ as the dipping sauce rather than 誰), so rebuild
-them with the commands below.
+Reading Mode adds the logarithm of the spelling's count to put common words
+before rare homophones (ついた → 付く, ねられそう → 寝る, かえる → 帰る), and the
+pack's frequency bands rank Japanese words for "Estimate my level". A noun that
+JMdict does not mark usually written in kana counts a 32nd of its count for a
+kana spelling, because BCCWJ counts it however it is written and such nouns are
+seldom written in kana (おや is the interjection, not 親). Packs whose
+frequencies are priority scores (at most 80) still work: the score is capped at
+one first-tier tag, as before. Packs without frequencies rank homophones only by
+JMdict's other notes and often pick a rare one (だれ as the dipping sauce rather
+than 誰), so rebuild them with the commands below.
 
 **BCCWJ license.** The frequency list is © National Institute for Japanese
 Language and Linguistics (NINJAL), "Balanced Corpus of Contemporary Written

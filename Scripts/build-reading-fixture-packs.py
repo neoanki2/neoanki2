@@ -102,13 +102,16 @@ PACKS = [
                         license="The fr values of jmdict-ja.jsonl are derived from the BCCWJ frequency list, "
                                 "CC BY-NC-ND 3.0 (NINJAL repository record 3234; free for research and educational use, "
                                 "not for commercial use); the priority fallback is CC BY-SA 4.0 (EDRDG)",
-                        scoring=("corpus_frequency() in Tools/VocabularySources/normalize_learning_dictionaries.py: the BCCWJ coun"
-                                 "t, in the entry's parts of speech, of each kanji spelling with the readings JMdict pairs with it"
-                                 " (a kana group of a kanji entry: its readings with the entry's kanji; an entry usually written i"
-                                 "n kana or without kanji: its kana as lemmas, leaving out kana verbs and adjectives for kanji ent"
-                                 "ries); an entry the list does not match takes the median count of the matched entries with its j"
-                                 "mdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per second-tier tag, 49 - NN for nfN"
-                                 "N)")),
+                        scoring=("corpus_frequency() and jmdict_entries() in Tools/VocabularySources/normalize_learning_dictionari"
+                                 "es.py: the BCCWJ count, in the entry's parts of speech (affix uses left out unless the entry is "
+                                 "only an affix), of each kanji spelling with the readings JMdict pairs with it, credited to that "
+                                 "spelling and reading (the q of each form); a kana group of a kanji entry counts its readings wit"
+                                 "h the entry's kanji; an entry usually written in kana or without kanji counts its kana as lemmas"
+                                 ", leaving out kana verbs and adjectives for kanji entries; an entry BCCWJ lists under no reading"
+                                 ", ranked by JMdict above the most frequent matched entry with its reading and part of speech, ta"
+                                 "kes that entry's count (帰る, filed under 返る); any other unmatched entry takes the median count of"
+                                 " the matched entries with its jmdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per s"
+                                 "econd-tier tag, 49 - NN for nfNN)")),
          sources=["jmdict", "tatoeba-details", "tatoeba-cc0", "bccwj"]),
     dict(id="fixture.kaikki.uk", file="kaikki-uk", title="Kaikki / English Wiktionary — Ukrainian (corpus extract)",
          languages=["uk"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
@@ -224,7 +227,7 @@ def encode(entry: dict, pack: dict) -> dict:
     (dictionary order), EXAMPLES_PER_SENSE examples in each, and lists a spelling once per kind.
     Format, by key: id; w/k/g canonical text, kind, traits (English: part of speech and usage counts); f forms (a
     string is an inflected form in the pack language, otherwise {t, k, l, p its own source: the record ID of the
-    pack's formProvenance, or a provenance object; English archaic spellings from Wiktionary}); ipa [[value, label]]; s senses
+    pack's formProvenance, or a provenance object; English archaic spellings from Wiktionary; q a JMdict reading's own BCCWJ count}); ipa [[value, label]]; s senses
     {d definitions, dl their language, l labels, x examples {t, e target, o its scalar offset, r record, a attribution,
     lic license}}; r/u the entry's source record and URL; fr the entry's frequency (JMdict: its BCCWJ corpus count, CC BY-NC-ND 3.0, or its priority score).
     """
@@ -246,7 +249,10 @@ def encode(entry: dict, pack: dict) -> dict:
         if kind == "inflected" and form_language == language and not own:
             forms.append(text)
         else:
-            forms.append({"t": text, "k": kind, "l": form_language, **({"p": form_source(own, pack)} if own else {})})
+            # A JMdict reading's own BCCWJ count (CC BY-NC-ND 3.0), as q.
+            count = next((trait["value"] for trait in form.get("grammaticalFeatures", []) if trait["name"] == "frequency"), None)
+            forms.append({"t": text, "k": kind, "l": form_language, **({"p": form_source(own, pack)} if own else {}),
+                          **({"q": float(count)} if count is not None else {})})
     if forms:
         line["f"] = forms
     ipa = [[representation["text"]["_0"]["value"], pronunciation.get("label")]

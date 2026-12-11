@@ -530,11 +530,10 @@ globalThis.NeoAnkiReadingModel = (() => {
 
   // The next keys to ask the pack about, the screen first. `blocks` are segmented blocks nearest
   // first, each `{ visible, words, spans }` of match keys; `open(key)` is whether a key still needs
-  // asking. While the screen has open keys, a small batch asks only for them, its words and
-  // shorter spans (most words are short) before its longer ones, so the screen joins within
-  // moments even on a long page. Otherwise a large batch takes the rest, nearest first.
-  // Returns `{ words, screen }`.
-  function formsBatch(blocks, open, { screen = 2000, page = 20000, short = 6 } = {}) {
+  // asking. While the screen has open keys, one batch asks for all of them, its words and shorter
+  // spans (most words are short) before its longer ones: one request answers sooner than several
+  // in turn. Otherwise a batch takes the rest, nearest first. Returns `{ words, screen }`.
+  function formsBatch(blocks, open, { screen = 20000, page = 20000, short = 6 } = {}) {
     const words = [], taken = new Set();
     const take = (key, limit) => {
       if (words.length >= limit || taken.has(key) || !open(key)) return;
@@ -547,8 +546,8 @@ globalThis.NeoAnkiReadingModel = (() => {
         for (const key of block.words) take(key, screen);
         for (const key of block.spans) if (key.length <= longest) take(key, screen);
       }
-      if (words.length) return { words, screen: true };
     }
+    if (words.length) return { words, screen: true };
     for (const block of blocks) {
       if (words.length >= page) break;
       for (const key of block.words) take(key, page);

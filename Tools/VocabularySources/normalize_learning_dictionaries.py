@@ -293,46 +293,59 @@ def _bccwj_counts(text):
     return counts
 
 
+AFFIXES = {"接尾辞", "接頭辞"}
+AFFIX_LABELS = {"suffix", "prefix", "counter"}
+
+
 def bccwj_families(labels):
-    """The BCCWJ part-of-speech families a JMdict entry's labels allow; empty allows any."""
+    """The BCCWJ part-of-speech families a JMdict entry's labels allow; empty allows any.
+
+    A word read on its own is not its affix use: 性 counts its 3,660 uses as a noun, not the
+    75,759 of the suffix 〜性. An entry that is only an affix keeps them."""
+    families = set().union(*map(_label_families, labels)) if labels else set()
+    if any(label not in AFFIX_LABELS and _label_families(label) for label in labels):
+        families -= AFFIXES
+    return families
+
+
+def _label_families(label):
     families = set()
-    for label in labels:
-        if "noun or verb acting prenominally" in label or "pre-noun adjectival" in label:
-            families.add("連体詞")
-        elif "keiyodoshi" in label or "'taru' adjective" in label:
-            families.update(("形状詞", "名詞"))
-        elif label == "pronoun":
-            families.add("代名詞")
-        elif "noun" in label or label == "numeric":
-            # BCCWJ files some JMdict nouns as auxiliary stems (様 in 降るような is 形状詞).
-            families.update(("名詞", "形状詞"))
-            if "suffix" in label:
-                families.add("接尾辞")
-        elif label.startswith("adverb"):
-            families.add("副詞")
-        elif "keiyoushi" in label:
-            families.add("形容詞")
-        elif label.startswith("auxiliary") or label == "copula":
-            families.update(("助動詞", "動詞", "形容詞"))
-        elif "verb" in label:
-            families.add("動詞")
-        elif label == "conjunction":
-            families.add("接続詞")
-        elif label.startswith("interjection"):
-            families.add("感動詞")
-        elif label == "particle":
-            families.add("助詞")
-        elif label == "prefix":
-            families.add("接頭辞")
-        elif label in ("suffix", "counter"):
-            families.update(("接尾辞", "名詞"))
+    if "noun or verb acting prenominally" in label or "pre-noun adjectival" in label:
+        families.add("連体詞")
+    elif "keiyodoshi" in label or "'taru' adjective" in label:
+        families.update(("形状詞", "名詞"))
+    elif label == "pronoun":
+        families.add("代名詞")
+    elif "noun" in label or label == "numeric":
+        # BCCWJ files some JMdict nouns as auxiliary stems (様 in 降るような is 形状詞).
+        families.update(("名詞", "形状詞"))
+    elif label.startswith("adverb"):
+        families.add("副詞")
+    elif "keiyoushi" in label:
+        families.add("形容詞")
+    elif label.startswith("auxiliary") or label == "copula":
+        families.update(("助動詞", "動詞", "形容詞"))
+    elif "verb" in label:
+        families.add("動詞")
+    elif label == "conjunction":
+        families.add("接続詞")
+    elif label.startswith("interjection"):
+        families.add("感動詞")
+    elif label == "particle":
+        families.add("助詞")
+    elif label == "prefix":
+        families.add("接頭辞")
+    elif label in ("suffix", "counter"):
+        families.update(("接尾辞", "名詞"))
     return families
 
 
 def corpus_frequency(spellings, pairs, counts, labels=(), usually_kana=False, kanji_entry=True):
-    """How often the BCCWJ corpus uses a JMdict entry, counting only its parts of speech: each
-    kanji spelling with the readings JMdict pairs with it (付く read つく: 44,047). A group of kana
-    spellings split off a kanji entry (きょう of 今日) counts its readings with the entry's kanji.
+    """How often the BCCWJ corpus uses a JMdict entry, in its parts of speech, as (total, {spelling:
+    count}): each kanji spelling with the readings JMdict pairs with it (付く read つく: 44,047),
+    credited to that spelling and that reading only. 涙 has 6,050 uses, all read なみだ, so the reading
+    なんだ has none. A group of kana spellings split off a kanji entry (きょう of 今日) counts its
+    readings with the entry's kanji.
 
     BCCWJ files some words usually written in kana under the kana (然う as そう, 副詞), so such an
     entry, or one without kanji, falls back to its kana spellings as lemmas. Kana verbs and
@@ -345,38 +358,79 @@ def corpus_frequency(spellings, pairs, counts, labels=(), usually_kana=False, ka
                    if (not families or family in families) and family not in ambiguous)
 
     kanji = [spelling for spelling in spellings if not is_kana(spelling)]
-    total = sum(count((written, hiragana(kana))) for written, kana in pairs
-                if written and (written in kanji or (not kanji and kana in spellings)))
+    total, readings = 0, {}
+    for written, kana in sorted(pairs, key=lambda pair: (pair[0] or "", pair[1])):
+        if written and (written in kanji or (not kanji and kana in spellings)):
+            value = count((written, hiragana(kana)))
+            total += value
+            for spelling in (written, kana):
+                if spelling in spellings:
+                    readings[spelling] = readings.get(spelling, 0) + value
     if not total and (usually_kana or not kanji_entry):
         ambiguous = ("動詞", "形容詞") if kanji_entry else ()
-        total = sum(count((spelling, hiragana(spelling)), ambiguous) for spelling in spellings if is_kana(spelling))
-    return total
+        for spelling in spellings:
+            if is_kana(spelling):
+                value = count((spelling, hiragana(spelling)), ambiguous)
+                total += value
+                readings[spelling] = readings.get(spelling, 0) + value
+    return total, readings
 
 
 def jmdict_entries(path, owners, open_ids, frequencies=None):
     """Normalized JMdict entries, with JMdict's priority score as their frequency or, with
-    `frequencies` (`bccwj_frequencies`), their BCCWJ count.
+    `frequencies` (`bccwj_frequencies`), their BCCWJ count (`corpus_frequency`). Each reading
+    and variant form then also carries its own count as a `frequency` trait, which ranks a lookup
+    of that spelling: BCCWJ files 向う under 向こう and 向かう, so neither gains from it.
 
-    An entry the corpus list does not match (BCCWJ files the kana entry いい under 良い) takes the
-    median count of the matched entries with its priority score, so it keeps its place among
-    them instead of ranking below every corpus word."""
+    BCCWJ files some words under another lemma: its 返る (24,094) also counts 帰る, which it
+    does not list under any reading. An entry the list lacks so, which JMdict ranks above the most
+    frequent matched entry with the same reading and part of speech (帰る 24, 返る 19), takes that
+    entry's count: the corpus cannot tell them apart, so the ranking's other evidence decides.
+    (付く, 8, keeps its count over 点く, also 8.) Any other entry the list does not match (BCCWJ files the
+    kana entry いい under 良い) takes the median count of the matched entries with its priority
+    score, so it keeps its place among them instead of ranking below every corpus word."""
     if frequencies is None:
-        for record, priority, _ in _jmdict_records(path, owners, open_ids, None):
-            yield {**record, **({"frequency": float(priority)} if priority else {})}
+        for record in _jmdict_records(path, owners, open_ids, None):
+            yield {**record["entry"], **({"frequency": float(record["score"])} if record["score"] else {})}
         return
     records = list(_jmdict_records(path, owners, open_ids, frequencies))
     matched = {}
-    for _, priority, count in records:
-        if priority and count:
-            matched.setdefault(priority, []).append(count)
-    median = {priority: sorted(counts)[len(counts) // 2] for priority, counts in matched.items()}
-    for record, priority, count in records:
-        frequency = count or median.get(priority)
-        yield {**record, **({"frequency": float(frequency)} if frequency else {})}
+    for record in records:
+        if record["score"] and record["count"]:
+            matched.setdefault(record["score"], []).append(record["count"])
+    median = {score: sorted(counts)[len(counts) // 2] for score, counts in matched.items()}
+    lemmas = {lemma for lemma, _ in frequencies}
+    by_reading = {}
+    for record in records:
+        for kana, count in record["readings"].items():
+            if count:
+                by_reading.setdefault(kana, []).append(record)
+    for record in records:
+        # Only a word BCCWJ lists under no reading at all (背 is there as せ, so it is not せい).
+        if record["count"] or not record["score"] or not record["kanji"] or lemmas & set(record["kanji"]):
+            continue
+        for kana in record["kana"]:
+            rivals = [other for other in by_reading.get(kana, ()) if other["kanji"] and (
+                not record["families"] or not other["families"] or record["families"] & other["families"])]
+            top = max(rivals, key=lambda other: other["readings"][kana], default=None)
+            if top and top["score"] < record["score"] and top["readings"][kana] > record["count"]:
+                record["count"] = top["readings"][kana]
+        if record["count"]:
+            record["readings"] = {spelling: record["count"] for spelling in record["kana"] + record["kanji"]}
+    for record in records:
+        entry, frequency = record["entry"], record["count"] or median.get(record["score"])
+        readings = record["readings"] if record["count"] else {
+            spelling: frequency for spelling in record["kana"] + record["kanji"]}
+        for form in entry["forms"]:
+            if form["kind"] in ("reading", "variant"):
+                count = round(readings.get(form["text"]["value"]) or 0)
+                form["grammaticalFeatures"] = [{"name": "frequency", "value": str(count)}]
+        yield {**entry, **({"frequency": float(round(frequency))} if frequency else {})}
 
 
 def _jmdict_records(path, owners, open_ids, frequencies):
-    """(entry without frequency, JMdict priority score, BCCWJ count) for each JMdict entry group."""
+    """Each JMdict entry group without its frequency, with its JMdict priority score, BCCWJ count
+    and counts by kana spelling, kana spellings, whether it has kanji, and BCCWJ families."""
     for entry in elements(path, {"entry"}, "JMdict"):
         record_id = entry.findtext("ent_seq")
         provenance = {**JMDICT, "recordID": record_id}
@@ -432,14 +486,13 @@ def _jmdict_records(path, owners, open_ids, frequencies):
                                     for example in sense["examples"] if "target" in example)
             forms.extend(form(value, "ja", "inflected") for value in attested if value not in membership)
             score = max((priority.get(spelling) or 0 for spelling in spellings), default=0)
-            count = 0
+            count, reading_counts, labels = 0, {}, [label for sense in group_senses for label in sense["labels"]]
             if frequencies is not None:
-                labels = [label for sense in group_senses for label in sense["labels"]]
-                count = corpus_frequency(
+                count, reading_counts = corpus_frequency(
                     spellings, pairs, frequencies, labels,
                     usually_kana="word usually written using kana alone" in labels,
                     kanji_entry=bool(written))
-            yield {
+            entry = {
                 "id": f"jmdict:{record_id}:{index}",
                 "language": "ja",
                 "canonicalForm": form(headword, "ja", "lemma"),
@@ -447,7 +500,11 @@ def _jmdict_records(path, owners, open_ids, frequencies):
                 "senses": group_senses,
                 "pronunciations": [],
                 "provenance": provenance,
-            }, score, count
+            }
+            yield {"entry": entry, "score": score, "count": count, "readings": reading_counts,
+                   "kana": [spelling for spelling in spellings if is_kana(spelling)],
+                   "kanji": [spelling for spelling in spellings if not is_kana(spelling)],
+                   "families": bccwj_families(labels)}
 
 
 def main():

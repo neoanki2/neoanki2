@@ -92,3 +92,20 @@ func japaneseCorpusCountsRankHomophonesAndPriorityScoresStayCapped() {
     #expect(JapaneseDeinflection.dominates([Entry(canonical: "履く", match: .inflected, classes: [.godanK], frequency: 3145)], readings))
     #expect(!JapaneseDeinflection.dominates([Entry(canonical: "履く", match: .inflected, classes: [.godanK], frequency: 80)], []))
 }
+
+@Test
+func japaneseKanaReadingsOfNounsAndLongerDictionaryForms() {
+    typealias Entry = JapaneseDeinflection.Entry
+    // BCCWJ counts 親 however it is written; a noun not usually written in kana seldom is, so the
+    // interjection おや comes first.
+    let oya = [Entry(canonical: "親", match: .reading, classes: [], frequency: 14637),
+               Entry(canonical: "おや", match: .written, classes: [], frequency: 853)]
+    #expect(JapaneseDeinflection.ranked(oya, for: "おや").map(\.canonical) == ["おや", "親"])
+    // 動かされて is the passive of 動かす before the causative passive of the commoner 動く.
+    let entries: [String: [Entry]] = [
+        "動く": [Entry(canonical: "動く", match: .written, classes: [.godanK], frequency: 12498)],
+        "動かす": [Entry(canonical: "動かす", match: .written, classes: [.godanS], frequency: 5272)],
+    ]
+    let forms = JapaneseDeinflection.dictionaryForms(of: "動かされて") { entries[$0] ?? [] }
+    #expect(forms?.first == "動かす", "\(forms ?? [])")
+}

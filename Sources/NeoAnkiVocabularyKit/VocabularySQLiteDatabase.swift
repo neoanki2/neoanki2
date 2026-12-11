@@ -558,23 +558,25 @@ extension VocabularySQLiteDatabase {
                     VocabularySearchKey.make(summary.canonicalForm.text.value) == key
                     || listed.contains { $0.kind == "variant" || $0.kind == "lemma" } ? .written
                     : listed.contains { $0.kind != "inflected" } ? .reading : .inflected
-                // A reading's own corpus count ranks a kana lookup (涙's 6,050 uses are all なみだ,
-                // none なんだ); packs without them use the entry's.
-                let readingCounts = listed.filter { $0.kind == "reading" }.compactMap { form in
+                // A reading's or variant's own corpus count ranks a lookup of that spelling (涙's
+                // 6,050 uses are all なみだ, none なんだ); packs without them use the entry's.
+                let headword = VocabularySearchKey.make(summary.canonicalForm.text.value) == key
+                let ownKind = match == .reading ? "reading" : match == .written && !headword ? "variant" : nil
+                let ownCounts = listed.filter { $0.kind == ownKind }.compactMap { form in
                     form.grammaticalFeatures?.first { $0.name == "frequency" }.flatMap { Double($0.value) }
                 }
                 let entryFrequency = sqlite3_column_type(statement, 2) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 2)
-                let countsReadings = summary.forms?.contains { form in
+                let countsSpellings = summary.forms?.contains { form in
                     form.grammaticalFeatures?.contains { $0.name == "frequency" } == true
                 } == true
                 result[key, default: []].append(JapaneseDeinflection.Entry(
                     canonical: summary.canonicalForm.text.value, match: match,
                     inflected: listed.contains { $0.kind == "inflected" },
                     senseLabels: (summary.senses ?? []).map { $0.labels ?? [] },
-                    frequency: match == .reading && countsReadings ? readingCounts.max() ?? 0 : entryFrequency,
+                    frequency: ownKind != nil && countsSpellings ? ownCounts.max() ?? 0 : entryFrequency,
                     examples: (summary.senses ?? []).reduce(0) { $0 + ($1.examples?.count ?? 0) },
                     attestations: (summary.forms ?? []).filter { $0.kind == "inflected" }.count,
-                    headword: VocabularySearchKey.make(summary.canonicalForm.text.value) == key
+                    headword: headword
                 ))
             }
         }

@@ -196,6 +196,91 @@ already treated these words as known. Their meanings were missing until the fix 
    - The known-word form cache folder is named for `KnownWordFormCache.resolverVersion`, so a
      resolver change starts a fresh cache and removes the older folders.
 
+   **Fixed (fifth audit):** the counts now follow the spelling and reading that BCCWJ counted,
+   measured on a full JMdict pack rebuilt with the README command:
+   - Each reading and written variant of a JMdict entry carries its own `frequency` trait,
+     the count of the BCCWJ rows for that spelling. A kana lookup ranks an entry by the count
+     of the reading it matched, so 涙 no longer takes the count of its reading なみだ when the
+     text says なんだ (何だ comes first), and ５０ is not ranked by いそ (磯 first). Packs
+     without the traits rank by the entry frequency, as before.
+   - BCCWJ files some words under another lemma: its 返る row (24,094 uses) also counts 帰る,
+     which has no row. An entry that BCCWJ does not list under any spelling, and that JMdict
+     scores higher than the most frequent same-reading, same-family rival that BCCWJ does
+     count, takes that rival's count, so the other ranking features decide between them:
+     かえる, かえった, かえれ, and かえろう → 帰る.
+   - Rows filed as suffixes and prefixes (接尾辞, 接頭辞) count only for JMdict senses that are
+     only affixes or counters: 性 as a noun has 3,660 uses, not the suffix -性's 40,000, so
+     せい → 所為 (8,380).
+   - A kana lookup that matches only the reading of a noun JMdict never writes in kana ranks
+     with 1/32 of its count: おや → おや before 親, しない → しない before 市内, めいめい → 銘々,
+     ひび → 皹 (chapped skin) before 日々.
+   - 動かされて → 動かす: a verb whose passive the word is comes before the short causative
+     passive of another verb (動く).
+   - The 208 target occurrences resolve, the 130-word learner knows 27.1% of the corpus, and
+     the regressions hold: なんだ → 何だ, なあ → なあ, もん → もん, いそ → 磯, よそ → 余所,
+     ともしている and ともした → 灯す, 向う → 向こう, the つく family → 付く, はいた → 履く,
+     ねられそう → 寝る, 行った/いった → 行く, あった → 有る, いた → 居る, した → 為る. With a
+     pack whose frequencies are JMdict priority scores, every top form matches the fourth
+     audit's. In the auditor's samples, seed 777 changed one unit (のみ込み → 飲み込む, better)
+     and seed 4242 three (つかなく → 付く and あぶなく → 危ない, better; the fragment てい,
+     neutral). No unit is worse than at the third audit (31877769).
+   - Reading Mode sends every on-screen word and span as one Forms request instead of six
+     serial batches of 2,000. On the 150,057-character page scrolled to 60% (9,878 keys), with
+     load averages of 33 to 45 on 12 cores, the screen joined in 3.7 to 7.0 seconds against
+     10.1 to 12.2 for the fourth audit's code; at the top of the page (8,002 keys), 3.2 to 5.8
+     seconds against 7.7. Under that load it is not within a second or two, so the user guide
+     keeps "several seconds on a busy computer".
+
+   Every top form that changed across the corpus since the third audit (43 words, 54
+   occurrences), with the word in context:
+
+   | Word | Before | Now | Context | Verdict |
+   |---|---|---|---|---|
+   | つく, ついた (2), ついたり (2), ついて, つかない, つかなく | 吐く | 付く | 柄のついたブラシ, 結末がつかない | Better |
+   | まわり (2) | 回り | 周り | 門のまわりを見まわした | Better |
+   | あり (2) | 蟻 | 在り | 勉強ものあり | Better |
+   | ああ (2) | 嗚呼 | ああ | ああ困ったなあ | Better |
+   | かた (2) | 型 | 方 | ませかた, 「すれば」のかたをつける | Better |
+   | ひび (2) | 罅 | 皹 | ひびがきれる, 耳にひびを切らす | Better (chapped skin) |
+   | はいた | 歯痛 | 履く | 藁草履をはいた | Better |
+   | ねられそう | 練る | 寝る | 一晩楽にねられそうな所 | Better |
+   | はいろう | 拝廊 | 入る | 「はいろうじゃないか | Better |
+   | よろこんで | 喜んで | 喜ぶ | ひどくよろこんで言いました | Better (dictionary form) |
+   | つづいて | 続いて | 続く | 災がつづいて起った | Better (dictionary form) |
+   | まがり | 間借り | 曲がり | 角をまがりて | Better |
+   | ふだん | 不断 | 普段 | ふだんなら | Better |
+   | さす | 注す | 差す | 楼の上からさす火の光 | Better |
+   | がた | 型 | がた | 六尺がた低い | Better ("about") |
+   | なんぞ | 何ぞ | なんぞ | 横っ腹なんぞに | Better (particle) |
+   | あぶなく | 危なく | 危ない | あぶなく耳にひびを切らす | Better (dictionary form) |
+   | さら | 皿 | 更 | さらでも (然らでも) | Better (closer) |
+   | 倒 | 逆しま | 逆さま | 向うへ倒してやった | Neutral (both wrong: a split of 倒す) |
+   | なり (2) | なり | 也 | 入れたなり; 素振なり | Mixed: worse for the particle ("as soon as"), better for the classical copula |
+   | はて | 果て | はて | 身のはて | Worse (see below) |
+   | 集って | 集る | 集う | たくさん集って来た | Neutral (both wrong: 集まる) |
+   | 化した | 化す | 化する | 胡魔化した | Neutral (a split of 誤魔化す) |
+   | こった | 凝った | 凝る | おんなじこった (ことだ) | Neutral (both wrong) |
+   | たち | 立ち | 質 | 人たち | Neutral (both wrong: the suffix 達) |
+   | はれて (2) | 晴れて | 晴れる | あらはれて, 言はれて | Neutral (fragments of 現る, 言ふ) |
+   | さん (2) | 酸 | 三 | やさん, おとつさん | Neutral (both wrong: the suffix さん) |
+   | りき (2) | 利器 | 力 | 聞かざりき, なかりき | Neutral (classical endings) |
+   | えて | 得手 | 得る | 覺えて | Neutral (a fragment of 覚える) |
+   | えた | 穢多 | 得る | はえた | Neutral (a fragment of 生える) |
+   | かく | 掻く | 書く | 入谷ぢかく | Neutral (近く in old kana) |
+   | つぎ | 継ぎ | 次 | かつぎ給ふ | Neutral (a fragment of 担ぐ) |
+   | じき | 直 | 時期 | なしかねまじき | Neutral (classical まじき) |
+   | さかい | 界 | さかい | 見さかい | Neutral (a fragment of 見境) |
+   | いぶ | 威武 | 慰撫 | いぶせく | Neutral (classical いぶせし) |
+   | てい | 鼎 | 艇 | にていが栗 | Neutral (fragment) |
+   | すま | 隅 | 須万 | すませど | Neutral (a fragment of 済ます) |
+   | たんだ | 短打 | 単打 | くれたんだ | Neutral (fragment) |
+
+   The worse changes: in 身のはて, はて is 果て, but BCCWJ counts the kana はて as the
+   interjection ("well now"), and the rule that puts おや before 親 puts the interjection
+   first. Text that writes 果て in kana is rare; おや, しない, and めいめい are common. The
+   particle なり after a verb is counted with the copula 也 in BCCWJ, so one of the two なり
+   occurrences got worse and the other better.
+
 2. **Fixed:** Ukrainian words had no meaning when the dictionary stores the headword with
    stress marks. 559 corpus words were affected: лісу → ліс, кни́жка, and м'яса in all three
    apostrophe spellings. Exact search now also tries the stressed and apostrophe spellings
