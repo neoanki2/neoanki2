@@ -52,11 +52,17 @@ struct ChromeCompanionFixture {
             entry("chlorophyll", "The green pigment that lets plants absorb light."),
             entry("thylakoid", "A membrane sac inside a chloroplast where light is captured."),
             entry("luz", "light", language: "es", meaningLanguage: "en"),
+            // Japanese Reading Mode: the segmenter splits 下人 and 云った (下|人, 云|っ|た); the pack's
+            // part-of-speech labels let dictionary forms map the conjugation to 云う.
+            entry("下人", "A servant.", language: "ja", meaningLanguage: "en", labels: ["noun (common) (futsuumeishi)"]),
+            entry("下", "Below.", language: "ja", meaningLanguage: "en", labels: ["noun (common) (futsuumeishi)"]),
+            entry("人", "A person.", language: "ja", meaningLanguage: "en", labels: ["noun (common) (futsuumeishi)"]),
+            entry("云う", "To say.", language: "ja", meaningLanguage: "en", labels: ["Godan verb with 'u' ending", "transitive verb"]),
         ]
         let packs = InstalledVocabularyPackStore(rootURL: vocabularyRoot)
         try await install(entries, descriptor: .init(
             id: "companion-fixture", title: "Companion Test Dictionary",
-            languages: ["en", "es", "uk"], capabilities: [.lexicon, .pronunciation, .morphology, .frequency]
+            languages: ["en", "es", "ja", "uk"], capabilities: [.lexicon, .pronunciation, .morphology, .frequency]
         ), root: root, packs: packs)
         try await install([
             entry("поруччя", "Те саме, що по́ручні.", language: "uk", meaningLanguage: "uk", forms: ["поруччям"],
@@ -149,7 +155,7 @@ struct ChromeCompanionFixture {
     private static func entry(
         _ word: String, _ meaning: String, id: String? = nil, pronunciation: String? = nil,
         language: String? = nil, meaningLanguage: String? = nil, forms: [String] = [], frequency: Double? = nil,
-        example: UsageExample? = nil
+        example: UsageExample? = nil, labels: [String] = []
     ) -> LexicalEntry {
         LexicalEntry(
             id: id ?? word, language: language ?? (word.hasPrefix("ї") ? "uk" : "en"),
@@ -157,7 +163,7 @@ struct ChromeCompanionFixture {
             forms: forms.map { LexicalForm(text: LocalizedText($0), kind: "inflected") },
             pronunciations: pronunciation.map { [Pronunciation(scheme: "ipa", representations: [.text(LocalizedText($0))])] } ?? [],
             senses: [LexicalSense(id: "sense-1", definitions: [Definition(text: LocalizedText(meaning, language: meaningLanguage))],
-                                  examples: example.map { [$0] } ?? [])],
+                                  examples: example.map { [$0] } ?? [], labels: labels)],
             frequency: frequency
         )
     }

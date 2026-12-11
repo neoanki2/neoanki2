@@ -3,6 +3,21 @@
 
 This program performs no network access. Inputs may be plain JSONL or gzip-compressed
 JSONL. Output is newline-delimited NeoAnkiVocabularyKit LexicalEntry JSON.
+
+Form-of resolution needs two passes over the input, because a form-of entry (лісі, "locative
+singular of ліс") can come before or after its lemma:
+
+- `plan_form_of_merges(lines, language=...)` is the first pass. It finds entries whose senses
+  are all inflections or alternative spellings of another entry, and returns a `FormOfPlan`.
+- `normalized_records(lines, form_of_plan=plan, ...)` is the second pass. It drops each planned
+  form-of entry and adds its spelling, with its sense tags as features, and the forms it lists to
+  the lemma entries (kind `inflected` for form-of, `variant` for alt-of).
+- `normalized_records_from_path(path, ...)` opens a .jsonl or .jsonl.gz file twice and does both.
+  It accepts the same keyword arguments as `normalized_records`.
+
+Without a plan, `normalized_records` streams in one pass and keeps form-of entries as before.
+Derivational links (diminutives, participles, comparatives, abbreviations, and so on) name a
+separate word, so they stay separate entries. So does a form-of entry whose target is missing.
 """
 
 from __future__ import annotations
@@ -22,6 +37,67 @@ from typing import Any, NamedTuple, TextIO
 
 STRUCTURAL_FORM_TAGS = {"table-tags", "inflection-template", "class"}
 PLACEHOLDER_FORMS = {"-"}
+# A romanization is a Latin transliteration, not a spelling in the entry's language. It keeps an
+# undetermined language subtag, so lookups that filter by the entry's language skip it (the
+# resolvers read COALESCE(form language, entry language)), while it stays in the pack's data.
+ROMANIZATION_LANGUAGE = "und-Latn"
+ROMANIZATION_LANGUAGE_OTHER_SCRIPT = "und"
+# Tags that identify whose row a form is in a Wiktionary personal-pronoun table. The table of
+# every personal pronoun lists all persons (я, ти, він, ... with their cases); an entry keeps only
+# the row of its own headword.
+PRONOUN_IDENTITY_TAGS = frozenset(
+    {
+        "first-person",
+        "second-person",
+        "third-person",
+        "singular",
+        "plural",
+        "masculine",
+        "feminine",
+        "neuter",
+        "formal",
+        "informal",
+        "reflexive",
+    }
+)
+# Sense tags of a form-of/alt-of link that names a different word, not a form of the same one.
+DERIVATIONAL_LINK_TAGS = frozenset(
+    {
+        "diminutive",
+        "endearing",
+        "augmentative",
+        "participle",
+        "adverbial",
+        "comparative",
+        "superlative",
+        "noun-from-verb",
+        "passive",
+        "abbreviation",
+        "initialism",
+        "acronym",
+        "clipping",
+        "ellipsis",
+        "contraction",
+        "morpheme",
+    }
+)
+# Glosses of derivational links that Wiktextract leaves without a tag (or with a tag that real
+# inflections share, such as "feminine" or "perfective").
+DERIVATIONAL_GLOSS_PREFIXES = (
+    "female equivalent of",
+    "male equivalent of",
+    "feminine of",
+    "masculine of",
+    "perfective form of",
+    "imperfective form of",
+)
+# Gloss phrases of derived adjectives: "masculine possessive of батько", "relational of Богдан".
+# The tag alone is not enough: possessive determiners (наший, alternative form of наш) share it.
+DERIVATIONAL_GLOSS_PHRASES = ("possessive of ", "relational of ")
+# Words after a form-of target that are grammar labels, not part of the lemma: "ску́чити pf",
+# "вну́ка f", "ро́бити impf or pf".
+TARGET_LABEL_WORDS = frozenset({"pf", "impf", "or", "f", "m", "n", "pl", "sg", "pers", "inan", "anim"})
+FORM_OF_LABEL_TAGS = frozenset({"form-of", "alt-of"})
 MAX_TATOEBA_TOKENS_PER_SENTENCE = 512
 MAX_TATOEBA_SENTENCE_CODEPOINTS = 10_000
 
@@ -175,6 +251,97 @@ def is_lexical_surface(value: Any) -> bool:
     )
 
 
+def lemma_key(value: str) -> str:
+    """A spelling without stress marks and with one apostrophe, keeping case: ли́сий → лисий."""
+    decomposed = unicodedata.normalize("NFD", value.strip())
+    stripped = "".join(character for character in decomposed if character not in "\u0300\u0301")
+    return unicodedata.normalize("NFC", stripped).replace("\u2019", "'").replace("\u02bc", "'")
+
+
+def string_tags(value: Any) -> list[str]:
+    return [tag for tag in value if isinstance(tag, str) and tag] if isinstance(value, list) else []
+
+
+def romanization_language(value: str) -> str:
+    letters = [character for character in value if character.isalpha()]
+    if letters and all("LATIN" in unicodedata.name(character, "") for character in letters):
+        return ROMANIZATION_LANGUAGE
+    return ROMANIZATION_LANGUAGE_OTHER_SCRIPT
+
+
+def personal_pronoun_identity(tags: Iterable[str]) -> frozenset[str] | None:
+    """The row of a personal-pronoun table form (person, number, gender, register), or None."""
+    tag_set = set(tags)
+    if not {"personal", "pronoun"} <= tag_set:
+        return None
+    return frozenset(tag_set & PRONOUN_IDENTITY_TAGS)
+
+
+def own_pronoun_rows(word: str, source_forms: list[dict[str, Any]]) -> set[frozenset[str]]:
+    """The pronoun-table rows that belong to the headword itself.
+
+    A row is the headword's own when its nominative is the headword (я, ми, ти, вона). A row with
+    no nominative (себе: "-") is the headword's when one of its forms is the headword. Entries for
+    oblique forms (його, її, їх) have no own row: their table is the paradigm of other lemmas.
+    """
+    rows: dict[frozenset[str], list[tuple[str, list[str]]]] = {}
+    for source_form in source_forms:
+        tags = string_tags(source_form.get("tags"))
+        identity = personal_pronoun_identity(tags)
+        value = source_form.get("form")
+        if identity is not None and isinstance(value, str):
+            rows.setdefault(identity, []).append((value, tags))
+    key = lemma_key(word)
+    own = set()
+    for identity, forms in rows.items():
+        nominatives = [value for value, tags in forms if "nominative" in tags and is_lexical_surface(value)]
+        if nominatives:
+            if any(lemma_key(value) == key for value in nominatives):
+                own.add(identity)
+        elif any(lemma_key(value) == key for value, _ in forms):
+            own.add(identity)
+    return own
+
+
+class SourceForm(NamedTuple):
+    value: str
+    tags: list[str]
+    source_kind: str | None
+    roman: str | None
+
+
+def lexical_source_forms(source: dict[str, Any]) -> list[SourceForm]:
+    """The forms of a Kaikki entry worth keeping, without duplicates, in source order.
+
+    Drops placeholders, table structure, and the rows of a personal-pronoun table that belong to
+    other pronouns.
+    """
+    source_forms = [form for form in list_value(source.get("forms")) if isinstance(form, dict)]
+    word = source.get("word") if isinstance(source.get("word"), str) else ""
+    own_rows: set[frozenset[str]] | None = None
+    result: list[SourceForm] = []
+    seen: set[tuple[str, tuple[str, ...], str | None, str | None]] = set()
+    for source_form in source_forms:
+        value = source_form.get("form")
+        form_tags = string_tags(source_form.get("tags"))
+        if not is_lexical_surface(value) or STRUCTURAL_FORM_TAGS.intersection(form_tags):
+            continue
+        identity = personal_pronoun_identity(form_tags)
+        if identity is not None:
+            if own_rows is None:
+                own_rows = own_pronoun_rows(word, source_forms)
+            if identity not in own_rows:
+                continue
+        source_kind = source_form.get("source") if isinstance(source_form.get("source"), str) else None
+        roman = source_form.get("roman") if isinstance(source_form.get("roman"), str) else None
+        key = (value, tuple(sorted(form_tags)), source_kind, roman)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(SourceForm(value, form_tags, source_kind, roman))
+    return result
+
+
 def traits(tags: Iterable[str], source_name: str | None = None, roman: str | None = None) -> list[dict[str, str]]:
     result = [{"name": "tag", "value": tag} for tag in tags if isinstance(tag, str) and tag]
     if source_name:
@@ -243,21 +410,7 @@ def normalize_entry(
 
     normalized_forms: list[dict[str, Any]] = []
     annotated_canonical_forms: list[tuple[str, str]] = []
-    seen_forms: set[tuple[str, tuple[str, ...], str | None, str | None]] = set()
-    for source_form in list_value(source.get("forms")):
-        if not isinstance(source_form, dict):
-            continue
-        value = source_form.get("form")
-        raw_tags = source_form.get("tags", [])
-        form_tags = [tag for tag in raw_tags if isinstance(tag, str)] if isinstance(raw_tags, list) else []
-        if not is_lexical_surface(value) or STRUCTURAL_FORM_TAGS.intersection(form_tags):
-            continue
-        source_kind = source_form.get("source") if isinstance(source_form.get("source"), str) else None
-        roman = source_form.get("roman") if isinstance(source_form.get("roman"), str) else None
-        key = (value, tuple(sorted(form_tags)), source_kind, roman)
-        if key in seen_forms:
-            continue
-        seen_forms.add(key)
+    for value, form_tags, source_kind, roman in lexical_source_forms(source):
         form_id = stable_id(
             "form",
             {"value": value, "tags": sorted(form_tags), "source": source_kind, "roman": roman},
@@ -266,7 +419,7 @@ def normalize_entry(
         normalized_forms.append(
             {
                 "id": form_id,
-                "text": localized(value, None if kind == "romanization" else language),
+                "text": localized(value, romanization_language(value) if kind == "romanization" else language),
                 "kind": kind,
                 "grammaticalFeatures": traits(
                     form_tags,
@@ -403,6 +556,272 @@ def normalize_entry(
     }
 
 
+class PlannedForm(NamedTuple):
+    """A spelling that a form-of entry contributes to a lemma entry."""
+
+    value: str
+    tags: tuple[str, ...]
+    kind: str  # "inflected" or "variant"
+    link: str  # "form-of" or "alt-of": how the entry named its lemma
+    source_word: str  # the form-of entry's headword, for provenance
+    source_record_id: str
+
+
+class FormOfPlan:
+    """The result of `plan_form_of_merges`, consumed by `normalized_records(form_of_plan=...)`.
+
+    `merged_entry_ids` are the form-of entries that are dropped; `additions` maps a lemma entry's
+    ID to the spellings it gains. The counts describe the decision for every form-of-only entry:
+    merged (the lemma gained a spelling), already_listed (the lemma had them all), and the kept
+    ones: derivational and missing_target. kept_archaic counts merged entries that are also kept
+    because every lemma they name is an archaic pronoun or determiner (see `plan_form_of_merges`).
+    """
+
+    def __init__(self) -> None:
+        # A plain class: the fixture builder loads this file without registering it as a module,
+        # which @dataclass needs on Python 3.9.
+        self.merged_entry_ids: set[str] = set()
+        self.additions: dict[str, list[PlannedForm]] = {}
+        self.merged = 0
+        self.already_listed = 0
+        self.derivational = 0
+        self.missing_target = 0
+        self.kept_archaic = 0
+
+
+def form_of_target(value: Any) -> str | None:
+    """The lemma a form-of link names, without stress or trailing grammar labels."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    words = value.split()
+    while len(words) > 1 and words[-1] in TARGET_LABEL_WORDS:
+        words.pop()
+    return lemma_key(" ".join(words))
+
+
+class FormOfLink(NamedTuple):
+    targets: tuple[str, ...]
+    tags: tuple[str, ...]
+    kind: str
+
+
+def form_of_links(source: dict[str, Any]) -> list[FormOfLink] | None:
+    """The links of an entry whose every sense is a form-of/alt-of link, else None."""
+    senses = [sense for sense in list_value(source.get("senses")) if isinstance(sense, dict)]
+    if not senses:
+        return None
+    links = []
+    for sense in senses:
+        form_of = [item for item in list_value(sense.get("form_of")) if isinstance(item, dict)]
+        alt_of = [item for item in list_value(sense.get("alt_of")) if isinstance(item, dict)]
+        targets = tuple(
+            dict.fromkeys(target for item in form_of or alt_of if (target := form_of_target(item.get("word"))))
+        )
+        if not targets:
+            return None
+        tags = tuple(tag for tag in string_tags(sense.get("tags")) if tag not in FORM_OF_LABEL_TAGS)
+        links.append(FormOfLink(targets, tags, "inflected" if form_of else "variant"))
+    return links
+
+
+def is_derivational(source: dict[str, Any]) -> bool:
+    for sense in list_value(source.get("senses")):
+        if not isinstance(sense, dict):
+            continue
+        if DERIVATIONAL_LINK_TAGS.intersection(string_tags(sense.get("tags"))):
+            return True
+        glosses = [gloss.casefold() for gloss in string_tags(sense.get("glosses"))]
+        if any(
+            gloss.startswith(DERIVATIONAL_GLOSS_PREFIXES) or any(phrase in gloss for phrase in DERIVATIONAL_GLOSS_PHRASES)
+            for gloss in glosses
+        ):
+            return True
+    return False
+
+
+ARCHAIC_SENSE_TAGS = frozenset({"archaic", "obsolete"})
+# Parts of speech whose archaic forms are short function words that modern text uses otherwise
+# (ся, сих of сей). Archaic nouns, verbs, and adjectives (вуста, агнець) still absorb their forms.
+ARCHAIC_KEPT_POS = frozenset({"pron", "det"})
+
+
+def is_archaic_only(source: dict[str, Any]) -> bool:
+    """Whether every sense of a non-form-of entry is tagged archaic or obsolete (сей "this")."""
+    senses = [sense for sense in list_value(source.get("senses")) if isinstance(sense, dict)]
+    return bool(senses) and all(ARCHAIC_SENSE_TAGS.intersection(string_tags(sense.get("tags"))) for sense in senses)
+
+
+def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> FormOfPlan:
+    """First pass: decide which form-of entries merge into which lemma entries.
+
+    An entry merges when every sense is an inflection (`form_of`) or alternative spelling
+    (`alt_of`) of a lemma that exists as a non-form-of entry with the same spelling (stress
+    ignored; same case first, then any case). Among those, lemmas with the entry's part of speech
+    are preferred. A link to another merging entry (усі → уве́сь → весь) is followed to its lemma.
+    Each lemma gains the entry's spelling and the forms the entry lists (ввесь brings its own
+    declension to весь), except the ones it already lists. Derivational links and links whose
+    lemma is missing keep their entry. So do forms of pronouns and determiners that are only
+    archaic (ся, сих of сей), which also gain the spelling: the word stays ambiguous between the
+    two. Forms of other archaic lemmas (вустами of вуста) merge as usual.
+
+    Extra keyword arguments (the options of `normalized_records`) are accepted and ignored, so
+    callers can pass one set of options to both passes.
+    """
+    lemmas: dict[str, list[tuple[str, str | None]]] = {}
+    lemmas_folded: dict[str, list[tuple[str, str | None]]] = {}
+    archaic_ids: set[str] = set()
+    listed: dict[str, set[str]] = {}
+    candidates: list[tuple[str, str, str | None, str, list[FormOfLink], list[SourceForm]]] = []
+    seen_ids: set[str] = set()
+    plan = FormOfPlan()
+    for line_number, line in enumerate(source, start=1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"line {line_number}: malformed JSON: {error}") from error
+        if not isinstance(raw, dict) or raw.get("lang_code") != language:
+            continue
+        word = raw.get("word")
+        if not is_lexical_surface(word):
+            continue
+        entry_id = stable_entry_id(raw, language)
+        if entry_id in seen_ids:
+            continue
+        seen_ids.add(entry_id)
+        pos = raw.get("pos") if isinstance(raw.get("pos"), str) else None
+        links = form_of_links(raw)
+        if links is not None:
+            if is_derivational(raw):
+                plan.derivational += 1
+                continue
+            forms = lexical_source_forms(raw)
+            spelling = next(
+                (form.value for form in forms if "canonical" in form.tags and lemma_key(form.value) == lemma_key(word)),
+                word,
+            )
+            listed_forms = [
+                form for form in forms if "romanization" not in form.tags and lemma_key(form.value) != lemma_key(word)
+            ]
+            candidates.append((entry_id, word, pos, spelling, links, listed_forms))
+            continue
+        key = lemma_key(word)
+        if pos in ARCHAIC_KEPT_POS and is_archaic_only(raw):
+            archaic_ids.add(entry_id)
+        lemmas.setdefault(key, []).append((entry_id, pos))
+        lemmas_folded.setdefault(key.casefold(), []).append((entry_id, pos))
+        listed[entry_id] = {key} | {lemma_key(form.value) for form in lexical_source_forms(raw)}
+
+    # Form-of entries by headword, to follow a link that names another form-of entry.
+    linked: dict[str, list[tuple[str | None, list[FormOfLink]]]] = {}
+    for _, word, pos, _, links, _ in candidates:
+        linked.setdefault(lemma_key(word), []).append((pos, links))
+
+    def lemma_ids(target: str, pos: str | None, depth: int = 0) -> list[str]:
+        found = lemmas.get(target) or lemmas_folded.get(target.casefold()) or []
+        if found:
+            same_pos = [lemma_id for lemma_id, lemma_pos in found if pos is not None and lemma_pos == pos]
+            return same_pos or [lemma_id for lemma_id, _ in found]
+        if depth >= 2:
+            return []
+        result: list[str] = []
+        for linked_pos, links in linked.get(target, []):
+            for link in links:
+                for next_target in link.targets:
+                    result.extend(lemma_ids(next_target, linked_pos, depth + 1))
+        return result
+
+    for entry_id, word, pos, spelling, links, listed_forms in candidates:
+        resolved: list[tuple[list[str], FormOfLink]] = []
+        for link in links:
+            targets = [lemma_id for target in link.targets for lemma_id in lemma_ids(target, pos)]
+            if not targets:
+                break
+            resolved.append((list(dict.fromkeys(targets)), link))
+        if len(resolved) != len(links):
+            plan.missing_target += 1
+            continue
+        # The forms of a pronoun that is only archaic (сей) are often other words in modern or older
+        # text: ся is above all the detached reflexive particle. Such an entry is kept beside the
+        # spelling its lemma gains, so the word stays ambiguous rather than known through сей.
+        if all(target in archaic_ids for targets, _ in resolved for target in targets):
+            plan.kept_archaic += 1
+        else:
+            plan.merged_entry_ids.add(entry_id)
+        added = False
+        for targets, link in resolved:
+            link_name = "form-of" if link.kind == "inflected" else "alt-of"
+            contributions = [PlannedForm(spelling, link.tags, link.kind, link_name, word, entry_id)]
+            contributions.extend(
+                PlannedForm(
+                    form.value,
+                    tuple(form.tags),
+                    "variant" if {"canonical", "alternative"}.intersection(form.tags) else "inflected",
+                    link_name,
+                    word,
+                    entry_id,
+                )
+                for form in listed_forms
+            )
+            for target_id in targets:
+                for contribution in contributions:
+                    key = lemma_key(contribution.value)
+                    if key in listed[target_id]:
+                        continue
+                    listed[target_id].add(key)
+                    plan.additions.setdefault(target_id, []).append(contribution)
+                    added = True
+        if added:
+            plan.merged += 1
+        else:
+            plan.already_listed += 1
+    return plan
+
+
+def apply_form_of_additions(
+    entry: dict[str, Any],
+    additions: list[PlannedForm],
+    *,
+    source_id: str,
+    source_name: str,
+    attribution: str,
+    license_name: str,
+    wiktionary_base_url: str,
+    **_: Any,
+) -> None:
+    """Add the planned spellings to a lemma entry, once per spelling, kind, and tags."""
+    seen = {(form["text"]["value"], form["kind"], tuple(feature["value"] for feature in form["grammaticalFeatures"]))
+            for form in entry["forms"]}
+    for addition in additions:
+        features = traits(addition.tags)
+        features.append({"name": "source", "value": addition.link})
+        key = (addition.value, addition.kind, tuple(feature["value"] for feature in features))
+        if key in seen:
+            continue
+        seen.add(key)
+        page_url = wiktionary_base_url.rstrip("/") + "/" + urllib.parse.quote(addition.source_word, safe="")
+        entry["forms"].append(
+            {
+                "id": stable_id(
+                    "form",
+                    {"value": addition.value, "tags": sorted(addition.tags), "source": addition.link, "kind": addition.kind},
+                ),
+                "text": localized(addition.value, entry["language"]),
+                "kind": addition.kind,
+                "grammaticalFeatures": features,
+                "provenance": provenance(
+                    source_id=source_id,
+                    source_name=source_name,
+                    record_id=addition.source_record_id,
+                    attribution=attribution,
+                    license_name=license_name,
+                    source_url=page_url,
+                ),
+            }
+        )
+
+
 def single_word_lookup_key(value: str, stripped_codepoints: frozenset[int]) -> str | None:
     tokens = list(unicode_word_tokens(value))
     if len(tokens) != 1:
@@ -524,8 +943,10 @@ def normalized_records(
     tatoeba_attribution: str = "Tatoeba contributors",
     tatoeba_license: str = "CC BY 2.0 FR; verify per-sentence metadata",
     tatoeba_sentence_base_url: str = "https://tatoeba.org/en/sentences/show",
+    form_of_plan: FormOfPlan | None = None,
     **options: Any,
 ) -> Iterator[dict[str, Any]]:
+    """Normalize JSONL lines. With a `form_of_plan` from the same lines, merge form-of entries."""
     seen_entry_ids: set[str] = set()
     for line_number, line in enumerate(source, start=1):
         if not line.strip():
@@ -539,6 +960,12 @@ def normalized_records(
         normalized = normalize_entry(raw, line_number=line_number, **options)
         if normalized is not None and normalized["id"] not in seen_entry_ids:
             seen_entry_ids.add(normalized["id"])
+            if form_of_plan is not None:
+                if normalized["id"] in form_of_plan.merged_entry_ids:
+                    continue
+                additions = form_of_plan.additions.get(normalized["id"])
+                if additions:
+                    apply_form_of_additions(normalized, additions, **options)
             if tatoeba_index is not None:
                 enrich_with_tatoeba(
                     normalized,
@@ -554,6 +981,25 @@ def normalized_records(
             yield normalized
 
 
+def normalized_records_from_path(
+    path: pathlib.Path | str,
+    *,
+    resolve_form_of: bool = True,
+    **options: Any,
+) -> Iterator[dict[str, Any]]:
+    """Normalize a .jsonl or .jsonl.gz file, merging form-of entries (two reads of the file).
+
+    `options` are the keyword arguments of `normalized_records` (language, source_id, ...).
+    """
+    path = pathlib.Path(path)
+    plan = None
+    if resolve_form_of:
+        with open_input(path) as source:
+            plan = plan_form_of_merges(source, **options)
+    with open_input(path) as source:
+        yield from normalized_records(source, form_of_plan=plan, **options)
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         description="Normalize a local Kaikki JSONL(.gz) export; performs no downloads."
@@ -563,6 +1009,11 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--language", required=True, help="Exact Kaikki lang_code to retain")
     result.add_argument("--definition-language", default="en")
     result.add_argument("--limit", type=int, help="Optional development/test entry limit")
+    result.add_argument(
+        "--keep-form-of-entries",
+        action="store_true",
+        help="Keep inflected-form entries (лісі) separate instead of merging them into their lemma (ліс)",
+    )
     result.add_argument("--source-id", default="kaikki-wiktionary")
     result.add_argument("--source-name", default="Kaikki.org extraction of Wiktionary")
     result.add_argument(
@@ -642,9 +1093,10 @@ def main(argv: list[str] | None = None) -> int:
         "wiktionary_base_url": args.wiktionary_base_url,
     }
     try:
-        with open_input(args.input) as source, args.output.open("x", encoding="utf-8", newline="\n") as output:
-            for record in normalized_records(
-                source,
+        with args.output.open("x", encoding="utf-8", newline="\n") as output:
+            for record in normalized_records_from_path(
+                args.input,
+                resolve_form_of=not args.keep_form_of_entries,
                 tatoeba_index=tatoeba_index,
                 stripped_codepoints=stripped_codepoints,
                 maximum_tatoeba_examples=args.tatoeba_max_examples,

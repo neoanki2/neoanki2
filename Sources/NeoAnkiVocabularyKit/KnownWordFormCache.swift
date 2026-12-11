@@ -49,6 +49,10 @@ actor KnownWordFormCache {
         let url = location(in: root, language: language)
         let folder = url.deletingLastPathComponent()
         if !FileManager.default.fileExists(atPath: folder.path) {
+            // Earlier resolvers' projections are never read again.
+            for version in 1..<Self.resolverVersion {
+                try? FileManager.default.removeItem(at: root.appendingPathComponent(".known-word-forms-v\(version)", isDirectory: true))
+            }
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                       attributes: [.posixPermissions: 0o700])
         }
@@ -57,12 +61,14 @@ actor KnownWordFormCache {
         // The file is about to change; decode it again on the next read.
         decoded[url.standardizedFileURL] = nil
         let encoder = JSONEncoder()
-        if let data = try? encoder.encode(Projection(revisions: revisions, forms: merged)),
-           data.count <= Self.maximumBytes {
-            try? data.write(to: url, options: .atomic)
-        } else if let data = try? encoder.encode(Projection(revisions: revisions, forms: forms)),
-                  data.count <= Self.maximumBytes {
-            try? data.write(to: url, options: .atomic)
+        // Over the limit, misses go first: they are cheap to look up again, while the forms found
+        // are what saves reopening the pack. Only then does the latest batch replace the rest.
+        for candidate in [merged, merged.filter { !$0.value.isEmpty }, forms] {
+            if let data = try? encoder.encode(Projection(revisions: revisions, forms: candidate)),
+               data.count <= Self.maximumBytes {
+                try? data.write(to: url, options: .atomic)
+                return
+            }
         }
     }
 
@@ -104,9 +110,20 @@ actor KnownWordFormCache {
         return projection.forms
     }
 
+    /// The version of the dictionary-form resolver whose answers the cache holds. Bump it whenever
+    /// the forms a word maps to change, so earlier answers are not reused: 2 maps Japanese
+    /// conjugations to their dictionary forms; 3 ranks Japanese homophones by corpus frequency;
+    /// 4 keeps forms in the word's language and alphabet, drops capitalized forms beside lowercase
+    /// ones, lists headwords first, and reads older Ukrainian spellings; 5 limits the Ukrainian и → і
+    /// spelling to loanword suffixes.
+    static let resolverVersion = 5
+
+    /// The folder name carries the resolver version.
+    static let folderName = ".known-word-forms-v\(resolverVersion)"
+
     private func location(in root: URL, language: String) -> URL {
         let digest = SHA256.hash(data: Data(language.utf8)).map { String(format: "%02x", $0) }.joined()
-        return root.appendingPathComponent(".known-word-forms-v1", isDirectory: true)
+        return root.appendingPathComponent(Self.folderName, isDirectory: true)
             .appendingPathComponent(digest + ".json")
     }
 }

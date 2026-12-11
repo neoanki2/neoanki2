@@ -467,8 +467,12 @@ private let vocabularySQLiteTransient = unsafeBitCast(-1, to: sqlite3_destructor
 // MARK: - Known Words lookups
 
 extension VocabularySQLiteDatabase {
-    /// Canonical forms whose stored forms have one of `keys` as their search key, by key.
-    func canonicalForms(searchKeys keys: [String], languagePrimary: String, entryCount: Int) throws -> [String: [String]] {
+    /// Canonical forms whose stored forms have one of `keys` as their search key, by key, in
+    /// canonical order. Only entries of the language count, through forms of that language (or of
+    /// no stated language): a Russian entry that lists a Ukrainian translation, or a romanization
+    /// tagged `und-Latn`, is not a Ukrainian dictionary form. `headword` tells whether the key
+    /// matched the entry's own canonical form rather than one of its listed forms.
+    func canonicalForms(searchKeys keys: [String], languagePrimary: String, entryCount: Int) throws -> [String: [DictionaryFormMatch]] {
         let keys = Set(keys).sorted()
         // Small lookups are cheaper as point queries. Bulk lookups can scan the covering index
         // once and avoid random reads through the large entry payloads in the primary table.
@@ -481,11 +485,13 @@ extension VocabularySQLiteDatabase {
             }
         }
 
-        var result: [String: [String]] = [:]
+        var result: [String: [DictionaryFormMatch]] = [:]
         let statement = try prepare("""
-            SELECT DISTINCT e.canonical FROM entry_forms f JOIN entries e ON e.id = f.entry_id
-            WHERE f.search_key = ?
-              AND (COALESCE(f.language, e.language) = ? OR COALESCE(f.language, e.language) LIKE ?)
+            SELECT e.canonical, MAX(f.ordinal = 0) FROM entry_forms f JOIN entries e ON e.id = f.entry_id
+            WHERE f.search_key = ?1
+              AND (e.language = ?2 OR e.language LIKE ?3)
+              AND (COALESCE(f.language, e.language) = ?2 OR COALESCE(f.language, e.language) LIKE ?3)
+            GROUP BY e.canonical
             ORDER BY e.canonical;
             """)
         defer { sqlite3_finalize(statement) }
@@ -498,36 +504,112 @@ extension VocabularySQLiteDatabase {
                 let code = sqlite3_step(statement)
                 if code == SQLITE_DONE { break }
                 guard code == SQLITE_ROW, let text = sqlite3_column_text(statement, 0) else { throw sqliteError(code) }
-                result[key, default: []].append(String(cString: text))
+                result[key, default: []].append(DictionaryFormMatch(canonical: String(cString: text),
+                                                                    headword: sqlite3_column_int(statement, 1) != 0))
             }
         }
         return result
     }
 
-    private func bulkCanonicalForms(keysJSON: String, languagePrimary: String) throws -> [String: [String]] {
+    /// The entries that list each search key, with how they list it and their Japanese word
+    /// classes, for `JapaneseDeinflection.dictionaryForms(of:entries:)`.
+    func japaneseEntries(searchKeys keys: Set<String>, languagePrimary: String) throws -> [String: [JapaneseDeinflection.Entry]] {
+        struct Summary: Decodable {
+            struct Text: Decodable { let value: String }
+            struct Trait: Decodable { let name: String; let value: String }
+            struct Form: Decodable { let text: Text; let kind: String?; let grammaticalFeatures: [Trait]? }
+            struct Example: Decodable {}
+            struct Sense: Decodable { let labels: [String]?; let examples: [Example]? }
+            let canonicalForm: Form
+            let forms: [Form]?
+            let senses: [Sense]?
+        }
+        let statement = try prepare("""
+            SELECT DISTINCT e.id, e.payload, e.frequency FROM entry_forms f JOIN entries e ON e.id = f.entry_id
+            WHERE f.search_key = ?
+              AND (COALESCE(f.language, e.language) = ? OR COALESCE(f.language, e.language) LIKE ?)
+            ORDER BY e.canonical, e.id;
+            """)
+        defer { sqlite3_finalize(statement) }
+        try bindText(languagePrimary, at: 2, to: statement)
+        try bindText(languagePrimary + "-%", at: 3, to: statement)
+        var summaries: [String: Summary] = [:]
+        var result: [String: [JapaneseDeinflection.Entry]] = [:]
+        for key in keys.sorted() {
+            sqlite3_reset(statement)
+            try bindText(key, at: 1, to: statement)
+            while true {
+                let code = sqlite3_step(statement)
+                if code == SQLITE_DONE { break }
+                guard code == SQLITE_ROW, let id = sqlite3_column_text(statement, 0) else { throw sqliteError(code) }
+                let entryID = String(cString: id)
+                let summary: Summary
+                if let cached = summaries[entryID] {
+                    summary = cached
+                } else {
+                    guard let bytes = sqlite3_column_blob(statement, 1) else { continue }
+                    let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1)))
+                    guard let decoded = try? decoder.decode(Summary.self, from: data) else { continue }
+                    summaries[entryID] = decoded
+                    summary = decoded
+                }
+                let listed = (summary.forms ?? []).filter { VocabularySearchKey.make($0.text.value) == key }
+                let match: JapaneseDeinflection.Entry.Match =
+                    VocabularySearchKey.make(summary.canonicalForm.text.value) == key
+                    || listed.contains { $0.kind == "variant" || $0.kind == "lemma" } ? .written
+                    : listed.contains { $0.kind != "inflected" } ? .reading : .inflected
+                // A reading's or variant's own corpus count ranks a lookup of that spelling (涙's
+                // 6,050 uses are all なみだ, none なんだ); packs without them use the entry's.
+                let headword = VocabularySearchKey.make(summary.canonicalForm.text.value) == key
+                let ownKind = match == .reading ? "reading" : match == .written && !headword ? "variant" : nil
+                let ownCounts = listed.filter { $0.kind == ownKind }.compactMap { form in
+                    form.grammaticalFeatures?.first { $0.name == "frequency" }.flatMap { Double($0.value) }
+                }
+                let entryFrequency = sqlite3_column_type(statement, 2) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 2)
+                let countsSpellings = summary.forms?.contains { form in
+                    form.grammaticalFeatures?.contains { $0.name == "frequency" } == true
+                } == true
+                result[key, default: []].append(JapaneseDeinflection.Entry(
+                    canonical: summary.canonicalForm.text.value, match: match,
+                    inflected: listed.contains { $0.kind == "inflected" },
+                    senseLabels: (summary.senses ?? []).map { $0.labels ?? [] },
+                    frequency: ownKind != nil && countsSpellings ? ownCounts.max() ?? 0 : entryFrequency,
+                    examples: (summary.senses ?? []).reduce(0) { $0 + ($1.examples?.count ?? 0) },
+                    attestations: (summary.forms ?? []).filter { $0.kind == "inflected" }.count,
+                    headword: headword
+                ))
+            }
+        }
+        return result
+    }
+
+    private func bulkCanonicalForms(keysJSON: String, languagePrimary: String) throws -> [String: [DictionaryFormMatch]] {
         let statement = try prepare("""
             WITH matches AS MATERIALIZED (
-                SELECT f.entry_id, f.language, f.search_key
-                FROM json_each(?) AS keys
+                SELECT f.entry_id, f.ordinal, f.language, f.search_key
+                FROM json_each(?1) AS keys
                 CROSS JOIN entry_forms AS f ON f.search_key = keys.value
             )
-            SELECT DISTINCT m.search_key, e.canonical
+            SELECT m.search_key, e.canonical, MAX(m.ordinal = 0)
             FROM entries AS e INDEXED BY entries_search_key_idx
             CROSS JOIN matches AS m ON m.entry_id = e.id
-            WHERE COALESCE(m.language, e.language) = ? OR COALESCE(m.language, e.language) LIKE ?
+            WHERE (e.language = ?2 OR e.language LIKE ?3)
+              AND (COALESCE(m.language, e.language) = ?2 OR COALESCE(m.language, e.language) LIKE ?3)
+            GROUP BY m.search_key, e.canonical
             ORDER BY m.search_key, e.canonical;
             """)
         defer { sqlite3_finalize(statement) }
         try bindText(keysJSON, at: 1, to: statement)
         try bindText(languagePrimary, at: 2, to: statement)
         try bindText(languagePrimary + "-%", at: 3, to: statement)
-        var result: [String: [String]] = [:]
+        var result: [String: [DictionaryFormMatch]] = [:]
         while true {
             let code = sqlite3_step(statement)
             if code == SQLITE_DONE { return result }
             guard code == SQLITE_ROW, let key = sqlite3_column_text(statement, 0),
                   let text = sqlite3_column_text(statement, 1) else { throw sqliteError(code) }
-            result[String(cString: key), default: []].append(String(cString: text))
+            result[String(cString: key), default: []].append(DictionaryFormMatch(
+                canonical: String(cString: text), headword: sqlite3_column_int(statement, 2) != 0))
         }
     }
 

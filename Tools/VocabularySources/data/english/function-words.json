@@ -1,0 +1,871 @@
+{
+ "description": "English function words: closed-class POS carry >= 50% of the word's OANC written count and the POS Open English WordNet has entries for carry < 20%. oewnCoverage is that share; below 0.05 Reading Mode offers no automatic meaning.",
+ "credit": "Word lists by Lingevo (lingevo.com/resources), derived from the Open American National Corpus (OANC); SemCor counts from Princeton WordNet 3.1 (WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved.)",
+ "license": "Unrestricted use and redistribution, including commercial use (OANC terms)",
+ "oewnCredit": "Open English WordNet 2025, Open English WordNet Community, derived from Princeton WordNet, CC BY 4.0 (https://en-word.net/)",
+ "thresholds": {
+  "closedShareMin": 0.5,
+  "oewnCoverageMax": 0.2,
+  "noMeaningCoverageMax": 0.05
+ },
+ "words": {
+  "the": {
+   "class": "determiner",
+   "count": 298407,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "of": {
+   "class": "preposition",
+   "count": 139880,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "and": {
+   "class": "conjunction",
+   "count": 119842,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "to": {
+   "class": "preposition",
+   "count": 114615,
+   "closedShare": 0.9999,
+   "oewnCoverage": 0.0
+  },
+  "a": {
+   "class": "determiner",
+   "count": 100607,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "in": {
+   "class": "preposition",
+   "count": 86415,
+   "closedShare": 0.9999,
+   "oewnCoverage": 0.0001
+  },
+  "that": {
+   "class": "preposition",
+   "count": 53889,
+   "closedShare": 0.999,
+   "oewnCoverage": 0.0
+  },
+  "for": {
+   "class": "preposition",
+   "count": 42926,
+   "closedShare": 0.9986,
+   "oewnCoverage": 0.0
+  },
+  "on": {
+   "class": "preposition",
+   "count": 31258,
+   "closedShare": 0.9827,
+   "oewnCoverage": 0.0
+  },
+  "as": {
+   "class": "preposition",
+   "count": 30963,
+   "closedShare": 0.8909,
+   "oewnCoverage": 0.109
+  },
+  "it": {
+   "class": "pronoun",
+   "count": 29997,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "with": {
+   "class": "preposition",
+   "count": 28880,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "by": {
+   "class": "preposition",
+   "count": 23267,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "from": {
+   "class": "preposition",
+   "count": 20129,
+   "closedShare": 0.9996,
+   "oewnCoverage": 0.0
+  },
+  "this": {
+   "class": "determiner",
+   "count": 19287,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "at": {
+   "class": "preposition",
+   "count": 18593,
+   "closedShare": 0.9998,
+   "oewnCoverage": 0.0
+  },
+  "an": {
+   "class": "determiner",
+   "count": 18533,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "but": {
+   "class": "conjunction",
+   "count": 18220,
+   "closedShare": 0.9997,
+   "oewnCoverage": 0.0
+  },
+  "or": {
+   "class": "conjunction",
+   "count": 18182,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "he": {
+   "class": "pronoun",
+   "count": 16236,
+   "closedShare": 0.9997,
+   "oewnCoverage": 0.0003
+  },
+  "his": {
+   "class": "determiner",
+   "count": 15557,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "you": {
+   "class": "pronoun",
+   "count": 15456,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "i": {
+   "class": "pronoun",
+   "count": 15030,
+   "closedShare": 0.9987,
+   "oewnCoverage": 0.0013
+  },
+  "they": {
+   "class": "pronoun",
+   "count": 14377,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "their": {
+   "class": "determiner",
+   "count": 13350,
+   "closedShare": 0.9993,
+   "oewnCoverage": 0.0
+  },
+  "its": {
+   "class": "determiner",
+   "count": 11263,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "we": {
+   "class": "pronoun",
+   "count": 10855,
+   "closedShare": 0.9812,
+   "oewnCoverage": 0.0
+  },
+  "will": {
+   "class": "modal verb",
+   "count": 10701,
+   "closedShare": 0.9979,
+   "oewnCoverage": 0.0021
+  },
+  "can": {
+   "class": "modal verb",
+   "count": 10597,
+   "closedShare": 0.9958,
+   "oewnCoverage": 0.0042
+  },
+  "who": {
+   "class": "pronoun",
+   "count": 10586,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "all": {
+   "class": "determiner",
+   "count": 10499,
+   "closedShare": 0.9936,
+   "oewnCoverage": 0.0059
+  },
+  "which": {
+   "class": "determiner",
+   "count": 10311,
+   "closedShare": 0.9963,
+   "oewnCoverage": 0.0
+  },
+  "about": {
+   "class": "preposition",
+   "count": 10086,
+   "closedShare": 0.9427,
+   "oewnCoverage": 0.0573
+  },
+  "would": {
+   "class": "modal verb",
+   "count": 9685,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "if": {
+   "class": "preposition",
+   "count": 8529,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "than": {
+   "class": "preposition",
+   "count": 8361,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "there": {
+   "class": "pronoun",
+   "count": 7996,
+   "closedShare": 0.8771,
+   "oewnCoverage": 0.1229
+  },
+  "some": {
+   "class": "determiner",
+   "count": 7198,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "out": {
+   "class": "particle",
+   "count": 7112,
+   "closedShare": 0.9798,
+   "oewnCoverage": 0.0202
+  },
+  "what": {
+   "class": "pronoun",
+   "count": 6979,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "no": {
+   "class": "determiner",
+   "count": 6691,
+   "closedShare": 0.9272,
+   "oewnCoverage": 0.0728
+  },
+  "these": {
+   "class": "determiner",
+   "count": 6664,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "up": {
+   "class": "particle",
+   "count": 6181,
+   "closedShare": 0.872,
+   "oewnCoverage": 0.1257
+  },
+  "into": {
+   "class": "preposition",
+   "count": 6133,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "them": {
+   "class": "pronoun",
+   "count": 5806,
+   "closedShare": 0.9767,
+   "oewnCoverage": 0.0
+  },
+  "her": {
+   "class": "determiner",
+   "count": 5617,
+   "closedShare": 0.9927,
+   "oewnCoverage": 0.0
+  },
+  "like": {
+   "class": "preposition",
+   "count": 5538,
+   "closedShare": 0.855,
+   "oewnCoverage": 0.145
+  },
+  "our": {
+   "class": "determiner",
+   "count": 5079,
+   "closedShare": 0.9945,
+   "oewnCoverage": 0.0
+  },
+  "over": {
+   "class": "preposition",
+   "count": 4911,
+   "closedShare": 0.9796,
+   "oewnCoverage": 0.0195
+  },
+  "may": {
+   "class": "modal verb",
+   "count": 4809,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "your": {
+   "class": "determiner",
+   "count": 4779,
+   "closedShare": 0.9879,
+   "oewnCoverage": 0.0
+  },
+  "after": {
+   "class": "preposition",
+   "count": 4773,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "should": {
+   "class": "modal verb",
+   "count": 4663,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "could": {
+   "class": "modal verb",
+   "count": 4614,
+   "closedShare": 0.998,
+   "oewnCoverage": 0.0
+  },
+  "because": {
+   "class": "preposition",
+   "count": 4596,
+   "closedShare": 0.9867,
+   "oewnCoverage": 0.0
+  },
+  "she": {
+   "class": "pronoun",
+   "count": 4545,
+   "closedShare": 0.9956,
+   "oewnCoverage": 0.0
+  },
+  "my": {
+   "class": "determiner",
+   "count": 4377,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "any": {
+   "class": "determiner",
+   "count": 4304,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "those": {
+   "class": "determiner",
+   "count": 4079,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "him": {
+   "class": "pronoun",
+   "count": 3784,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "both": {
+   "class": "determiner",
+   "count": 3523,
+   "closedShare": 0.9966,
+   "oewnCoverage": 0.0
+  },
+  "through": {
+   "class": "preposition",
+   "count": 3455,
+   "closedShare": 0.9988,
+   "oewnCoverage": 0.0012
+  },
+  "between": {
+   "class": "preposition",
+   "count": 3240,
+   "closedShare": 0.9843,
+   "oewnCoverage": 0.0
+  },
+  "while": {
+   "class": "preposition",
+   "count": 3205,
+   "closedShare": 0.9529,
+   "oewnCoverage": 0.0449
+  },
+  "before": {
+   "class": "preposition",
+   "count": 3141,
+   "closedShare": 0.9411,
+   "oewnCoverage": 0.0579
+  },
+  "might": {
+   "class": "modal verb",
+   "count": 2995,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "each": {
+   "class": "determiner",
+   "count": 2911,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "another": {
+   "class": "determiner",
+   "count": 2781,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "me": {
+   "class": "pronoun",
+   "count": 2704,
+   "closedShare": 0.9952,
+   "oewnCoverage": 0.0
+  },
+  "during": {
+   "class": "preposition",
+   "count": 2631,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "since": {
+   "class": "preposition",
+   "count": 2613,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "under": {
+   "class": "preposition",
+   "count": 2558,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "must": {
+   "class": "modal verb",
+   "count": 2534,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "against": {
+   "class": "preposition",
+   "count": 2501,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "us": {
+   "class": "pronoun",
+   "count": 2468,
+   "closedShare": 0.9959,
+   "oewnCoverage": 0.0
+  },
+  "around": {
+   "class": "preposition",
+   "count": 2384,
+   "closedShare": 0.8905,
+   "oewnCoverage": 0.1095
+  },
+  "off": {
+   "class": "particle",
+   "count": 2217,
+   "closedShare": 0.9499,
+   "oewnCoverage": 0.0429
+  },
+  "every": {
+   "class": "determiner",
+   "count": 2167,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "though": {
+   "class": "preposition",
+   "count": 2066,
+   "closedShare": 0.8359,
+   "oewnCoverage": 0.1617
+  },
+  "without": {
+   "class": "preposition",
+   "count": 2031,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "among": {
+   "class": "preposition",
+   "count": 1964,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "along": {
+   "class": "preposition",
+   "count": 1756,
+   "closedShare": 0.8656,
+   "oewnCoverage": 0.131
+  },
+  "whether": {
+   "class": "preposition",
+   "count": 1683,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "until": {
+   "class": "preposition",
+   "count": 1552,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "although": {
+   "class": "preposition",
+   "count": 1540,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "within": {
+   "class": "preposition",
+   "count": 1309,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "itself": {
+   "class": "pronoun",
+   "count": 1262,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "across": {
+   "class": "preposition",
+   "count": 1237,
+   "closedShare": 0.9976,
+   "oewnCoverage": 0.0024
+  },
+  "themselves": {
+   "class": "pronoun",
+   "count": 1198,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "whose": {
+   "class": "determiner",
+   "count": 1171,
+   "closedShare": 0.9957,
+   "oewnCoverage": 0.0
+  },
+  "himself": {
+   "class": "pronoun",
+   "count": 1166,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "toward": {
+   "class": "preposition",
+   "count": 992,
+   "closedShare": 0.8831,
+   "oewnCoverage": 0.0
+  },
+  "above": {
+   "class": "preposition",
+   "count": 935,
+   "closedShare": 0.8781,
+   "oewnCoverage": 0.1166
+  },
+  "per": {
+   "class": "preposition",
+   "count": 906,
+   "closedShare": 0.9945,
+   "oewnCoverage": 0.0
+  },
+  "near": {
+   "class": "preposition",
+   "count": 878,
+   "closedShare": 0.8246,
+   "oewnCoverage": 0.1754
+  },
+  "behind": {
+   "class": "preposition",
+   "count": 794,
+   "closedShare": 0.9647,
+   "oewnCoverage": 0.0302
+  },
+  "throughout": {
+   "class": "preposition",
+   "count": 707,
+   "closedShare": 0.9929,
+   "oewnCoverage": 0.0
+  },
+  "beyond": {
+   "class": "preposition",
+   "count": 704,
+   "closedShare": 0.9759,
+   "oewnCoverage": 0.0
+  },
+  "despite": {
+   "class": "preposition",
+   "count": 686,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "nor": {
+   "class": "conjunction",
+   "count": 652,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "upon": {
+   "class": "preposition",
+   "count": 637,
+   "closedShare": 0.9246,
+   "oewnCoverage": 0.0
+  },
+  "below": {
+   "class": "preposition",
+   "count": 592,
+   "closedShare": 0.9527,
+   "oewnCoverage": 0.0068
+  },
+  "whom": {
+   "class": "pronoun",
+   "count": 572,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "neither": {
+   "class": "determiner",
+   "count": 495,
+   "closedShare": 0.9091,
+   "oewnCoverage": 0.0081
+  },
+  "except": {
+   "class": "preposition",
+   "count": 472,
+   "closedShare": 0.9894,
+   "oewnCoverage": 0.0106
+  },
+  "de": {
+   "class": "preposition",
+   "count": 451,
+   "closedShare": 0.7561,
+   "oewnCoverage": 0.0
+  },
+  "whatever": {
+   "class": "determiner",
+   "count": 399,
+   "closedShare": 0.8722,
+   "oewnCoverage": 0.0
+  },
+  "shall": {
+   "class": "modal verb",
+   "count": 389,
+   "closedShare": 0.9923,
+   "oewnCoverage": 0.0
+  },
+  "yes": {
+   "class": "interjection",
+   "count": 389,
+   "closedShare": 0.8817,
+   "oewnCoverage": 0.0257
+  },
+  "unless": {
+   "class": "preposition",
+   "count": 320,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "plus": {
+   "class": "conjunction",
+   "count": 300,
+   "closedShare": 0.92,
+   "oewnCoverage": 0.08
+  },
+  "unlike": {
+   "class": "preposition",
+   "count": 287,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "via": {
+   "class": "preposition",
+   "count": 264,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "onto": {
+   "class": "preposition",
+   "count": 261,
+   "closedShare": 0.9885,
+   "oewnCoverage": 0.0
+  },
+  "herself": {
+   "class": "pronoun",
+   "count": 259,
+   "closedShare": 0.8842,
+   "oewnCoverage": 0.0
+  },
+  "yourself": {
+   "class": "pronoun",
+   "count": 258,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "myself": {
+   "class": "pronoun",
+   "count": 255,
+   "closedShare": 0.9255,
+   "oewnCoverage": 0.0
+  },
+  "ought": {
+   "class": "modal verb",
+   "count": 225,
+   "closedShare": 0.9867,
+   "oewnCoverage": 0.0
+  },
+  "oh": {
+   "class": "interjection",
+   "count": 166,
+   "closedShare": 0.9639,
+   "oewnCoverage": 0.0
+  },
+  "besides": {
+   "class": "preposition",
+   "count": 150,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "beneath": {
+   "class": "preposition",
+   "count": 138,
+   "closedShare": 0.6884,
+   "oewnCoverage": 0.0
+  },
+  "beside": {
+   "class": "preposition",
+   "count": 135,
+   "closedShare": 0.6741,
+   "oewnCoverage": 0.0
+  },
+  "ourselves": {
+   "class": "pronoun",
+   "count": 125,
+   "closedShare": 0.784,
+   "oewnCoverage": 0.0
+  },
+  "whereas": {
+   "class": "preposition",
+   "count": 106,
+   "closedShare": 0.5283,
+   "oewnCoverage": 0.0
+  },
+  "towards": {
+   "class": "preposition",
+   "count": 100,
+   "closedShare": 0.94,
+   "oewnCoverage": 0.0
+  },
+  "amid": {
+   "class": "preposition",
+   "count": 97,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "atop": {
+   "class": "preposition",
+   "count": 84,
+   "closedShare": 0.5714,
+   "oewnCoverage": 0.0
+  },
+  "albeit": {
+   "class": "preposition",
+   "count": 76,
+   "closedShare": 0.6053,
+   "oewnCoverage": 0.0
+  },
+  "aboard": {
+   "class": "preposition",
+   "count": 73,
+   "closedShare": 0.6438,
+   "oewnCoverage": 0.1781
+  },
+  "en": {
+   "class": "preposition",
+   "count": 46,
+   "closedShare": 0.6087,
+   "oewnCoverage": 0.1087
+  },
+  "underneath": {
+   "class": "preposition",
+   "count": 40,
+   "closedShare": 0.525,
+   "oewnCoverage": 0.0
+  },
+  "yeah": {
+   "class": "interjection",
+   "count": 36,
+   "closedShare": 0.8333,
+   "oewnCoverage": 0.0
+  },
+  "whoever": {
+   "class": "pronoun",
+   "count": 29,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "alas": {
+   "class": "interjection",
+   "count": 28,
+   "closedShare": 0.6429,
+   "oewnCoverage": 0.0
+  },
+  "oneself": {
+   "class": "pronoun",
+   "count": 24,
+   "closedShare": 0.8333,
+   "oewnCoverage": 0.0
+  },
+  "unto": {
+   "class": "preposition",
+   "count": 24,
+   "closedShare": 0.5417,
+   "oewnCoverage": 0.0
+  },
+  "uh": {
+   "class": "interjection",
+   "count": 17,
+   "closedShare": 0.7059,
+   "oewnCoverage": 0.0
+  },
+  "amongst": {
+   "class": "preposition",
+   "count": 16,
+   "closedShare": 0.5625,
+   "oewnCoverage": 0.0
+  },
+  "amidst": {
+   "class": "preposition",
+   "count": 10,
+   "closedShare": 0.6,
+   "oewnCoverage": 0.0
+  },
+  "whichever": {
+   "class": "determiner",
+   "count": 10,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "astride": {
+   "class": "preposition",
+   "count": 7,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "lest": {
+   "class": "preposition",
+   "count": 6,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  },
+  "whereupon": {
+   "class": "preposition",
+   "count": 6,
+   "closedShare": 1.0,
+   "oewnCoverage": 0.0
+  }
+ }
+}

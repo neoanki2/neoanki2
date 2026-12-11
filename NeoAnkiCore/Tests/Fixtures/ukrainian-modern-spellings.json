@@ -1,0 +1,318 @@
+{
+  "description": "Shared vectors for VocabularyMatchKey.modernSpellings (NeoAnkiVocabularyKit) and modern_spellings() in Scripts/build-reading-fixture-packs.py: the modern spellings, most certain first, that a Ukrainian match key in an older orthography may stand for. Both must produce exactly these lists; other languages have none.",
+  "vectors": [
+    {
+      "language": "uk",
+      "input": "осїннї",
+      "spellings": [
+        "осінні"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "піснї",
+      "spellings": [
+        "пісні"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "нї",
+      "spellings": [
+        "ні"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "кровъю",
+      "spellings": [
+        "кров'ю"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "сімьї",
+      "spellings": [
+        "сім'ї"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "ґенетичної",
+      "spellings": [
+        "генетичної"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "соціольоґії",
+      "spellings": [
+        "соціольогії",
+        "соціології"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "памятках",
+      "spellings": [
+        "пам'ятках"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "обєктивно",
+      "spellings": [
+        "об'єктивно"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "імя",
+      "spellings": [
+        "ім'я"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "торфяний",
+      "spellings": [
+        "торф'яний"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "питаннє",
+      "spellings": [
+        "питання"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "спираєть",
+      "spellings": [
+        "спирається"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "публикацією",
+      "spellings": [
+        "публікацією"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "економики",
+      "spellings": [
+        "економіки"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "етноґрафичних",
+      "spellings": [
+        "етнографичних",
+        "етнографічних"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "политики",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "свято",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "мільярд",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "ательє",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "бюро",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "провалив",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "переломив",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "квиточкам",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "втикаючи",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "личитимемо",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "витиснений",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "мині",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "ліс",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "м'ясо",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "мясо",
+      "spellings": [
+        "м'ясо"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "пять",
+      "spellings": [
+        "п'ять"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "математика",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "генетичної",
+      "spellings": []
+    },
+    {
+      "language": "ru",
+      "input": "осїннї",
+      "spellings": []
+    },
+    {
+      "language": "en",
+      "input": "imya",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "ідентификація",
+      "spellings": [
+        "ідентифікація"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "амплифікація",
+      "spellings": [
+        "ампліфікація"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "гуманизація",
+      "spellings": [
+        "гуманізація"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "колонизації",
+      "spellings": [
+        "колонізації"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "амбицією",
+      "spellings": [
+        "амбіцією"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механикою",
+      "spellings": [
+        "механікою"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механикам",
+      "spellings": [
+        "механікам"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механиками",
+      "spellings": [
+        "механіками"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механиках",
+      "spellings": [
+        "механіках"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "заводї",
+      "spellings": [
+        "заводі"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "краї",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "моїх",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "своєї",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "позицією",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "традицією",
+      "spellings": []
+    }
+  ]
+}

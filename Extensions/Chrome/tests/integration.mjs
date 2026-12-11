@@ -71,7 +71,7 @@ try {
       </main></html>`);
       return;
     }
-    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
+    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><p id="japanese" lang="ja">下人は<em>云った</em>。</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
   });
   sourceServer.listen(0, '127.0.0.1'); await once(sourceServer, 'listening');
   const sourceURL = `http://127.0.0.1:${sourceServer.address().port}/watch?v=fixture`;
@@ -308,14 +308,14 @@ try {
   await waitForStored(settings, 'config', 'packId', 'companion-fixture');
   await select('#word');
   const reading = await popup();
-  const readingAction = (type, language = 'en') => reading.evaluate(async ({ type, language, sourceURL }) => {
+  const readingAction = (type, language = 'en', meaningLanguage = language) => reading.evaluate(async ({ type, language, meaningLanguage, sourceURL }) => {
     const tabs = await chrome.tabs.query({});
     const sourceTab = tabs.find(tab => tab.url?.startsWith(new URL(sourceURL).origin));
     if (!sourceTab) throw new Error('The toolbar gesture did not grant source-tab access.');
-    const result = await chrome.runtime.sendMessage({ type, tabId: sourceTab.id, language, meaningLanguage: language });
+    const result = await chrome.runtime.sendMessage({ type, tabId: sourceTab.id, language, meaningLanguage });
     if (result.error) throw new Error(result.error);
     return result.value;
-  }, { type, language, sourceURL });
+  }, { type, language, meaningLanguage, sourceURL });
   assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-unassessed')), false);
   await readingAction('neoankiReadingStart');
   await source.waitForFunction(() => CSS.highlights.get('neoanki-unassessed')?.size > 0);
@@ -601,6 +601,20 @@ try {
   await tap('button', 'Create card set');
   assert.equal(await composerDeck(), '', 'Unassigned is remembered even before saving.');
   await readingAction('neoankiReadingStop');
+  // Japanese: segmenter pieces join into dictionary words (下|人 → 下人, 云|っ|た → 云った); the
+  // particle は is not underlined; the conjugation's meaning and saved lemma come from 云う.
+  await readingAction('neoankiReadingStart', 'ja', 'en');
+  await underlined('下人');
+  await underlined('云った');
+  for (const piece of ['下', '人', '云', 'っ', 'は']) await underlined(piece, false);
+  await source.locator('#japanese em').click();
+  await axElement('StaticText', 'To say.');
+  await tap('button', 'I know this');
+  await underlined('云った', false);
+  const japanese = (await apiCall(settings, '/v1/known-words?language=ja')).data;
+  assert.deepEqual(japanese.map(row => [row.term.expression, row.term.lemma, row.judgment]), [['云った', '云う', 'known']]);
+  await source.keyboard.press('Escape');
+  await readingAction('neoankiReadingStop');
   await readingAction('neoankiReadingStart');
   await underlined('subtlety', true, ['neoanki-learning']);
   await source.locator('#contextual em').click();
@@ -608,7 +622,7 @@ try {
   assert.equal(await composerDeck(), deckId, 'Returning to English restores its own deck.');
   await readingAction('neoankiReadingStop');
   await reading.close();
-  console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Create card, Cloze set, navigation, English inflections, and cleanup');
+  console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, Create card, Cloze set, navigation, English inflections, Japanese conjugations, and cleanup');
 
   {
   // Card Creator release conditions (Milestone 1). Everything runs headless

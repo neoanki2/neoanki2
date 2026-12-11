@@ -36,6 +36,8 @@ enum ReadingCorpus {
         let capabilities: [String]
         let provenance: PackProvenance
         let exampleProvenance: PackProvenance
+        /// The source of forms whose `p` is a record ID (English archaic spellings from Wiktionary).
+        let formProvenance: PackProvenance?
         var language: String { languages[0] }
     }
 
@@ -50,23 +52,45 @@ enum ReadingCorpus {
                                  from: Data(contentsOf: packsDirectory.appendingPathComponent("corpus-words.json")))
     }
 
+    /// The keys Reading Mode asks a language's pack to resolve: every corpus word; in Japanese,
+    /// the runs of segmenter pieces that may join into one word (packs/japanese-spans.json); in
+    /// other languages, the spellings of hyphenated compounds (packs/compound-spellings.json).
+    static func requestedKeys() throws -> [String: [String]] {
+        let spans = try JSONDecoder().decode([String].self,
+                                             from: Data(contentsOf: packsDirectory.appendingPathComponent("japanese-spans.json")))
+        let compounds = try JSONDecoder().decode([String: [String]].self,
+                                                 from: Data(contentsOf: packsDirectory.appendingPathComponent("compound-spellings.json")))
+        return try wordCounts().reduce(into: [:]) { result, entry in
+            let extra = entry.key == "ja" ? spans : compounds[entry.key] ?? []
+            result[entry.key] = Array(Set(entry.value.keys).union(extra)).sorted()
+        }
+    }
+
     /// One fixture line, written by `encode()` in the pack builder.
     private struct Line: Decodable {
         struct Form: Decodable {
             let t: String
             let k: String?
             let l: String?
+            /// The form's own source: a whole provenance, or a record of the pack's `formProvenance`.
+            let p: Provenance?
+            let record: String?
+            /// A JMdict reading's own BCCWJ count.
+            let q: Double?
             init(from decoder: Decoder) throws {
                 if let text = try? decoder.singleValueContainer().decode(String.self) {
-                    t = text; k = "inflected"; l = ""
+                    t = text; k = "inflected"; l = ""; p = nil; record = nil; q = nil
                 } else {
                     let container = try decoder.container(keyedBy: CodingKeys.self)
                     t = try container.decode(String.self, forKey: .t)
                     k = try container.decodeIfPresent(String.self, forKey: .k)
                     l = try container.decodeIfPresent(String.self, forKey: .l)
+                    record = try? container.decodeIfPresent(String.self, forKey: .p)
+                    p = record == nil ? try container.decodeIfPresent(Provenance.self, forKey: .p) : nil
+                    q = try container.decodeIfPresent(Double.self, forKey: .q)
                 }
             }
-            private enum CodingKeys: String, CodingKey { case t, k, l }
+            private enum CodingKeys: String, CodingKey { case t, k, l, p, q }
         }
         struct Example: Decodable { let t: String; let e: String?; let o: Int?; let r: String?; let a: String?; let lic: String?; let u: String? }
         struct Sense: Decodable { let d: [String]; let dl: String?; let l: [String]?; let x: [Example]? }
@@ -79,6 +103,7 @@ enum ReadingCorpus {
         let s: [Sense]
         let r: String?
         let u: String?
+        let fr: Double?
     }
 
     /// The real entries of `pack`, expanded from the compact fixture lines.
@@ -117,13 +142,22 @@ enum ReadingCorpus {
                     grammaticalFeatures: (line.g ?? []).map { LexicalTrait(name: $0[0], value: $0[1]) }
                 ),
                 forms: (line.f ?? []).map { form in
-                    LexicalForm(text: LocalizedText(form.t, language: form.l == "" ? pack.language : form.l), kind: form.k)
+                    LexicalForm(text: LocalizedText(form.t, language: form.l == "" ? pack.language : form.l), kind: form.k,
+                                grammaticalFeatures: form.q.map { [LexicalTrait(name: "frequency", value: String(Int($0)))] } ?? [],
+                                provenance: form.p ?? form.record.flatMap { record in
+                                    pack.formProvenance.map { shared in
+                                        Provenance(sourceID: shared.sourceID, sourceName: shared.sourceName, recordID: record,
+                                                   attribution: shared.attribution, license: shared.license,
+                                                   sourceURL: shared.sourceURL.replacingOccurrences(of: "{recordID}", with: record))
+                                    }
+                                })
                 },
                 pronunciations: (line.ipa ?? []).map { value in
                     Pronunciation(scheme: "ipa", label: value.count > 1 ? value[1] : nil,
                                   representations: [.text(LocalizedText(value[0] ?? ""))])
                 },
                 senses: senses,
+                frequency: line.fr,
                 provenance: Provenance(sourceID: pack.provenance.sourceID, sourceName: pack.provenance.sourceName,
                                        recordID: line.r, attribution: pack.provenance.attribution,
                                        license: pack.provenance.license, sourceURL: line.u ?? pack.provenance.sourceURL)
@@ -133,8 +167,10 @@ enum ReadingCorpus {
 
     /// Compiled packs, built once per test process and copied (an APFS clone) for each test,
     /// because the service may keep caches next to the packs it serves.
-    static func vocabularyRoot() async throws -> URL {
-        let template = try await CompiledPacks.shared.directory()
+    /// `withoutFrequencies` builds the packs as they were before JMdict priority tags became
+    /// frequencies, like a pack installed from an older build.
+    static func vocabularyRoot(withoutFrequencies: Bool = false) async throws -> URL {
+        let template = try await (withoutFrequencies ? CompiledPacks.withoutFrequencies : CompiledPacks.shared).directory()
         let copy = TestTemporaryDirectory.url.appendingPathComponent("reader-scenario-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
         let root = copy.appendingPathComponent("Vocabulary Packs", isDirectory: true)
@@ -143,11 +179,15 @@ enum ReadingCorpus {
     }
 
     private actor CompiledPacks {
-        static let shared = CompiledPacks()
+        static let shared = CompiledPacks(frequencies: true)
+        static let withoutFrequencies = CompiledPacks(frequencies: false)
+        private let frequencies: Bool
         private var compiled: Task<URL, Error>?
+        init(frequencies: Bool) { self.frequencies = frequencies }
 
         func directory() async throws -> URL {
             if let compiled { return try await compiled.value }
+            let frequencies = frequencies
             let task = Task<URL, Error> {
                 let parent = TestTemporaryDirectory.url
                     .appendingPathComponent("reader-scenario-packs-\(UUID().uuidString)", isDirectory: true)
@@ -156,7 +196,11 @@ enum ReadingCorpus {
                 let encoder = JSONEncoder()
                 for pack in try ReadingCorpus.packs() {
                     var bytes = Data()
-                    for entry in try ReadingCorpus.entries(pack) {
+                    for var entry in try ReadingCorpus.entries(pack) {
+                        if !frequencies {
+                            entry.frequency = nil
+                            for index in entry.forms.indices { entry.forms[index].grammaticalFeatures.removeAll { $0.name == "frequency" } }
+                        }
                         bytes.append(try encoder.encode(entry))
                         bytes.append(0x0A)
                     }
@@ -188,8 +232,8 @@ struct Reader {
     let token: String
     var origin: String? = Reader.origin
 
-    static func start() async throws -> Reader {
-        let root = try await ReadingCorpus.vocabularyRoot()
+    static func start(withoutFrequencies: Bool = false) async throws -> Reader {
+        let root = try await ReadingCorpus.vocabularyRoot(withoutFrequencies: withoutFrequencies)
         let store = try ItemStore(databaseURL: root.deletingLastPathComponent().appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
         let api = NeoAnkiAPIService(

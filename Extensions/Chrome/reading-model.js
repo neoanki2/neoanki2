@@ -69,7 +69,8 @@ globalThis.NeoAnkiReadingModel = (() => {
       }
       if (value.endsWith('ed') && value.length >= 4) {
         const stem = value.slice(0, -2);
-        if (value.endsWith('ied')) add(value.slice(0, -3) + 'y');
+        // carried → carry, but died → die, not "dy".
+        if (value.endsWith('ied') && value.length > 4) add(value.slice(0, -3) + 'y');
         if (vowel.test(stem)) {
           plain(stem);
           if (undoubled(stem)) add(undoubled(stem));
@@ -87,6 +88,9 @@ globalThis.NeoAnkiReadingModel = (() => {
           else if (/[^aeiouy]$/.test(stem)) add(stem + 'e');
         }
       }
+      // women → woman, gentlemen → gentleman: dictionaries such as Open English WordNet rarely
+      // list the plural of a noun in -man.
+      if (value.endsWith('men') && value.length > 4) add(value.slice(0, -3) + 'man');
       for (const suffix of ['er', 'est']) {
         if (!value.endsWith(suffix) || value.length < suffix.length + 3) continue;
         const stem = value.slice(0, -suffix.length);
@@ -98,6 +102,7 @@ globalThis.NeoAnkiReadingModel = (() => {
       }
     }
     const key = String(word);
+    if (key === 'cannot') return ['can'];
     // Contractions: you're → you, we've → we, don't → do, can't → can, won't → will.
     const negative = /^(.+)n['\u2019]t$/u.exec(key);
     if (negative) {
@@ -120,6 +125,72 @@ globalThis.NeoAnkiReadingModel = (() => {
     return [...bases];
   }
 
+  // Whether a word starts its sentence, given the sentence's text before it: nothing but spaces,
+  // opening quotes, brackets, and dashes; or an opening quote after punctuation and a space,
+  // which starts quoted speech ('No,' said Lizzie, 'No, no'), but not a quoted word (in “May”).
+  // A capitalized word there may be an ordinary lowercase
+  // word (He, Do, In, No), which dictionary lookups rank accordingly.
+  const startsSentence = before => /^[\s\p{Ps}\p{Pi}\p{Pd}"'*_]*$/u.test(String(before ?? ''))
+    || /[.!?,:;\u2014][\p{Pe}\p{Pf}"']*\s+[\p{Ps}\p{Pi}"']+$/u.test(String(before ?? ''));
+
+  // Hyphenated compounds. Intl.Segmenter splits door-nail into door | nail; Reading Mode joins
+  // the parts again when the dictionary knows the compound (`joinCompounds`), and otherwise keeps
+  // them apart (whisk-tailed). Parts are joined by exactly one hyphen (U+002D, U+2010, U+2011);
+  // "--" and dashes separate words. A compound has at most `compoundParts` parts.
+  const hyphen = /^[-\u2010\u2011]$/u;
+  const compoundParts = 4;
+
+  // Runs of 2 to `compoundParts` word pieces joined by single hyphens in `text`, from word-like
+  // segmenter output: `{ first, last, text }`, with indexes into `pieces`.
+  function hyphenChains(pieces, text) {
+    const chains = [];
+    const letters = piece => /\p{L}/u.test(piece.segment);
+    for (let first = 0; first < pieces.length;) {
+      let last = first;
+      while (last + 1 < pieces.length
+        && hyphen.test(text.slice(pieces[last].index + pieces[last].segment.length, pieces[last + 1].index))) last++;
+      const size = last - first + 1;
+      if (size >= 2 && size <= compoundParts && pieces.slice(first, last + 1).every(letters)) {
+        chains.push({ first, last, text: text.slice(pieces[first].index, pieces[last].index + pieces[last].segment.length) });
+      }
+      first = last + 1;
+    }
+    return chains;
+  }
+
+  // The spellings a dictionary may list a hyphenated compound under, or [] for other words:
+  // hyphenated with U+002D; in English also spaced and closed (rabbit-hole: rabbit hole,
+  // to-morrow: tomorrow), then each with a regular base of its last part (pine-apples: pineapple).
+  // After re-, co-, and pre- the hyphen keeps a different word apart before a consonant
+  // (re-cover is not recover, re-sign not resign), so those are closed up only before a vowel,
+  // where the hyphen only separates two vowels (co-operate, pre-eminent, re-establish).
+  const englishPrefixes = new Set(['re', 'co', 'pre']);
+  function compoundSpellings(word, language) {
+    const parts = String(word).split(/[-\u2010\u2011]/u);
+    if (parts.length < 2 || parts.length > compoundParts || parts.some(part => !/^[\p{L}\p{M}'\u2019]+$/u.test(part))) return [];
+    if (primaryLanguage(language) !== 'en') return [parts.join('-')];
+    const spellings = new Set();
+    const gaps = englishPrefixes.has(parts[0].toLowerCase()) && !/^[aeiou]/iu.test(parts[1]) ? ['-', ' '] : ['-', ' ', ''];
+    const add = values => { for (const gap of gaps) spellings.add(values.join(gap)); };
+    add(parts);
+    const head = parts.slice(0, -1);
+    for (const base of englishBases(parts[parts.length - 1].toLowerCase())) add([...head, base]);
+    return [...spellings];
+  }
+
+  // Segmenter pieces with each hyphenated compound that `known(text)` accepts joined into one
+  // piece (`compound: true`).
+  function joinCompounds(pieces, text, known) {
+    const result = [];
+    let next = 0;
+    for (const chain of hyphenChains(pieces, text)) {
+      if (!known(chain.text)) continue;
+      result.push(...pieces.slice(next, chain.first), { ...pieces[chain.first], segment: chain.text, compound: true });
+      next = chain.last + 1;
+    }
+    return next ? [...result, ...pieces.slice(next)] : pieces;
+  }
+
   // The packs Reading Mode asks for dictionary forms in `language`, from `GET /v1/vocabulary-packs`:
   // the selected pack when it covers the language and has morphology; otherwise the selected pack
   // if it covers the language, then other installed packs for the language with morphology.
@@ -137,7 +208,8 @@ globalThis.NeoAnkiReadingModel = (() => {
   const stateOfKey = (snapshot, key) => lookup(snapshot.lemmas, key) ?? lookup(snapshot.expressions, key) ?? 'unassessed';
 
   // The state of a word in text, given the dictionary forms a pack resolves it to.
-  // Every pack form must be known or ignored, which keeps ambiguous forms unassessed.
+  // Every pack form must be known or ignored, which keeps ambiguous forms unassessed, except in
+  // Japanese, where the first of the ranked forms decides.
   // In English, a regular inflection of a known (or learning) word is known (or learning) too;
   // this rule is Reading Mode's own and is not part of VocabularySnapshot.
   function stateFor(snapshot, text, lemmaCandidates = []) {
@@ -145,8 +217,13 @@ globalThis.NeoAnkiReadingModel = (() => {
     const key = matchKey(text, language);
     const own = lookup(snapshot.expressions, key);
     if (typeof own === 'string') return own;
-    const states = new Set((Array.isArray(lemmaCandidates) ? lemmaCandidates : []).map(form => matchKey(form, language))
-      .map(form => stateOfKey(snapshot, form)));
+    const ranked = (Array.isArray(lemmaCandidates) ? lemmaCandidates : []).map(form => stateOfKey(snapshot, matchKey(form, language)));
+    const states = new Set(ranked);
+    // Japanese packs list a word's dictionary forms best first (ある: 有る, then 或る): the word
+    // reads as its first form unless another form is marked not known.
+    if (primaryLanguage(language) === 'ja' && ['known', 'ignored', 'learning'].includes(ranked[0]) && !states.has('unfamiliar')) {
+      return ranked[0];
+    }
     if (states.size && [...states].every(state => state === 'known' || state === 'ignored')) {
       return states.has('known') ? 'known' : 'ignored';
     }
@@ -160,10 +237,232 @@ globalThis.NeoAnkiReadingModel = (() => {
   }
 
   // Word-like segments with at least one letter. Numbers and symbols are not vocabulary.
-  function isCountableWord(segment) {
+  // Japanese particles are not vocabulary either (`language` 'ja').
+  function isCountableWord(segment, language) {
     if (typeof segment === 'object' && segment?.isWordLike === false) return false;
     const text = typeof segment === 'string' ? segment : segment?.segment;
+    if (primaryLanguage(language) === 'ja' && (japaneseParticles.has(text) || japanesePrefixes.has(text))) return false;
     return /\p{L}/u.test(text || '');
+  }
+
+  // Japanese particles that only mark grammar. Reading Mode does not count them as vocabulary,
+  // like numbers; their dictionary matches are unrelated homographs (の → 乃, 幅, 箆, 野).
+  const japaneseParticles = new Set(('は が を に へ で と も の や か ね よ わ ぞ ぜ さ な から まで より ほど だけ しか ' +
+    'ばかり のみ など とか やら こそ さえ すら でも とも けど けれど けれども のに ので ずつ には では とは にも へは からは までは').split(' '));
+  // Honorific prefixes (お困り, ご飯 aside, ご主人): grammar like particles, but they join the word
+  // after them when the dictionary lists the whole (お母さん). ん, spoken の, is grammar too
+  // (喰べたい|ん|だが) and joins words the dictionary lists (んだ).
+  const japanesePrefixes = new Set(['お', 'ご', 'ん']);
+  // The copula's dictionary forms, which で begins (で|ある, で|した).
+  const japaneseCopula = new Set(['だ', 'です', 'である']);
+  // Sentence-final particles, which close a clause instead of leading into the next word, so
+  // a span may start with one: よ|かった is 良かった.
+  const japaneseFinalParticles = new Set('よ ね わ ぞ ぜ さ な'.split(' '));
+  // Particle pieces that also begin verbs joined to a stem (飛び|か|かって → 飛びかかる).
+  const japaneseVerbInitials = new Set('か は と も'.split(' '));
+  // Longest run of pieces Reading Mode joins into one Japanese word, in pieces and characters.
+  const japaneseLimits = { segments: 12, characters: 12 };
+
+  // Pieces of Japanese text joined without a gap, from word-like segmenter output, in order.
+  // The segmenter's kana pieces often straddle words (に|わか|っ|た for に + わかった, 見|く|び|っ|
+  // たん|だ, あまりの, ん|だが, そうだ|ろう), so a hiragana piece is split into its characters,
+  // marked `fused`: they rejoin into the piece, or into other words, as the dictionary allows.
+  // The segmenter also fuses a particle with kanji (上の, 一方で, が解, と同時に); the particle is split off,
+  // and a particle after the kanji may rejoin them when the whole is a word (確かに).
+  const kanjiParticle = /^([\p{scx=Han}々]+)([のにでとはがをもへや])$/u;
+  const particleKanji = /^([のにでとはがをも])(\p{scx=Han}.*)$/u;
+  function unfused(segment) {
+    const text = segment.segment;
+    if (japaneseParticles.has(text)) return [segment];
+    const after = kanjiParticle.exec(text);
+    if (after) {
+      return [{ ...segment, segment: after[1] },
+        { ...segment, segment: after[2], index: segment.index + after[1].length, fused: true }];
+    }
+    const before = particleKanji.exec(text);
+    if (before) return [{ ...segment, segment: before[1] }, ...unfused({ ...segment, segment: before[2], index: segment.index + 1 })];
+    const characters = Array.from(text);
+    if (characters.length < 2 || !/^[\p{scx=Hiragana}ー]+$/u.test(text)) return [segment];
+    let offset = 0;
+    return characters.map(character => {
+      const piece = { ...segment, segment: character, index: segment.index + offset, fused: true,
+        piece: { index: segment.index, length: text.length, text } };
+      offset += character.length;
+      return piece;
+    });
+  }
+
+  // Whether pieces are exactly one piece of the segmenter's, split by `unfused`: shown whole while
+  // the dictionary has nothing better.
+  const wholePiece = segments => {
+    const first = segments[0], last = segments[segments.length - 1];
+    return Boolean(first.piece && last.piece) && first.piece.index === last.piece.index && first.index === first.piece.index
+      && last.index + last.segment.length === first.piece.index + first.piece.length;
+  };
+
+
+  function japaneseRuns(segments) {
+    const runs = [];
+    let run = [];
+    for (const segment of segments.flatMap(unfused)) {
+      const previous = run[run.length - 1];
+      if (previous && previous.index + previous.segment.length !== segment.index) { runs.push(run); run = []; }
+      run.push(segment);
+    }
+    if (run.length) runs.push(run);
+    return runs;
+  }
+
+  const noWordStart = /^[っッーゃゅょぁぃぅぇぉゎ]/u;
+  const joined = (run, start, end) => run.slice(start, end).map(segment => segment.segment).join('');
+
+  // The text of every run of two or more adjacent pieces that could be one word. Reading Mode asks
+  // the pack for their dictionary forms before joining them with `japaneseWords`.
+  function japaneseSpans(segments) {
+    const spans = new Set();
+    for (const run of japaneseRuns(segments)) {
+      for (let start = 0; start < run.length; start++) {
+        // No word begins with a small kana or ー.
+        if (noWordStart.test(run[start].segment)) continue;
+        for (let end = start + 2; end <= Math.min(run.length, start + japaneseLimits.segments); end++) {
+          const text = joined(run, start, end);
+          if (text.length > japaneseLimits.characters) break;
+          spans.add(text);
+        }
+      }
+    }
+    return [...spans];
+  }
+
+  // Whether adjacent pieces read as one word, given the dictionary forms the pack resolves their
+  // text to and `formsOf` for other text. Particle pieces (`japaneseParticles`) mark where one
+  // word ends and the next begins, so a span is not one word when:
+  // - it is a word followed by a particle (ないと, これは);
+  // - its dictionary form keeps a particle piece that stands between two words (を|して → をして,
+  //   事|が|ある → 事がある, 気|を|つけ|ながら → 気をつける): a phrase whose words are judged one
+  //   by one.
+  // Pieces that only look like particles stay in their word: 行|か|ない → 行く, 抜|か|した →
+  // 抜かす, よ|かった → 良い, 飛び|か|かって → 飛びかかる (かかって is a word with that か).
+  function japaneseSpanIsWord(segments, forms, formsOf, previous = '') {
+    // A particle split off a fused piece (`unfused`) is not a word boundary of its own.
+    const pieces = segments.map(segment => segment.fused ? '' : segment.segment);
+    if (!forms?.length) return false;
+    // No word begins with a small kana or ー (って in 可愛|が|って is an ending, not the particle).
+    const word = text => Boolean(formsOf(text)?.length) && !noWordStart.test(text);
+    const text = (start, end) => segments.slice(start, end).map(segment => segment.segment).join('');
+    // Particles side by side stay particles: のに|と, not 二兎.
+    if (segments.every(segment => !segment.fused && japaneseParticles.has(segment.segment))) return false;
+    // A word and the particle after it are two words (ない|と, これ|は); け|が is 怪我. で and だ
+    // also end the te- and ta-forms of verbs in ぐ, ぬ, ぶ and む: かい|で is 嗅いで.
+    const last = pieces[pieces.length - 1];
+    if (japaneseParticles.has(last) && word(text(0, segments.length - 1))
+      && !(['で', 'だ'].includes(last) && forms.every(form => /[ぐぬぶむ]$/u.test(form)))) return false;
+    // A particle followed by a word is that particle and that word: に|なって, not 担う, unless the
+    // dictionary writes the whole span as a word of its own or it is the copula (である, でした).
+    // No particle follows が or を, so after them the piece is part of the word: 霧|が|か|かって|いる
+    // is かかっている. を is always a particle of its own.
+    // The particle's kana also begin a compound verb the dictionary writes with a kanji and the
+    // particle's last kana, followed by the next word's form: のみ|込み is 飲み込む (飲み + 込み).
+    const compound = () => (formsOf(text(1)) || []).some(rest => forms.some(form => {
+      const head = form.slice(0, -rest.length);
+      return form.length > rest.length && form.endsWith(rest) && /^\p{Script=Han}/u.test(head)
+        && head.length > 1 && head.endsWith(pieces[0].slice(-1));
+    }));
+    if (pieces[0] === 'を' || (japaneseParticles.has(pieces[0]) && !japaneseFinalParticles.has(pieces[0]) && word(text(1))
+      && !forms.includes(text(0)) && !forms.some(form => japaneseCopula.has(form)) && !['が', 'を'].includes(previous)
+      && !compound())) return false;
+    for (let index = 1; index < pieces.length - 1; index++) {
+      const piece = pieces[index];
+      // を only ever marks an object.
+      if (piece === 'を') return false;
+      // A sentence-final particle never stands between two words: 構|わ|ない is 構わない.
+      if (!japaneseParticles.has(piece) || japaneseFinalParticles.has(piece) || !word(text(0, index)) || !word(text(index + 1))) continue;
+      if (japaneseVerbInitials.has(piece) && word(text(index))) continue;
+      if (forms.some(form => String(form).slice(1).includes(piece))) return false;
+    }
+    return true;
+  }
+
+  // Words that begin or end inside one of the segmenter's pieces cost more than words that keep
+  // its boundaries, so に|かえって wins over にか|えって. Breaking a piece that is a word itself
+  // costs most: な|もの|に, not なも (南無) and のに; a piece that is not a word is more often the
+  // segmenter's mistake (珍重|し|てく|れた is 珍重して and くれた).
+  function seams(run, start, end, formsOf) {
+    const first = run[start], last = run[end - 1], next = run[end];
+    // The segmenter also glues the copula to the word before it (そうだ|ろう is そう and だろう).
+    const cost = (piece, after) => after.segment !== 'だ' && formsOf(piece.text)?.length ? 0.5 : 0.1;
+    return (first.piece && first.index !== first.piece.index ? cost(first.piece, first) : 0)
+      + (last.piece && last.index + last.segment.length !== last.piece.index + last.piece.length ? cost(last.piece, next) : 0);
+  }
+
+  // A particle before a word is that particle alone (と|おもって, not 十 and 持つ), more so right
+  // after a word (兄|は|やに, not はや), unless nothing else fits (である, け|が for 怪我).
+  function particleStart(run, start, end) {
+    if (end - start < 2) return 0;
+    const first = run[start], previous = run[start - 1], last = run[end - 1];
+    const particle = piece => !piece.fused && japaneseParticles.has(piece.segment) && !japaneseFinalParticles.has(piece.segment);
+    // Ending with one is as unlikely: が|な|い|と is が and ない, not がな and 意図.
+    return (particle(first) ? (previous && !japaneseParticles.has(previous.segment) ? 0.6 : 0.3) : 0)
+      + (particle(last) ? 0.6 : 0);
+  }
+
+  // A word that starts with a particle's kana yields to the particle when the kana after it
+  // begin a longer word written with a kanji: 斜|に|つき出した, not につき (に付き) and 出した.
+  // (な|もの keeps もの, which nothing longer follows.) The copula's forms instead take what
+  // follows: そう|だろう, not そうだ|ろう.
+  function leadingParticle(run, start, end, forms, formsOf) {
+    if (end - start < 2) return 0;
+    if (/^[だで]/u.test(run[start].segment) && forms.some(form => japaneseCopula.has(form))) return -0.3;
+    // After a word, a particle and the copula are those two (しまった|から|だ, not 体).
+    const previous = run[start - 1];
+    if (previous && !japaneseParticles.has(previous.segment)) {
+      for (let middle = start + 1; middle < end; middle++) {
+        const particle = joined(run, start, middle);
+        if (particle.length > 1 && japaneseParticles.has(particle)
+          && (formsOf(joined(run, middle, end)) || []).some(form => japaneseCopula.has(form))) return 1.5;
+      }
+    }
+    const first = run[start];
+    if (!first.fused || !japaneseParticles.has(first.segment) || japaneseFinalParticles.has(first.segment)) return 0;
+    for (let later = end + 1; later <= Math.min(run.length, start + 1 + japaneseLimits.segments); later++) {
+      const text = joined(run, start + 1, later);
+      if (text.length > japaneseLimits.characters) break;
+      if (/\p{Script=Han}/u.test(text) && formsOf(text)?.length) return 1;
+    }
+    return 0;
+  }
+
+  // Joins the pieces Intl.Segmenter splits Japanese into back into dictionary words: 食|べ|ま|した
+  // → 食べました, 云|っ|た → 云った, 下|人 → 下人. `formsOf(text)` gives the dictionary forms the
+  // pack resolves a span to; `marked(text)` says whether the reader judged the span as written.
+  // Each run is split into the words that leave the fewest characters outside any word, then into
+  // the fewest words (see `seams` and the particle rule for ties), preferring longer words first. A piece that is not a word stays on its own.
+  // Returns segment-like `{ segment, index, isWordLike }` values.
+  function japaneseWords(segments, formsOf, marked = () => false) {
+    const words = [];
+    const known = text => japaneseParticles.has(text) || japanesePrefixes.has(text) || !/\p{L}/u.test(text) || marked(text) || Boolean(formsOf(text)?.length);
+    for (const run of japaneseRuns(segments)) {
+      const cost = [0], from = [0];
+      for (let end = 1; end <= run.length; end++) {
+        cost[end] = Infinity;
+        for (let start = Math.max(0, end - japaneseLimits.segments); start < end; start++) {
+          const text = joined(run, start, end);
+          if (end - start > 1 && text.length > japaneseLimits.characters) continue;
+          const pieces = run.slice(start, end);
+          if (end - start > 1 && !(marked(text) || japaneseSpanIsWord(pieces, formsOf(text), formsOf, run[start - 1]?.segment) || wholePiece(pieces))) continue;
+          const value = cost[start] + 1 + (known(text) ? 0 : 1000 * text.length) + seams(run, start, end, formsOf)
+            + particleStart(run, start, end)
+            // A lone particle is likelier than a word that swallows it (に|わかった, not 庭|かった).
+            - (end - start === 1 && japaneseParticles.has(text) ? 0.05 : 0)
+            + leadingParticle(run, start, end, formsOf(text) || [], formsOf);
+          if (value <= cost[end]) { cost[end] = value; from[end] = start; }
+        }
+      }
+      const cuts = [];
+      for (let end = run.length; end > 0; end = from[end]) cuts.unshift([from[end], end]);
+      for (const [start, end] of cuts) words.push({ segment: joined(run, start, end), index: run[start].index, isWordLike: true });
+    }
+    return words;
   }
 
   // Share of word occurrences that are known. Ignored words are left out; `newWords`
@@ -230,6 +529,48 @@ globalThis.NeoAnkiReadingModel = (() => {
     return result;
   }
 
+  // `items` from the nearest to the viewport to the farthest, by `distance(item)`: 0 on screen,
+  // otherwise pixels above or below it. Ties keep page order.
+  function nearestFirst(items, distance) {
+    return items.map((item, index) => [distance(item), index, item])
+      .sort((left, right) => left[0] - right[0] || left[1] - right[1]).map(([, , item]) => item);
+  }
+
+  // The next keys to ask the pack about, the screen first. `blocks` are segmented blocks nearest
+  // first, each `{ visible, top, words, spans }` of match keys (`top`: its position on the page);
+  // `open(key)` is whether a key still needs asking. While the screen has open keys, they are split
+  // into `batches` of about `screen` keys, from the top of the screen down, each block's words and
+  // shorter spans before its longer ones and a block's keys in one batch where they fit, so each
+  // answer joins whole paragraphs and the screen fills in from the top. Otherwise one batch takes
+  // the rest, nearest first. Returns `{ words, batches, screen }`.
+  function formsBatch(blocks, open, { screen = 1000, page = 20000 } = {}) {
+    const taken = new Set();
+    const fresh = key => !taken.has(key) && open(key) && taken.add(key);
+    const batches = [];
+    let current = [];
+    const visible = blocks.filter(block => block.visible)
+      .map((block, index) => [block.top ?? 0, index, block]).sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+    for (const [, , block] of visible) {
+      const keys = [...block.words, ...[...block.spans].sort((left, right) => left.length - right.length)].filter(fresh);
+      if (current.length && current.length + keys.length > screen) { batches.push(current); current = []; }
+      for (const key of keys) {
+        current.push(key);
+        if (current.length >= screen) { batches.push(current); current = []; }
+      }
+    }
+    if (current.length) batches.push(current);
+    if (batches.length) return { words: batches.flat(), batches, screen: true };
+    const words = [];
+    for (const block of blocks) {
+      for (const key of [...block.words, ...block.spans]) {
+        if (words.length >= page) break;
+        if (fresh(key)) words.push(key);
+      }
+      if (words.length >= page) break;
+    }
+    return { words, batches: words.length ? [words] : [], screen: false };
+  }
+
   // Bands are `{ end, sample, known }` from most frequent. Returns how many top words to mark:
   // every band up to the first one where the learner knows less than 80% of the sample.
   function placementTarget(bands, total = Infinity) {
@@ -241,6 +582,7 @@ globalThis.NeoAnkiReadingModel = (() => {
     return Math.min(end, total);
   }
 
-  return { batchLimit, chunks, coverage, describe, englishBases, formsIn, formsPacks, isCountableWord, lemmaFromEntries, lookup, matchKey, placementTarget,
-    primaryLanguage, record, restOfPage, stateFor, withoutStress };
+  return { batchLimit, chunks, compoundSpellings, coverage, describe, englishBases, formsBatch, formsIn, formsPacks, hyphenChains, isCountableWord,
+    japaneseSpans, japaneseWords, joinCompounds, lemmaFromEntries, lookup, matchKey, startsSentence,
+    nearestFirst, placementTarget, primaryLanguage, record, restOfPage, stateFor, withoutStress };
 })();

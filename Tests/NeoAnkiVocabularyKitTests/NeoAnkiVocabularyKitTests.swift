@@ -668,7 +668,9 @@ private struct TestWorkspace {
     for spelling in ["м'яса", "м’яса", "мʼяса", "м'я́са"] {
         #expect(try await pack.search(query: spelling, mode: .exact, language: "uk").map(\.id) == ["uk:м'ясо"], "\(spelling)")
     }
-    #expect(try await pack.search(query: "мясо", mode: .exact, language: "uk").isEmpty)
+    #expect(try await pack.search(query: "мясо", mode: .exact, language: "uk").map(\.id) == ["uk:м'ясо"],
+            "Written without the apostrophe, as in Galician spelling, a word the pack lacks finds the modern spelling.")
+    #expect(try await pack.search(query: "мясо", mode: .exact, language: "ru").isEmpty)
     #expect(try await pack.search(query: "лісу", mode: .prefix, language: "uk").isEmpty, "Prefix search is unchanged.")
     #expect(try await pack.search(query: "лісу", mode: .exact).isEmpty, "Without a language, spellings are not expanded.")
     #expect(try await pack.search(query: "cafe", mode: .exact, language: "en").isEmpty, "Other languages keep exact spelling.")

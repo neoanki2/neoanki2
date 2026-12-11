@@ -7,8 +7,9 @@
   const blocks = 'p,li,td,dd,dt,blockquote,h1,h2,h3,h4,h5,h6,article,section,div,main,body';
   // Underlined states. Known and ignored words appear as ordinary text.
   const underlined = ['unassessed', 'unfamiliar', 'learning'];
-  // Words segmented per pass; larger pages continue in later tasks so the page stays responsive.
-  const passLimit = 20000;
+  // Words segmented per pass, and milliseconds a pass may take: larger pages continue in later
+  // tasks so the page keeps scrolling and painting while it is segmented.
+  const passLimit = 20000, passMilliseconds = 40;
   const send = async (action, data) => {
     const reply = await chrome.runtime.sendMessage({ type: `neoankiReading${action}`, ...data });
     if (reply?.error) throw Object.assign(new Error(reply.error), { status: reply.status });
@@ -27,8 +28,18 @@
   // `dirty` blocks changed and must be collected again. `restyled` means an attribute changed,
   // which can hide blocks that are still connected.
   const blockData = new Map(), pending = new Map(), dirty = new Set();
-  // Dictionary forms by match key, for words the snapshot doesn't list.
-  const forms = new Map(), asked = new Set();
+  // Dictionary forms by match key, for words the snapshot doesn't list. In Japanese, `spans` are
+  // runs of segmenter pieces still to be asked about, which may join into one word.
+  const forms = new Map(), asked = new Set(), spans = new Set();
+  // Span key → the blocks whose pieces could join into it, so a span that turns out to be a word
+  // redraws only those blocks.
+  const spanBlocks = new Map();
+  // Block → the span keys its pieces could form, so the blocks on screen are asked about first.
+  const blockSpans = new Map();
+  let japanese = false;
+  // Hyphenated compounds (door-nail), by match key: `compounds` the dictionary knows, joined
+  // into one word; `chains` still to be asked about, with the blocks they occur in.
+  const compounds = new Set(), chains = new Map();
   // Words opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
 
@@ -98,13 +109,41 @@
   function forget(block) {
     for (const word of blockData.get(block)?.words || []) highlights[word.state]?.delete(word.range);
     blockData.delete(block);
+    blockSpans.delete(block);
+  }
+
+  // Japanese pieces of the segmenter, joined into dictionary words once the pack has resolved
+  // the spans they could form (`model.japaneseWords`). Other languages keep the segmenter's words.
+  function wordsOf(text, block) {
+    const pieces = Array.from(wordSegmenter.segment(text)).filter(value => value.isWordLike);
+    if (!japanese) {
+      for (const chain of model.hyphenChains(pieces, text)) {
+        const key = keyOf(chain.text);
+        if (compounds.has(key) || forms.has(key)) continue;
+        if (!chains.has(key)) chains.set(key, new Set());
+        chains.get(key).add(block);
+      }
+      return model.joinCompounds(pieces, text, value => compounds.has(keyOf(value)));
+    }
+    const own = new Set();
+    blockSpans.set(block, own);
+    for (const span of model.japaneseSpans(pieces)) {
+      const key = keyOf(span);
+      if (forms.has(key)) continue;
+      own.add(key);
+      if (!asked.has(key)) spans.add(key);
+      if (!spanBlocks.has(key)) spanBlocks.set(key, new Set());
+      spanBlocks.get(key).add(block);
+    }
+    return model.japaneseWords(pieces, text => forms.get(keyOf(text)),
+      text => Boolean(snapshot) && Object.hasOwn(snapshot.expressions, keyOf(text)));
   }
 
   // Split one block into words and tracked phrases. Returns the number of segments it read.
   function segment(block, group) {
     forget(block);
     stale?.delete(block);
-    const tokens = Array.from(wordSegmenter.segment(group.text)).filter(value => value.isWordLike);
+    const tokens = wordsOf(group.text, block);
     const words = [];
     for (const part of group.parts) positions.set(part.node, []);
     let first = 0;
@@ -119,7 +158,7 @@
           break;
         }
       }
-      if (last === head && !model.isCountableWord(head)) continue;
+      if (last === head && !model.isCountableWord(head, mode.language)) continue;
       const start = head.index, end = last.index + last.segment.length;
       const text = group.text.slice(start, end);
       const word = { key: keyOf(text), text, phrase: last !== head, range: makeRange(group, start, end) };
@@ -184,6 +223,15 @@
       if (!collected.has(scope)) forget(scope);
       for (const [block, group] of collected) { pending.set(block, group); seen.add(block); }
     }
+    // Blocks on screen are segmented first, then the nearest, even when the page opened scrolled
+    // down a long text: their words are asked about and joined before the rest of the page.
+    // Measured before any block is redrawn, so the page is laid out once.
+    const distance = new Map([...pending.keys()].map(block => [block, viewportDistance(block)]));
+    if (pending.size > 1) {
+      const ordered = model.nearestFirst([...pending], ([block]) => distance.get(block));
+      pending.clear();
+      for (const [block, group] of ordered) pending.set(block, group);
+    }
     // A block hidden by an attribute change is still connected but no longer collected.
     if (restyled) {
       for (const block of [...blockData.keys()]) {
@@ -193,10 +241,17 @@
     }
     dirty.clear();
     for (const block of [...blockData.keys()]) if (!block.isConnected) forget(block);
-    let budget = passLimit;
+    let budget = passLimit, onScreen = false;
+    const deadline = performance.now() + passMilliseconds;
     for (const [block, group] of pending) {
+      // A pass that segmented the screen ends there, so its words are asked about before the
+      // rest of the page is segmented again.
+      if (onScreen && distance.get(block) > 0) break;
+      // The screen is segmented in one pass; the rest of the page in passes of a few milliseconds.
+      if (distance.get(block) > 0 && performance.now() >= deadline) break;
       pending.delete(block);
       if (unchanged(block, group)) { stale?.delete(block); continue; }
+      onScreen ||= distance.get(block) === 0;
       budget -= segment(block, group);
       if (budget <= 0) break;
     }
@@ -205,8 +260,9 @@
       stale = undefined;
     }
     updateBadge();
-    if (pending.size || dirty.size) { schedule(); return true; }
+    // Forms are asked for as soon as the first blocks are segmented, not after the whole page.
     void resolveForms();
+    if (pending.size || dirty.size) { schedule(); return true; }
     return false;
   }
 
@@ -223,9 +279,24 @@
     schedule();
   }
 
-  // Recompute states without segmenting again, after a judgment or new dictionary forms.
-  function restate() {
-    for (const word of occurrences()) setState(word, stateOf(word.key));
+  // Segment `blocks` again, as after a change to their text. Returns whether any is still shown.
+  function redrawBlocks(blocks) {
+    let any = false;
+    for (const block of blocks) {
+      const data = blockData.get(block);
+      if (!data || !block.isConnected) continue;
+      data.layout = -1;
+      dirty.add(block);
+      any = true;
+    }
+    if (any) schedule();
+    return any;
+  }
+
+  // Recompute states without segmenting again, after a judgment or new dictionary forms (only
+  // the words whose match keys are in `keys`, when given).
+  function restate(keys) {
+    for (const word of occurrences()) if (!keys || keys.has(word.key)) setState(word, stateOf(word.key));
     updateBadge();
   }
 
@@ -287,45 +358,128 @@
     if (length > 1 && !phrases.has(key)) {
       phrases.add(key);
       phraseLimit = Math.max(phraseLimit, Math.min(32, length));
-      redrawAll();
+      // A judged Japanese word changes how only the blocks that contain it join their pieces.
+      if (!japanese) return redrawAll();
+      restate();
+      redrawBlocks([...blockData].filter(([, data]) => keyOf(data.text).includes(key)).map(([block]) => block));
     } else restate();
   }
 
-  // Ask the pack for the dictionary forms of words the snapshot doesn't list.
+  // How far `block` is from the viewport: 0 on screen, otherwise pixels above or below it.
+  function viewportDistance(block) {
+    const rect = block.getBoundingClientRect();
+    return rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - innerHeight);
+  }
+
+  // Segmented blocks from the nearest to the viewport to the farthest.
+  function byViewport() {
+    return model.nearestFirst([...blockData.keys()], viewportDistance);
+  }
+
+  // Ask the pack for the dictionary forms of words the snapshot doesn't list, and of the spans
+  // Japanese pieces could form, starting with the blocks on screen. The screen is asked in several
+  // batches at once, from its top down, and each answer is shown as it arrives.
   function resolveForms() {
     if (!dictionary || formsRequest || !snapshot || Date.now() < formsRetryAt) return formsRequest;
-    const words = [];
-    for (const word of occurrences()) {
-      if (word.phrase || Object.hasOwn(snapshot.expressions, word.key) || forms.has(word.key) || asked.has(word.key)) continue;
-      asked.add(word.key);
-      words.push(word.key);
-      if (words.length >= 20000) break;
+    const blocks = byViewport().map(block => {
+      const rect = block.getBoundingClientRect();
+      return {
+        visible: rect.bottom >= 0 && rect.top <= innerHeight, top: rect.top,
+        words: blockData.get(block).words.filter(word => !word.phrase && !Object.hasOwn(snapshot.expressions, word.key))
+          .map(word => word.key),
+        spans: [...(blockSpans.get(block) || [])],
+      };
+    });
+    const open = key => !forms.has(key) && !asked.has(key);
+    // The worker answers at most 20,000 words a message.
+    const { batches, screen } = model.formsBatch(blocks, open, { page: 20000 });
+    const last = () => batches.at(-1) ?? (batches.push([]), batches[0]);
+    // Spans whose blocks are gone are still asked about, after the page's own.
+    if (!screen) {
+      const words = last(), chosen = new Set(words);
+      for (const key of spans) {
+        if (words.length >= 20000) break;
+        if (!open(key)) spans.delete(key);
+        else if (!chosen.has(key)) words.push(key);
+      }
     }
-    if (!words.length) return null;
+    // Hyphenated compounds are asked about by every spelling a dictionary may list them under.
+    const compoundsAsked = new Map();
+    for (const [key, blocksOf] of chains) {
+      const words = last();
+      if (words.length >= 20000) break;
+      const spellings = [...new Set([key, ...model.compoundSpellings(key, mode.language).map(keyOf)])];
+      compoundsAsked.set(key, { spellings, blocks: blocksOf });
+      chains.delete(key);
+      for (const spelling of spellings) if (open(spelling) && !words.includes(spelling)) words.push(spelling);
+    }
+    const sent = batches.filter(words => words.length);
+    for (const key of sent.flat()) { asked.add(key); spans.delete(key); }
+    if (!sent.length) return null;
     const requested = session;
-    formsRequest = send('Forms', { words }).then(result => {
-      if (requested !== session) return;
-      for (const word of words) forms.set(word, model.formsIn(result, word));
-      formsRequest = null;
-      formsBackoff = 0;
-      if (!mode) return;
-      restate();
-      return resolveForms();
+    let failed = false;
+    const answers = sent.map((words, index) => send('Forms', { words }).then(result => {
+      if (requested !== session || !mode) return;
+      const joined = new Set();
+      for (const word of words) {
+        forms.set(word, model.formsIn(result, word));
+        // Spans inside one segmenter piece (まって in まっていた) count too: kana pieces split.
+        if (japanese && forms.get(word).length > 0) {
+          for (const block of spanBlocks.get(word) || []) joined.add(block);
+        }
+        spanBlocks.delete(word);
+      }
+      // A compound the dictionary knows under one of its spellings joins into one word with
+      // that spelling's forms (door-nail: doornail); otherwise its parts stay apart.
+      const answered = new Set(words);
+      if (index === sent.length - 1) {
+        for (const [key, { spellings, blocks: blocksOf }] of compoundsAsked) {
+          const found = spellings.map(spelling => forms.get(spelling) || []).find(value => value.length);
+          if (!found) continue;
+          compounds.add(key);
+          forms.set(key, found);
+          answered.add(key);
+          for (const block of blocksOf) joined.add(block);
+        }
+        compoundsAsked.clear();
+      }
+      restate(answered);
+      // Pieces that turned out to form a word are joined when their blocks are segmented again,
+      // those on screen first.
+      if (joined.size) redrawBlocks(byViewport().filter(block => joined.has(block)));
     }, () => {
       // Until a later refresh succeeds, Reading Mode matches exact spellings only.
       if (requested !== session) return;
-      for (const word of words) asked.delete(word);
+      failed = true;
+      for (const word of words) {
+        asked.delete(word);
+        if (japanese) spans.add(word);
+      }
+    }));
+    formsRequest = Promise.all(answers).then(() => {
+      if (requested !== session) return;
       formsRequest = null;
-      formsBackoff = Math.min(formsBackoff * 2 || 30000, 300000);
-      formsRetryAt = Date.now() + formsBackoff;
+      if (failed) {
+        for (const [key, { blocks: blocksOf }] of compoundsAsked) chains.set(key, blocksOf);
+        formsBackoff = Math.min(formsBackoff * 2 || 30000, 300000);
+        formsRetryAt = Date.now() + formsBackoff;
+        return;
+      }
+      formsBackoff = 0;
+      // Blocks still to be segmented again ask about their new spans when they are.
+      if (mode && !dirty.size && !pending.size) return resolveForms();
     });
     return formsRequest;
   }
 
   function lemmaFor(key, options) {
     if (options?.lemma) return options.lemma;
+    if (options?.otherCapitalization) return undefined;
     const resolved = forms.get(key);
-    return resolved?.length === 1 ? resolved[0] : undefined;
+    // Japanese forms come best first; the first is the word's dictionary form. A form that is
+    // the word itself in other capitals (it: IT) is not a lemma.
+    const lemma = resolved?.length === 1 || (japanese && resolved?.length) ? resolved[0] : undefined;
+    return lemma !== undefined && keyOf(lemma) === key && lemma !== lemma.toLowerCase() ? undefined : lemma;
   }
 
   function updateBadge() {
@@ -354,6 +508,8 @@
       ? Array.from(sentenceSegmenter.segment(group.text)).find(value => start >= value.index && end <= value.index + value.segment.length)
       : null;
     const sentence = context?.segment?.trim() || '';
+    // A capitalized word that starts its sentence (He, Do) may be an ordinary lowercase word.
+    const initial = Boolean(context) && model.startsSentence(context.segment.slice(0, start - context.index));
     let occurrence = 0;
     if (context) {
       const prefix = context.segment.slice(0, start - context.index).toLocaleLowerCase(mode.language);
@@ -367,7 +523,7 @@
     const collapse = value => value.replace(/\s+/g, ' ');
     const prefix = start !== undefined ? collapse(group.text.slice(0, start)).trimStart().slice(-32) : '';
     const suffix = end !== undefined ? collapse(group.text.slice(end)).trimEnd().slice(0, 32) : '';
-    return { expression, sentence, occurrence, prefix, suffix, rect: range.getBoundingClientRect() };
+    return { expression, sentence, occurrence, prefix, suffix, initial, rect: range.getBoundingClientRect() };
   }
 
   // Click an underlined word to open it. Known and ignored words open with Option/Alt-click,
@@ -475,7 +631,7 @@
     renderPanel();
     void loadDetails(picked);
     try {
-      picked.options = await send('Options', { expression: picked.expression });
+      picked.options = await send('Options', { expression: picked.expression, initial: picked.initial === true });
     } catch (error) {
       picked.options = { decks: [], meanings: [] };
       if (selection === picked) errorText(error);
@@ -532,6 +688,7 @@
         renderPanel();
       });
       const definition = node('p', '', panel, { class: 'definition' });
+      const note = node('p', '', panel, { class: 'hint' });
       const status = node('div', '', panel, { class: 'status' });
       const cloze = node('div', 'Cloze recall', panel);
       const actions = node('div', '', panel, { class: 'actions' });
@@ -545,20 +702,26 @@
       const card = button(actions, 'Create card', () => { void openCreator(); });
       const create = button(actions, 'Create card set', () => { void showComposer(); });
       const hint = node('p', 'Choose a meaning to create a card set.', panel, { class: 'hint' });
-      picked.controls = { label, choices, definition, status, cloze, mark, ignore, undo, history, card, create, hint };
+      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, undo, history, card, create, hint };
     }
     const controls = picked.controls;
     const meanings = picked.options?.meanings || [];
-    controls.label.hidden = meanings.length < 2;
-    if (meanings.length > 1 && !controls.choices.options.length) {
+    // Function words (a, he, will) and words found only in other capitals (it: IT) show a note
+    // and offer the dictionary's meanings only by choice.
+    const automatic = picked.options?.automatic !== false;
+    controls.label.hidden = meanings.length < (automatic ? 2 : 1);
+    if (!controls.label.hidden && !controls.choices.options.length) {
       controls.choices.add(new Option('Choose the meaning', ''));
       for (const [index, gloss] of meanings.entries()) controls.choices.add(new Option(gloss.meaning, String(index)));
       if (picked.choice !== undefined) controls.choices.value = String(picked.choice);
     }
-    const gloss = meanings[picked.choice ?? 0];
+    const gloss = chosenGloss(picked);
+    const note = picked.options?.note;
     controls.definition.hidden = !picked.options;
-    controls.definition.textContent = gloss?.meaning || 'No definition found. You can enter one in the card set.';
-    controls.definition.lang = gloss?.language || '';
+    controls.definition.textContent = gloss?.meaning || note || 'No definition found. You can enter one in the card set.';
+    controls.definition.lang = gloss?.meaning ? gloss.language || '' : '';
+    controls.note.hidden = !(gloss?.meaning && note);
+    controls.note.textContent = gloss?.meaning && note ? note : '';
 
     const info = model.describe(picked.rows || [], stateOf(picked.match));
     controls.status.textContent = [info.label, picked.rows && info.detail].filter(Boolean).join(' — ');
@@ -572,12 +735,19 @@
     controls.undo.disabled = picked.pending;
     controls.history.hidden = !info.explicit;
     controls.history.disabled = picked.pending;
-    const unresolved = meanings.length > 1 && picked.choice === undefined;
+    const unresolved = automatic && meanings.length > 1 && picked.choice === undefined;
     controls.card.disabled = picked.pending;
     controls.create.disabled = picked.pending || !picked.options || unresolved;
     controls.hint.hidden = !unresolved;
     positionPanel();
     if (focus) controls.mark.focus();
+  }
+
+  // The meaning shown for a word: the one chosen, else the first unless the meanings are
+  // offered only by choice (`automatic: false`).
+  function chosenGloss(picked) {
+    const meanings = picked.options?.meanings || [];
+    return picked.choice !== undefined ? meanings[picked.choice] : picked.options?.automatic === false ? undefined : meanings[0];
   }
 
   function termOf(picked, sense) {
@@ -778,8 +948,8 @@
     const picked = selection;
     if (!picked || picked.pending) return;
     const meanings = picked.options?.meanings || [];
-    const unresolved = meanings.length > 1 && picked.choice === undefined;
-    const meaning = unresolved ? '' : meanings[picked.choice ?? 0]?.meaning || '';
+    const unresolved = picked.options?.automatic !== false && meanings.length > 1 && picked.choice === undefined;
+    const meaning = unresolved ? '' : chosenGloss(picked)?.meaning || '';
     close();
     try {
       await send('OpenCreator', { text: picked.expression, sentence: picked.sentence, prefix: picked.prefix,
@@ -796,7 +966,7 @@
     node('strong', 'Create card set', top);
     const back = button(top, 'Back', () => { picked.composing = false; renderPanel(); });
     const form = node('form', '', panel);
-    const gloss = picked.options?.meanings?.[picked.choice ?? 0];
+    const gloss = chosenGloss(picked);
     const meaning = node('input', '', node('label', 'Meaning', form), { required: '', maxlength: '1000' });
     const meaningLanguage = node('input', '', node('label', 'Meaning language', form), { required: '' });
     const sentence = node('textarea', '', node('label', 'Example sentence', form), { rows: '3', required: '', maxlength: '2000' });
@@ -900,6 +1070,7 @@
     if (mode) { void refresh(); return; }
     mode = next;
     wordSegmenter = new Intl.Segmenter(mode.language, { granularity: 'word' });
+    japanese = model.primaryLanguage(mode.language) === 'ja';
     sentenceSegmenter = new Intl.Segmenter(mode.language, { granularity: 'sentence' });
     host = document.createElement('div');
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -991,6 +1162,12 @@
     dirty.clear();
     forms.clear();
     asked.clear();
+    spans.clear();
+    spanBlocks.clear();
+    blockSpans.clear();
+    compounds.clear();
+    chains.clear();
+    japanese = false;
     touched.clear();
     positions = new WeakMap();
     groups = new WeakMap();

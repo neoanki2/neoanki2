@@ -1,9 +1,10 @@
 import './reading-model.js';
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
-import { allPages, APIError, hasCapabilities, lookupSpellings, makeAPI, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
+import { allPages, APIError, hasCapabilities, hasClosedClassEntry, lookupSpellings, makeAPI,
+  inWordsAlphabet, onlyOtherCapitalization, ownCapitalized, writtenLike, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
   requireCapabilities, safeSource,
-  undoJudgmentBatches } from './core.js';
+  undoJudgmentBatches, withNotes } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
 
 const model = globalThis.NeoAnkiReadingModel;
@@ -73,6 +74,9 @@ async function details(message, mode) {
 
 // Dictionary forms of words the snapshot doesn't list, from the packs `model.formsPacks` picks
 // for the Reading Mode language, cached per pack and language. Forms from several packs are merged.
+const FORMS_CACHE_LIMIT = 200000;
+const NO_FORMS = Object.freeze([]);
+const FORMS_REQUESTS = 3;
 async function dictionaryForms(message, mode) {
   const { config } = await readState();
   if (!(await hasCapabilities(config, ['vocabulary.dictionary-forms']))) return {};
@@ -87,20 +91,40 @@ async function dictionaryForms(message, mode) {
   for (const packId of packIds) {
     const cacheKey = `${packId}\u001f${mode.language}`;
     const cache = resolvedForms.get(cacheKey) || new Map();
-    if (cache.size > 50000) cache.clear();
     resolvedForms.set(cacheKey, cache);
     try {
-      for (const chunk of model.chunks(words.filter(word => !cache.has(word)), 2000)) {
-        const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
-          { method: 'POST', body: { language: mode.language, words: chunk } });
-        for (const word of chunk) cache.set(word, model.formsIn(data, word));
-      }
+      // A few requests at a time, so NeoAnki2 can answer one while the next is on its way.
+      const missing = words.filter(word => !cache.has(word));
+      const chunks = model.chunks(missing, Math.min(2000, Math.max(250, Math.ceil(missing.length / FORMS_REQUESTS))));
+      // After one request fails, the others send nothing more.
+      let next = 0, failed = false;
+      const ask = async () => {
+        while (!failed && next < chunks.length) {
+          const chunk = chunks[next++];
+          const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
+            { method: 'POST', body: { language: mode.language, words: chunk } }).catch(error => { failed = true; throw error; });
+          for (const word of chunk) {
+            const found = model.formsIn(data, word);
+            cache.set(word, found.length ? found : NO_FORMS);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(FORMS_REQUESTS, chunks.length) }, ask));
       caches.push(cache);
     } catch (error) { failure ??= error; }
   }
   // One pack that fails is skipped; when every pack fails, the page retries later.
   if (failure && !caches.length) throw failure;
-  return Object.fromEntries(words.map(word => [word, [...new Set(caches.flatMap(cache => cache.get(word) || []))]]));
+  const result = Object.fromEntries(words.map(word => [word, [...new Set(caches.flatMap(cache => cache.get(word) || []))]]));
+  // The oldest answers go first, so one long Japanese page, which asks about tens of thousands
+  // of spans, does not empty the cache and make every later page ask again.
+  for (const cache of caches) {
+    for (const word of cache.keys()) {
+      if (cache.size <= FORMS_CACHE_LIMIT) break;
+      cache.delete(word);
+    }
+  }
+  return result;
 }
 
 const termFor = (term, mode) => ({ language: mode.language, expression: String(term?.expression || ''),
@@ -108,14 +132,17 @@ const termFor = (term, mode) => ({ language: mode.language, expression: String(t
 
 const ukrainianReference = /^(?:Те саме, що|Див\.)\s+([\p{L}\p{M}'’ʼ-]+)\.?$/iu;
 
-async function lookUpMeanings(api, packId, expression, mode) {
+// `written`: the base spelled like the capitalized word it comes from (Americans: American).
+async function lookUpMeanings(api, packId, expression, mode, { initial = false, written = expression } = {}) {
   async function search(word) {
     const query = new URLSearchParams({ query: word, mode: 'exact', language: mode.language, limit: '20' });
     const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/entries?${query}`);
-    return data;
+    return inWordsAlphabet(data, word);
   }
 
-  const entries = rankedEntries(await search(expression), expression);
+  const entries = rankedEntries(await search(expression), expression, { initial });
+  // Only capitalized entries for a lowercase word (it: IT; windows: Windows) are not its own.
+  const other = onlyOtherCapitalization(entries, written, { initial });
   const meanings = (await Promise.all(readingDefinitions(entries, mode).map(async gloss => {
     const reference = model.primaryLanguage(gloss.language) === 'uk' && ukrainianReference.exec(gloss.meaning)?.[1];
     if (!reference) return gloss;
@@ -124,43 +151,85 @@ async function lookUpMeanings(api, packId, expression, mode) {
     const definition = readingDefinitions(referred, mode).find(value => !ukrainianReference.test(value.meaning));
     return definition ? { ...gloss, meaning: `${reference} — ${definition.meaning.replace(/^\)\.\s+/u, '')}` } : null;
   }))).filter(Boolean);
-  return { meanings, lemma: model.lemmaFromEntries(entries, mode.language) };
+  // Only other capitals, but spelled as written (a sentence-initial Mr): a last resort that is
+  // the word's own (`ownCapitalized`).
+  const capitalized = other && ownCapitalized(entries, expression);
+  return { meanings, ...(other ? { otherCapitalization: true } : {}), ...(capitalized ? { ownCapitalized: true } : {}),
+    ...(!other || capitalized ? { lemma: model.lemmaFromEntries(entries, mode.language) } : {}),
+    closedClass: hasClosedClassEntry(entries), spelling: expression,
+    ownSpelling: entries.some(entry => entry.canonicalForm?.text?.value?.trim() === expression) };
 }
 
 // The selected pack first, then other installed packs for the language. A word without
-// meanings of its own is then looked up by its regular English base forms ("animals" → animal).
-async function readingDictionary(api, selectedPack, expression, mode) {
+// meanings of its own is then looked up by its regular English base forms ("animals" → animal),
+// then by the dictionary forms the packs resolve it to (食べました → 食べる).
+async function dictionaryMeanings(api, selectedPack, expression, mode, { initial = false } = {}) {
   const empty = { meanings: [] };
   if (!selectedPack) return empty;
-  let packs;
+  let packs, otherCase;
+  // A result with meanings of the word's own. Meanings under another capitalization only are
+  // kept as the last resort, after base forms and other packs (`otherCase`).
+  const own = result => {
+    if (result.meanings.length && result.otherCapitalization) { otherCase ??= result; return false; }
+    return result.meanings.length > 0;
+  };
   async function inPacks(word) {
-    const lookup = packId => lookUpMeanings(api, packId, word, mode).catch(() => empty);
+    const lookup = packId => lookUpMeanings(api, packId, word, mode,
+      word === expression ? { initial } : { written: writtenLike(word, expression) }).catch(() => empty);
     const selected = await lookup(selectedPack);
-    if (selected.meanings.length) return selected;
+    if (own(selected)) return selected;
     packs ??= (await api('/v1/vocabulary-packs').catch(() => ({ data: [] }))).data;
     const language = model.primaryLanguage(mode.language);
     for (const pack of packs) {
       if (pack.id === selectedPack || !pack.languages.some(code => model.primaryLanguage(code) === language)) continue;
       const fallback = await lookup(pack.id);
-      if (fallback.meanings.length) return fallback;
+      if (own(fallback)) return fallback;
     }
-    return selected;
+    return { ...selected, meanings: selected.otherCapitalization ? [] : selected.meanings };
   }
-  const [word, ...bases] = lookupSpellings(expression, mode.language, model.englishBases);
-  const own = await inPacks(word);
-  if (own.meanings.length) return own;
+  const [word, ...bases] = lookupSpellings(expression, mode.language, model);
+  // Japanese forms come best first, and a conjugated word's own entries are often unrelated
+  // (来た, the interjection "here goes!"): its first dictionary form is looked up first.
+  if (model.primaryLanguage(mode.language) === 'ja') {
+    const [lemma] = (await dictionaryForms({ words: [word] }, mode).catch(() => ({})))[word] || [];
+    if (lemma && lemma !== word) {
+      const found = await inPacks(lemma);
+      if (found.meanings.length) return { ...found, lemma };
+    }
+  }
+  const itself = await inPacks(word);
+  if (itself.meanings.length) return itself;
   for (const base of bases) {
     const found = await inPacks(base);
     if (found.meanings.length) return found;
   }
-  return own;
+  // A lowercase word's capitalized dictionary forms (it: IT) are other words.
+  const lowercase = word === word.toLowerCase();
+  const lemmas = ((await dictionaryForms({ words: [word] }, mode).catch(() => ({})))[word] || [])
+    .filter(value => value !== word && (!lowercase || value === value.toLowerCase()));
+  const found = [];
+  for (const lemma of lemmas) {
+    const result = await inPacks(lemma);
+    if (result.meanings.length) found.push({ ...result, lemma: result.lemma ?? lemma });
+  }
+  if (!found.length && otherCase?.ownCapitalized) {
+    const { otherCapitalization, ownCapitalized: own, ...value } = otherCase;
+    return value;
+  }
+  if (!found.length) return otherCase ? { ...otherCase, lemma: undefined } : itself;
+  // Several dictionary forms (いた: 居る, 射る) offer all their meanings and save no lemma.
+  return { meanings: found.flatMap(result => result.meanings), ...(found.length === 1 ? { lemma: found[0].lemma } : {}),
+    closedClass: found.some(result => result.closedClass), ...(found.length === 1 ? { spelling: found[0].spelling } : {}) };
 }
+
+const readingDictionary = async (api, selectedPack, expression, mode, options) =>
+  withNotes(await dictionaryMeanings(api, selectedPack, expression, mode, options), expression, mode.language, options);
 
 async function captureOptions(message, mode) {
   const { config } = await readState();
   const api = makeAPI(config);
   const expression = String(message.expression || '');
-  const lookup = word => readingDictionary(api, config.packId, word, mode);
+  const lookup = word => readingDictionary(api, config.packId, word, mode, { initial: message.initial === true });
   const [decks, local] = await Promise.all([allPages(api, '/v1/decks'), lookup(expression)]);
   const deckKey = deckKeyFor(mode.language);
   const { [deckKey]: lastDeck = '' } = await chrome.storage.local.get(deckKey);

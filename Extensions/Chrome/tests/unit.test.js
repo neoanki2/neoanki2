@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, hasCapabilities, isUkrainianDefinition, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, READING_CAPABILITIES, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
+import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, FUNCTION_WORD_NO_MEANING, functionWord, hasCapabilities, hasClosedClassEntry, isUkrainianDefinition, makeAPI, oneClickEntries, onlyOtherCapitalization, writtenLike, PLACEMENT_CAPABILITIES, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -394,6 +394,88 @@ test('numbers and symbols are not countable words', () => {
   assert.deepEqual(segments.filter(model.isCountableWord).map(value => value.segment), ['In', 'cats', 'sat']);
 });
 
+// Segmenter-like pieces from 'a|b|c' (no gaps), or several runs from 'a|b c|d'.
+const pieces = text => {
+  const result = [];
+  let index = 0;
+  for (const [position, run] of text.split(' ').entries()) {
+    if (position) index++;
+    for (const segment of run.split('|')) { result.push({ segment, index, isWordLike: true }); index += segment.length; }
+  }
+  return result;
+};
+const joinedWords = (text, forms, marked = () => false) => plain(model.japaneseWords(pieces(text), key => forms[key], marked)
+  .map(value => value.segment));
+
+test('Japanese: segmenter pieces join into the dictionary words the pack resolves', () => {
+  const forms = { 食べました: ['食べる'], 云った: ['云う'], 下人: ['下人'], 行かない: ['行く'], 分からない: ['分かる'],
+    抜かした: ['抜かす'], 飛びかかって: ['飛びかかる'], かかって: ['掛かる'], よかった: ['良い'], かった: ['買う'], 食べ: ['食べる'],
+    私: ['私'], 行く: ['行く'], 腰: ['腰'], 腰を抜かした: ['腰を抜かす'], 事: ['事'], ある: ['有る'], 事がある: ['事がある'],
+    なって: ['成る'], になって: ['担う'], して: ['為る'], をして: ['をして'], ないと: ['ないと'], ない: ['無い'], これ: ['此れ'],
+    これは: ['これは'], 使った: ['使う'], 可愛がって: ['可愛がる'], 可愛: ['可愛'], って: ['って'], なかなか: ['中々'],
+    手: ['手'], 振ったら: ['振る'], 手を振ったら: ['手を振る'], 仲: ['仲'], よく: ['良い'], 仲がよく: ['仲がいい'] };
+  // Conjugations and compounds become one word: the fewest pieces left outside any word, then the fewest words.
+  assert.deepEqual(joinedWords('食|べ|ま|した', forms), ['食べました']);
+  assert.deepEqual(joinedWords('云|っ|た', forms), ['云った']);
+  assert.deepEqual(joinedWords('下|人', forms), ['下人']);
+  // Pieces that look like particles inside a conjugation stay in it.
+  assert.deepEqual(joinedWords('行|か|ない', forms), ['行かない']);
+  assert.deepEqual(joinedWords('分|から|ない', forms), ['分からない']);
+  assert.deepEqual(joinedWords('抜|か|した', forms), ['抜かした']);
+  assert.deepEqual(joinedWords('飛び|か|かって', forms), ['飛びかかって']);
+  assert.deepEqual(joinedWords('可愛|が|って', forms), ['可愛がって'], 'って here is an ending, not a word');
+  // A sentence-final particle may begin a word; a case particle before a word is its own piece.
+  assert.deepEqual(joinedWords('よ|かっ|た', forms), ['よかった']);
+  assert.deepEqual(joinedWords('に|なっ|て', forms), ['に', 'なって'], 'not 担う');
+  assert.deepEqual(joinedWords('を|して', forms), ['を', 'して']);
+  // Phrases are not joined across particles: 私は|行く, 腰を抜かした, 事がある, 手を振ったら, 仲がよく.
+  assert.deepEqual(joinedWords('私|は|行く', { ...forms, は行く: ['羽行く'], 私は: ['私は'] }), ['私', 'は', '行く']);
+  assert.deepEqual(joinedWords('腰|を|抜|か|した', forms), ['腰', 'を', '抜かした']);
+  assert.deepEqual(joinedWords('事|が|ある', forms), ['事', 'が', 'ある']);
+  assert.deepEqual(joinedWords('手|を|振っ|たら', forms), ['手', 'を', '振ったら']);
+  assert.deepEqual(joinedWords('仲|が|よく', forms), ['仲', 'が', 'よく']);
+  // A span ending with a particle is not a word: ない|と, これ|は.
+  assert.deepEqual(joinedWords('ない|と', forms), ['ない', 'と']);
+  assert.deepEqual(joinedWords('これ|は', forms), ['これ', 'は']);
+  // An ending fused with the particle after it is split there, and rejoins when the whole is a word.
+  assert.deepEqual(joinedWords('使|っ|たか', forms), ['使った', 'か']);
+  assert.deepEqual(joinedWords('なかなか', forms), ['なかなか']);
+  // A particle fused with kanji is split off too (上の, 一方で, が解, と同時に) and rejoins a word (確かに).
+  const kanji = { 上: ['上'], 一方: ['一方'], 同時: ['同時'], 確か: ['確か'], 確かに: ['確かに'] };
+  assert.deepEqual(joinedWords('上の', kanji), ['上', 'の']);
+  assert.deepEqual(joinedWords('一方で', kanji), ['一方', 'で']);
+  assert.deepEqual(joinedWords('と同時に', kanji), ['と', '同時', 'に']);
+  assert.deepEqual(joinedWords('確かに', kanji), ['確かに']);
+  assert.deepEqual(joinedWords('もの', { もの: ['物'] }), ['もの'], 'Kana words ending like a particle stay whole.');
+  // Runs separated by a gap never join; unknown pieces stay as they are.
+  assert.deepEqual(joinedWords('云|っ た', forms), ['云', 'っ', 'た']);
+  assert.deepEqual(joinedWords('勘|太郎', {}), ['勘', '太郎']);
+  // Before the pack answers, the pieces are shown as the segmenter cut them.
+  assert.deepEqual(joinedWords('食|べ|ま|した', {}), ['食', 'べ', 'ま', 'した']);
+  // A span the reader marked as written counts as a word even without dictionary forms.
+  assert.deepEqual(joinedWords('勘|太郎', {}, text => text === '勘太郎'), ['勘太郎']);
+  // Index and text stay aligned with the page for the highlighted ranges.
+  assert.deepEqual(plain(model.japaneseWords(pieces('下|人|は|云|っ|た'), key => forms[key])),
+    [{ segment: '下人', index: 0, isWordLike: true }, { segment: 'は', index: 2, isWordLike: true }, { segment: '云った', index: 3, isWordLike: true }]);
+});
+
+test('Japanese: the spans Reading Mode asks about, and particles left out of vocabulary', () => {
+  // No word begins with a small kana, so った is not asked.
+  assert.deepEqual(plain(model.japaneseSpans(pieces('云|っ|た は'))), ['云っ', '云った']);
+  // Up to twelve pieces and twelve characters (kana pieces split into characters).
+  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k|l|m'))).includes('abcdefghijkl'), true);
+  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k|l|m'))).includes('abcdefghijklm'), false);
+  assert.equal(plain(model.japaneseSpans(pieces('一二三四五六|七八九十一二|三'))).includes('一二三四五六七八九十一二三'), false);
+  // Fused endings are asked without their particle.
+  assert.ok(plain(model.japaneseSpans(pieces('使|っ|たか'))).includes('使った'));
+  for (const particle of ['の', 'は', 'が', 'を', 'に', 'で', 'と', 'も', 'から', 'まで']) {
+    assert.equal(model.isCountableWord(particle, 'ja'), false, particle);
+    assert.equal(model.isCountableWord({ segment: particle, isWordLike: true }, 'ja-JP'), false, particle);
+  }
+  assert.equal(model.isCountableWord('の', 'en'), true, 'Only Japanese pages leave particles out.');
+  for (const word of ['っ', '食べました', '下人', 'ある']) assert.equal(model.isCountableWord(word, 'ja'), true, word);
+});
+
 test('coverage counts known occurrences and leaves ignored words out', () => {
   const result = model.coverage([
     { key: 'the', state: 'known' }, { key: 'the', state: 'known' }, { key: 'cat', state: 'unassessed' },
@@ -478,4 +560,140 @@ test('bulk judgments chunk at 20,000, keep their keys, and undo in reverse', asy
   assert.deepEqual(calls.map(call => [call.path, call.key]), [
     ['/v1/known-words/judgment-batches/c/undo', 'undo-c'], ['/v1/known-words/judgment-batches/a%2Fb/undo', 'undo-a'],
   ]);
+});
+
+test('a page opened scrolled down segments and asks about the screen first', () => {
+  // Thirty Japanese paragraphs, 40 px tall, in a 120 px viewport scrolled about 60% down:
+  // paragraphs 18-21 are on screen. Reading Mode segments blocks nearest first, and asks about the screen's
+  // keys first, in batches sent together from the top of the screen down, so it joins paragraph by paragraph.
+  const segmenter = new Intl.Segmenter('ja', { granularity: 'word' });
+  const text = index => `第${index}章、下人は門の下で雨やみを待っていたが、とうとう踏みつぶされてしまった。`;
+  const paragraphs = Array.from({ length: 30 }, (_, index) => ({ index, text: text(index) }));
+  const top = 725, height = 120;
+  const distance = block => {
+    const start = block.index * 40 - top, end = start + 40;
+    return end <= 0 ? -end : Math.max(0, start - height);
+  };
+  const order = plain(model.nearestFirst(paragraphs, distance).map(block => block.index));
+  assert.deepEqual(order.slice(0, 6), [18, 19, 20, 21, 17, 22]);
+  const blocks = model.nearestFirst(paragraphs, distance).map(block => {
+    const pieces = Array.from(segmenter.segment(block.text)).filter(piece => piece.isWordLike);
+    return { index: block.index, visible: distance(block) === 0, top: block.index * 40 - top, words: pieces.map(piece => piece.segment),
+      spans: [...new Set(model.japaneseSpans(pieces))] };
+  });
+  const asked = new Set();
+  const next = () => {
+    const batch = model.formsBatch(blocks, key => !asked.has(key), { screen: 40 });
+    for (const key of batch.words) asked.add(key);
+    return batch;
+  };
+  const onScreen = new Set(blocks.filter(block => block.visible).flatMap(block => [...block.words, ...block.spans]));
+  const first = next();
+  assert.equal(first.screen, true);
+  assert.ok(first.words.length > 0 && first.words.every(key => onScreen.has(key)), 'Only the screen is asked first.');
+  assert.deepEqual(new Set(first.words), onScreen, 'The first request asks about the whole screen.');
+  assert.deepEqual(first.batches.flat(), first.words);
+  assert.ok(first.batches.length >= 3 && first.batches.every(batch => batch.length <= 40), 'In several batches.');
+  // From the top of the screen down: paragraph 18's keys come first, each block's shorter spans
+  // before its longer ones.
+  const own = index => blocks.find(block => block.index === index);
+  const head = [...own(18).words, ...own(18).spans].filter((key, at, all) => all.indexOf(key) === at);
+  assert.deepEqual(new Set(first.words.slice(0, head.length)), new Set(head));
+  const long = first.words.indexOf('踏みつぶされてしまった');
+  assert.ok(first.words.indexOf('待っていた') < long, 'Shorter spans come before longer ones.');
+  const third = next();
+  assert.equal(third.screen, false);
+  assert.ok(third.words.length > 0 && third.words.every(key => !onScreen.has(key)));
+  assert.equal(next().words.length, 0);
+});
+
+// Entries as packs return them: canonical spelling, part of speech, usage counts, and senses.
+const lexical = (word, pos, { usage, senses = 1, labels = [], gloss = `${word} (${pos})`, language = 'en' } = {}) => ({
+  language, canonicalForm: { text: { value: word }, grammaticalFeatures: [{ name: 'partOfSpeech', value: pos },
+    ...(usage ? [{ name: 'neoanki.usageCount', value: String(usage) }] : [])] }, forms: [],
+  senses: Array.from({ length: senses }, (_, index) => ({ labels, definitions: [{ text: { value: `${gloss} ${index + 1}`, language: 'en' } }] })),
+});
+const order = (entries, text, options) => rankedEntries(entries, text, options).map(entry =>
+  `${entry.canonicalForm.text.value}:${entry.canonicalForm.grammaticalFeatures[0].value}`);
+
+test('rankedEntries: form-of, other capitals, letters, case, then usage and senses', () => {
+  const come = [lexical('come', 'noun', { usage: 36 }), lexical('come', 'verb', { usage: 4067, senses: 6 })];
+  assert.deepEqual(order(come, 'come'), ['come:verb', 'come:noun']);
+  // Older packs without usage counts: the entry with more senses.
+  assert.deepEqual(order([lexical('see', 'noun'), lexical('see', 'verb', { senses: 6 })], 'see'), ['see:verb', 'see:noun']);
+  // Sentence-initial capitals read as lowercase; inside a sentence and in all caps, the spelling wins.
+  const he = [lexical('He', 'noun', { gloss: 'helium' }), lexical('he', 'noun', { labels: ['letter'] })];
+  assert.deepEqual(order(he, 'He', { initial: true }), ['he:noun', 'He:noun']);
+  assert.deepEqual(order(he, 'He'), ['He:noun', 'he:noun']);
+  assert.deepEqual(order(he, 'he'), ['he:noun', 'He:noun']);
+  const doing = [lexical('DO', 'noun'), lexical('do', 'noun', { usage: 22 }), lexical('do', 'verb', { usage: 13272 })];
+  assert.deepEqual(order(doing, 'Do', { initial: true }), ['do:verb', 'do:noun', 'DO:noun']);
+  assert.deepEqual(order(doing, 'DO'), ['DO:noun', 'do:verb', 'do:noun']);
+  // A form of a lemma used at least five times more than the word's own entries ranks with the
+  // exact spelling, so usage orders it first (fell: fall, not the animal skin); wound and ground
+  // (OEWN counts) keep their own entries. Forms are entries whose canonical spelling differs.
+  assert.deepEqual(order([lexical('fell', 'noun', { usage: 6 }), lexical('fall', 'verb', { usage: 1132 })], 'fell'), ['fall:verb', 'fell:noun']);
+  const wound = [lexical('wind', 'verb', { usage: 133 }), lexical('wound', 'noun', { usage: 39 }), lexical('wound', 'verb', { usage: 54 })];
+  assert.deepEqual(order(wound, 'wound'), ['wound:verb', 'wound:noun', 'wind:verb']);
+  assert.deepEqual(order([lexical('grind', 'verb', { usage: 28 }), lexical('ground', 'noun', { usage: 881 })], 'ground'), ['ground:noun', 'grind:verb']);
+  // An own entry with no usage count yields to any counted lemma (am: be); without counts nothing changes.
+  assert.deepEqual(order([lexical('am', 'noun'), lexical('be', 'verb', { usage: 147913 })], 'am'), ['be:verb', 'am:noun']);
+  assert.deepEqual(order([lexical('am', 'noun'), lexical('be', 'verb', { senses: 12 })], 'am'), ['am:noun', 'be:verb']);
+  // A letter entry comes after a real word with the same spelling (Ukrainian й: "and", then the letter).
+  const short = [lexical('й', 'character', { labels: ['letter', 'lowercase'], language: 'uk' }), lexical('й', 'conj', { language: 'uk' })];
+  assert.deepEqual(order(short, 'й'), ['й:conj', 'й:character']);
+  // Usage and sense counts rank English entries only; other languages keep dictionary order.
+  const uk = [lexical('рука', 'noun', { language: 'uk' }), lexical('рука', 'noun', { senses: 5, gloss: 'more', language: 'uk' })];
+  assert.equal(rankedEntries(uk, 'рука')[0], uk[0]);
+  // Letter senses are hidden when another sense has a meaning; alone they are shown.
+  const mode = { language: 'en', meaningLanguage: 'en' };
+  const letter = lexical('a', 'noun', { gloss: 'the 1st letter of the Roman alphabet' });
+  assert.deepEqual(readingDefinitions([letter, lexical('A', 'noun', { gloss: 'angstrom' })], mode).map(value => value.meaning), ['angstrom 1']);
+  assert.deepEqual(readingDefinitions([letter], mode).map(value => value.meaning), ['the 1st letter of the Roman alphabet 1']);
+});
+
+test('function words: the committed map, notes, and no automatic meaning below the threshold', async () => {
+  const data = JSON.parse(readFileSync(new URL('../../../Tools/VocabularySources/data/english/function-words.json', import.meta.url)));
+  assert.equal(FUNCTION_WORD_NO_MEANING, data.thresholds.noMeaningCoverageMax);
+  // Classes are the OANC tags, except subordinating conjunctions, which it tags as prepositions.
+  const conjunction = /^(if|because|although|though|whether|unless|whereas|lest|whereupon|while|since|until|before|after|as|that)$/;
+  for (const [word, value] of Object.entries(data.words)) {
+    const { kind, ...rest } = functionWord(word, 'en');
+    assert.deepEqual(rest, { word, coverage: value.oewnCoverage, automatic: value.oewnCoverage >= FUNCTION_WORD_NO_MEANING }, word);
+    if (conjunction.test(word)) assert.match(kind, /conjunction/, word);
+    else assert.equal(kind, value.class, word);
+  }
+  assert.equal(functionWord('constructor', 'en'), null);
+  // Case: The at the start of a sentence is the determiner; THE in capitals is not read as a word.
+  assert.equal(functionWord('The', 'en-GB', { initial: true }).kind, 'determiner');
+  assert.equal(functionWord('THE', 'en-GB'), null);
+  // A pack that lists the function word itself (Wiktionary: "it", pronoun) still gives its meaning.
+  const pronoun = [lexical('it', 'pronoun', { gloss: 'The thing being discussed' })];
+  assert.ok(hasClosedClassEntry(pronoun));
+  assert.equal((await oneClickEntries('it', 'en', null, async () => pronoun)).entries[0], pronoun[0]);
+  assert.equal(await oneClickEntries('it', 'en', null, async () => [lexical('IT', 'noun')]), null);
+  assert.equal(await oneClickEntries('will', 'en', null, async () => [lexical('will', 'noun')]), null);
+  // A sentence-initial capitalized word whose entries share its spelling keeps them (January),
+  // unless a base form has lowercase entries; It, with only IT, gets none.
+  const january = [lexical('January', 'noun', { gloss: 'the first month' })];
+  const only = entries => async spelling => (spelling === 'January' || spelling === 'English' ? entries : []);
+  assert.equal((await oneClickEntries('January', 'en', null, only(january), { initial: true })).entries[0], january[0]);
+  const english = [lexical('English', 'noun'), lexical('English', 'adjective')];
+  assert.equal((await oneClickEntries('English', 'en', null, only(english), { initial: true })).entries.length, 2);
+  assert.equal(await oneClickEntries('It', 'en', null, async () => [lexical('IT', 'noun')], { initial: true }), null);
+  // A capitalized plural's base is its capitalized lemma: Americans → American, Sundays → Sunday,
+  // inside a sentence and at its start; a lowercase americans has no entry of its own.
+  const american = [lexical('American', 'noun', { gloss: 'a native of the United States' })];
+  const bases = { englishBases: word => word.endsWith('s') ? [word.slice(0, -1).toLowerCase()] : [] };
+  const pack = entries => async spelling => (spelling.toLowerCase() === 'american' ? entries : []);
+  assert.equal(writtenLike('american', 'Americans'), 'American');
+  assert.equal(writtenLike('american', 'americans'), 'american');
+  assert.equal(onlyOtherCapitalization(american, writtenLike('american', 'Americans')), false);
+  for (const initial of [false, true]) {
+    assert.equal((await oneClickEntries('Americans', 'en', bases, pack(american), { initial })).entries[0], american[0], String(initial));
+  }
+  assert.equal(await oneClickEntries('americans', 'en', bases, pack(american)), null);
+  const sunday = [lexical('Sunday', 'noun')];
+  assert.equal((await oneClickEntries('Sundays', 'en', bases, async spelling => (spelling.toLowerCase() === 'sunday' ? sunday : [])))
+    .entries[0], sunday[0]);
 });

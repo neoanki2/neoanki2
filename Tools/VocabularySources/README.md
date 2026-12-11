@@ -35,12 +35,82 @@ The Japanese Tatoeba exports supply sentence-owner attribution and CC0
 information. Examples retain their source links and use their exact surface
 form when it occurs once.
 
+Each JMdict entry's frequency is its count in the NINJAL BCCWJ short-unit word
+frequency list (`--bccwj`; 100 million words of written Japanese): the count of
+each kanji spelling with the readings JMdict pairs with it, in the entry's parts
+of speech (付く read つく: 44,047; 吐く read つく: 1,471; 履く with its variant 穿く: 3,145).
+Affix uses do not count for a word that is more than an affix: 性 has 3,660 uses
+as a noun, and the 75,759 of the suffix 〜性 are left out. Each reading and
+variant form also carries its own count as a `frequency` trait, credited only to
+that reading: 涙's 6,050 uses are all read なみだ, so its reading なんだ has none,
+and BCCWJ files 向う under 向こう, so the variant itself has none. A katakana
+reading (キる of 切る) is the same BCCWJ row as its hiragana one and counts once.
+
+BCCWJ lists some words usually written in kana under the kana (然う as そう,
+副詞), so those entries and entries without kanji count their kana as lemmas;
+kana verbs and adjectives are left out of that, because BCCWJ's kana つく is any
+of several verbs. A kana group of a kanji entry (きょう of 今日) counts its
+readings with the entry's kanji. BCCWJ also files some words under another
+lemma: its 返る (24,094) counts 帰る, which it does not list under any reading.
+An entry BCCWJ lacks so, which JMdict ranks above the most frequent matched
+entry with the same reading, part of speech, and conjugation (帰る's priority
+score 24 over 返る's 19; 替える, an ichidan verb, takes 変える's count, not 返る's),
+takes that entry's count, and the ranking's other evidence decides
+between them. Any other entry the list does not match (the kana entry いい, which
+BCCWJ files under 良い) takes the median count of the matched entries with the
+same JMdict priority score: 8 for each of `news1`, `ichi1`, `spec1`, `gai1`, 4
+for each second-tier tag, and `49 - NN` for the newspaper band `nfNN`. Without
+`--bccwj`, the priority score itself is the frequency.
+
+Reading Mode adds the logarithm of the spelling's count to put common words
+before rare homophones (ついた → 付く, ねられそう → 寝る, かえる → 帰る), and the
+pack's frequency bands rank Japanese words for "Estimate my level". BCCWJ counts
+a word however it is written, so for a kana spelling a noun that JMdict does not
+mark usually written in kana counts a 32nd of its count (おや is the
+interjection, not 親), and a noun that takes する, a Sino-Japanese compound, a
+32nd again (きのう is 昨日, not 機能). Numerals are often written in kana and are
+left out of that (みつ: 三つ). A verb's or adjective's count covers all its
+forms, so for one spelling it counts a quarter (みつ is not 満つ, which BCCWJ
+mostly counts as 満たない). Packs whose
+frequencies are priority scores (at most 80) still work: the score is capped at
+one first-tier tag, as before. Packs without frequencies rank homophones only by
+JMdict's other notes and often pick a rare one (だれ as the dipping sauce rather
+than 誰), so rebuild them with the commands below.
+
+**BCCWJ license.** The frequency list is © National Institute for Japanese
+Language and Linguistics (NINJAL), "Balanced Corpus of Contemporary Written
+Japanese (BCCWJ) short-unit word frequency list, version 1.0",
+<https://doi.org/10.15084/00003218>, distributed under CC BY-NC-ND 3.0 and free
+for research and educational use. A pack built with `--bccwj` carries
+NC-licensed derived data: record that in its license, as the command below does,
+and do not use such a pack commercially.
+
 | Local input | Source | SHA-256 of the verified snapshot |
 | --- | --- | --- |
 | `english/english-wordnet-2025.xml.gz` | [Open English WordNet 2025](https://en-word.net/static/english-wordnet-2025.xml.gz) | `9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe` |
 | `japanese/JMdict_e_examp.gz` | [JMdict example edition](https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz), November 27, 2026 | `bbb29cd085e090f93aeafdcfa5a9d7a35dd0b2d9bdd47151da861cf3860f9672` |
 | `japanese/jpn_sentences_detailed.tsv.bz2` | [Tatoeba sentence details](https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2) | `7725f5e04795db081c20d615a66a79780e77df1577c088074bfe72a477dab543` |
 | `japanese/jpn_sentences_CC0.tsv.bz2` | [Tatoeba CC0 sentences](https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2) | `39e6768de61f901a0904d9e74e554772d4e12286121ec3e2c6bd5307ce543465` |
+| `japanese/BCCWJ_frequencylist_suw_ver1_0.zip` | [BCCWJ short-unit word frequency list 1.0](https://repository.ninjal.ac.jp/record/3234/files/BCCWJ_frequencylist_suw_ver1_0.zip), NINJAL, CC BY-NC-ND 3.0; the TSV inside is `abdc1e9b1a4618cd4662f4d1469e62cab082167afb526267da4c7919d8d69801` | `4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba` |
+
+The English adapter also reads the committed English usage data in
+`data/english/` (made by `Scripts/generate-english-usage-data.py`; sources,
+checksums, and licenses are in its `manifest.json` and `NOTICE.txt`):
+
+- Each lowercase entry's canonical form gets the traits `neoanki.usageCount`
+  and `neoanki.senseTagCount`. The first is the lemma's count in that part of
+  speech in the OANC written word list by Lingevo; the second is its Princeton
+  WordNet 3.1 SemCor tag count, which breaks ties. Reading Mode ranks
+  homographs by them (*come*: the verb, 4,067 uses, before the noun, 36). They
+  are traits, not `frequency`, so they don't change the pack's frequency bands.
+- Senses that name a letter of an alphabet are labelled `letter`.
+- 8,663 archaic, obsolete, or dated spellings from English Wiktionary (via
+  Kaikki.org) become `variant` forms of their Open English WordNet word, each
+  with its Wiktionary provenance: *develope* → *develop*, *to-morrow* →
+  *tomorrow*. This data is share-alike (CC BY-SA 4.0), so a pack built with it
+  names that license, as the command below does.
+
+Pass `--no-english-data` to build an Open English WordNet pack without them.
 
 Place the inputs under `.local/vocab-sources/` and normalize them locally.
 
@@ -52,22 +122,24 @@ python3 Tools/VocabularySources/normalize_learning_dictionaries.py jmdict \
   --input .local/vocab-sources/japanese/JMdict_e_examp.gz \
   --tatoeba-details .local/vocab-sources/japanese/jpn_sentences_detailed.tsv.bz2 \
   --tatoeba-cc0 .local/vocab-sources/japanese/jpn_sentences_CC0.tsv.bz2 \
+  --bccwj .local/vocab-sources/japanese/BCCWJ_frequencylist_suw_ver1_0.zip \
   --output .local/vocab-packs/japanese-jmdict.jsonl
 
 swift run neoanki-vocab compile --input .local/vocab-packs/english-wordnet.jsonl \
   --output .local/vocab-packs/English-WordNet-2025.neovocab \
   --id oewn.en.2025 --title 'English → English — Open English WordNet 2025' \
   --language en --capability lexicon --capability corpus --capability morphology --capability pronunciation \
-  --source-id open-english-wordnet --source-name 'Open English WordNet' \
-  --attribution 'Open English WordNet Community, derived from Princeton WordNet' \
-  --license 'CC BY 4.0' --source-url https://en-word.net/downloads
+  --source-id open-english-wordnet --source-name 'Open English WordNet, OANC, SemCor and Wiktionary' \
+  --attribution 'Open English WordNet Community, derived from Princeton WordNet; usage counts from the OANC word list by Lingevo and Princeton WordNet 3.1 SemCor; archaic spellings from Wiktionary contributors via Kaikki.org' \
+  --license 'Open English WordNet CC BY 4.0; usage counts from the OANC written word list by Lingevo (unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 license); archaic spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL' \
+  --source-url https://en-word.net/downloads
 swift run neoanki-vocab compile --input .local/vocab-packs/japanese-jmdict.jsonl \
   --output .local/vocab-packs/Japanese-English-JMdict.neovocab \
   --id edrdg.jmdict.ja-en --title 'Japanese → English — JMdict with examples' \
-  --language ja --capability lexicon --capability corpus --capability morphology \
-  --source-id edrdg-jmdict --source-name 'JMdict and Tatoeba' \
-  --attribution 'Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors' \
-  --license 'JMdict CC BY-SA 4.0; Tatoeba per-sentence terms' \
+  --language ja --capability lexicon --capability corpus --capability morphology --capability frequency \
+  --source-id edrdg-jmdict --source-name 'JMdict, Tatoeba and BCCWJ' \
+  --attribution 'Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors; word frequencies from the BCCWJ frequency list, National Institute for Japanese Language and Linguistics (NINJAL)' \
+  --license 'JMdict CC BY-SA 4.0; Tatoeba per-sentence terms; BCCWJ frequency list CC BY-NC-ND 3.0, free for research and educational use' \
   --source-url https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
 ```
 
@@ -111,6 +183,37 @@ swift run neoanki-vocab compile \
 swift run neoanki-vocab validate \
   --pack .local/vocab-packs/Kaikki-Ukrainian.neovocab
 ```
+
+The normalizer reads the input twice. Wiktionary stores many inflected and
+alternative spellings as entries of their own whose senses only point at
+another word ("locative singular of ліс", "alternative form of уже"). These
+entries become forms of the entry they point to: kind `inflected` for form-of
+links, `variant` for alt-of links, with the sense's tags as features and the
+source page as provenance. Links are followed up to two levels (усі → увесь →
+весь). Derivational links stay entries of their own: diminutives, endearing
+and augmentative forms, participles, adverbial and passive forms, verbal
+nouns, comparatives and superlatives, abbreviations, initialisms, acronyms,
+clippings, ellipses, contractions, morphemes, and the female or male,
+aspect-pair, possessive, and relational equivalents. An entry whose target is
+missing is kept. Forms of a pronoun or determiner that is only archaic or
+obsolete (сей) also keep their entry while their lemma gains them: ся names сей
+but is mostly the detached reflexive particle, so it stays ambiguous. Forms of
+other archaic words (вустами of вуста) merge as usual. `--keep-form-of-entries`
+turns the merge off.
+
+Personal-pronoun tables list every person's paradigm under each pronoun; only
+the rows of the headword's own person, number, gender, and register are kept
+(мене under я, not under ви). Romanizations keep kind `romanization` and get
+language `und-Latn`, so Latin words do not match them as Ukrainian.
+
+`ukrainian_morphology.py` extracts a form → lemma and part-of-speech table from
+the `ua.net.nlp:morfologik-ukrainian-search` jar on Maven Central (VESUM, from
+the dict_uk project). The jar is Apache 2.0, but the VESUM data is CC BY-NC-SA
+4.0: the table is for local, non-commercial measurement only, must be written
+outside the repository, and records its source and licenses beside it. No
+committed fixture uses it: on the reading corpus it would give a dictionary
+form to only 5 of the 431 words the Kaikki pack leaves without one, because
+their lemmas are missing from Kaikki.
 
 ## Build the supplemental Ukrainian source stack
 

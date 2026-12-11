@@ -5,14 +5,18 @@ Each pack holds the real entries of one open dictionary whose headword or listed
 occur in the committed reading corpus (Extensions/Chrome/tests/corpus), so the tests see
 what a reader would get from the full dictionary for those words, at a fraction of its size:
 
-- English: Open English WordNet 2025 (CC BY 4.0).
+- English: Open English WordNet 2025 (CC BY 4.0), with usage counts (OANC, SemCor) and archaic
+  spellings (Wiktionary, CC BY-SA 4.0) from Tools/VocabularySources/data/english.
 - Japanese: JMdict example edition (EDRDG, CC BY-SA 4.0) with Tatoeba sentence attribution.
 - Ukrainian: Kaikki.org's extraction of English Wiktionary (CC BY-SA 4.0 and GFDL).
 
 The entries are normalized by the same adapters as full packs
 (Tools/VocabularySources/normalize_learning_dictionaries.py and normalize_kaikki.py).
-Outputs: Extensions/Chrome/tests/corpus/packs/<file>.jsonl, manifest.json, and corpus-words.json
-(each corpus word key with its count, for the Swift scenario tests).
+Outputs: Extensions/Chrome/tests/corpus/packs/<file>.jsonl, manifest.json, corpus-words.json
+(each corpus word key with its count, for the Swift scenario tests), japanese-spans.json (the
+runs of Japanese segmenter pieces Reading Mode asks dictionary forms for, which may be one word),
+and compound-spellings.json (the spellings Reading Mode asks for hyphenated compounds: door-nail,
+door nail, doornail).
 
 Network access happens only here, when a source is not already present. Downloads go to
 .build/reading-corpus-cache/sources/; existing copies under .local/vocab-sources/ are reused.
@@ -25,7 +29,6 @@ Then refresh the recorded dictionary forms:
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import importlib.util
 import json
@@ -55,6 +58,9 @@ SOURCES = {
                             local="japanese/jpn_sentences_detailed.tsv.bz2"),
     "tatoeba-cc0": dict(url="https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_CC0.tsv.bz2",
                         local="japanese/jpn_sentences_CC0.tsv.bz2"),
+    "bccwj": dict(url="https://repository.ninjal.ac.jp/record/3234/files/BCCWJ_frequencylist_suw_ver1_0.zip",
+                  local="japanese/BCCWJ_frequencylist_suw_ver1_0.zip",
+                  sha256="4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba"),
     "kaikki-uk": dict(url="https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
                       local="ukrainian/archives/kaikki.org-dictionary-Ukrainian.jsonl.gz"),
 }
@@ -62,12 +68,24 @@ SOURCES = {
 PACKS = [
     dict(id="fixture.oewn.en", file="oewn-en", title="English → English — Open English WordNet 2025 (corpus extract)",
          languages=["en"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
+         # WORDNET_PACK_LICENSE in normalize_learning_dictionaries.py: the adapter adds usage counts
+         # (traits) and archaic Wiktionary spellings (variant forms) from Tools/VocabularySources/data/english.
          provenance=dict(sourceID="open-english-wordnet", sourceName="Open English WordNet",
-                         attribution="Open English WordNet Community, derived from Princeton WordNet",
-                         license="CC BY 4.0", sourceURL="https://en-word.net/downloads"),
+                         attribution="Open English WordNet Community, derived from Princeton WordNet; usage counts "
+                                     "from Lingevo's OANC word list and Princeton WordNet 3.1 SemCor; archaic spellings "
+                                     "from Wiktionary contributors via Kaikki.org",
+                         license="Open English WordNet CC BY 4.0; usage counts from the OANC written word list by "
+                                 "Lingevo (unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 "
+                                 "license); archaic spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL",
+                         sourceURL="https://en-word.net/downloads"),
          exampleProvenance=dict(sourceID="open-english-wordnet", sourceName="Open English WordNet",
                                 attribution="Open English WordNet Community, derived from Princeton WordNet",
-                                license="CC BY 4.0", sourceURL="https://en-word.net/id/{recordID}"), sources=["oewn"]),
+                                license="CC BY 4.0", sourceURL="https://en-word.net/id/{recordID}"),
+         # Archaic spellings, written as their record ID (see encode()).
+         formProvenance=dict(sourceID="kaikki-wiktionary", sourceName="Kaikki.org extraction of English Wiktionary",
+                             attribution="Wiktionary contributors, extracted by Kaikki.org (Tatu Ylonen, wiktextract)",
+                             license="CC BY-SA 4.0 and GFDL", sourceURL="https://en.wiktionary.org/wiki/{recordID}"),
+         sources=["oewn"]),
     dict(id="fixture.jmdict.ja-en", file="jmdict-ja", title="Japanese → English — JMdict with examples (corpus extract)",
          languages=["ja"], capabilities=["lexicon", "corpus", "morphology"],
          provenance=dict(sourceID="edrdg-jmdict", sourceName="JMdict and Tatoeba",
@@ -77,7 +95,24 @@ PACKS = [
          exampleProvenance=dict(sourceID="tatoeba", sourceName="Tatoeba via JMdict",
                                 license="CC BY 2.0 FR (Tatoeba default)",
                                 sourceURL="https://tatoeba.org/en/sentences/show/{recordID}"),
-         sources=["jmdict", "tatoeba-details", "tatoeba-cc0"]),
+         frequency=dict(source="BCCWJ short-unit word frequency list 1.0 (BCCWJ_frequencylist_suw_ver1_0), "
+                               "National Institute for Japanese Language and Linguistics (NINJAL), "
+                               "https://doi.org/10.15084/00003218; JMdict priority tags (ke_pri, re_pri) of the same "
+                               "JMdict file for entries the list lacks",
+                        license="The fr values of jmdict-ja.jsonl are derived from the BCCWJ frequency list, "
+                                "CC BY-NC-ND 3.0 (NINJAL repository record 3234; free for research and educational use, "
+                                "not for commercial use); the priority fallback is CC BY-SA 4.0 (EDRDG)",
+                        scoring=("corpus_frequency() and jmdict_entries() in Tools/VocabularySources/normalize_learning_dictionari"
+                                 "es.py: the BCCWJ count, in the entry's parts of speech (affix uses left out unless the entry is "
+                                 "only an affix), of each kanji spelling with the readings JMdict pairs with it, credited to that "
+                                 "spelling and reading (the q of each form); a kana group of a kanji entry counts its readings wit"
+                                 "h the entry's kanji; an entry usually written in kana or without kanji counts its kana as lemmas"
+                                 ", leaving out kana verbs and adjectives for kanji entries; an entry BCCWJ lists under no reading"
+                                 ", ranked by JMdict above the most frequent matched entry with its reading and part of speech, ta"
+                                 "kes that entry's count (帰る, filed under 返る); any other unmatched entry takes the median count of"
+                                 " the matched entries with its jmdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per s"
+                                 "econd-tier tag, 49 - NN for nfNN)")),
+         sources=["jmdict", "tatoeba-details", "tatoeba-cc0", "bccwj"]),
     dict(id="fixture.kaikki.uk", file="kaikki-uk", title="Kaikki / English Wiktionary — Ukrainian (corpus extract)",
          languages=["uk"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
          provenance=dict(sourceID="kaikki-wiktionary", sourceName="Kaikki.org extraction of Wiktionary",
@@ -131,8 +166,61 @@ def match_key(text: str, language: str) -> str:
     return value
 
 
+UKRAINIAN_CONSONANTS = set("бвгґджзйклмнпрстфхцчшщ")
+UKRAINIAN_IOTATED = set("яюєї")
+APOSTROPHE_CONSONANTS = set("бпвмфр")
+# VocabularyMatchKey.loanwordSuffix: loanword suffixes whose и older spellings wrote for і.
+LOANWORD_SUFFIX = re.compile("и(к(а|и|у|ою|ам|ами|ах|і)$|чн|кац|фік|ці[яює]|зац)")
+
+
+def modern_spellings(key: str) -> list[str]:
+    """VocabularyMatchKey.modernSpellings: modern spellings of an older Ukrainian match key, so the
+    fixture holds the entries a word such as осїннї (осінні) or кровъю (кров'ю) resolves to."""
+    modern = []
+    for index, letter in enumerate(key):
+        previous = key[index - 1] if index else ""
+        following = key[index + 1] if index + 1 < len(key) else ""
+        if letter == "ї" and previous in UKRAINIAN_CONSONANTS:
+            letter = "і"
+        elif letter == "ъ" or (letter == "ь" and previous in APOSTROPHE_CONSONANTS and following in UKRAINIAN_IOTATED):
+            letter = "'"
+        elif letter == "ґ":
+            letter = "г"
+        modern.append(letter)
+    base = "".join(modern)
+    result = [base]
+    if "ґ" in key:
+        result.append(base.replace("льо", "ло"))
+    apostrophes = ""
+    for index, letter in enumerate(base):
+        apostrophes += letter
+        if (letter in APOSTROPHE_CONSONANTS and index + 1 < len(base) and base[index + 1] in UKRAINIAN_IOTATED
+                and (base[index + 1] != "ю" if index == 0
+                     else base[index - 1] not in UKRAINIAN_CONSONANTS or base[index - 1] == "р")):
+            apostrophes += "'"
+    result.append(apostrophes)
+    for ending, modern_ending in (("ннє", "ння"), ("єть", "ється")):
+        if base.endswith(ending):
+            result.append(base[: -len(ending)] + modern_ending)
+    result += [base[:index] + "і" + base[index + 1:] for index, letter in enumerate(base)
+               if letter == "и" and len(base) >= 8 and index > 0 and base[index - 1] not in "дтзсцчшжр"
+               and LOANWORD_SUFFIX.match(base, index)]
+    return [value for value in dict.fromkeys(result) if value != key]
+
+
 def spellings(entry: dict) -> list[str]:
     return [entry["canonicalForm"]["text"]["value"], *(form["text"]["value"] for form in entry.get("forms", []))]
+
+
+def form_source(provenance: dict, pack: dict):
+    """A form's own provenance as written in a fixture line: its record ID when it is the pack's
+    `formProvenance` for that record (English archaic spellings), otherwise the whole object."""
+    shared = pack.get("formProvenance")
+    record = provenance.get("recordID")
+    if shared and record and provenance == {**shared, "recordID": record,
+                                             "sourceURL": shared["sourceURL"].replace("{recordID}", record)}:
+        return record
+    return provenance
 
 
 def encode(entry: dict, pack: dict) -> dict:
@@ -143,10 +231,11 @@ def encode(entry: dict, pack: dict) -> dict:
     examples with their exact target and source record. Provenance that repeats the pack's
     source is written once in the manifest. Each entry keeps its first SENSES_PER_ENTRY senses
     (dictionary order), EXAMPLES_PER_SENSE examples in each, and lists a spelling once per kind.
-    Format, by key: id; w/k/g canonical text, kind, traits; f forms (a string is an inflected
-    form in the pack language, otherwise {t, k, l}); ipa [[value, label]]; s senses
+    Format, by key: id; w/k/g canonical text, kind, traits (English: part of speech and usage counts); f forms (a
+    string is an inflected form in the pack language, otherwise {t, k, l, p its own source: the record ID of the
+    pack's formProvenance, or a provenance object; English archaic spellings from Wiktionary; q a JMdict reading's own BCCWJ count}); ipa [[value, label]]; s senses
     {d definitions, dl their language, l labels, x examples {t, e target, o its scalar offset, r record, a attribution,
-    lic license}}; r/u the entry's source record and URL.
+    lic license}}; r/u the entry's source record and URL; fr the entry's frequency (JMdict: its BCCWJ corpus count, CC BY-NC-ND 3.0, or its priority score).
     """
     language = pack["languages"][0]
     canonical = entry["canonicalForm"]
@@ -161,7 +250,15 @@ def encode(entry: dict, pack: dict) -> dict:
         if (text, kind) in seen:
             continue
         seen.add((text, kind))
-        forms.append(text if kind == "inflected" and form_language == language else {"t": text, "k": kind, "l": form_language})
+        # A form has provenance of its own when it differs from the entry's.
+        own = form.get("provenance") if form.get("provenance") not in (None, entry.get("provenance")) else None
+        if kind == "inflected" and form_language == language and not own:
+            forms.append(text)
+        else:
+            # A JMdict reading's own BCCWJ count (CC BY-NC-ND 3.0), as q.
+            count = next((trait["value"] for trait in form.get("grammaticalFeatures", []) if trait["name"] == "frequency"), None)
+            forms.append({"t": text, "k": kind, "l": form_language, **({"p": form_source(own, pack)} if own else {}),
+                          **({"q": float(count)} if count is not None else {})})
     if forms:
         line["f"] = forms
     ipa = [[representation["text"]["_0"]["value"], pronunciation.get("label")]
@@ -205,24 +302,59 @@ def encode(entry: dict, pack: dict) -> dict:
         line["r"] = provenance["recordID"]
     if provenance.get("sourceURL") and provenance["sourceURL"] != pack["provenance"]["sourceURL"]:
         line["u"] = provenance["sourceURL"]
+    if entry.get("frequency") is not None:
+        line["fr"] = entry["frequency"]
     return line
+
+
+# JMdict parts of speech whose words conjugate. Their entries are kept when a corpus key starts
+# with the stem, so dictionary forms can undo conjugations (食べました → 食べる) as with full JMdict.
+CONJUGATING = ("Godan verb", "Ichidan verb", "Kuru verb", "suru verb", "adjective (keiyoushi)", "auxiliary adjective",
+               "copula")
+
+
+def conjugation_stems(spelling: str) -> set[str]:
+    """Every beginning a conjugation of `spelling` shares: 食べる → 食べ, する → し, さ, せ, くる → き, こ."""
+    stems = {spelling[:-1]}
+    if spelling.endswith("する"):
+        stems |= {spelling[:-2] + kana for kana in "しさせす"}
+    if spelling.endswith("くる"):
+        stems |= {spelling[:-2] + kana for kana in "きこく"}
+    if spelling.endswith("い"):
+        stems.add(spelling[:-2] + "よ" if spelling.endswith("いい") else spelling[:-1])
+    return {stem for stem in stems if stem}
+
+
+def conjugates(entry: dict) -> bool:
+    return any(label.startswith(CONJUGATING) for sense in entry.get("senses", []) for label in sense.get("labels", []))
 
 
 def entries(pack: dict, paths: dict[str, pathlib.Path]):
     if pack["file"] == "oewn-en":
-        yield from load("normalize_learning_dictionaries").wordnet_entries(paths["oewn"])
+        module = load("normalize_learning_dictionaries")
+        yield from module.wordnet_entries(paths["oewn"], module.english_data())
     elif pack["file"] == "jmdict-ja":
         module = load("normalize_learning_dictionaries")
         owners, open_ids = module.tatoeba_metadata(paths["tatoeba-details"], paths["tatoeba-cc0"])
-        yield from module.jmdict_entries(paths["jmdict"], owners, open_ids)
+        yield from module.jmdict_entries(paths["jmdict"], owners, open_ids,
+                                         frequencies=module.bccwj_frequencies(paths["bccwj"]))
     else:
-        module = load("normalize_kaikki")
-        with gzip.open(paths["kaikki-uk"], "rt", encoding="utf-8") as raw:
-            yield from module.normalized_records(
-                raw, stripped_codepoints=frozenset({0x301}), language="uk", definition_language="en",
-                source_id="kaikki-wiktionary", source_name="Kaikki.org extraction of Wiktionary",
-                attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
-                license_name="CC BY-SA 4.0 and GFDL", wiktionary_base_url="https://en.wiktionary.org/wiki")
+        # Two reads of the dump: inflected and alternative forms stored as entries of their own
+        # (лісі "locative of ліс") become forms of their lemma's entry, as in full packs.
+        yield from load("normalize_kaikki").normalized_records_from_path(
+            paths["kaikki-uk"], stripped_codepoints=frozenset({0x301}), language="uk", definition_language="en",
+            source_id="kaikki-wiktionary", source_name="Kaikki.org extraction of Wiktionary",
+            attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+            license_name="CC BY-SA 4.0 and GFDL", wiktionary_base_url="https://en.wiktionary.org/wiki")
+
+
+def english_inputs(pack: dict) -> list[dict]:
+    """The committed English usage data the OEWN adapter reads, by repository path and digest."""
+    if pack["file"] != "oewn-en":
+        return []
+    folder = ROOT / "Tools/VocabularySources/data/english"
+    return [{"url": f"Tools/VocabularySources/data/english/{name}", "sha256": digest(folder / name)}
+            for name in ("usage-counts.json.gz", "archaic-variants.json.gz")]
 
 
 def main() -> int:
@@ -234,13 +366,33 @@ def main() -> int:
     target = OUTPUT / "corpus-words.json"
     if not target.exists() or target.read_text(encoding="utf-8") != words:
         target.write_text(words, encoding="utf-8")
+    spans = subprocess.run(["node", "tests/corpus.mjs", "--spans"], cwd=ROOT / "Extensions/Chrome",
+                           check=True, capture_output=True, text=True).stdout
+    target = OUTPUT / "japanese-spans.json"
+    if not target.exists() or target.read_text(encoding="utf-8") != spans:
+        target.write_text(spans, encoding="utf-8")
+    compounds = subprocess.run(["node", "tests/corpus.mjs", "--compounds"], cwd=ROOT / "Extensions/Chrome",
+                               check=True, capture_output=True, text=True).stdout
+    target = OUTPUT / "compound-spellings.json"
+    if not target.exists() or target.read_text(encoding="utf-8") != compounds:
+        target.write_text(compounds, encoding="utf-8")
     manifest = []
     for pack in PACKS:
         language = pack["languages"][0]
         wanted = set(keys[language])
+        if language == "uk":
+            wanted |= {spelling for key in keys[language] for spelling in modern_spellings(key)}
+        prefixes = {key[:end] for key in wanted for end in range(1, len(key) + 1)} if language == "ja" else set()
+
+        def selected(entry: dict) -> bool:
+            keys_of_entry = [match_key(spelling, language) for spelling in spellings(entry)]
+            if any(key in wanted for key in keys_of_entry):
+                return True
+            return bool(prefixes) and conjugates(entry) and any(
+                stem in prefixes for key in keys_of_entry for stem in conjugation_stems(key))
+
         paths = {name: source(name) for name in pack["sources"]}
-        kept = [encode(entry, pack) for entry in entries(pack, paths)
-                if any(match_key(spelling, language) in wanted for spelling in spellings(entry))]
+        kept = [encode(entry, pack) for entry in entries(pack, paths) if selected(entry)]
         kept.sort(key=lambda entry: entry["id"])
         body = "".join(json.dumps(entry, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n" for entry in kept)
         target = OUTPUT / f"{pack['file']}.jsonl"
@@ -249,11 +401,17 @@ def main() -> int:
         manifest.append({
             "id": pack["id"], "file": target.name, "title": pack["title"], "languages": pack["languages"],
             "capabilities": pack["capabilities"], "provenance": pack["provenance"],
-            "exampleProvenance": pack["exampleProvenance"], "entries": len(kept),
+            "exampleProvenance": pack["exampleProvenance"],
+            **({"formProvenance": pack["formProvenance"]} if "formProvenance" in pack else {}),
+            **({"frequency": pack["frequency"]} if "frequency" in pack else {}), "entries": len(kept),
             "bytes": len(body.encode()),
-            "inputs": [{"url": SOURCES[name]["url"], "sha256": digest(paths[name])} for name in pack["sources"]],
+            "inputs": [{"url": SOURCES[name]["url"], "sha256": digest(paths[name])} for name in pack["sources"]]
+                      + english_inputs(pack),
             "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three "
-                         "(Japanese: four) adjacent corpus words; English also adds regular-inflection bases. "
+                         "(Japanese: four) adjacent corpus words; Ukrainian also adds the modern spellings of corpus "
+                         "words in older orthographies (modern_spellings()); Japanese also adds the spans Reading Mode asks about "
+                         "(up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem "
+                         "begins one; English also adds regular-inflection bases. "
                          f"Encoded compactly (see encode()): first {SENSES_PER_ENTRY} senses, {EXAMPLES_PER_SENSE} examples "
                          "per sense, each spelling once per kind, shared provenance in exampleProvenance.",
         })

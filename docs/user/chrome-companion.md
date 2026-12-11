@@ -161,9 +161,30 @@ first, then tries other installed packs for the learning language when it needs
 a definition in your chosen meaning language. A word with no entry of its own,
 such as *looked* or *лісу*, shows the meaning of its dictionary form, and a
 word written without stress marks still finds an entry stored with them. Notes
-such as "genitive of …" are hidden when the pack has a real meaning. The
+such as "genitive of …" are hidden when the pack has a real meaning, and so are
+letters of the alphabet ("the 1st letter of the Roman alphabet"). The
 selected definition fills
 **Meaning** in the card set and serves as the Cloze hint.
+
+In English, the panel and One-Click start with the meaning people use most. For
+*come*, *see*, *have*, and *do* that is the verb, not a rarer noun. A common
+form of another word starts with that word: *am* and *are* show *be*, *fell*
+shows *fall*, and *said* shows *say*. A capital letter at the start of a
+sentence doesn't change the word: *He* is the pronoun, not helium, and *Do* is
+not a doctor's degree. A lowercase word that the pack lists only with capitals
+is treated as having no entry: *windows* shows the meaning of *window*, and
+*it* is not taken for the acronym *IT*. A capitalized word that is always
+written so, such as *Mr* or *Christmas*, keeps its meaning at the start of a
+sentence too. Function words such as *a*, *he*, *it*, *will*, and *cannot* show
+a short note instead, because an English WordNet pack covers little of their
+use. You can still choose one of those
+meanings, and One-Click leaves Meaning empty for them. For words such as *as*,
+*up*, and *like*, the panel shows the meaning with a note that the dictionary
+covers only some of the word's uses. Capitals keep their meaning: *IT* is
+information technology, and *May* inside a sentence is the month. For
+the best results, rebuild an English WordNet pack with the current tools: it
+then ranks meanings by how often each is used. Older packs still work and rank
+by the number of meanings.
 
 For Ukrainian definitions and literary examples, install the СУМ-11 examples
 pack in NeoAnki2 and select it in the companion’s **Settings**. If the local
@@ -207,10 +228,65 @@ for that language. On English pages it also recognizes regular inflections of
 words you know: plurals, *-ed*, *-ing*, comparatives, possessives, and
 contractions such as *you're* and *don't*. An English word a pack lists under
 several dictionary forms, such as *said*, counts as known when you know one of
-them and none is marked **Not known**. Words
-you mark are saved with their dictionary form when the packs agree on exactly
-one. Without a pack for the language, only the same spelling matches, apart
-from English inflections.
+them and none is marked **Not known**. The English rules also read *women* as
+*woman*, *died* as *die*, and *cannot* as *can*.
+
+A hyphenated English word is one word when the dictionary knows it, under any
+spelling: *door-nail* is *doornail*, *to-morrow* is *tomorrow*, and
+*rabbit-hole* is *rabbit hole*. Until the pack answers, and for words it doesn't
+know, such as *whisk-tailed*, the parts count separately. Old spellings that
+Wiktionary marks archaic, such as *develope* or *chuse*, count as their modern
+word in an English WordNet pack built with the current tools.
+
+On Japanese pages, a conjugated verb or adjective is one word. For example,
+*食べました* and *云った* are each underlined once. Each counts as known when you
+know its dictionary form, *食べる* or *云う*, and the panel shows that form's
+meaning. Compounds in the dictionary, such as *下人*, also stay whole.
+Particles such as *は*, *の*, and *を* are not underlined or counted. This
+needs a Japanese pack with parts of speech, such as JMdict. Until the pack
+answers, or without one, Japanese text shows the smaller pieces the browser
+splits it into. On a long page, the text on screen is joined first, paragraph by
+paragraph from the top, even when you open the page scrolled down, and the rest
+of the page follows. The page keeps scrolling while it is joined; a screen full
+of dense text takes a few seconds on a busy computer.
+
+A Japanese word written in kana can belong to several dictionary words: *ある*
+is *有る* or *或る*, and *なって* is *成る*, *鳴る*, or *生る*. Reading Mode uses
+the likeliest one, which the pack lists first. *ある* counts as known when you
+know *有る*, unless you marked one of its other dictionary forms **Not known**.
+A Japanese word you mark is saved with that dictionary form, and the panel
+shows its meaning first. A pack built with JMdict's priority tags orders these
+words by how common they are. Older JMdict packs, built without them, use only
+its other notes, such as "usually written in kana", and often choose a rarer
+word; rebuild such a pack for better results.
+
+On Ukrainian pages, a case form such as *лісі*, *руками*, or *мене* counts as
+known when you know its dictionary form: *ліс*, *рука*, or *я*. A word that
+can belong to two different words, such as *лиса* (*лис* "fox" or *лисий*
+"bald"), counts as known only when you know both. Older spellings in classic
+texts are read as their modern spelling when the pack has no entry for them as
+written: *осїннї* counts as *осінній*, *кровъю* as *кров*, and *памятках* as
+*пам'ятка*. For the best results, rebuild a Ukrainian Kaikki pack with the
+current tools; older packs still work but leave more case forms unrecognized.
+
+In every language, dictionary forms come only from the pack's entries in the
+page language, written in the same alphabet as the word. A Latin word on a
+Ukrainian page, such as *ja*, is not taken for a Ukrainian word, and the panel
+does not offer *я* for it. A name or abbreviation, such as *Мен* (Maine), is
+not used as the dictionary form when a lowercase one matches too, except on
+German and Luxembourgish pages, where nouns are capitalized. The panel still
+lists its meaning, after the lowercase word's. A few names whose spelling is
+also a form of a common word, such as *Київ* (a form of *кий*), count as that
+word.
+
+Words you mark are saved with their dictionary form when the packs agree on
+exactly one, or for Japanese, with the likeliest one. Without a pack for the
+language, only the same spelling matches, apart from English inflections.
+
+In every language, a word with no entry of its own and no English base, such
+as a Ukrainian case form that a pack lists only under its dictionary form, shows
+the meanings of the dictionary forms the packs list for it. It is saved with a
+dictionary form only when there is exactly one.
 
 ### Estimate your level
 
