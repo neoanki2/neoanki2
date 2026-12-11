@@ -43,7 +43,8 @@ Affix uses do not count for a word that is more than an affix: 性 has 3,660 use
 as a noun, and the 75,759 of the suffix 〜性 are left out. Each reading and
 variant form also carries its own count as a `frequency` trait, credited only to
 that reading: 涙's 6,050 uses are all read なみだ, so its reading なんだ has none,
-and BCCWJ files 向う under 向こう, so the variant itself has none.
+and BCCWJ files 向う under 向こう, so the variant itself has none. A katakana
+reading (キる of 切る) is the same BCCWJ row as its hiragana one and counts once.
 
 BCCWJ lists some words usually written in kana under the kana (然う as そう,
 副詞), so those entries and entries without kanji count their kana as lemmas;
@@ -52,8 +53,9 @@ of several verbs. A kana group of a kanji entry (きょう of 今日) counts its
 readings with the entry's kanji. BCCWJ also files some words under another
 lemma: its 返る (24,094) counts 帰る, which it does not list under any reading.
 An entry BCCWJ lacks so, which JMdict ranks above the most frequent matched
-entry with the same reading and part of speech (帰る's priority score 24 over
-返る's 19), takes that entry's count, and the ranking's other evidence decides
+entry with the same reading, part of speech, and conjugation (帰る's priority
+score 24 over 返る's 19; 替える, an ichidan verb, takes 変える's count, not 返る's),
+takes that entry's count, and the ranking's other evidence decides
 between them. Any other entry the list does not match (the kana entry いい, which
 BCCWJ files under 良い) takes the median count of the matched entries with the
 same JMdict priority score: 8 for each of `news1`, `ichi1`, `spec1`, `gai1`, 4
@@ -62,10 +64,14 @@ for each second-tier tag, and `49 - NN` for the newspaper band `nfNN`. Without
 
 Reading Mode adds the logarithm of the spelling's count to put common words
 before rare homophones (ついた → 付く, ねられそう → 寝る, かえる → 帰る), and the
-pack's frequency bands rank Japanese words for "Estimate my level". A noun that
-JMdict does not mark usually written in kana counts a 32nd of its count for a
-kana spelling, because BCCWJ counts it however it is written and such nouns are
-seldom written in kana (おや is the interjection, not 親). Packs whose
+pack's frequency bands rank Japanese words for "Estimate my level". BCCWJ counts
+a word however it is written, so for a kana spelling a noun that JMdict does not
+mark usually written in kana counts a 32nd of its count (おや is the
+interjection, not 親), and a noun that takes する, a Sino-Japanese compound, a
+32nd again (きのう is 昨日, not 機能). Numerals are often written in kana and are
+left out of that (みつ: 三つ). A verb's or adjective's count covers all its
+forms, so for one spelling it counts a quarter (みつ is not 満つ, which BCCWJ
+mostly counts as 満たない). Packs whose
 frequencies are priority scores (at most 80) still work: the score is capped at
 one first-tier tag, as before. Packs without frequencies rank homophones only by
 JMdict's other notes and often pick a rare one (だれ as the dipping sauce rather
@@ -189,9 +195,10 @@ and augmentative forms, participles, adverbial and passive forms, verbal
 nouns, comparatives and superlatives, abbreviations, initialisms, acronyms,
 clippings, ellipses, contractions, morphemes, and the female or male,
 aspect-pair, possessive, and relational equivalents. An entry whose target is
-missing is kept. Forms of a word that is only archaic or obsolete (сей) also
-keep their entry while their lemma gains them: ся names сей but is mostly the
-detached reflexive particle, so it stays ambiguous. `--keep-form-of-entries`
+missing is kept. Forms of a pronoun or determiner that is only archaic or
+obsolete (сей) also keep their entry while their lemma gains them: ся names сей
+but is mostly the detached reflexive particle, so it stays ambiguous. Forms of
+other archaic words (вустами of вуста) merge as usual. `--keep-form-of-entries`
 turns the merge off.
 
 Personal-pronoun tables list every person's paradigm under each pronoun; only

@@ -218,6 +218,101 @@
       "language": "en",
       "input": "imya",
       "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "ідентификація",
+      "spellings": [
+        "ідентифікація"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "амплифікація",
+      "spellings": [
+        "ампліфікація"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "гуманизація",
+      "spellings": [
+        "гуманізація"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "колонизації",
+      "spellings": [
+        "колонізації"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "амбицією",
+      "spellings": [
+        "амбіцією"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механикою",
+      "spellings": [
+        "механікою"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механикам",
+      "spellings": [
+        "механікам"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механиками",
+      "spellings": [
+        "механіками"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "механиках",
+      "spellings": [
+        "механіках"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "заводї",
+      "spellings": [
+        "заводі"
+      ]
+    },
+    {
+      "language": "uk",
+      "input": "краї",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "моїх",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "своєї",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "позицією",
+      "spellings": []
+    },
+    {
+      "language": "uk",
+      "input": "традицією",
+      "spellings": []
     }
   ]
 }

@@ -403,7 +403,7 @@ class FormOfResolutionTests(unittest.TestCase):
         self.assertEqual(sorted(by_word(records)), ["гай", "ліси"])
         self.assertEqual(plan.missing_target, 1)
 
-    def test_forms_of_an_archaic_lemma_keep_their_entry_and_join_the_lemma(self):
+    def test_forms_of_an_archaic_pronoun_keep_their_entry_and_join_the_lemma(self):
         сей = lemma("сей", pos="det")
         сей["senses"][0]["tags"] = ["archaic", "demonstrative", "poetic"]
         plan, records = merged(form_of("ся", "сей", ["feminine", "nominative", "singular"], pos="det"), сей)
@@ -414,6 +414,14 @@ class FormOfResolutionTests(unittest.TestCase):
         # A lemma with a sense of its own that is not archaic still absorbs its forms.
         plan, records = merged(form_of("ця", "цей", ["feminine"], pos="det"), lemma("цей", pos="det"))
         self.assertEqual(sorted(by_word(records)), ["цей"])
+        self.assertEqual(plan.kept_archaic, 0)
+
+    def test_forms_of_an_archaic_noun_merge_into_it(self):
+        вуста = lemma("вуста", pos="noun")
+        вуста["senses"][0]["tags"] = ["archaic", "plural"]
+        plan, records = merged(form_of("вустами", "вуста", ["instrumental", "plural"], pos="noun"), вуста)
+        self.assertEqual(list(by_word(records)), ["вуста"], "Only pronouns and determiners keep archaic forms.")
+        self.assertIn("вустами", form_values(records[0]))
         self.assertEqual(plan.kept_archaic, 0)
 
     def test_entry_is_kept_unless_every_sense_finds_its_lemma(self):

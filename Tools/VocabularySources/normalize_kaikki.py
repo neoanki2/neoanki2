@@ -574,7 +574,7 @@ class FormOfPlan:
     ID to the spellings it gains. The counts describe the decision for every form-of-only entry:
     merged (the lemma gained a spelling), already_listed (the lemma had them all), and the kept
     ones: derivational and missing_target. kept_archaic counts merged entries that are also kept
-    because every lemma they name is archaic (see `plan_form_of_merges`).
+    because every lemma they name is an archaic pronoun or determiner (see `plan_form_of_merges`).
     """
 
     def __init__(self) -> None:
@@ -640,6 +640,9 @@ def is_derivational(source: dict[str, Any]) -> bool:
 
 
 ARCHAIC_SENSE_TAGS = frozenset({"archaic", "obsolete"})
+# Parts of speech whose archaic forms are short function words that modern text uses otherwise
+# (ся, сих of сей). Archaic nouns, verbs, and adjectives (вуста, агнець) still absorb their forms.
+ARCHAIC_KEPT_POS = frozenset({"pron", "det"})
 
 
 def is_archaic_only(source: dict[str, Any]) -> bool:
@@ -657,8 +660,9 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
     are preferred. A link to another merging entry (усі → уве́сь → весь) is followed to its lemma.
     Each lemma gains the entry's spelling and the forms the entry lists (ввесь brings its own
     declension to весь), except the ones it already lists. Derivational links and links whose
-    lemma is missing keep their entry. So do forms of lemmas that are only archaic (ся, сих of
-    сей), which also gain the spelling: the word stays ambiguous between the two.
+    lemma is missing keep their entry. So do forms of pronouns and determiners that are only
+    archaic (ся, сих of сей), which also gain the spelling: the word stays ambiguous between the
+    two. Forms of other archaic lemmas (вустами of вуста) merge as usual.
 
     Extra keyword arguments (the options of `normalized_records`) are accepted and ignored, so
     callers can pass one set of options to both passes.
@@ -703,7 +707,7 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
             candidates.append((entry_id, word, pos, spelling, links, listed_forms))
             continue
         key = lemma_key(word)
-        if is_archaic_only(raw):
+        if pos in ARCHAIC_KEPT_POS and is_archaic_only(raw):
             archaic_ids.add(entry_id)
         lemmas.setdefault(key, []).append((entry_id, pos))
         lemmas_folded.setdefault(key.casefold(), []).append((entry_id, pos))
@@ -738,7 +742,7 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
         if len(resolved) != len(links):
             plan.missing_target += 1
             continue
-        # The forms of a word that is only archaic (сей) are often other words in modern or older
+        # The forms of a pronoun that is only archaic (сей) are often other words in modern or older
         # text: ся is above all the detached reflexive particle. Such an entry is kept beside the
         # spelling its lemma gains, so the word stays ambiguous rather than known through сей.
         if all(target in archaic_ids for targets, _ in resolved for target in targets):

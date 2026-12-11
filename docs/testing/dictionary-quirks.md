@@ -305,11 +305,15 @@ already treated these words as known. Their meanings were missing until the fix 
      entry as forms, and alternative spellings as variants: Wiktionary has вже as an
      alternative form of уже, so both resolve to уже. Derivational links stay entries:
      diminutives, participles, comparatives, female equivalents, aspect pairs. So do the forms of
-     a word that is only archaic: ся, сих, and сю name сей ("this", archaic and poetic), but ся
+     a pronoun or determiner that is only archaic: ся, сих, and сю name сей ("this", archaic and
+     poetic), but ся
      is above all the reflexive particle that older texts write apart (13 of its 14 corpus
      uses). These words keep their own entry beside сей and stay ambiguous (ся → ся, сей), so
      knowing сей no longer makes ся known. For a learner who knows сей, that removes 13 false
-     knowns and loses 8 right ones (сих 3, сього 3, сю 1, and the one ся that is сей).
+     knowns and loses 8 right ones (сих 3, сього 3, сю 1, and the one ся that is сей). In the
+     full Ukrainian dump only сей has such forms: its 14 keys are the only ones that change.
+     Forms of other archaic words have no other reading and still merge (вустами → вуста,
+     агнця → агнець, прахом → прах).
    - The resolver now keeps only the pack's entries in the requested language (a Russian entry
      with a Ukrainian translation is not a Ukrainian form), and only forms in the word's
      alphabet. A capitalized form (Мен, the state of Maine) gives way to a lowercase one, except
@@ -377,8 +381,12 @@ already treated these words as known. Their meanings were missing until the fix 
    words a pack lacks would otherwise read as other words (провалив is not провал, переломив is
    not перелом, квиточкам is not квіточка, мині is not міна). Against VESUM forms missing from a
    full rebuilt Kaikki pack, the rule first fired 1,264 times and was right 118 times; restricted,
-   it fires 12 times, mostly on spelling variants (алергика, спецтехника). The apostrophe rules leave
-   мільярд, ательє, and бюро alone. `NeoAnkiCore/Tests/Fixtures/ukrainian-modern-spellings.json`
+   it fires 12 times, mostly on spelling variants (алергика, спецтехника). The apostrophe rules
+   fire 73 times there, mostly on variants a pack lists without the apostrophe (бурян → бур'ян,
+   соломяний), and leave мільярд, ательє, and бюро alone. Three of the 85 are wrong: шуликами →
+   шуліка, and пірю → пір'я and звірю → звір'я, where звірю is a form of звірити. **Open:** a
+   final -рю after a vowel is as often an older spelling of -р'ю (подвірю → подвір'ю) as a
+   first-person verb, and the spelling alone does not tell them apart. `NeoAnkiCore/Tests/Fixtures/ukrainian-modern-spellings.json`
    holds the shared test vectors for the resolver and the fixture builder. Spellings these rules do not cover stay without a form:
    сьміятись, житя, голосїннї. *JS: English, Ukrainian, and Japanese tests; Swift:
    `olderUkrainianSpellingsFallBackToModernOnes`, `modernSpellingsAgreeWithTheSharedVectors`,
@@ -545,7 +553,7 @@ already treated these words as known. Their meanings were missing until the fix 
 | Romanization leaks | *ja* → я, *i* → І | Latin words no longer match Cyrillic forms or entries (**Fixed**). | JS Ukrainian forms and meanings |
 | Names beside words | мене → Мен (Maine) | A capitalized form gives way to a lowercase one as dictionary form, except in German and Luxembourgish (**Fixed**). The word panel still lists Maine after я. | JS Ukrainian; Swift ranking |
 | Names behind inflected forms | київ → кий, яків → як, рим → рима | The lowercase word matched through its inflections wins over the name (**Open**; 114 headwords in a full pack, item 5). | Audit only |
-| Archaic forms that are other words | ся → ся, сей | Forms of a lemma that is only archaic keep their own entry: ся is mostly the detached reflexive particle (**Fixed**). | JS Ukrainian; Python |
+| Archaic forms that are other words | ся → ся, сей | Forms of a pronoun or determiner that is only archaic keep their own entry: ся is mostly the detached reflexive particle (**Fixed**). | JS Ukrainian; Python |
 | Russian entries in a Ukrainian pack | та → 22 Russian nouns, що → что (Russian–Ukrainian aligned pack) | Only entries in the page language count (**Fixed**). | Swift ranking |
 | Latin titles | Intermezzo, Contra spem spero | No entry. | JS quirk catalogue |
 
