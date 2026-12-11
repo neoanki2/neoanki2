@@ -1,11 +1,9 @@
-import './reading-model.js';
 import { allPages, apiBase, batchKeys, hasCapabilities, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, revokeClient, READING_SCOPES, SCOPES,
   undoJudgmentBatches } from './core.js';
 import { deckLabels, normalizedTags, pinnedDefaults, textFields } from './creator-model.js';
 import { readState, storageReady, writeState } from './storage.js';
 
 const $ = id => document.getElementById(id);
-const model = globalThis.NeoAnkiReadingModel;
 // Frequency bands for "Estimate my level", as [offset, end] from the most frequent word.
 const BANDS = [[0, 1000], [1000, 3000], [3000, 5000], [5000, 10000]];
 let config;
@@ -112,7 +110,7 @@ async function showPlacement() {
   const { readingLanguages = {} } = await readState();
   $('placement-language').replaceChildren(...pack.languages.map(code => new Option(code, code)));
   if (pack.languages.includes(readingLanguages.language)) $('placement-language').value = readingLanguages.language;
-  if (!supported) placementStatus('Update NeoAnki2 to estimate your level with this version of the companion.');
+  if (!supported) placementStatus('Update NeoAnki2 to use Reading Mode and estimate your level.');
   else if (!placement.allowed) placementStatus('Reconnect and approve Known Words access in NeoAnki2 to estimate your level.');
   placementControls();
 }
@@ -125,15 +123,34 @@ function placementBands() {
   });
 }
 
-function updatePlacement() {
+// The judgments for the ticked bands, from NeoAnki2 (POST /v1/reading/placements): how many top
+// words to mark, and those of them without a status, minus the sample words left unticked.
+function placementRequest(bands) {
+  return makeAPI(config)('/v1/reading/placements', { method: 'POST', timeout: 60000, body: {
+    language: placement.language, packId: config.packId,
+    bands: bands.map(({ end, sample, known, unknown }) => ({ end, sample, known, unknown })) } });
+}
+
+// Each change asks NeoAnki2 again; only the latest answer is shown.
+let placementGeneration = 0;
+async function updatePlacement() {
   const bands = placementBands();
   for (const [index, band] of bands.entries()) {
     $(`placement-band-${index}`).textContent = `You know ${band.known} of ${band.sample}.`;
   }
-  placement.target = model.placementTarget(bands, placement.total);
+  const generation = ++placementGeneration;
+  placement.target = 0;
   placement.request = null;
-  $('placement-mark').hidden = !placement.target;
-  $('placement-mark').textContent = `Mark the top ${placement.target.toLocaleString()} words as known`;
+  $('placement-mark').hidden = true;
+  try {
+    const { target } = await placementRequest(bands);
+    if (generation !== placementGeneration || !placement?.bands) return;
+    placement.target = target;
+    $('placement-mark').hidden = !target;
+    $('placement-mark').textContent = `Mark the top ${target.toLocaleString()} words as known`;
+  } catch (error) {
+    if (generation === placementGeneration) placementStatus(error.message, true);
+  }
 }
 
 function renderPlacement() {
@@ -271,24 +288,11 @@ $('placement-start').addEventListener('click', async () => {
 $('placement-mark').addEventListener('click', async () => {
   if (placementBusy || !placement?.target) return;
   placementBusy = true; placementControls();
-  const { language, target } = placement;
   const api = makeAPI(config);
   try {
     if (!placement.request) {
-      const snapshot = await api(`/v1/known-words/snapshot?${new URLSearchParams({ language })}`);
-      const query = new URLSearchParams({ language, offset: '0', limit: String(target) });
-      const { words } = await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/frequency-band?${query}`);
-      const skipped = new Set(placementBands().filter(band => band.end <= target)
-        .flatMap(band => band.unknown).map(word => model.matchKey(word, language)));
-      const has = (map, key) => map && Object.hasOwn(map, key) && map[key] !== 'unassessed';
-      const entries = [];
-      for (const word of words) {
-        const key = model.matchKey(word, language);
-        if (skipped.has(key) || has(snapshot.expressions, key) || has(snapshot.lemmas, key)) continue;
-        skipped.add(key);
-        // Pack words are dictionary forms, which can carry stress marks; the lemma keeps them.
-        entries.push({ term: { language, expression: model.withoutStress(word, language), lemma: word }, judgment: 'known' });
-      }
+      // Asked again now, so words marked meanwhile are skipped.
+      const { entries } = await placementRequest(placementBands());
       placement.request = { entries, keys: batchKeys(entries.length) };
     }
     const { entries, keys } = placement.request;

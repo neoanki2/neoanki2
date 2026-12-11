@@ -3,7 +3,8 @@ import NeoAnkiCore
 @testable import NeoAnkiReading
 import Testing
 
-// Parity with the Chrome companion's JavaScript: Extensions/Chrome/tests/reading-golden.mjs ran
+// Parity with the Chrome companion's former JavaScript: its recorder (tests/reading-golden.mjs, since
+// removed with the JavaScript; the goldens are frozen) ran
 // reading-model.js and reading-page.js's segmentation over the reading corpus with the fixture
 // packs' recorded dictionary forms and fixed Known Words snapshots, and recorded each block's
 // segments and units, coverage, "mark the rest", and selection contexts

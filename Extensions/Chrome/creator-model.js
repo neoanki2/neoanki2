@@ -223,14 +223,6 @@ export function deckLabels(decks) {
   }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/// A short meaning from a dictionary entry: up to three distinct definitions.
-export function meaningFromEntry(entry) {
-  if (!entry) return '';
-  const definitions = [...new Set((entry.senses || []).flatMap(sense => (sense.definitions || [])
-    .map(definition => definition.text?.value?.trim()).filter(Boolean)))];
-  return definitions.slice(0, 3).join('; ');
-}
-
 /// The capture for "Create card" from a Reading Mode word. The page supplies
 /// only the word, its sentence, 32 characters of context, and the chosen
 /// meaning; the worker supplies the tab's title, link, and learning language.

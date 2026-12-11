@@ -92,6 +92,9 @@
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift",
         "Tests/NeoAnkiReadingTests/Analysis/ReadingParityTests.swift",
         "Tests/NeoAnkiReadingTests/Analysis/ReadingModelTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReaderCorpusTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReaderQuirkTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingCorpusKeysTests.swift",
         "Tests/NeoAnkiAPITests/APIReadingTests.swift"
       ]
     },
@@ -306,6 +309,8 @@
         "Extensions/Chrome/core.js",
         "Extensions/Chrome/popup.js",
         "Extensions/Chrome/manifest.json",
+        "Sources/NeoAnkiReading/Lookup/ReadingLookup.swift",
+        "Sources/NeoAnkiReading/Lookup/ReadingMeanings.swift",
         "Tools/ChromeCompanionFixture/main.swift"
       ],
       "tests": [
@@ -313,6 +318,7 @@
         "Extensions/Chrome/tests/unit.test.js",
         "Extensions/Chrome/tests/reader.test.js",
         "Extensions/Chrome/tests/integration.mjs",
+        "Tests/NeoAnkiReadingTests/Lookup/LookupBehaviourTests.swift",
         "Tests/NeoAnkiAPITests/APIItemSourceTests.swift",
         "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
         "Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift"

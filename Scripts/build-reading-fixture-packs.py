@@ -32,10 +32,12 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import urllib.request
 
@@ -358,24 +360,15 @@ def english_inputs(pack: dict) -> list[dict]:
 
 
 def main() -> int:
-    keys = json.loads(subprocess.run(["node", "tests/corpus.mjs", "--keys"], cwd=ROOT / "Extensions/Chrome",
-                                     check=True, capture_output=True, text=True).stdout)
+    # The corpus keys come from the app's Reading analysis (NeoAnkiReading): the opt-in test
+    # writes the candidate keys and refreshes packs/corpus-words.json, japanese-spans.json, and
+    # compound-spellings.json.
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    words = subprocess.run(["node", "tests/corpus.mjs", "--words"], cwd=ROOT / "Extensions/Chrome",
-                           check=True, capture_output=True, text=True).stdout
-    target = OUTPUT / "corpus-words.json"
-    if not target.exists() or target.read_text(encoding="utf-8") != words:
-        target.write_text(words, encoding="utf-8")
-    spans = subprocess.run(["node", "tests/corpus.mjs", "--spans"], cwd=ROOT / "Extensions/Chrome",
-                           check=True, capture_output=True, text=True).stdout
-    target = OUTPUT / "japanese-spans.json"
-    if not target.exists() or target.read_text(encoding="utf-8") != spans:
-        target.write_text(spans, encoding="utf-8")
-    compounds = subprocess.run(["node", "tests/corpus.mjs", "--compounds"], cwd=ROOT / "Extensions/Chrome",
-                               check=True, capture_output=True, text=True).stdout
-    target = OUTPUT / "compound-spellings.json"
-    if not target.exists() or target.read_text(encoding="utf-8") != compounds:
-        target.write_text(compounds, encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="neoanki-corpus-keys-") as folder:
+        target = pathlib.Path(folder) / "keys.json"
+        subprocess.run(["swift", "test", "--filter", "readingCorpusKeys"], cwd=ROOT, check=True,
+                       env={**os.environ, "NEOANKI_READING_CORPUS_KEYS": str(target)})
+        keys = json.loads(target.read_text(encoding="utf-8"))
     manifest = []
     for pack in PACKS:
         language = pack["languages"][0]

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
+  effectiveRoles, initialDraft, isUUID, itemBody, missingRequired, normalizedTags, oldestPending,
   PENDING_PREFIX, pendingKey, pendingMessage, pendingSource, pinnedDefaults, rememberDefaults, rememberedDefaults,
   resolveChoice, safeURL, sourceFor, suggestRoles, valuesForEdit, valuesFromItem,
 } from '../creator-model.js';
@@ -183,15 +183,6 @@ test('remembered choices fall back when a deck or setup was deleted', () => {
 
 test('tags are trimmed, NFC-normalized, and unique', () => {
   assert.deepEqual(normalizedTags(' a, b ,a,,Café '), ['a', 'b', 'Café']);
-});
-
-test('dictionary meanings use up to three distinct definitions', () => {
-  const entry = { senses: [
-    { definitions: [{ text: { value: 'light' } }, { text: { value: 'lamp' } }] },
-    { definitions: [{ text: { value: 'light' } }, { text: { value: 'brightness' } }, { text: { value: 'day' } }] },
-  ] };
-  assert.equal(meaningFromEntry(entry), 'light; lamp; brightness');
-  assert.equal(meaningFromEntry(undefined), '');
 });
 
 // Reading Mode "Create card": kept apart from the shared import above.

@@ -540,6 +540,20 @@ private func ukrainian(_ word: String, _ gloss: String, forms: [String] = [], ex
     #expect(ReadingMeanings.oneClickMeaning(nil) == "")
 }
 
+/// creator.test.js "dictionary meanings use up to three distinct definitions" (creator-model.js
+/// `meaningFromEntry`, now the app's One-Click meaning).
+@Test func oneClickMeaningUsesUpToThreeDistinctDefinitions() {
+    let entry = LexicalEntry(
+        id: "luz", language: "es", canonicalForm: LexicalForm(text: LocalizedText("luz")),
+        senses: [
+            LexicalSense(id: "1", definitions: [Definition(text: LocalizedText("light")), Definition(text: LocalizedText("lamp"))]),
+            LexicalSense(id: "2", definitions: [Definition(text: LocalizedText(" light ")), Definition(text: LocalizedText("brightness")),
+                                                Definition(text: LocalizedText("day"))]),
+        ]
+    )
+    #expect(ReadingMeanings.oneClickMeaning(entry) == "light; lamp; brightness")
+}
+
 @Test func lookupResultsEncodeForTheLocalAPI() throws {
     let result = ReadingLookupResult(lemma: "be", meanings: [ReadingMeaning(meaning: "exist", language: "en")], note: nil,
                                      automatic: true, oneClick: ReadingOneClick(spelling: "am", entryIDs: ["be:1"], meaning: "exist"))

@@ -13,7 +13,7 @@ private func sortedJSON(_ value: Any) throws -> Data {
     try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
 }
 
-/// Words whose exact lookups the JavaScript scenario tests replay (packs/lookups.json).
+/// Words whose exact lookups are recorded for the reader scenarios (packs/lookups.json).
 private let lookupSamples: [String: [String]] = [
     "en": ["said", "say", "bank", "lead", "days", "taking", "was", "went", "better", "rabbit", "alice", "sister",
            "pictures", "don't", "o'clock", "shew", "to-day", "colour", "favourable", "the", "netherfield", "a",

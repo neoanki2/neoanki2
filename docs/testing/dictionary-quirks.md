@@ -48,7 +48,10 @@ service may write caches beside the packs it serves.
 
 The regression tests are in two files:
 
-- `Extensions/Chrome/tests/reader.test.js`, referred to below as *JS*;
+- the Chrome companion's former JavaScript reader and unit tests, referred to below as *JS*
+  by their original names. They are now Swift tests in `Tests/NeoAnkiReadingTests`
+  (`Analysis/ReaderCorpusTests.swift`, `Analysis/ReaderQuirkTests.swift`, and
+  `Lookup/LookupBehaviourTests.swift`), since the analysis and lookup moved into the app;
 - `Tests/NeoAnkiAPITests/ReaderScenarioTests.swift`, referred to below as *Swift*.
 
 ## Counts per language

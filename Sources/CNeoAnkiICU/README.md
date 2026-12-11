@@ -24,5 +24,5 @@ libicucore has no public SDK headers.
 
 To update ICU, replace `icu/common` and `icu/LICENSE` from the new release, regenerate the
 data from its `icudt<version>l.dat`, update the version in `neoanki_icu_data.c`'s comment and
-this file, record the goldens again (`node Extensions/Chrome/tests/reading-golden.mjs`) with a
-Node of the same ICU version, and run `swift test --filter NeoAnkiReadingTests`.
+this file, and run `swift test --filter NeoAnkiReadingTests`. The parity goldens are frozen
+(docs/testing/reading-parity.md): update them by hand for any segment the new version changes.

@@ -3,7 +3,8 @@ import NeoAnkiReading
 import NeoAnkiVocabularyKit
 
 /// What the Chrome companion's JavaScript lookup answered for each case, recorded by
-/// Scripts/record-reading-lookup-goldens.mjs from the corpus packs (Fixtures/js-lookup-*.json),
+/// Scripts/record-reading-lookup-goldens.mjs (since removed; the goldens are frozen) from the corpus
+/// packs (Fixtures/js-lookup-*.json),
 /// and the Swift lookup's answers compared with it.
 struct LookupGolden: Decodable {
     struct Example: Decodable, Equatable { let sentence: String; let form: String; let source: Int }

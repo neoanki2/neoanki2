@@ -1,7 +1,8 @@
 import Foundation
 import Testing
 
-/// The Swift lookup answers as the Chrome companion's JavaScript did (Scripts/record-reading-lookup-goldens.mjs):
+/// The Swift lookup answers as the Chrome companion's JavaScript did (recorded by
+/// Scripts/record-reading-lookup-goldens.mjs, since removed; the goldens are frozen):
 /// ranked entries, the word panel's meanings, notes, and lemma, and One-Click's entries and meaning,
 /// for every lookupSamples word of the reader scenarios (as written and capitalized, inside a
 /// sentence and starting one, and with another language's pack selected) and every distinct word

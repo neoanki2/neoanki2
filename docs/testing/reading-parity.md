@@ -8,14 +8,21 @@ permalink: /testing/reading-parity/
 
 # Reading Mode analysis parity
 
-Reading Mode's language analysis is moving from the Chrome companion into the app
-(`Sources/NeoAnkiReading`). The move must not change what a reader sees: which spans become
+Reading Mode's language analysis moved from the Chrome companion into the app
+(`Sources/NeoAnkiReading`), which serves it through `/v1/reading/analysis`. The move must not
+change what a reader sees: which spans become
 one word, their dictionary forms, their known-word state, coverage, and the words "Mark the
 rest as known" offers. This page records how that is checked and every difference found.
 
 ## Golden recording
 
-`Extensions/Chrome/tests/reading-golden.mjs` runs the companion's own code:
+The goldens are frozen. The companion no longer has the JavaScript they were recorded from,
+and the recorders (`Extensions/Chrome/tests/reading-golden.mjs` and
+`Scripts/record-reading-lookup-goldens.mjs`) were removed with it. They stay as the record of
+what the JavaScript did; change them only by hand, with the reason in the commit, when an
+intended change to the app's analysis or lookup makes a case differ.
+
+The analysis recorder ran the companion's own code:
 
 - `reading-model.js`;
 - the segmentation `reading-page.js` applies to a block (`readingUnits`, `phraseSet`, and
@@ -41,13 +48,14 @@ For every text it also records:
 - "Mark the rest as known" with every 50th word opened;
 - the sentence context of sample selections.
 
-The goldens are `Tests/NeoAnkiReadingTests/Fixtures/js-golden-{en,ja,uk}.json`. Record them
-again after changing the corpus, the packs, or the JavaScript rules, with a Node whose ICU
-is the vendored one (78.3 today):
+The goldens are `Tests/NeoAnkiReadingTests/Fixtures/js-golden-{en,ja,uk}.json`, recorded with
+Node's ICU 78.3, the vendored version. The lookup goldens,
+`Tests/NeoAnkiReadingTests/Lookup/Fixtures/js-lookup-*.json`, are frozen the same way.
 
-```bash
-cd Extensions/Chrome && node tests/reading-golden.mjs   # --check: fail when they are stale
-```
+The corpus keys the fixture pack builder restricts the dictionaries to
+(`packs/corpus-words.json`, `packs/japanese-spans.json`, `packs/compound-spellings.json`) now
+come from the app's analysis: `ReadingCorpusKeysTests.swift` checks the committed files, and
+`Scripts/build-reading-fixture-packs.py` writes them through it.
 
 `Tests/NeoAnkiReadingTests/Analysis/ReadingParityTests.swift` analyzes the same blocks with
 `ReadingAnalyzer` and compares everything. It also checks that analyzing a page five blocks
@@ -100,8 +108,10 @@ That is the cost to the iOS app, which ships arm64 only, once it links the reade
 universal Mac app carries it in both slices, so it grows by about 8.8 MB (about 5.7 MB
 compressed). A clean build compiles ICU in about 14 s on an M-series Mac (61 s of CPU time).
 
-When ICU is updated, Chrome's and the app's dictionaries can drift apart. The parity test
-pins the vendored version, and the goldens record Node's ICU version (`icu`).
+When ICU is updated, the app's segmentation can drift from the frozen goldens. The parity test
+pins the vendored version, and the goldens record the ICU version they were made with (`icu`).
+An ICU update that changes segments must update the goldens by hand and list each difference
+here.
 
 ## Rules the port keeps exactly
 
@@ -118,8 +128,8 @@ default:
 
 ## Dictionary forms the analyzer asks for
 
-The page asks the packs about dictionary forms progressively, as blocks scroll into view.
-The goldens use its steady state, with every answer known. The analyzer asks for a block's
+The page used to ask the packs about dictionary forms progressively, as blocks scrolled into
+view. The goldens use its steady state, with every answer known. The analyzer asks for a block's
 forms all at once, so a block's units never depend on which other blocks share a batch:
 
 - In Japanese, it asks about every piece with letters except a one-character particle or
