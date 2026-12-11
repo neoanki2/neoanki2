@@ -23,7 +23,10 @@ private let lookupSamples: [String: [String]] = [
            "come", "see", "have", "do", "in", "he", "no", "windows", "window", "will", "can", "cannot", "at", "may",
            "died", "die", "dy", "di", "women", "woman", "develope", "develop", "door-nail", "door nail", "doornail",
            "to-morrow", "to morrow", "tomorrow", "whisk-tailed", "whisk tailed", "whisktailed", "whisk-tail",
-           "whisk tail", "whisktail", "whisk-taile", "whisk taile", "whisktaile", "pine-apples", "pineapple"],
+           "whisk tail", "whisktail", "whisk-taile", "whisk taile", "whisktaile", "pine-apples", "pineapple",
+           // Common inflections before rare own entries; function words by case and base form.
+           "are", "fell", "fall", "felt", "feel", "found", "find", "saw", "spoke", "speak", "thought", "think",
+           "wound", "wind", "ground", "lay", "lie", "us", "as", "if", "that", "while", "like", "up"],
     "ja": ["親譲り", "無鉄砲", "損", "小学校", "二階", "飛び降りる", "飛び降りて", "腰", "事", "ある", "知れぬ", "冗談",
            "紳士", "鉄砲", "犬", "山奥", "下人", "羅生門", "雨", "科学者", "あたま", "頭", "食べる", "云う", "云った",
            "大門", "見返り柳", "々", "一週間", "ぴかぴか", "下", "人", "云", "思う", "っ", "の", "ない", "地震",

@@ -247,15 +247,26 @@ const canonicalOf = entry => entry?.canonicalForm?.text?.value?.trim() || '';
 // 3. entries that are more than a letter of the alphabet before letter entries (й "and");
 // 4. the exact spelling, then other lowercase entries, then the rest;
 // 5. in English, the entry used most (its usage-count trait: come, the verb, before the noun),
-//    then its sense tag count, then the entry with more senses; then dictionary order.
+//    then its sense tag count, then the entry with more senses; then dictionary order. For a
+//    lowercase word, a form of a lemma used at least INFLECTION_DOMINANCE times more than the
+//    word's own entries counts as its exact spelling in step 4 (am: be first).
+// How many times more a form's lemma must be used than the word's own entries to rank with them.
+const INFLECTION_DOMINANCE = 5;
 export function rankedEntries(entries, text, { initial = false } = {}) {
   const word = String(text || '').trim();
   const lowercase = readsLowercase(word, initial);
   const lower = word === word.toLowerCase();
+  // An English form of a lemma used far more than the word's own entries (am: be; fell: fall;
+  // said: say) ranks with the exact spelling, so usage puts it first; wound and ground, whose
+  // own entries are used about as much, keep them. Packs without usage counts are unchanged.
+  const ownUsage = Math.max(0, ...(entries || []).filter(entry => canonicalOf(entry).toLowerCase() === word.toLowerCase())
+    .map(entry => count(entry, 'neoanki.usageCount')));
+  const dominates = entry => primaryCode(entry?.language) === 'en' && count(entry, 'neoanki.usageCount') > 0
+    && count(entry, 'neoanki.usageCount') >= INFLECTION_DOMINANCE * ownUsage;
   const rank = entry => {
     const canonical = canonicalOf(entry);
     const senses = entry?.senses || [];
-    const caseClass = lowercase ? (isLowercase(canonical) ? (canonical === word.toLowerCase() ? 0 : 1) : 2)
+    const caseClass = lowercase ? (isLowercase(canonical) ? (canonical === word.toLowerCase() || dominates(entry) ? 0 : 1) : 2)
       : canonical === word ? 0 : lower && isLowercase(canonical) ? 1 : 2;
     const english = primaryCode(entry?.language) === 'en';
     return [
@@ -337,13 +348,40 @@ const FUNCTION_WORDS = Object.assign(Object.create(null), {
   astride: ['preposition', 0.0], lest: ['preposition', 0.0], whereupon: ['preposition', 0.0]
 });
 
+// The OANC list tags subordinating conjunctions as prepositions (the Penn tag IN): name them as
+// readers know them.
+const FUNCTION_WORD_CLASSES = Object.assign(Object.create(null), {
+  ...Object.fromEntries('if because although though whether unless whereas lest whereupon'.split(' ').map(word => [word, 'conjunction'])),
+  ...Object.fromEntries('while since until before after as'.split(' ').map(word => [word, 'preposition or conjunction'])),
+  that: 'determiner, pronoun, or conjunction',
+});
+
 // The function-word class of an English word ("modal verb"), with whether the dictionary's own
-// meanings should not be offered automatically, or null.
-export function functionWord(text, language) {
+// meanings should not be offered automatically, or null. A function word is read in lowercase:
+// lowercase, capitalized at the start of a sentence (`initial`), or one letter (I, A). Capitalized
+// inside a sentence it is one only when the dictionary has no entry spelled so (`ownSpelling`:
+// May is the month, but My and Oh are function words); in capitals (IT, US) it is an acronym.
+const readsAsFunctionWord = (word, initial, ownSpelling) => readsLowercase(word, initial) || [...word].length === 1
+  || (!ownSpelling && isTitleCase(word));
+export function functionWord(text, language, { initial = false, ownSpelling = true } = {}) {
   if (primaryCode(language) !== 'en') return null;
-  const key = String(text || '').trim().toLowerCase().replaceAll('\u2019', "'");
+  const written = String(text || '').trim();
+  if (!readsAsFunctionWord(written, initial, ownSpelling)) return null;
+  const key = written.toLowerCase().replaceAll('\u2019', "'");
   const value = FUNCTION_WORDS[key];
-  return value ? { word: key, kind: value[0], coverage: value[1], automatic: value[1] >= FUNCTION_WORD_NO_MEANING } : null;
+  return value ? { word: key, kind: FUNCTION_WORD_CLASSES[key] || value[0], coverage: value[1],
+    automatic: value[1] >= FUNCTION_WORD_NO_MEANING } : null;
+}
+
+// The function word behind a lookup of `text`: the word itself, or the base `spelling` whose
+// entries were used (cannot: can), read with the word's capitalization.
+export function functionWordOf(text, spelling, language, { initial = false, ownSpelling = true } = {}) {
+  const word = String(text || '').trim();
+  const itself = functionWord(word, language, { initial, ownSpelling });
+  if (itself || !spelling || spelling.toLowerCase() === word.toLowerCase()
+    || !readsAsFunctionWord(word, initial, ownSpelling)) return itself;
+  const base = functionWord(spelling.toLowerCase(), language);
+  return base && { ...base, spelling: base.word };
 }
 
 // Parts of speech of a function word's own entries in packs that list them (Wiktionary: pronoun,
@@ -353,11 +391,33 @@ const closedClasses = new Set(['pronoun', 'determiner', 'article', 'preposition'
 export const hasClosedClassEntry = entries => (entries || []).some(entry => closedClasses.has(String(traitValue(entry, 'partOfSpeech') || '').toLowerCase()));
 
 // The note the word panel shows for an English function word: `listed` when the dictionary has
-// entries for its spelling, which are other words.
+// entries for its spelling (`word.spelling`, the base that supplied them: cannot, can). Below the coverage threshold those entries are other words; above
+// it (as, up, like) they cover some of its uses, and the meaning is shown with the note.
 export function functionWordNote(word, listed) {
   const kind = `Function word (${word.kind}).`;
-  return listed ? `${kind} The dictionary lists only other words spelled this way.`
-    : `${kind} The dictionary has no entry for it. You can enter a meaning in the card set.`;
+  if (!listed) return `${kind} The dictionary has no entry for it. You can enter a meaning in the card set.`;
+  return word.automatic ? `${kind} The dictionary's meanings cover only some of its uses.`
+    : `${kind} The dictionary lists only other words spelled ${word.spelling ? `“${word.spelling}”` : 'this way'}.`;
+}
+
+// The word panel's result for `expression` with its notes. An English function word whose
+// dictionary entries are other words (it, he, will: the acronym IT, helium, the noun "will") gets
+// a note; below the coverage threshold its meanings are not offered automatically. Meanings
+// found only under another capitalization are not either. `result` is the lookup's: meanings,
+// the `spelling` that supplied them (cannot: can), whether that spelling has an entry spelled
+// exactly so (`ownSpelling`), a closed-class entry (`closedClass`), and `otherCapitalization`.
+export function withNotes(result, expression, language, { initial = false } = {}) {
+  const { closedClass, otherCapitalization, spelling, ownSpelling, ...value } = result;
+  const word = functionWordOf(expression, spelling, language, { initial,
+    ownSpelling: Boolean(ownSpelling) && spelling === expression });
+  if (word && !closedClass) {
+    return { ...value, note: functionWordNote(word, value.meanings.length > 0),
+      ...(word.automatic && !otherCapitalization ? {} : { automatic: false }) };
+  }
+  if (otherCapitalization) {
+    return { ...value, automatic: false, note: 'The dictionary lists this word only with other capitalization.' };
+  }
+  return value;
 }
 
 // Meanings Reading Mode shows for exact-lookup entries in `mode.meaningLanguage`, each once,
@@ -445,11 +505,13 @@ export function lookupSpellings(text, language, helper) {
 // function word itself. Returns `{ spelling, entries }` or null.
 export async function oneClickEntries(text, language, helper, search, { initial = false } = {}) {
   const word = String(text || '').trim();
-  const functional = functionWord(word, language);
   for (const spelling of lookupSpellings(word, language, helper)) {
     const options = spelling === word ? { initial } : {};
     const entries = rankedEntries(await search(spelling), spelling, options);
     if (!entries.length || onlyOtherCapitalization(entries, spelling, options)) continue;
+    // The function word may be the base that supplied the entries (cannot: can).
+    const functional = functionWordOf(word, spelling, language,
+      { initial, ownSpelling: entries.some(entry => canonicalOf(entry) === word) });
     if (functional && !functional.automatic && !hasClosedClassEntry(entries)) return null;
     return { spelling, entries };
   }

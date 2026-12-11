@@ -383,15 +383,27 @@ already treated these words as known. Their meanings were missing until the fix 
       person, do → a party. The adapter now gives each lowercase entry its count in the OANC
       written word list for its part of speech, with Princeton WordNet 3.1 SemCor counts to break
       ties (traits `neoanki.usageCount` and `neoanki.senseTagCount`, not `frequency`), and entries
-      rank by them (`rankedEntries`). The first entry changed for 1,319 occurrences, 1,185 of them
-      to the part of speech the word is used in most: have, so, very, no, see, do, come → the verb
-      or adverb. Packs without the counts rank by the number of senses.
+      rank by them (`rankedEntries`). The first entry changed for 1,488 occurrences; for 1,177 of
+      them the new first entry is the word's own entry with the highest OANC count: have, so,
+      very, see, do, come → the verb or adverb. That count includes 45 occurrences of no → the
+      adverb, which is not the commonest use: OEWN has no determiner entry (item 12). Packs
+      without the counts rank by the number of senses.
+    - Inflections: a form of a lemma used at least five times more than the word's own entries
+      ranks with the exact spelling, so the lemma comes first: am and are → be (147,913 uses; the
+      nouns am and are have no count), said → say, fell → fall (not the animal skin), felt →
+      feel, found → find, saw → see, spoke → speak, thought → think, and tried, made, heard, men.
+      wound (wind 133, wound 54), ground (881), and lay (342; lie 554) keep their own entries.
+      Measured on the full OEWN 2025 pack over the corpus: the panel's first meaning changed for
+      60 words (204 occurrences) and One-Click's for 59 (202). Two are worse: born → bear
+      ("have") and flatter → flat. One-Click asks for 20 exact entries, not 5: exact search sorts
+      alphabetically before it truncates, which cut be from am's entries.
     - Case: a capitalized word at the start of a sentence ranks lowercase entries first (Do → the
       verb, not DO; He → he, not helium; In → in, not indium). All caps and capitals inside a
-      sentence keep their own spelling first. A lowercase word whose only entries are
+      sentence keep their own spelling first. A word after an opening quote inside a sentence
+      starts quoted speech ('No,' said Lizzie, 'No, no'). A lowercase word whose only entries are
       capitalized has no entry of its own: windows → window, and it gets no automatic meaning.
-      Case errors in the automatic meaning: 255 occurrences before (183 lowercase words shown a
-      capitalized entry, 72 sentence-initial words shown a capitalized entry although a
+      Case errors in One-Click's meaning: 261 occurrences before (182 lowercase words shown a
+      capitalized entry, 79 sentence-initial words shown a capitalized entry although a
       lowercase one exists), 0 after.
     - Letter senses ("the 1st letter of the Roman alphabet") are labelled `letter` by the
       adapter, rank after other entries, and are hidden when another meaning exists.
@@ -399,19 +411,36 @@ already treated these words as known. Their meanings were missing until the fix 
       OANC list): those whose closed-class uses carry at least half of their count while OEWN's
       parts of speech carry less than a fifth. The panel shows a note ("Function word
       (pronoun)."); below 5% coverage (128 words: a, i, it, he, at, in, on, by, but, will, can,
-      may) neither the panel nor One-Click offers a meaning automatically: 1,060 occurrences. 219
-      occurrences (like, up, there, as) get the note beside their meaning, and 2,057 with no entry
-      (the, and, of) get it instead of "No definition found". A pack that lists the word as a
-      function word itself (a Wiktionary pronoun entry) keeps its meaning.
+      may) neither the panel nor One-Click offers a meaning automatically: 1,059 occurrences. 219
+      occurrences (like, up, there, as) get their meaning with a note that it covers only some
+      uses, and 2,061 with no entry (the, and, of) get the note instead of "No definition found".
+      Subordinating conjunctions, which the OANC tags as prepositions, are named conjunctions (if,
+      because, although; while, since, as: "preposition or conjunction"). A pack that lists the
+      word as a function word itself (a Wiktionary pronoun entry) keeps its meaning.
+    - Function words follow case: lowercase, capitalized at the start of a sentence, or one
+      letter (I, A). In capitals they are acronyms (IT: information technology; US); capitalized
+      inside a sentence they are names when the dictionary has an entry spelled so (May: the
+      month) and function words otherwise (My, Oh). The check also applies to the base form
+      that supplied the meanings: cannot is looked up as can, the modal verb, so the noun "can"
+      ("airtight sealed metal container") is not offered.
     - The English rules read died → die (not "dy", dysprosium), women → woman, and cannot → can.
+      A hyphen after re-, co-, or pre- is kept: re-cover is not looked up as recover.
     - The resolver change of item 5 also gives lowercase display forms and lemmas: be, book, and
-      father no longer resolve to Be, Book, and Father; am → am, be.
+      father no longer resolve to Be, Book, and Father.
 
     Words without a dictionary form: 434 (2,741 occurrences), from 436 (2,743); develope and
     skurry gained one. Most of the rest are function words (2,057 occurrences, now with the
     note), regular inflections the English rules reach, and names.
     *JS: English homograph, rules, and compound tests; unit tests for ranking and the
     function-word map. Python: `test_normalize_learning_dictionaries.py`.*
+
+12. **Open:** OEWN has no entry for some common uses, and the OANC count of the part of speech
+    it does list puts that entry first: no → the adverb ("referring to the degree"; the
+    determiner is missing), one → the number (the adjective has no OANC count), use and lock →
+    the verb where the corpus uses the noun, blind → the noun "people who have severe visual
+    impairments" (31 uses; the adjective 24), born → bear ("have"), flatter → flat. Usage is
+    counted per part of speech, not per context; no cheap general signal for these was found.
+    *Measured on the full OEWN pack; no test, since the behavior is not wanted.*
 
 ## English
 
@@ -425,7 +454,8 @@ already treated these words as known. Their meanings were missing until the fix 
 | Missing regular inflections | *animals*, *looked*, *pictures* | No entry and no forms. Known through the English rules; meanings come from the base (**Fixed**). | JS inflections; meanings |
 | Irregular forms | was → be, went → go, men → man, better → better/good/well | Resolved by OEWN forms. An exact lookup of *was* returns the be entry. | JS inflections; Swift lookups |
 | *its* | *its* | Was treated as a plural of *it* (IT). Now a word of its own (**Fixed**: `englishLexical`). | JS inflections |
-| Capitals and acronyms | *am* → am and be; *it* → IT; *windows* → Windows; *Mr* | The exact lowercase spelling ranks first (**Fixed**). A lowercase word with only capitalized entries has no entry of its own: windows shows window's meaning, it gets no automatic meaning and is saved without a lemma (**Fixed**). *it* still resolves to IT. *us* has no entry: OEWN has no lemma US. | JS meanings; homographs; quirk catalogue |
+| Common inflections | *am*, *are* → be; *said*, *fell*, *felt*, *found*, *saw*, *spoke*, *thought* | The lemma comes first when it is used at least five times more than the word's own entries (**Fixed**); *wound*, *ground*, and *lay* keep theirs. | JS homographs; unit ranking |
+| Capitals and acronyms | *it* → IT; *windows* → Windows; *Mr* | The exact lowercase spelling ranks first (**Fixed**). A lowercase word with only capitalized entries has no entry of its own: windows shows window's meaning, it gets no automatic meaning and is saved without a lemma (**Fixed**). *it* still resolves to IT. *us* has no entry: OEWN has no lemma US. | JS meanings; homographs; quirk catalogue |
 | Proper nouns | *Netherfield*, *Alice* | No entry. Readers ignore them; ignoring removes them from coverage. | JS page marking |
 | Hyphenated and compound words | *door-nail*, *to-morrow*, *whisk-tailed* | Joined into one word when the pack knows a spelling of it: doornail, tomorrow (**Fixed**); whisk-tailed stays two words. | JS compounds; quirk catalogue |
 | Contractions and possessives | *don't*, *Scrooge’s*, *o'clock* | Stay one token. o'clock has an entry; the others resolve through the English rules for straight and curly apostrophes. | JS inflections; quirk catalogue |
@@ -433,7 +463,7 @@ already treated these words as known. Their meanings were missing until the fix 
 | Numerals | 1859, XVII | Arabic numerals are not words. Roman numerals count as words and have no entry (**Open**). | JS meanings; quirk catalogue |
 | Archaic and British spelling | *colour*, *favourable*, *shew* (in OEWN); *develope*, *skurry* (archaic) | British spellings are OEWN entries. Archaic Wiktionary spellings are variants of their modern word in rebuilt packs: develope → develop (**Fixed**). | JS rules; meanings; quirk catalogue |
 | Irregular rules | *died*, *women*, *cannot* | die, woman, can (**Fixed**: died no longer becomes "dy"). | JS rules |
-| Function words | *the*, *and*, *of*, *to*, *she*; *a*, *it*, *will* | The panel shows a function-word note; below 5% OEWN coverage there is no automatic meaning (**Fixed**). They stay unassessed until marked, typically with Mark the rest. | JS meanings; homographs |
+| Function words | *the*, *and*, *of*, *to*, *she*; *a*, *it*, *will*, *cannot* | The panel shows a function-word note; below 5% OEWN coverage there is no automatic meaning, also through a base form (cannot → can) (**Fixed**). Capitals keep their meaning: IT, US, and May inside a sentence (**Fixed**). They stay unassessed until marked, typically with Mark the rest. | JS meanings; homographs |
 | Long definitions | *father* (430 characters in the audit) | One-Click joins the first sense's definitions; the panel shows each one. | Audit only |
 
 ## Japanese

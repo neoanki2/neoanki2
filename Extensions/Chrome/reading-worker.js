@@ -1,10 +1,10 @@
 import './reading-model.js';
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
-import { allPages, APIError, functionWord, functionWordNote, hasCapabilities, hasClosedClassEntry, lookupSpellings, makeAPI,
+import { allPages, APIError, hasCapabilities, hasClosedClassEntry, lookupSpellings, makeAPI,
   inWordsAlphabet, onlyOtherCapitalization, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
   requireCapabilities, safeSource,
-  undoJudgmentBatches } from './core.js';
+  undoJudgmentBatches, withNotes } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
 
 const model = globalThis.NeoAnkiReadingModel;
@@ -151,23 +151,8 @@ async function lookUpMeanings(api, packId, expression, mode, { initial = false }
     return definition ? { ...gloss, meaning: `${reference} — ${definition.meaning.replace(/^\)\.\s+/u, '')}` } : null;
   }))).filter(Boolean);
   return { meanings, ...(other ? { otherCapitalization: true } : { lemma: model.lemmaFromEntries(entries, mode.language) }),
-    closedClass: hasClosedClassEntry(entries) };
-}
-
-// An English function word whose dictionary entries are other words (it, he, will: the acronym
-// IT, helium, the noun "will") gets a note; below the coverage threshold its meanings are not
-// offered automatically. Meanings found only under another capitalization are not either.
-function withNotes(result, expression, mode) {
-  const word = functionWord(expression, mode.language);
-  const { closedClass, otherCapitalization, ...value } = result;
-  if (word && !closedClass) {
-    return { ...value, note: functionWordNote(word, value.meanings.length > 0),
-      ...(word.automatic && !otherCapitalization ? {} : { automatic: false }) };
-  }
-  if (otherCapitalization) {
-    return { ...value, automatic: false, note: 'The dictionary lists this word only with other capitalization.' };
-  }
-  return value;
+    closedClass: hasClosedClassEntry(entries), spelling: expression,
+    ownSpelling: entries.some(entry => entry.canonicalForm?.text?.value?.trim() === expression) };
 }
 
 // The selected pack first, then other installed packs for the language. A word without
@@ -224,11 +209,11 @@ async function dictionaryMeanings(api, selectedPack, expression, mode, { initial
   if (!found.length) return otherCase ? { ...otherCase, lemma: undefined } : itself;
   // Several dictionary forms (いた: 居る, 射る) offer all their meanings and save no lemma.
   return { meanings: found.flatMap(result => result.meanings), ...(found.length === 1 ? { lemma: found[0].lemma } : {}),
-    closedClass: found.some(result => result.closedClass) };
+    closedClass: found.some(result => result.closedClass), ...(found.length === 1 ? { spelling: found[0].spelling } : {}) };
 }
 
 const readingDictionary = async (api, selectedPack, expression, mode, options) =>
-  withNotes(await dictionaryMeanings(api, selectedPack, expression, mode, options), expression, mode);
+  withNotes(await dictionaryMeanings(api, selectedPack, expression, mode, options), expression, mode.language, options);
 
 async function captureOptions(message, mode) {
   const { config } = await readState();

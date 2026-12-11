@@ -7,8 +7,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { functionWord, functionWordNote, inWordsAlphabet, lookupSpellings, oneClickEntries, onlyOtherCapitalization,
-  rankedEntries, readingDefinitions } from '../core.js';
+import { functionWord, functionWordNote, functionWordOf, hasClosedClassEntry, inWordsAlphabet, lookupSpellings, oneClickEntries,
+  onlyOtherCapitalization, rankedEntries, readingDefinitions, withNotes } from '../core.js';
 import {
   initialDraft, itemBody, meaningFromEntry, oldestPending, pendingKey, pendingMessage, readingCapture, rememberDefaults,
   rememberedDefaults, resolveChoice, sourceFor, suggestRoles,
@@ -156,14 +156,16 @@ test('English: a reader marks words on a page, ignores a name, marks the rest, a
 
 test('English: meanings come from the best entry, and regular forms find their base entry', () => {
   const mode = { language: 'en', meaningLanguage: 'en' };
-  // "said": the adjective and say; the panel offers both meanings and saves no dictionary form.
+  // "said": say and the adjective; say is used far more (OANC), so its meaning comes first. The
+  // panel offers both meanings and saves no dictionary form.
   const said = lookUp('en', 'said');
-  assert.deepEqual(said.map(value => value.canonicalForm.text.value), ['said', 'say']);
+  assert.deepEqual(said.map(value => value.canonicalForm.text.value), ['say', 'said']);
   assert.ok(readingDefinitions(said, mode).some(value => value.meaning === 'express in words'));
   assert.equal(model.lemmaFromEntries(said, 'en'), undefined);
   assert.equal(model.lemmaFromEntries(lookUp('en', 'was'), 'en'), 'be');
-  // Exact spellings rank before acronyms and other capitalizations.
-  assert.deepEqual(lookUp('en', 'am').map(value => value.canonicalForm.text.value), ['am', 'am', 'be', 'AM', 'AM', 'Am']);
+  // Lowercase entries rank before acronyms and other capitalizations; be, used far more than the
+  // nouns spelled am, comes first.
+  assert.deepEqual(lookUp('en', 'am').map(value => value.canonicalForm.text.value), ['be', 'am', 'am', 'AM', 'AM', 'Am']);
   // OEWN has no "animals"; the Card Creator and the panel look up "animal" instead.
   assert.deepEqual(lookUp('en', 'animals'), []);
   assert.deepEqual(lookupSpellings('Animals', 'en', model.englishBases), ['Animals', 'animal']);
@@ -183,11 +185,28 @@ test('English: meanings come from the best entry, and regular forms find their b
 });
 
 // An exact search as the pack answers it, for the spellings recorded in lookups.json.
+// Exact search ignores case: IT and May are recorded as it and may.
 const search = language => async spelling => {
-  const recorded = lookups[language][spelling];
+  const recorded = lookups[language][spelling] ?? lookups[language][spelling.toLowerCase()];
   assert.ok(recorded, `lookups.json records ${spelling}`);
   return recorded[packOf(language)];
 };
+// The word panel's meanings and notes as reading-worker.js composes them: the first spelling with
+// meanings of its own (the word, then its base forms), then the function-word notes.
+function panel(word, { initial = false } = {}) {
+  const mode = { language: 'en', meaningLanguage: 'en' };
+  const results = lookupSpellings(word, 'en', model).map(spelling => {
+    const recorded = lookups.en[spelling] ?? lookups.en[spelling.toLowerCase()];
+    const options = spelling === word ? { initial } : {};
+    const entries = rankedEntries(recorded?.[packOf('en')] || [], spelling, options);
+    return { meanings: readingDefinitions(entries, mode), spelling, closedClass: hasClosedClassEntry(entries),
+      ownSpelling: entries.some(value => value.canonicalForm.text.value === spelling),
+      ...(onlyOtherCapitalization(entries, spelling, options) ? { otherCapitalization: true } : {}) };
+  });
+  const found = results.find(value => value.meanings.length && !value.otherCapitalization)
+    ?? results.find(value => value.meanings.length) ?? results[0];
+  return withNotes(found, word, 'en', { initial });
+}
 const head = entries => entries[0] && [entries[0].canonicalForm.text.value,
   entries[0].canonicalForm.grammaticalFeatures.find(trait => trait.name === 'partOfSpeech')?.value];
 
@@ -198,6 +217,24 @@ test('English: homographs rank by use, capitals by position, and function words 
   for (const word of ['come', 'see', 'have', 'do']) assert.deepEqual(head(lookUp('en', word)), [word, 'verb'], word);
   assert.equal(readingDefinitions(lookUp('en', 'come'), mode)[0].meaning,
     'move toward, travel toward something or somebody or approach something or somebody');
+  // A form of a lemma used far more than the word's own entries comes first: am is be (147,913
+  // uses), not the noun "am" (no usage count); fell is fall, not the animal skin. wound, ground,
+  // and lay keep their own entries, used about as much as their lemma.
+  const firstMeaning = word => readingDefinitions(lookUp('en', word), mode)[0].meaning;
+  assert.match(firstMeaning('am'), /^have the quality of being/);
+  assert.deepEqual(head((await oneClickEntries('am', 'en', model, search('en'))).entries), ['be', 'verb']);
+  for (const [word, lemma] of [['am', 'be'], ['are', 'be'], ['fell', 'fall'], ['felt', 'feel'], ['said', 'say'],
+    ['found', 'find'], ['saw', 'see'], ['spoke', 'speak'], ['thought', 'think']]) {
+    assert.deepEqual(head(lookUp('en', word)), [lemma, 'verb'], word);
+    assert.deepEqual(head((await oneClickEntries(word, 'en', model, search('en'))).entries), [lemma, 'verb'], word);
+  }
+  // lay keeps its own verb (342 uses; lie 554). The fixture has no own entries for wound and
+  // ground; tests/unit.test.js covers them with OEWN's counts.
+  assert.deepEqual(head(lookUp('en', 'lay')), ['lay', 'verb']);
+  // Without usage counts (another pack) the own entry stays first.
+  const unranked = lookups.en.am[packOf('en')].map(value => ({ ...value, canonicalForm: { ...value.canonicalForm,
+    grammaticalFeatures: value.canonicalForm.grammaticalFeatures.filter(trait => !trait.name.startsWith('neoanki.')) } }));
+  assert.equal(head(rankedEntries(unranked, 'am'))[0], 'am');
   // A capitalized word that starts a sentence reads as the lowercase word: Do is the verb, not
   // the degree DO; In is not indium, He is not helium. Inside a sentence, He keeps its spelling.
   const initial = (word, text) => head(rankedEntries(lookups.en[word][packOf('en')], text, { initial: true }));
@@ -223,6 +260,52 @@ test('English: homographs rank by use, capitals by position, and function words 
   assert.ok(functionWord('like', 'en').automatic, 'like: OEWN covers enough of its use for a meaning.');
   assert.equal(functionWord('come', 'en'), null);
   assert.equal(functionWord('it', 'uk'), null);
+  // Function words follow case: IT is information technology and May inside a sentence the month;
+  // it, It and May at the start of a sentence, and I anywhere, get the note and no meaning.
+  const entriesFor = (word, initial = false) => rankedEntries(lookups.en[word.toLowerCase()][packOf('en')], word, { initial });
+  for (const [word, initial] of [['IT', false], ['May', false], ['US', false]]) {
+    assert.equal(functionWord(word, 'en', { initial }), null, word);
+  }
+  assert.match(readingDefinitions(entriesFor('IT'), mode)[0].meaning, /information/);
+  assert.deepEqual(head((await oneClickEntries('IT', 'en', model, search('en'))).entries), ['IT', 'noun']);
+  assert.equal(readingDefinitions(entriesFor('May'), mode)[0].meaning, 'the month following April and preceding June');
+  assert.deepEqual(head((await oneClickEntries('May', 'en', model, search('en'))).entries), ['May', 'noun']);
+  for (const [word, initial] of [['it', false], ['It', true], ['May', true], ['I', false], ['I', true]]) {
+    assert.equal(functionWord(word, 'en', { initial })?.automatic, false, word);
+    assert.equal(await oneClickEntries(word, 'en', model, search('en'), { initial }), null, word);
+  }
+  // Capitalized inside a sentence, a word the dictionary has no entry spelled so is still one (My).
+  assert.equal(functionWord('My', 'en', { ownSpelling: false }).kind, 'determiner');
+  assert.equal(functionWord('My', 'en'), null);
+  // A base form's function word counts: cannot is looked up as can, the modal verb, so the noun
+  // "can" is not offered.
+  assert.equal(await oneClickEntries('cannot', 'en', model, search('en')), null);
+  const cannot = panel('cannot');
+  assert.equal(cannot.automatic, false);
+  assert.equal(cannot.note, 'Function word (modal verb). The dictionary lists only other words spelled “can”.');
+  assert.equal(functionWordOf('cannot', 'can', 'en').word, 'can');
+  // The panel, like One-Click, starts am with be, offered automatically and without a note.
+  const am = panel('am');
+  assert.match(am.meanings[0].meaning, /^have the quality of being/);
+  assert.equal(am.automatic, undefined);
+  assert.equal(am.note, undefined);
+  assert.equal(panel('IT').note, undefined);
+  assert.equal(panel('May').automatic, undefined);
+  for (const [word, initial] of [['it', false], ['It', true], ['May', true], ['I', false]]) {
+    const value = panel(word, { initial });
+    assert.equal(value.automatic, false, word);
+    assert.match(value.note, /^Function word \((pronoun|modal verb)\)\. /, word);
+  }
+  assert.equal(panel('US').note, undefined);
+  // Where the dictionary covers enough of a function word's use (as, up, like) its meaning is
+  // shown, and the note says it covers only some uses. Conjunctions are named so.
+  for (const word of ['as', 'up', 'like']) {
+    assert.ok(readingDefinitions(lookUp('en', word), mode).length, word);
+    assert.equal(functionWordNote(functionWord(word, 'en'), true),
+      `Function word (${functionWord(word, 'en').kind}). The dictionary's meanings cover only some of its uses.`);
+  }
+  for (const word of ['if', 'because', 'although', 'whether', 'unless', 'while']) assert.match(functionWord(word, 'en').kind, /conjunction/, word);
+  assert.equal(functionWord('that', 'en').kind, 'determiner, pronoun, or conjunction');
   // Letter senses ("the 1st letter of the Roman alphabet") yield to any other meaning.
   assert.ok(!readingDefinitions(lookUp('en', 'a'), mode).some(value => /letter of the/.test(value.meaning)));
   assert.ok(readingDefinitions(lookUp('en', 'he'), mode).every(value => !/letter of the/.test(value.meaning)));
@@ -255,6 +338,9 @@ test('English: a hyphenated compound is one word when the dictionary knows it', 
   assert.deepEqual(compoundForms('door-nail', 'en', forms, model), ['doornail']);
   assert.deepEqual(units('a whisk-tailed cat'), ['a', 'whisk', 'tailed', 'cat']);
   assert.deepEqual(compoundForms('whisk-tailed', 'en', forms, model), []);
+  // After re-, co-, and pre- the closed spelling is another word: re-cover is not recover.
+  assert.ok(!model.compoundSpellings('re-cover', 'en').includes('recover'));
+  assert.ok(model.compoundSpellings('rabbit-hole', 'en').includes('rabbithole'));
   // Dashes and doubled hyphens separate words.
   assert.deepEqual(units('door--nail door—nail'), ['door', 'nail', 'door', 'nail']);
   // Every corpus compound the pack knows: dated spellings (to-morrow → tomorrow) and closed or

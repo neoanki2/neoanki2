@@ -126,9 +126,11 @@ globalThis.NeoAnkiReadingModel = (() => {
   }
 
   // Whether a word starts its sentence, given the sentence's text before it: nothing but spaces,
-  // opening quotes, brackets, and dashes. A capitalized word there may be an ordinary lowercase
-  // word (He, Do, In), which dictionary lookups rank accordingly.
-  const startsSentence = before => /^[\s\p{Ps}\p{Pi}\p{Pd}"'*_]*$/u.test(String(before ?? ''));
+  // opening quotes, brackets, and dashes; or an opening quote after a space, which starts quoted
+  // speech ('No,' said Lizzie, 'No, no'). A capitalized word there may be an ordinary lowercase
+  // word (He, Do, In, No), which dictionary lookups rank accordingly.
+  const startsSentence = before => /^[\s\p{Ps}\p{Pi}\p{Pd}"'*_]*$/u.test(String(before ?? ''))
+    || /\s[\p{Ps}\p{Pi}"']+$/u.test(String(before ?? ''));
 
   // Hyphenated compounds. Intl.Segmenter splits door-nail into door | nail; Reading Mode joins
   // the parts again when the dictionary knows the compound (`joinCompounds`), and otherwise keeps
@@ -158,12 +160,16 @@ globalThis.NeoAnkiReadingModel = (() => {
   // The spellings a dictionary may list a hyphenated compound under, or [] for other words:
   // hyphenated with U+002D; in English also spaced and closed (rabbit-hole: rabbit hole,
   // to-morrow: tomorrow), then each with a regular base of its last part (pine-apples: pineapple).
+  // After re-, co-, and pre- the hyphen often keeps a different word apart (re-cover is not
+  // recover, re-sign not resign, co-op not coop), so those compounds are not closed up.
+  const englishPrefixes = new Set(['re', 'co', 'pre']);
   function compoundSpellings(word, language) {
     const parts = String(word).split(/[-\u2010\u2011]/u);
     if (parts.length < 2 || parts.length > compoundParts || parts.some(part => !/^[\p{L}\p{M}'\u2019]+$/u.test(part))) return [];
     if (primaryLanguage(language) !== 'en') return [parts.join('-')];
     const spellings = new Set();
-    const add = values => { for (const gap of ['-', ' ', '']) spellings.add(values.join(gap)); };
+    const gaps = englishPrefixes.has(parts[0].toLowerCase()) ? ['-', ' '] : ['-', ' ', ''];
+    const add = values => { for (const gap of gaps) spellings.add(values.join(gap)); };
     add(parts);
     const head = parts.slice(0, -1);
     for (const base of englishBases(parts[parts.length - 1].toLowerCase())) add([...head, base]);

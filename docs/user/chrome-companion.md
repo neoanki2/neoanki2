@@ -167,14 +167,19 @@ selected definition fills
 **Meaning** in the card set and serves as the Cloze hint.
 
 In English, the panel and One-Click start with the meaning people use most. For
-*come*, *see*, *have*, and *do* that is the verb, not a rarer noun. A capital
-letter at the start of a sentence doesn't change the word: *He* is the pronoun,
-not helium, and *Do* is not a doctor's degree. A lowercase word that the pack
-lists only with capitals is treated as having no entry: *windows* shows the
-meaning of *window*, and *it* is not taken for the acronym *IT*. Function words
-such as *a*, *he*, *it*, and *will* show a short note instead, because an
-English WordNet pack lists only other words spelled the same way. You can still
-choose one of those meanings, and One-Click leaves Meaning empty for them. For
+*come*, *see*, *have*, and *do* that is the verb, not a rarer noun. A common
+form of another word starts with that word: *am* and *are* show *be*, *fell*
+shows *fall*, and *said* shows *say*. A capital letter at the start of a
+sentence doesn't change the word: *He* is the pronoun, not helium, and *Do* is
+not a doctor's degree. A lowercase word that the pack lists only with capitals
+is treated as having no entry: *windows* shows the meaning of *window*, and
+*it* is not taken for the acronym *IT*. Function words such as *a*, *he*, *it*,
+*will*, and *cannot* show a short note instead, because an English WordNet pack
+lists only other words spelled the same way. You can still choose one of those
+meanings, and One-Click leaves Meaning empty for them. For words such as *as*,
+*up*, and *like*, the panel shows the meaning with a note that the dictionary
+covers only some of the word's uses. Capitals keep their meaning: *IT* is
+information technology, and *May* inside a sentence is the month. For
 the best results, rebuild an English WordNet pack with the current tools: it
 then ranks meanings by how often each is used. Older packs still work and rank
 by the number of meanings.

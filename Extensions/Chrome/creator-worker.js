@@ -92,7 +92,8 @@ async function library(api) {
 async function lookUpMeaning(api, config, text, language, { initial = false } = {}) {
   if (!config.packId || !text || text.split(/\s+/).length > 4) return '';
   const search = async spelling => {
-    const query = new URLSearchParams({ query: spelling, mode: 'exact', limit: '5',
+    // Exact search sorts alphabetically before it truncates; 20 keeps be among am's entries.
+    const query = new URLSearchParams({ query: spelling, mode: 'exact', limit: '20',
       ...(primaryLanguage(language) ? { language: primaryLanguage(language) } : {}) });
     return inWordsAlphabet((await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`)).data, spelling);
   };

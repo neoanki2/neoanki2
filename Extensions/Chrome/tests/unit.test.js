@@ -623,6 +623,16 @@ test('rankedEntries: form-of, other capitals, letters, case, then usage and sens
   const doing = [lexical('DO', 'noun'), lexical('do', 'noun', { usage: 22 }), lexical('do', 'verb', { usage: 13272 })];
   assert.deepEqual(order(doing, 'Do', { initial: true }), ['do:verb', 'do:noun', 'DO:noun']);
   assert.deepEqual(order(doing, 'DO'), ['DO:noun', 'do:verb', 'do:noun']);
+  // A form of a lemma used at least five times more than the word's own entries ranks with the
+  // exact spelling, so usage orders it first (fell: fall, not the animal skin); wound and ground
+  // (OEWN counts) keep their own entries. Forms are entries whose canonical spelling differs.
+  assert.deepEqual(order([lexical('fell', 'noun', { usage: 6 }), lexical('fall', 'verb', { usage: 1132 })], 'fell'), ['fall:verb', 'fell:noun']);
+  const wound = [lexical('wind', 'verb', { usage: 133 }), lexical('wound', 'noun', { usage: 39 }), lexical('wound', 'verb', { usage: 54 })];
+  assert.deepEqual(order(wound, 'wound'), ['wound:verb', 'wound:noun', 'wind:verb']);
+  assert.deepEqual(order([lexical('grind', 'verb', { usage: 28 }), lexical('ground', 'noun', { usage: 881 })], 'ground'), ['ground:noun', 'grind:verb']);
+  // An own entry with no usage count yields to any counted lemma (am: be); without counts nothing changes.
+  assert.deepEqual(order([lexical('am', 'noun'), lexical('be', 'verb', { usage: 147913 })], 'am'), ['be:verb', 'am:noun']);
+  assert.deepEqual(order([lexical('am', 'noun'), lexical('be', 'verb', { senses: 12 })], 'am'), ['am:noun', 'be:verb']);
   // A letter entry comes after a real word with the same spelling (Ukrainian й: "and", then the letter).
   const short = [lexical('й', 'character', { labels: ['letter', 'lowercase'], language: 'uk' }), lexical('й', 'conj', { language: 'uk' })];
   assert.deepEqual(order(short, 'й'), ['й:conj', 'й:character']);
@@ -639,12 +649,18 @@ test('rankedEntries: form-of, other capitals, letters, case, then usage and sens
 test('function words: the committed map, notes, and no automatic meaning below the threshold', async () => {
   const data = JSON.parse(readFileSync(new URL('../../../Tools/VocabularySources/data/english/function-words.json', import.meta.url)));
   assert.equal(FUNCTION_WORD_NO_MEANING, data.thresholds.noMeaningCoverageMax);
+  // Classes are the OANC tags, except subordinating conjunctions, which it tags as prepositions.
+  const conjunction = /^(if|because|although|though|whether|unless|whereas|lest|whereupon|while|since|until|before|after|as|that)$/;
   for (const [word, value] of Object.entries(data.words)) {
-    assert.deepEqual(functionWord(word, 'en'), { word, kind: value.class, coverage: value.oewnCoverage,
-      automatic: value.oewnCoverage >= FUNCTION_WORD_NO_MEANING }, word);
+    const { kind, ...rest } = functionWord(word, 'en');
+    assert.deepEqual(rest, { word, coverage: value.oewnCoverage, automatic: value.oewnCoverage >= FUNCTION_WORD_NO_MEANING }, word);
+    if (conjunction.test(word)) assert.match(kind, /conjunction/, word);
+    else assert.equal(kind, value.class, word);
   }
   assert.equal(functionWord('constructor', 'en'), null);
-  assert.equal(functionWord('THE', 'en-GB').kind, 'determiner');
+  // Case: The at the start of a sentence is the determiner; THE in capitals is not read as a word.
+  assert.equal(functionWord('The', 'en-GB', { initial: true }).kind, 'determiner');
+  assert.equal(functionWord('THE', 'en-GB'), null);
   // A pack that lists the function word itself (Wiktionary: "it", pronoun) still gives its meaning.
   const pronoun = [lexical('it', 'pronoun', { gloss: 'The thing being discussed' })];
   assert.ok(hasClosedClassEntry(pronoun));
