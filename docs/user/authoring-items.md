@@ -64,7 +64,10 @@ regular inflections of a word, such as plurals, *-ed*, *-ing*, comparatives, and
 possessives, as Known or Learning when the base word is; the Known Words list
 itself still shows only the forms you saved. Lookups match a word with or without
 stress marks and with any of the apostrophe spellings ’, ʼ, and ', so *лісу* finds
-the pack's *лі́су*.
+the pack's *лі́су*. Dictionary forms come only from the pack's own language and
+alphabet, so a Russian entry or a Latin transliteration never makes a word known.
+When a word has no form as written, Ukrainian also tries the modern spelling of
+older texts, so *осїннї* counts with *осінній*.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
 phrase you already understand. You can also mark words from
