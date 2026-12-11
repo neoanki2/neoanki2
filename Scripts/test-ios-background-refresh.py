@@ -116,6 +116,13 @@ final class BGProcessingTaskRequest: BGTaskRequest { var requiresNetworkConnecti
         finishedCanceledSync = Task.isCancelled
         return syncSucceeds
     }
+    var workRemains = false
+    var processingChecks = 0
+    func needsBackgroundProcessing() async -> Bool {
+        precondition(loadState == .ready, "The queue check must not open the library")
+        processingChecks += 1
+        return workRemains
+    }
     var uploadRequests = 0
     func finishLocalChangesInBackground() async -> Bool {
         precondition(loadState == .ready, "Leaving the app must not open the library")
@@ -136,7 +143,9 @@ HARNESS = r"""
         let disabled = CommandLine.arguments.contains("disabled")
         let failedSync = CommandLine.arguments.contains("fail-sync")
         let transition = CommandLine.arguments.contains("transition")
+        let remaining = CommandLine.arguments.contains("remaining")
         let model = LibraryFeatureModel()
+        model.workRemains = remaining
         model.failBootstrap = fails
         model.holdBootstrap = expires && !processing
         model.holdSync = expires && (processing || transition)
@@ -171,6 +180,11 @@ HARNESS = r"""
             precondition(model.uploadRequests == (disabled ? 0 : 1))
             precondition(model.finishedCanceledSync == expires)
             precondition(application.tasksEnded == (disabled ? 0 : 1))
+            // The processing task is requested only when work remains after
+            // the upload, or when background time expired before it finished.
+            let processingRequests = BGTaskScheduler.shared.requests.filter { $0 is BGProcessingTaskRequest }.count
+            precondition(processingRequests == (!disabled && (expires || remaining) ? 1 : 0))
+            precondition(model.processingChecks == (disabled || expires ? 0 : 1))
             return
         }
         background.schedule()
@@ -208,8 +222,11 @@ HARNESS = r"""
         precondition(model.finishedCanceledSync == model.holdSync)
         precondition(task.completions == [!expires && !fails && !failedSync])
         precondition(scheduler.requests.filter { $0 is BGAppRefreshTaskRequest }.count == (processing ? 1 : 2))
+        // Either kind of wake requests the processing task when it expires,
+        // fails, or ends with work remaining; an idle finished wake does not.
         let requests = scheduler.requests.compactMap { $0 as? BGProcessingTaskRequest }
-        precondition(requests.count == (!disabled && ((!processing && !fails && !expires) || model.holdSync) ? 1 : 0))
+        precondition(requests.count == (!disabled && (expires || (!fails && (failedSync || remaining))) ? 1 : 0))
+        precondition(model.processingChecks == (!disabled && !fails && !expires ? 1 : 0))
         precondition(requests.allSatisfy { $0.identifier == "com.neoanki2.ios.library-processing"
             && $0.requiresNetworkConnectivity })
         print(expires ? "expired refresh completed unsuccessfully" : "refresh and sync completed")
@@ -281,6 +298,18 @@ class BackgroundRefreshRegressionTests(unittest.TestCase):
 
     def test_expired_transition_ends_background_time_once(self):
         self.run_scenario("transition", "expire")
+
+    def test_refresh_with_work_remaining_requests_processing(self):
+        self.run_scenario("remaining")
+
+    def test_processing_with_work_remaining_requests_another(self):
+        self.run_scenario("processing", "remaining")
+
+    def test_failed_processing_requests_another(self):
+        self.run_scenario("processing", "fail-sync")
+
+    def test_leaving_the_app_with_work_remaining_requests_processing(self):
+        self.run_scenario("transition", "remaining")
 
 
 if __name__ == "__main__":

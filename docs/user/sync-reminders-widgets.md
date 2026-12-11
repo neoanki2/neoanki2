@@ -26,6 +26,14 @@ does not turn an explicit undo into a review. Statistics reports remain separate
 from the operational app-icon due count, reminder schedule, and widget values.
 See [Statistics](../statistics/) for legacy coverage and deletion rules.
 
+Each sync stream (library, statistics, learning time, and Known Words) keeps its
+queue and its record of what iCloud already has in a small indexed database on
+the device. A change saves only the records it touches, so a long review history
+no longer makes each sync rewrite a large file. The first launch after updating
+converts each stream's existing record once; if iOS interrupts the conversion, the
+next launch continues from where it stopped, and the original file is kept until
+the converted copy is complete.
+
 Updated apps also synchronize active learning-time segments through a separate
 private iCloud zone. Offline study joins combined totals after syncing, and
 repeated delivery never duplicates time. Older apps keep ordinary library sync
@@ -128,7 +136,16 @@ iCloud sends a silent change notification. Incoming changes refresh Home,
 Browse schedules, and due counts as soon as they commit, rather than waiting
 for the ordinary count timer. The library checks for missed notifications about
 every three seconds while active. On Mac it continues checking about every ten
-seconds while another app has focus, so the Dock badge can catch up.
+seconds while another app has focus, so the Dock badge can catch up. Statistics,
+learning time, and Known Words have their own notifications. While the app is
+active it also checks them every 30 seconds, slowing to every 5 minutes while
+nothing new arrives. Returning to the app or **Sync Now** checks all three at
+once. A statistics, learning-time, or Known Words notification checks that
+stream at once. A local change is sent at once: a library change, such as a
+review, also sends statistics, and a Known Words or learning-time change sends
+that stream. When another device's reviews arrive in the library, statistics
+and learning time are checked at once too. Each of these restores the
+30-second interval.
 
 Pending changes, including downloaded images, remain recoverable after an app
 update. The updated app resumes its saved queue when it next runs, preserving
@@ -144,9 +161,12 @@ limiting requests, and may arrive on other devices a few minutes later.
 Large media transfers save progress in small batches and reuse files already
 installed. While attachments are still moving, iCloud settings list how many
 are waiting to upload from this device and how many are waiting to download. On iPhone and iPad, media for the deck you have open or are studying
-gets priority. NeoAnki2 also requests background processing so transfers can
-continue when iOS grants runtime after you leave the app. If iOS interrupts
-the transfer, the next sync continues from saved progress. A newly synced deck
+gets priority. While attachments or other changes are still waiting, or a
+transfer was interrupted or failed, NeoAnki2 also requests background processing
+so transfers can continue when iOS grants runtime after you leave the app. With
+nothing waiting it does not ask; scheduled background refresh and silent iCloud
+notifications still check for new changes and request it if they find more.
+If iOS interrupts the transfer, the next sync continues from saved progress. A newly synced deck
 appears after its required files have finished installing.
 
 On iPhone and iPad, NeoAnki2 requests time to finish syncing library changes,

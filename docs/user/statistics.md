@@ -123,7 +123,8 @@ separated; ambiguous legacy reviews are excluded.
 Statistics evidence syncs independently through its own private iCloud zone. A
 review can update due counts before its statistics arrive. When a device
 catches up, it skips uploads for reviews whose statistics already match
-iCloud. Older apps keep ordinary library sync but do not record every new
+iCloud. It saves each batch of received statistics before it asks iCloud for the
+next, so an interrupted catch-up resumes where it stopped. Older apps keep ordinary library sync but do not record every new
 measurement. Earlier history
 is limited to the evidence saved by those app versions. The definitions in this
 guide explain those limits; the Statistics screen has no separate explanatory

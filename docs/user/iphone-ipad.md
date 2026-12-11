@@ -318,7 +318,9 @@ After you leave the app, it sends your latest grades and edits immediately and
 keeps its background time until iCloud accepts them, then can catch
 up during silent iCloud notifications or scheduled background refresh. Received
 reviews update Home counts and the app icon badge. iOS controls when background
-work runs. Open the app for an immediate catch-up request.
+work runs. Longer background processing is requested only while changes or
+attachments are still waiting, so an idle library uses little battery. Open the
+app for an immediate catch-up request.
 
 In **Settings → iCloud Sync**, **Library and reviews up to date** can appear
 while updates to existing cards are still transferring. The status shows the

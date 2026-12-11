@@ -9,6 +9,7 @@ public actor StatisticsSyncService {
     private let metadataStore: SyncMetadataStore
     private var started = false
     private var lifecycle = 0
+    private var appliedSinceLastSync = false
     private let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -26,7 +27,7 @@ public actor StatisticsSyncService {
     public static func make(repository: any LibraryStatistics, directory: URL) async throws
         -> StatisticsSyncService
     {
-        let metadata = SyncMetadataStore(directory: directory)
+        let metadata = SyncMetadataStore(statisticsDirectory: directory)
         let transport = try await CKSyncEngineTransport.make(
             metadataStore: metadata, zoneName: CKSyncEngineTransport.statisticsZoneName)
         return StatisticsSyncService(repository: repository, transport: transport, metadataStore: metadata)
@@ -45,27 +46,23 @@ public actor StatisticsSyncService {
             try check(generation)
             started = true
         }
-        let incoming = try await transport.fetchPendingChanges()
-        try check(generation)
-        if !incoming.isEmpty { try await metadataStore.receive(incoming) }
-        var metadata = try await metadataStore.load()
-        let staged = metadata.stagedInbound
-        var events: [StatisticsEvent] = []
-        for record in staged {
-            guard !record.isTombstone, record.revision == 1, record.resourceKind == "statistics" else {
-                throw SQLiteLibrarySyncError.invalidPayload(record.id)
+        try await applyStaged(generation: generation)
+        if let stagedTransport = transport as? any StagedZoneTransport {
+            try await stagedTransport.fetchStagedZoneChanges {
+                try await self.applyStaged(generation: generation)
             }
-            let value = try decoder.decode(StatisticsEvent.self, from: record.payload)
-            guard value.id == record.id else { throw SQLiteLibrarySyncError.invalidPayload(record.id) }
-            events.append(value)
-        }
-        if !staged.isEmpty {
-            try await repository.recordStatisticsEvents(events)
+        } else {
+            let incoming = try await transport.fetchPendingChanges()
             try check(generation)
-            metadata = try await metadataStore.completeIncoming(staged, metadata: metadata)
+            if !incoming.isEmpty {
+                try await metadataStore.receive(incoming)
+                try await applyStaged(generation: generation)
+            }
         }
+        try check(generation)
+        var metadata = try await metadataStore.load()
         if let pending = metadata.pendingOutbound, !pending.isEmpty {
-            let remaining = pending.filter { !isKnownOnServer($0, metadata: metadata) }
+            let remaining = try await unsent(pending)
             if remaining.isEmpty {
                 try await metadataStore.finishOutgoing(pending)
             } else {
@@ -73,7 +70,8 @@ public actor StatisticsSyncService {
             }
             metadata = try await metadataStore.load()
         }
-        var scannedCursor = metadata.outboundCursor
+        var committedCursor = metadata.outboundCursor
+        var scannedCursor = committedCursor
         while true {
             try check(generation)
             let page = try await repository.statisticsEvents(after: scannedCursor, limit: 500)
@@ -84,24 +82,50 @@ public actor StatisticsSyncService {
                     id: row.event.id, resourceKind: "statistics", revision: 1,
                     deviceID: metadata.deviceID, order: row.sequence,
                     isTombstone: false, payload: try encoder.encode(row.event))
-            }.filter { !isKnownOnServer($0, metadata: metadata) }
-            if !records.isEmpty {
-                try await send(records, generation: generation, through: last.sequence)
-                metadata = try await metadataStore.load()
+            }
+            let remaining = try await unsent(records)
+            if !remaining.isEmpty {
+                try await send(remaining, generation: generation, through: last.sequence)
+                committedCursor = last.sequence
             }
             scannedCursor = last.sequence
         }
         // A catch-up can scan many pages of received history without a single
         // upload. Save their progress together instead of rewriting the baseline per page.
-        if scannedCursor > metadata.outboundCursor {
-            metadata.outboundCursor = scannedCursor
-            try await metadataStore.save(metadata)
+        if scannedCursor > committedCursor {
+            try check(generation)
+            try await metadataStore.advanceStatisticsCursor(to: scannedCursor)
         }
-        return !staged.isEmpty
+        let applied = appliedSinceLastSync
+        appliedSinceLastSync = false
+        return applied
     }
 
-    private func isKnownOnServer(_ record: SyncRecordEnvelope, metadata: SyncMetadata) -> Bool {
-        guard let known = metadata.serverBaseline?[record.syncKey],
+    private func applyStaged(generation: Int) async throws {
+        try check(generation)
+        let staged = try await metadataStore.load().stagedInbound
+        guard !staged.isEmpty else { return }
+        let events = try staged.map { record in
+            guard !record.isTombstone, record.revision == 1, record.resourceKind == "statistics" else {
+                throw SQLiteLibrarySyncError.invalidPayload(record.id)
+            }
+            let value = try decoder.decode(StatisticsEvent.self, from: record.payload)
+            guard value.id == record.id else { throw SQLiteLibrarySyncError.invalidPayload(record.id) }
+            return value
+        }
+        try await repository.recordStatisticsEvents(events)
+        try check(generation)
+        try await metadataStore.finishApplying(staged)
+        appliedSinceLastSync = true
+    }
+
+    private func unsent(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope] {
+        let baseline = try await metadataStore.baseline(for: Set(records.map(\.syncKey)))
+        return records.filter { !isKnownOnServer($0, baseline: baseline) }
+    }
+
+    private func isKnownOnServer(_ record: SyncRecordEnvelope, baseline: [String: SyncRecordEnvelope]) -> Bool {
+        guard let known = baseline[record.syncKey],
               known.revision == record.revision, known.isTombstone == record.isTombstone,
               known.asset == record.asset else { return false }
         if known.payload == record.payload { return true }
@@ -112,16 +136,11 @@ public actor StatisticsSyncService {
     }
 
     private func send(_ records: [SyncRecordEnvelope], generation: Int, through cursor: Int64? = nil) async throws {
-        var metadata = try await metadataStore.load()
-        metadata.pendingOutbound = records
-        try await metadataStore.save(metadata)
+        try check(generation)
+        try await metadataStore.stageStatisticsUpload(records)
         try await transport.enqueue(records)
         try check(generation)
-        try await metadataStore.acknowledge(records)
-        metadata = try await metadataStore.load()
-        metadata.pendingOutbound = []
-        if let cursor { metadata.outboundCursor = max(metadata.outboundCursor, cursor) }
-        try await metadataStore.save(metadata)
+        try await metadataStore.finishStatisticsUpload(records, through: cursor)
     }
     private func check(_ generation: Int) throws {
         guard generation == lifecycle, !Task.isCancelled else { throw CancellationError() }

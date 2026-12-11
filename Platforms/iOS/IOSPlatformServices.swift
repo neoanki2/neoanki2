@@ -151,9 +151,16 @@ actor IOSItemEditBadgeUITestGate: AppIconBadgePublishing {
 
 actor AppGroupWidgetPublisher: WidgetSnapshotPublishing {
     private let suite = UserDefaults(suiteName: "group.com.neoanki2.shared")
+    private var published: DueWidgetSnapshot?
     func publish(_ snapshot: DueWidgetSnapshot) async throws {
+        // Every review and sync refresh republishes. The widget does not show
+        // `updatedAt`, so an unchanged count, date, and deck list needs no
+        // write or timeline reload (each reload launches the extension and
+        // spends WidgetKit's daily reload budget).
+        if let published, published.hasSameDisplay(as: snapshot) { return }
         suite?.set(try JSONEncoder().encode(snapshot), forKey: "due-widget-snapshot-v1")
         WidgetCenter.shared.reloadTimelines(ofKind: "NeoAnkiDueWidget")
+        published = snapshot
     }
 }
 
@@ -248,6 +255,11 @@ actor MobileSyncCoordinator: SyncService {
     func setForeground(_ foreground: Bool) async {
         self.foreground = foreground
         await service?.setForeground(foreground)
+    }
+    func needsBackgroundProcessing() async -> Bool {
+        // A service not started yet may have a saved queue to resume.
+        guard let service else { return true }
+        return await service.needsBackgroundProcessing()
     }
     func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
         guard let service = await prepareService() else { return .failed }
@@ -405,6 +417,12 @@ actor MobileSyncRecoveryUITestService: SyncService {
         }
     }
 
+    /// The processing task is the only background path for attachments and
+    /// the longest one for a backlog. It is requested when a background wake
+    /// (including a processing task) ends with work remaining (see
+    /// `needsBackgroundProcessing`), expires, or fails, and never otherwise. Changes not yet fetched do not depend on
+    /// it: the hourly app refresh and pushes read the zones and request it
+    /// when they find more to do.
     func scheduleLibraryProcessing() {
         let request = BGProcessingTaskRequest(identifier: processingIdentifier)
         request.requiresNetworkConnectivity = true
@@ -421,17 +439,28 @@ actor MobileSyncRecoveryUITestService: SyncService {
     /// at once and holds background time until they are sent or iOS expires it.
     /// A transition already in progress keeps its assertion: its wait rechecks
     /// for unsent changes after every upload, so later changes are included.
+    /// When it ends, the processing task is requested if work remains; it is
+    /// always requested if the time expires or cannot be obtained.
     func finishSyncOnBackgrounding() {
         guard let model, model.syncEnabled, transitionTask == .invalid else { return }
         // Request runtime synchronously so iOS can keep the process alive
         // through a review or edit's pending CloudKit round trip.
         transitionTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud upload") { [weak self] in
+            // Expired before the changes were sent: let the processing task finish.
+            if self?.model?.syncEnabled == true { self?.scheduleLibraryProcessing() }
             self?.finishTransition()
         }
-        guard transitionTask != .invalid else { return }
+        guard transitionTask != .invalid else {
+            scheduleLibraryProcessing()
+            return
+        }
         transitionWork = Task { [weak self] in
             _ = await model.finishLocalChangesInBackground()
-            if !Task.isCancelled { self?.finishTransition() }
+            guard !Task.isCancelled else { return }
+            // Anything still queued (attachments, a throttled upload) needs
+            // the processing task.
+            if await model.needsBackgroundProcessing() { self?.scheduleLibraryProcessing() }
+            self?.finishTransition()
         }
     }
 
@@ -457,8 +486,15 @@ actor MobileSyncRecoveryUITestService: SyncService {
                 completion.finish(success: false); return
             }
             if model.syncEnabled {
-                if !processing { self?.scheduleLibraryProcessing() }
                 let success = await model.synchronizeInBackground(includeMedia: processing)
+                // Work left by a refresh (including attachments it does not
+                // transfer) or by a processing task continues in the next
+                // processing task, without waiting for a refresh or push.
+                // An expired task requests one below.
+                if !Task.isCancelled {
+                    let remaining = await model.needsBackgroundProcessing()
+                    if !success || remaining { self?.scheduleLibraryProcessing() }
+                }
                 completion.finish(success: success && !Task.isCancelled)
             } else if !processing {
                 await model.refresh()
@@ -470,7 +506,8 @@ actor MobileSyncRecoveryUITestService: SyncService {
         task.expirationHandler = { @Sendable [weak self] in
             work.cancel()
             Task { @MainActor in
-                if processing, self?.model?.syncEnabled == true { self?.scheduleLibraryProcessing() }
+                // Expired with work unfinished; either kind resumes in the processing task.
+                if self?.model?.syncEnabled == true { self?.scheduleLibraryProcessing() }
                 completion.finish(success: false)
             }
         }

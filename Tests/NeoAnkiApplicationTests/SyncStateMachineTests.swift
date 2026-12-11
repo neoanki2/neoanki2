@@ -88,7 +88,7 @@ private actor FaultTransport: CloudSyncTransport {
         let partial = fault == .afterPartialSend
         fault = .none
         for (index, record) in records.enumerated() {
-            let prior = try await metadata.load().serverBaseline?[resourceKey(record)]
+            let prior = try await metadata.baseline(for: [resourceKey(record)])[resourceKey(record)]
             let current = await cloud.snapshot()[resourceKey(record)]?.record
             if let prior, let current, !SyncMetadataStore.sameContent(prior, current),
                !SyncMetadataStore.sameContent(record, current) {

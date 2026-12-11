@@ -42,10 +42,9 @@ struct LibraryZoneChangeFetcherTests {
         let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let writes = OSAllocatedUnfairLock(initialState: 0)
-        let store = SyncMetadataStore(directory: root) { data, file in
-            try data.write(to: file, options: .atomic)
+        let store = SyncMetadataStore(directory: root, observeWrite: { _ in
             writes.withLock { $0 += 1 }
-        }
+        })
         try await store.save(SyncMetadata(libraryZoneChangeToken: Data([1]), didCompleteInitialMerge: true))
         let result = try await LibraryZoneChangeFetcher(metadataStore: store).fetch(persistEmptyFinalPage: false) { token in
             #expect(token == Data([1]))

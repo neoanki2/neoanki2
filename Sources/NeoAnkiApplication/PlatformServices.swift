@@ -176,6 +176,12 @@ public struct DueWidgetSnapshot: Codable, Sendable, Equatable {
         self.decks = Array(decks.prefix(3))
         self.updatedAt = updatedAt
     }
+
+    /// The widget shows counts, the next due date, and decks, never
+    /// `updatedAt`. An identical display needs no timeline reload.
+    public func hasSameDisplay(as other: DueWidgetSnapshot) -> Bool {
+        totalDueCount == other.totalDueCount && nextDueAt == other.nextDueAt && decks == other.decks
+    }
 }
 
 public struct RuntimeConfiguration: Sendable, Equatable {

@@ -417,6 +417,14 @@ public final class LibraryFeatureModel {
         return success
     }
 
+    /// Whether iOS should be asked for a long background processing task.
+    /// `true` while the library is not ready, so a saved queue is not stranded.
+    public func needsBackgroundProcessing() async -> Bool {
+        guard syncEnabled else { return false }
+        guard loadState == .ready else { return true }
+        return await syncService.needsBackgroundProcessing()
+    }
+
     public func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
         guard loadState == .ready, syncEnabled, !Task.isCancelled else { return .noData }
         if syncChangesTask == nil { await observeSyncChanges() }

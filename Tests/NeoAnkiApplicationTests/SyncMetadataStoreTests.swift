@@ -144,6 +144,7 @@ struct SyncMetadataStoreTests {
         #expect(try await store.load().prioritizedCardKeys == [gradedKey])
 
         // Metadata from 1.0.371 has no marks; the grade is found from the queue.
+        try await store.exportLegacyPropertyList()
         let url = root.appendingPathComponent("sync/cloud-sync-metadata.plist")
         var legacy = try PropertyListDecoder().decode(SyncMetadata.self, from: Data(contentsOf: url))
         legacy.prioritizedCardKeys = nil
@@ -237,7 +238,7 @@ struct SyncMetadataStoreTests {
         let ack = envelope()
         try await store.acknowledge([ack])
         try await store.save(stale)
-        #expect(try await store.load().serverBaseline?["deck:deck"] == ack)
+        #expect(try await store.baseline(for: ["deck:deck"])["deck:deck"] == ack)
     }
 
     @Test func conflictCopiesAreDeduplicatedAcrossRestarts() async throws {
@@ -339,10 +340,12 @@ struct SyncMetadataStoreTests {
         dictionary.removeValue(forKey: "serverBaseline")
         try PropertyListSerialization.data(fromPropertyList: dictionary, format: .binary, options: 0)
             .write(to: root.appendingPathComponent("cloud-sync-metadata.plist"))
-        let recovered = try await SyncMetadataStore(directory: root).load()
+        let store = SyncMetadataStore(directory: root)
+        let recovered = try await store.load()
         #expect(recovered.outboundCursor == 321)
         #expect(recovered.pendingOutbound == nil)
-        #expect(recovered.serverBaseline == nil)
+        // `load()` never carries the history; the converted store must hold none.
+        #expect(try await store.allBaseline().isEmpty)
         #expect(recovered.didCompleteInitialMerge == true)
     }
 
@@ -447,13 +450,18 @@ struct SyncMetadataStoreTests {
         if legacyAbsoluteURLs {
             // Reproduce the on-device format from before this migration. The
             // update moves the data, but these absolute paths stay unchanged.
-            try PropertyListEncoder().encode(metadata)
-                .write(to: directory.appendingPathComponent("cloud-sync-metadata.plist"))
-        } else {
-            let stored = try PropertyListDecoder().decode(SyncMetadata.self,
+            try await store.exportLegacyPropertyList(absoluteAssetURLs: true)
+            let legacy = try PropertyListDecoder().decode(SyncMetadata.self,
                 from: Data(contentsOf: directory.appendingPathComponent("cloud-sync-metadata.plist")))
-            #expect(stored.stagedInbound.first?.stagedFileURL?.scheme == nil)
-            #expect(stored.pendingOutbound?.first?.stagedFileURL?.scheme == nil)
+            #expect(legacy.stagedInbound.first?.stagedFileURL?.scheme == "file")
+        } else {
+            // Read the committed rows directly, not the store's resolved copy.
+            let stored = try #require(try IndexedSyncMetadata(
+                url: directory.appendingPathComponent("cloud-sync-metadata.sqlite")).snapshot())
+            #expect(stored.staged.first?.value.stagedFileURL?.scheme == nil)
+            #expect(stored.staged.first?.value.stagedFileURL != nil)
+            #expect(stored.pending.first?.value.stagedFileURL?.scheme == nil)
+            #expect(stored.pending.first?.value.stagedFileURL != nil)
         }
         try FileManager.default.removeItem(at: source)
         let newContainer = root.appendingPathComponent("new-container")

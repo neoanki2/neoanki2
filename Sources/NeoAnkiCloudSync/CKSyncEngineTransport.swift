@@ -31,6 +31,10 @@ protocol IncrementalLibraryTransport: CloudSyncTransport {
     func prefetchMediaRecords(_ records: [SyncRecordEnvelope]) async throws -> Int
 }
 
+protocol StagedZoneTransport: CloudSyncTransport {
+    func fetchStagedZoneChanges(didStagePage: @escaping @Sendable () async throws -> Void) async throws
+}
+
 extension IncrementalLibraryTransport {
     func prefetchMediaRecords(_ records: [SyncRecordEnvelope]) async throws -> Int { 0 }
 }
@@ -135,7 +139,7 @@ actor TransportBuffers {
 
 /// Private-database transport for NeoAnki's fixed custom library zone.
 /// Local SQLite remains authoritative; this type only moves durable envelopes.
-public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDelegate {
+public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTransport, CKSyncEngineDelegate {
     static let latencyLog = Logger(subsystem: "com.neoanki2.sync", category: "Latency")
     static let confirmationBatchLimit = 200
     static let libraryMetadataKeys = ["resourceID", "resourceKind", "revision", "deviceID", "order", "payload",
@@ -234,8 +238,10 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
 
     public static func make(metadataStore: SyncMetadataStore, zoneName: String = zoneName) async throws -> CKSyncEngineTransport {
         try validateCurrentProcessEntitlements()
-        let metadata = try await metadataStore.load()
-        return CKSyncEngineTransport(metadataStore: metadataStore, initialState: metadata.engineState, zoneName: zoneName)
+        // start() loads the checkpoint before the engine is first created. A
+        // one-time metadata conversion therefore runs in the worker, where it
+        // is resumable, and never delays creating the other sync workers.
+        return CKSyncEngineTransport(metadataStore: metadataStore, initialState: nil, zoneName: zoneName)
     }
 
     static func validateContainerIdentifiers(_ identifiers: [String]?) throws {
@@ -333,7 +339,7 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
         _ records: [SyncRecordEnvelope], in zoneID: CKRecordZone.ID,
         buffers: TransportBuffers, metadataStore: SyncMetadataStore
     ) async throws -> (pending: [CKSyncEngine.PendingRecordZoneChange], matched: [CKRecord.ID]) {
-        let baseline = try await metadataStore.load().serverBaseline ?? [:]
+        let baseline = try await metadataStore.baseline(for: Set(records.map(\.syncKey)))
         var changes: [CKSyncEngine.PendingRecordZoneChange] = []
         var conflicts: [SyncMetadataStore.Conflict] = []
         var matchedIDs: [CKRecord.ID] = []
@@ -365,11 +371,17 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
 
     public func fetchPendingChanges() async throws -> [SyncRecordEnvelope] {
         if let error = await buffers.takeDeliveryFailure() { throw error }
-        return try await fetchZoneChanges(desiredKeys: nil)
+        return try await fetchZoneChanges(desiredKeys: nil, collectRecords: true)
+    }
+
+    func fetchStagedZoneChanges(didStagePage: @escaping @Sendable () async throws -> Void) async throws {
+        if let error = await buffers.takeDeliveryFailure() { throw error }
+        _ = try await fetchZoneChanges(desiredKeys: nil, collectRecords: false, didStagePage: didStagePage)
     }
 
     func fetchLibraryChanges(didStagePage: @escaping @Sendable () async throws -> Void) async throws {
-        _ = try await fetchZoneChanges(desiredKeys: Self.libraryMetadataKeys, didStagePage: didStagePage)
+        _ = try await fetchZoneChanges(desiredKeys: Self.libraryMetadataKeys, collectRecords: false,
+                                      didStagePage: didStagePage)
     }
 
     func confirmLibraryChanges(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope] {
@@ -462,12 +474,13 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, CKSyncEngineDel
     }
 
     private func fetchZoneChanges(
-        desiredKeys: [CKRecord.FieldKey]?, didStagePage: @escaping @Sendable () async throws -> Void = {}
+        desiredKeys: [CKRecord.FieldKey]?, collectRecords: Bool,
+        didStagePage: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> [SyncRecordEnvelope] {
         let database = container.privateCloudDatabase
         let fetcher = LibraryZoneChangeFetcher(metadataStore: metadataStore)
         do {
-            return try await fetcher.fetch(persistEmptyFinalPage: false, collectRecords: desiredKeys == nil,
+            return try await fetcher.fetch(persistEmptyFinalPage: false, collectRecords: collectRecords,
                 didStagePage: didStagePage) { [self] data in
                 let token = try data.flatMap {
                     try NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: $0)

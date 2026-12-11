@@ -58,7 +58,9 @@ including offline study after it uploads. Distinct simultaneous sessions on two
 devices both contribute; repeated synchronization never duplicates a segment.
 
 Activity sync runs independently in a separate private iCloud zone. Learning-time
-totals and card due counts can therefore catch up at different times. Older apps
+totals and card due counts can therefore catch up at different times. New
+learning time is sent as soon as it is saved, and reviews arriving from another
+device prompt an immediate check for its learning time too. Older apps
 continue ordinary library sync and need an update to record or display learning
 time. Temporarily
 missing synced items wait for their content or deletion record before appearing

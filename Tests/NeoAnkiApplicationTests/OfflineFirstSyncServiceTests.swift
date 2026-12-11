@@ -303,12 +303,12 @@ struct OfflineFirstSyncServiceTests {
         await transport.receive(review)
         await service.synchronizeAndWait()
         #expect(await transport.uploadAttempts == 1)
-        #expect(try await metadata.load().serverBaseline?[review.syncKey] == nil)
+        #expect(try await metadata.baseline(for: [review.syncKey])[review.syncKey] == nil)
 
         clock.withLock { $0 = retryAt }
         await service.synchronizeAndWait()
         let recovered = try await metadata.load()
-        #expect(recovered.serverBaseline?[review.syncKey] == review)
+        #expect(try await metadata.baseline(for: [review.syncKey])[review.syncKey] == review)
         #expect(recovered.pendingOutbound == [outgoing])
         await service.stop()
     }
@@ -336,7 +336,7 @@ struct OfflineFirstSyncServiceTests {
         let settled = try await metadata.load()
         #expect(await transport.fetches == 1)
         #expect(settled.stagedInbound.isEmpty)
-        #expect(settled.serverBaseline?[newer.syncKey] == newer)
+        #expect(try await metadata.baseline(for: [newer.syncKey])[newer.syncKey] == newer)
         #expect(await adapter.counts().apply == 1)
         guard case .waitingForCloud = await service.status() else {
             Issue.record("Both CloudKit requests were throttled")
@@ -369,7 +369,7 @@ struct OfflineFirstSyncServiceTests {
         let restarted = SyncMetadataStore(directory: directory)
         let checkpoint = try await restarted.load()
         #expect(await transport.confirmationSizes == [limit, 1])
-        #expect(checkpoint.serverBaseline?[review.syncKey] == review)
+        #expect(try await restarted.baseline(for: [review.syncKey])[review.syncKey] == review)
         #expect(checkpoint.stagedInbound == cards)
         #expect(checkpoint.inboundNeedingConfirmation == Set([try #require(cards.last).syncKey]))
         await service.stop()
