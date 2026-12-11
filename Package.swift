@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "NeoAnkiDeckBuilderKit", targets: ["NeoAnkiDeckBuilderKit"]),
         .library(name: "NeoAnkiDeckBuilderCore", targets: ["NeoAnkiDeckBuilderCore"]),
         .library(name: "NeoAnkiVocabularyKit", targets: ["NeoAnkiVocabularyKit"]),
+        .library(name: "NeoAnkiReading", targets: ["NeoAnkiReading"]),
         .library(name: "NeoAnkiVocabularyCLI", targets: ["NeoAnkiVocabularyCLI"]),
         .executable(name: "neoanki-vocab", targets: ["neoanki-vocab"]),
         .executable(
@@ -144,6 +145,15 @@ let package = Package(
             linkerSettings: [
                 .linkedLibrary("sqlite3"),
             ]
+        ),
+        // Reading Mode language analysis and lookup: pure, deterministic, no UI.
+        .target(
+            name: "NeoAnkiReading",
+            dependencies: [
+                "NeoAnkiVocabularyKit",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+            ],
+            path: "Sources/NeoAnkiReading"
         ),
         .target(
             name: "NeoAnkiVocabularyCLI",
@@ -289,6 +299,16 @@ let package = Package(
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],
             path: "Tests/NeoAnkiVocabularyKitTests"
+        ),
+        .testTarget(
+            name: "NeoAnkiReadingTests",
+            dependencies: [
+                "NeoAnkiReading",
+                "NeoAnkiVocabularyKit",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+            ],
+            path: "Tests/NeoAnkiReadingTests",
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "NeoAnkiVocabularyCLITests",
