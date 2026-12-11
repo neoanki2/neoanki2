@@ -2,7 +2,7 @@ import './reading-model.js';
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
 import { allPages, APIError, hasCapabilities, hasClosedClassEntry, lookupSpellings, makeAPI,
-  inWordsAlphabet, onlyOtherCapitalization, ownCapitalized, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
+  inWordsAlphabet, onlyOtherCapitalization, ownCapitalized, writtenLike, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
   requireCapabilities, safeSource,
   undoJudgmentBatches, withNotes } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
@@ -132,7 +132,8 @@ const termFor = (term, mode) => ({ language: mode.language, expression: String(t
 
 const ukrainianReference = /^(?:Те саме, що|Див\.)\s+([\p{L}\p{M}'’ʼ-]+)\.?$/iu;
 
-async function lookUpMeanings(api, packId, expression, mode, { initial = false } = {}) {
+// `written`: the base spelled like the capitalized word it comes from (Americans: American).
+async function lookUpMeanings(api, packId, expression, mode, { initial = false, written = expression } = {}) {
   async function search(word) {
     const query = new URLSearchParams({ query: word, mode: 'exact', language: mode.language, limit: '20' });
     const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/entries?${query}`);
@@ -141,7 +142,7 @@ async function lookUpMeanings(api, packId, expression, mode, { initial = false }
 
   const entries = rankedEntries(await search(expression), expression, { initial });
   // Only capitalized entries for a lowercase word (it: IT; windows: Windows) are not its own.
-  const other = onlyOtherCapitalization(entries, expression, { initial });
+  const other = onlyOtherCapitalization(entries, written, { initial });
   const meanings = (await Promise.all(readingDefinitions(entries, mode).map(async gloss => {
     const reference = model.primaryLanguage(gloss.language) === 'uk' && ukrainianReference.exec(gloss.meaning)?.[1];
     if (!reference) return gloss;
@@ -173,7 +174,8 @@ async function dictionaryMeanings(api, selectedPack, expression, mode, { initial
     return result.meanings.length > 0;
   };
   async function inPacks(word) {
-    const lookup = packId => lookUpMeanings(api, packId, word, mode, word === expression ? { initial } : {}).catch(() => empty);
+    const lookup = packId => lookUpMeanings(api, packId, word, mode,
+      word === expression ? { initial } : { written: writtenLike(word, expression) }).catch(() => empty);
     const selected = await lookup(selectedPack);
     if (own(selected)) return selected;
     packs ??= (await api('/v1/vocabulary-packs').catch(() => ({ data: [] }))).data;

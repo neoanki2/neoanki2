@@ -474,7 +474,8 @@ already treated these words as known. Their meanings were missing until the fix 
       window, and it gets no automatic meaning. A sentence-initial word whose entries are all
       spelled as written keeps them when no base form has an entry: Mr, Mrs, Christmas,
       English, January (9 corpus occurrences had no meaning after the first fix); Windows still
-      reads as window.
+      reads as window. A capitalized word's base keeps its capitals: Americans → American,
+      Sundays → Sunday, Englishmen → Englishman, Christmases → Christmas.
       Case errors in One-Click's meaning: 261 occurrences before (182 lowercase words shown a
       capitalized entry, 79 sentence-initial words shown a capitalized entry although a
       lowercase one exists), 0 after.
@@ -521,6 +522,20 @@ already treated these words as known. Their meanings were missing until the fix 
     impairments" (31 uses; the adjective 24), born → bear ("have"), flatter → flat. Usage is
     counted per part of speech, not per context; no cheap general signal for these was found.
     *Measured on the full OEWN pack; no test, since the behavior is not wanted.*
+
+13. **Open:** improvements the third English audit left for later, each measured on the full
+    OEWN pack:
+    - OANC counts come from general text, so literary uses lose: face, buds, and one rank the
+      part of speech that is commonest overall, not the one the story uses.
+    - re-act joins as react: before a vowel the closed spelling is tried after re-, co-, and pre-.
+    - hes ranks helium (He) first: the base he has only the element and the Hebrew letter.
+    - Possessive pronouns yours, hers, ours, and theirs get no entry and no function-word note
+      (mine shows the excavation).
+    - Romans, Catholics, and Christians reach their capitalized lemma, whose first OEWN sense
+      is often not the everyday one.
+    - can't, won't, and couldn't get no meaning: OEWN has no entry for the contraction, and the
+      English rules do not read it as can, will, or could.
+    *Not covered by tests; listed so they are not mistaken for fixed.*
 
 ## English
 

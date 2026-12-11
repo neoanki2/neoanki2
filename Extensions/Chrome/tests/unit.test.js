@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, FUNCTION_WORD_NO_MEANING, functionWord, hasCapabilities, hasClosedClassEntry, isUkrainianDefinition, makeAPI, oneClickEntries, PLACEMENT_CAPABILITIES, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
+import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, FUNCTION_WORD_NO_MEANING, functionWord, hasCapabilities, hasClosedClassEntry, isUkrainianDefinition, makeAPI, oneClickEntries, onlyOtherCapitalization, writtenLike, PLACEMENT_CAPABILITIES, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -681,4 +681,19 @@ test('function words: the committed map, notes, and no automatic meaning below t
   const english = [lexical('English', 'noun'), lexical('English', 'adjective')];
   assert.equal((await oneClickEntries('English', 'en', null, only(english), { initial: true })).entries.length, 2);
   assert.equal(await oneClickEntries('It', 'en', null, async () => [lexical('IT', 'noun')], { initial: true }), null);
+  // A capitalized plural's base is its capitalized lemma: Americans → American, Sundays → Sunday,
+  // inside a sentence and at its start; a lowercase americans has no entry of its own.
+  const american = [lexical('American', 'noun', { gloss: 'a native of the United States' })];
+  const bases = { englishBases: word => word.endsWith('s') ? [word.slice(0, -1).toLowerCase()] : [] };
+  const pack = entries => async spelling => (spelling.toLowerCase() === 'american' ? entries : []);
+  assert.equal(writtenLike('american', 'Americans'), 'American');
+  assert.equal(writtenLike('american', 'americans'), 'american');
+  assert.equal(onlyOtherCapitalization(american, writtenLike('american', 'Americans')), false);
+  for (const initial of [false, true]) {
+    assert.equal((await oneClickEntries('Americans', 'en', bases, pack(american), { initial })).entries[0], american[0], String(initial));
+  }
+  assert.equal(await oneClickEntries('americans', 'en', bases, pack(american)), null);
+  const sunday = [lexical('Sunday', 'noun')];
+  assert.equal((await oneClickEntries('Sundays', 'en', bases, async spelling => (spelling.toLowerCase() === 'sunday' ? sunday : [])))
+    .entries[0], sunday[0]);
 });

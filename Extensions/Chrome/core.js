@@ -296,6 +296,11 @@ export function onlyOtherCapitalization(entries, text, { initial = false } = {})
     && entries.every(entry => !isLowercase(canonicalOf(entry)));
 }
 
+// A base spelling written like the capitalized word it comes from: Americans → American (the
+// English rules give the lowercase american), so its capitalized entries are its own.
+export const writtenLike = (spelling, word) => isTitleCase(String(word || '')) && String(spelling) === String(spelling).toLowerCase()
+  ? String(spelling).charAt(0).toUpperCase() + String(spelling).slice(1) : String(spelling);
+
 // Whether a capitalized word has an entry spelled exactly as written (Mr, Christmas, May).
 export function ownCapitalized(entries, text) {
   const word = String(text || '').trim();
@@ -525,7 +530,7 @@ export async function oneClickEntries(text, language, helper, search, { initial 
     const options = spelling === word ? { initial } : {};
     const entries = rankedEntries(await search(spelling), spelling, options);
     if (!entries.length) continue;
-    if (onlyOtherCapitalization(entries, spelling, options)) {
+    if (onlyOtherCapitalization(entries, writtenLike(spelling, word), options)) {
       // A sentence-initial Mr or Christmas: its own entries, unless a base form has some.
       if (spelling === word && ownCapitalized(entries, word)) capitalized ??= entries;
       continue;
