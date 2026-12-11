@@ -7,8 +7,9 @@
   const blocks = 'p,li,td,dd,dt,blockquote,h1,h2,h3,h4,h5,h6,article,section,div,main,body';
   // Underlined states. Known and ignored words appear as ordinary text.
   const underlined = ['unassessed', 'unfamiliar', 'learning'];
-  // Words segmented per pass; larger pages continue in later tasks so the page stays responsive.
-  const passLimit = 20000;
+  // Words segmented per pass, and milliseconds a pass may take: larger pages continue in later
+  // tasks so the page keeps scrolling and painting while it is segmented.
+  const passLimit = 20000, passMilliseconds = 40;
   const send = async (action, data) => {
     const reply = await chrome.runtime.sendMessage({ type: `neoankiReading${action}`, ...data });
     if (reply?.error) throw Object.assign(new Error(reply.error), { status: reply.status });
@@ -241,10 +242,13 @@
     dirty.clear();
     for (const block of [...blockData.keys()]) if (!block.isConnected) forget(block);
     let budget = passLimit, onScreen = false;
+    const deadline = performance.now() + passMilliseconds;
     for (const [block, group] of pending) {
       // A pass that segmented the screen ends there, so its words are asked about before the
       // rest of the page is segmented again.
       if (onScreen && distance.get(block) > 0) break;
+      // The screen is segmented in one pass; the rest of the page in passes of a few milliseconds.
+      if (distance.get(block) > 0 && performance.now() >= deadline) break;
       pending.delete(block);
       if (unchanged(block, group)) { stale?.delete(block); continue; }
       onScreen ||= distance.get(block) === 0;
@@ -289,9 +293,10 @@
     return any;
   }
 
-  // Recompute states without segmenting again, after a judgment or new dictionary forms.
-  function restate() {
-    for (const word of occurrences()) setState(word, stateOf(word.key));
+  // Recompute states without segmenting again, after a judgment or new dictionary forms (only
+  // the words whose match keys are in `keys`, when given).
+  function restate(keys) {
+    for (const word of occurrences()) if (!keys || keys.has(word.key)) setState(word, stateOf(word.key));
     updateBadge();
   }
 
@@ -372,21 +377,26 @@
   }
 
   // Ask the pack for the dictionary forms of words the snapshot doesn't list, and of the spans
-  // Japanese pieces could form, starting with the blocks on screen.
+  // Japanese pieces could form, starting with the blocks on screen. The screen is asked in several
+  // batches at once, from its top down, and each answer is shown as it arrives.
   function resolveForms() {
     if (!dictionary || formsRequest || !snapshot || Date.now() < formsRetryAt) return formsRequest;
-    // The worker answers at most 20,000 words a message.
-    const blocks = byViewport().map(block => ({
-      visible: viewportDistance(block) === 0,
-      words: blockData.get(block).words.filter(word => !word.phrase && !Object.hasOwn(snapshot.expressions, word.key))
-        .map(word => word.key),
-      spans: [...(blockSpans.get(block) || [])],
-    }));
+    const blocks = byViewport().map(block => {
+      const rect = block.getBoundingClientRect();
+      return {
+        visible: rect.bottom >= 0 && rect.top <= innerHeight, top: rect.top,
+        words: blockData.get(block).words.filter(word => !word.phrase && !Object.hasOwn(snapshot.expressions, word.key))
+          .map(word => word.key),
+        spans: [...(blockSpans.get(block) || [])],
+      };
+    });
     const open = key => !forms.has(key) && !asked.has(key);
-    const { words, screen } = model.formsBatch(blocks, open, { page: 20000 });
+    // The worker answers at most 20,000 words a message.
+    const { batches, screen } = model.formsBatch(blocks, open, { page: 20000 });
+    const last = () => batches.at(-1) ?? (batches.push([]), batches[0]);
     // Spans whose blocks are gone are still asked about, after the page's own.
     if (!screen) {
-      const chosen = new Set(words);
+      const words = last(), chosen = new Set(words);
       for (const key of spans) {
         if (words.length >= 20000) break;
         if (!open(key)) spans.delete(key);
@@ -396,17 +406,20 @@
     // Hyphenated compounds are asked about by every spelling a dictionary may list them under.
     const compoundsAsked = new Map();
     for (const [key, blocksOf] of chains) {
+      const words = last();
       if (words.length >= 20000) break;
       const spellings = [...new Set([key, ...model.compoundSpellings(key, mode.language).map(keyOf)])];
       compoundsAsked.set(key, { spellings, blocks: blocksOf });
       chains.delete(key);
       for (const spelling of spellings) if (open(spelling) && !words.includes(spelling)) words.push(spelling);
     }
-    for (const key of words) { asked.add(key); spans.delete(key); }
-    if (!words.length) return null;
+    const sent = batches.filter(words => words.length);
+    for (const key of sent.flat()) { asked.add(key); spans.delete(key); }
+    if (!sent.length) return null;
     const requested = session;
-    formsRequest = send('Forms', { words }).then(result => {
-      if (requested !== session) return;
+    let failed = false;
+    const answers = sent.map((words, index) => send('Forms', { words }).then(result => {
+      if (requested !== session || !mode) return;
       const joined = new Set();
       for (const word of words) {
         forms.set(word, model.formsIn(result, word));
@@ -418,32 +431,43 @@
       }
       // A compound the dictionary knows under one of its spellings joins into one word with
       // that spelling's forms (door-nail: doornail); otherwise its parts stay apart.
-      for (const [key, { spellings, blocks: blocksOf }] of compoundsAsked) {
-        const found = spellings.map(spelling => forms.get(spelling) || []).find(value => value.length);
-        if (!found) continue;
-        compounds.add(key);
-        forms.set(key, found);
-        for (const block of blocksOf) joined.add(block);
+      const answered = new Set(words);
+      if (index === sent.length - 1) {
+        for (const [key, { spellings, blocks: blocksOf }] of compoundsAsked) {
+          const found = spellings.map(spelling => forms.get(spelling) || []).find(value => value.length);
+          if (!found) continue;
+          compounds.add(key);
+          forms.set(key, found);
+          answered.add(key);
+          for (const block of blocksOf) joined.add(block);
+        }
+        compoundsAsked.clear();
       }
-      formsRequest = null;
-      formsBackoff = 0;
-      if (!mode) return;
-      restate();
+      restate(answered);
       // Pieces that turned out to form a word are joined when their blocks are segmented again,
       // those on screen first.
-      if (joined.size && redrawBlocks(byViewport().filter(block => joined.has(block)))) return;
-      return resolveForms();
+      if (joined.size) redrawBlocks(byViewport().filter(block => joined.has(block)));
     }, () => {
       // Until a later refresh succeeds, Reading Mode matches exact spellings only.
       if (requested !== session) return;
+      failed = true;
       for (const word of words) {
         asked.delete(word);
         if (japanese) spans.add(word);
       }
-      for (const [key, { blocks: blocksOf }] of compoundsAsked) chains.set(key, blocksOf);
+    }));
+    formsRequest = Promise.all(answers).then(() => {
+      if (requested !== session) return;
       formsRequest = null;
-      formsBackoff = Math.min(formsBackoff * 2 || 30000, 300000);
-      formsRetryAt = Date.now() + formsBackoff;
+      if (failed) {
+        for (const [key, { blocks: blocksOf }] of compoundsAsked) chains.set(key, blocksOf);
+        formsBackoff = Math.min(formsBackoff * 2 || 30000, 300000);
+        formsRetryAt = Date.now() + formsBackoff;
+        return;
+      }
+      formsBackoff = 0;
+      // Blocks still to be segmented again ask about their new spans when they are.
+      if (mode && !dirty.size && !pending.size) return resolveForms();
     });
     return formsRequest;
   }

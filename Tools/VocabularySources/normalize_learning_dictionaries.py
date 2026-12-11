@@ -358,14 +358,20 @@ def corpus_frequency(spellings, pairs, counts, labels=(), usually_kana=False, ka
                    if (not families or family in families) and family not in ambiguous)
 
     kanji = [spelling for spelling in spellings if not is_kana(spelling)]
-    total, readings = 0, {}
+    total, readings, counted = 0, {}, set()
+    # A katakana reading (キる of 切る) is the same BCCWJ row as its hiragana one: counted once.
     for written, kana in sorted(pairs, key=lambda pair: (pair[0] or "", pair[1])):
         if written and (written in kanji or (not kanji and kana in spellings)):
-            value = count((written, hiragana(kana)))
+            key = (written, hiragana(kana))
+            value = count(key)
+            if kana in spellings:
+                readings[kana] = readings.get(kana, 0) + value
+            if key in counted:
+                continue
+            counted.add(key)
             total += value
-            for spelling in (written, kana):
-                if spelling in spellings:
-                    readings[spelling] = readings.get(spelling, 0) + value
+            if written in spellings and written != kana:
+                readings[written] = readings.get(written, 0) + value
     if not total and (usually_kana or not kanji_entry):
         ambiguous = ("動詞", "形容詞") if kanji_entry else ()
         for spelling in spellings:
@@ -384,8 +390,8 @@ def jmdict_entries(path, owners, open_ids, frequencies=None):
 
     BCCWJ files some words under another lemma: its 返る (24,094) also counts 帰る, which it
     does not list under any reading. An entry the list lacks so, which JMdict ranks above the most
-    frequent matched entry with the same reading and part of speech (帰る 24, 返る 19), takes that
-    entry's count: the corpus cannot tell them apart, so the ranking's other evidence decides.
+    frequent matched entry with the same reading, part of speech, and conjugation (帰る 24, 返る 19;
+    替える takes 変える's count, not 返る's), takes that entry's count: the corpus cannot tell them apart, so the ranking's other evidence decides.
     (付く, 8, keeps its count over 点く, also 8.) Any other entry the list does not match (BCCWJ files the
     kana entry いい under 良い) takes the median count of the matched entries with its priority
     score, so it keeps its place among them instead of ranking below every corpus word."""
@@ -411,7 +417,8 @@ def jmdict_entries(path, owners, open_ids, frequencies=None):
             continue
         for kana in record["kana"]:
             rivals = [other for other in by_reading.get(kana, ()) if other["kanji"] and (
-                not record["families"] or not other["families"] or record["families"] & other["families"])]
+                not record["families"] or not other["families"] or record["families"] & other["families"])
+                and (not _conjugations(record) or _conjugations(record) & _conjugations(other))]
             top = max(rivals, key=lambda other: other["readings"][kana], default=None)
             if top and top["score"] < record["score"] and top["readings"][kana] > record["count"]:
                 record["count"] = top["readings"][kana]
@@ -426,6 +433,14 @@ def jmdict_entries(path, owners, open_ids, frequencies=None):
                 count = round(readings.get(form["text"]["value"]) or 0)
                 form["grammaticalFeatures"] = [{"name": "frequency", "value": str(count)}]
         yield {**entry, **({"frequency": float(round(frequency))} if frequency else {})}
+
+
+def _conjugations(record):
+    """The JMdict conjugation classes of a record's senses (Ichidan verb, Godan verb with 'ru'
+    ending): BCCWJ files 替える under 変える, which conjugates like it, not under 返る."""
+    return {label for sense in record["entry"]["senses"] for label in sense.get("labels", [])
+            if label.startswith(("Ichidan verb", "Godan verb", "Kuru verb", "Yodan verb", "Nidan verb",
+                                 "adjective (keiyoushi)"))}
 
 
 def _jmdict_records(path, owners, open_ids, frequencies):

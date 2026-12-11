@@ -537,31 +537,38 @@ globalThis.NeoAnkiReadingModel = (() => {
   }
 
   // The next keys to ask the pack about, the screen first. `blocks` are segmented blocks nearest
-  // first, each `{ visible, words, spans }` of match keys; `open(key)` is whether a key still needs
-  // asking. While the screen has open keys, one batch asks for all of them, its words and shorter
-  // spans (most words are short) before its longer ones: one request answers sooner than several
-  // in turn. Otherwise a batch takes the rest, nearest first. Returns `{ words, screen }`.
-  function formsBatch(blocks, open, { screen = 20000, page = 20000, short = 6 } = {}) {
-    const words = [], taken = new Set();
-    const take = (key, limit) => {
-      if (words.length >= limit || taken.has(key) || !open(key)) return;
-      taken.add(key);
-      words.push(key);
-    };
-    const visible = blocks.filter(block => block.visible);
-    for (const longest of [short, Infinity]) {
-      for (const block of visible) {
-        for (const key of block.words) take(key, screen);
-        for (const key of block.spans) if (key.length <= longest) take(key, screen);
+  // first, each `{ visible, top, words, spans }` of match keys (`top`: its position on the page);
+  // `open(key)` is whether a key still needs asking. While the screen has open keys, they are split
+  // into `batches` of about `screen` keys, from the top of the screen down, each block's words and
+  // shorter spans before its longer ones and a block's keys in one batch where they fit, so each
+  // answer joins whole paragraphs and the screen fills in from the top. Otherwise one batch takes
+  // the rest, nearest first. Returns `{ words, batches, screen }`.
+  function formsBatch(blocks, open, { screen = 1000, page = 20000 } = {}) {
+    const taken = new Set();
+    const fresh = key => !taken.has(key) && open(key) && taken.add(key);
+    const batches = [];
+    let current = [];
+    const visible = blocks.filter(block => block.visible)
+      .map((block, index) => [block.top ?? 0, index, block]).sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+    for (const [, , block] of visible) {
+      const keys = [...block.words, ...[...block.spans].sort((left, right) => left.length - right.length)].filter(fresh);
+      if (current.length && current.length + keys.length > screen) { batches.push(current); current = []; }
+      for (const key of keys) {
+        current.push(key);
+        if (current.length >= screen) { batches.push(current); current = []; }
       }
     }
-    if (words.length) return { words, screen: true };
+    if (current.length) batches.push(current);
+    if (batches.length) return { words: batches.flat(), batches, screen: true };
+    const words = [];
     for (const block of blocks) {
+      for (const key of [...block.words, ...block.spans]) {
+        if (words.length >= page) break;
+        if (fresh(key)) words.push(key);
+      }
       if (words.length >= page) break;
-      for (const key of block.words) take(key, page);
-      for (const key of block.spans) take(key, page);
     }
-    return { words, screen: false };
+    return { words, batches: words.length ? [words] : [], screen: false };
   }
 
   // Bands are `{ end, sample, known }` from most frequent. Returns how many top words to mark:

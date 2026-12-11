@@ -370,14 +370,16 @@ func readerScenarioResolvesJapaneseConjugations(withoutFrequencies: Bool) async 
     // はいた (3,145, over 排他, 350); 寝る (10,679), not 練る (893). A pack compiled without
     // frequencies still lists the same words, ranked by JMdict's other notes, except はいた: only
     // the counts show 履く is common enough to read before the words written はいた.
-    var common: [String: String] = ["だれ": "誰", "とうとう": "到頭", "つれて": "連れる", "いと": "意図",
+    var common: [String: String] = ["だれ": "誰", "とうとう": "到頭", "つれて": "連れる", "いと": "糸",
                                     "はいた": "履く", "ねられそう": "寝る", "そう": "然う", "どう": "如何"]
     for word in ["つく", "ついた", "ついたり", "ついて", "つかない", "つかなく"] { common[word] = "付く" }
     // Counts follow the reading and leave out affix uses: いそ is 磯, not ５０ (81,261 uses, all read
     // ごじゅう); せい is 所為, not 性 (75,759 of its uses are the suffix 〜性). A noun not usually
-    // written in kana counts little for a kana spelling: おや, not 親; めいめい, 銘々 before 命名.
+    // written in kana counts little for a kana spelling: おや, not 親; めいめい, 銘々 before 命名. A
+    // verb that lists とき only as its bare stem (解く) follows the noun 時, and a noun that takes
+    // する, a Sino-Japanese compound, counts less again: いと is 糸 before 意図.
     for (word, form) in ["いそ": "磯", "よそ": "余所", "せい": "所為", "おや": "おや", "めいめい": "銘々",
-                         "ともした": "灯す", "動かされて": "動かす"] { common[word] = form }
+                         "ともした": "灯す", "動かされて": "動かす", "とき": "時"] { common[word] = form }
     let forms = try await reader.dictionaryForms(pack: "fixture.jmdict.ja-en", language: "ja",
                                                  words: Array(top.keys) + Array(common.keys) + ["二階", "だ", "です", "もんだ", "れた", "てく", "云", "っ"])
     for (word, form) in top.sorted(by: { $0.key < $1.key }) {

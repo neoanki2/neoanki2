@@ -198,11 +198,13 @@ class LearningDictionaryTests(unittest.TestCase):
                 f"{index}\t{reading}\t{lemma}\t{pos}\t\t和\t{count}\n" for index, (reading, lemma, pos, count) in enumerate([
                     ("ナミダ", "涙", "名詞-普通名詞-サ変可能", 6050), ("カエル", "返る", "動詞-一般", 24094),
                     ("セイ", "性", "接尾辞-名詞的-一般", 75759), ("セイ", "性", "名詞-普通名詞-一般", 3660),
-                    ("セイ", "所為", "名詞-普通名詞-一般", 8380),
+                    ("セイ", "所為", "名詞-普通名詞-一般", 8380), ("カエル", "変える", "動詞-一般", 15971),
+                    ("キル", "切る", "動詞-一般", 23697),
                 ], start=1)), encoding="utf-8")
             counts = bccwj_frequencies(corpus)
             entries = self.convert("""
                 <!DOCTYPE JMdict [<!ENTITY v5r "Godan verb with 'ru' ending"><!ENTITY n "noun (common) (futsuumeishi)">
+                <!ENTITY v1 "Ichidan verb">
                 <!ENTITY suf "suffix">]>
                 <JMdict><entry><ent_seq>1</ent_seq>
                   <k_ele><keb>涙</keb></k_ele><r_ele><reb>なみだ</reb></r_ele><r_ele><reb>なんだ</reb></r_ele>
@@ -219,6 +221,15 @@ class LearningDictionaryTests(unittest.TestCase):
                 </entry><entry><ent_seq>5</ent_seq>
                   <k_ele><keb>所為</keb></k_ele><r_ele><reb>せい</reb></r_ele>
                   <sense><pos>&n;</pos><gloss>cause</gloss></sense>
+                </entry><entry><ent_seq>6</ent_seq>
+                  <k_ele><keb>変える</keb><ke_pri>ichi1</ke_pri></k_ele>
+                  <r_ele><reb>かえる</reb></r_ele><sense><pos>&v1;</pos><gloss>to change</gloss></sense>
+                </entry><entry><ent_seq>7</ent_seq>
+                  <k_ele><keb>替える</keb><ke_pri>ichi1</ke_pri><ke_pri>news1</ke_pri></k_ele>
+                  <r_ele><reb>かえる</reb></r_ele><sense><pos>&v1;</pos><gloss>to replace</gloss></sense>
+                </entry><entry><ent_seq>8</ent_seq>
+                  <k_ele><keb>切る</keb></k_ele><r_ele><reb>きる</reb></r_ele><r_ele><reb>キる</reb></r_ele>
+                  <sense><pos>&v5r;</pos><gloss>to cut</gloss></sense>
                 </entry></JMdict>
             """, lambda path: jmdict_entries(path, {}, set(), frequencies=counts))
         own = {(entry["canonicalForm"]["text"]["value"], form["text"]["value"]): form["grammaticalFeatures"]
@@ -228,4 +239,7 @@ class LearningDictionaryTests(unittest.TestCase):
         # both take its count; 性 counts its uses as a noun, not as the suffix 〜性.
         self.assertEqual(own[("涙", "なみだ")], [{"name": "frequency", "value": "6050"}])
         self.assertEqual(own[("涙", "なんだ")], [{"name": "frequency", "value": "0"}])
-        self.assertEqual(frequency, {"涙": 6050, "返る": 24094, "帰る": 24094, "性": 3660, "所為": 8380})
+        # 替える, an ichidan verb, takes the count of 変える, which conjugates like it, not of 返る;
+        # 切る's katakana reading キる is the same row as きる and counts once.
+        self.assertEqual(frequency, {"涙": 6050, "返る": 24094, "帰る": 24094, "性": 3660, "所為": 8380,
+                                     "変える": 15971, "替える": 15971, "切る": 23697})

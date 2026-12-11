@@ -564,8 +564,8 @@ test('bulk judgments chunk at 20,000, keep their keys, and undo in reverse', asy
 
 test('a page opened scrolled down segments and asks about the screen first', () => {
   // Thirty Japanese paragraphs, 40 px tall, in a 120 px viewport scrolled about 60% down:
-  // paragraphs 18-21 are on screen. Reading Mode segments blocks nearest first, and its first dictionary batch
-  // holds all of the screen's keys and only those, shorter spans first, so the screen joins before the page.
+  // paragraphs 18-21 are on screen. Reading Mode segments blocks nearest first, and asks about the screen's
+  // keys first, in batches sent together from the top of the screen down, so it joins paragraph by paragraph.
   const segmenter = new Intl.Segmenter('ja', { granularity: 'word' });
   const text = index => `第${index}章、下人は門の下で雨やみを待っていたが、とうとう踏みつぶされてしまった。`;
   const paragraphs = Array.from({ length: 30 }, (_, index) => ({ index, text: text(index) }));
@@ -578,12 +578,12 @@ test('a page opened scrolled down segments and asks about the screen first', () 
   assert.deepEqual(order.slice(0, 6), [18, 19, 20, 21, 17, 22]);
   const blocks = model.nearestFirst(paragraphs, distance).map(block => {
     const pieces = Array.from(segmenter.segment(block.text)).filter(piece => piece.isWordLike);
-    return { index: block.index, visible: distance(block) === 0, words: pieces.map(piece => piece.segment),
+    return { index: block.index, visible: distance(block) === 0, top: block.index * 40 - top, words: pieces.map(piece => piece.segment),
       spans: [...new Set(model.japaneseSpans(pieces))] };
   });
   const asked = new Set();
   const next = () => {
-    const batch = model.formsBatch(blocks, key => !asked.has(key));
+    const batch = model.formsBatch(blocks, key => !asked.has(key), { screen: 40 });
     for (const key of batch.words) asked.add(key);
     return batch;
   };
@@ -591,10 +591,16 @@ test('a page opened scrolled down segments and asks about the screen first', () 
   const first = next();
   assert.equal(first.screen, true);
   assert.ok(first.words.length > 0 && first.words.every(key => onScreen.has(key)), 'Only the screen is asked first.');
-  assert.deepEqual(new Set(first.words), onScreen, 'One batch asks about the whole screen.');
+  assert.deepEqual(new Set(first.words), onScreen, 'The first request asks about the whole screen.');
+  assert.deepEqual(first.batches.flat(), first.words);
+  assert.ok(first.batches.length >= 3 && first.batches.every(batch => batch.length <= 40), 'In several batches.');
+  // From the top of the screen down: paragraph 18's keys come first, each block's shorter spans
+  // before its longer ones.
+  const own = index => blocks.find(block => block.index === index);
+  const head = [...own(18).words, ...own(18).spans].filter((key, at, all) => all.indexOf(key) === at);
+  assert.deepEqual(new Set(first.words.slice(0, head.length)), new Set(head));
   const long = first.words.indexOf('踏みつぶされてしまった');
   assert.ok(first.words.indexOf('待っていた') < long, 'Shorter spans come before longer ones.');
-  assert.ok(first.words.slice(long).every(key => key.length > 6 || !blocks.some(block => block.spans.includes(key))));
   const third = next();
   assert.equal(third.screen, false);
   assert.ok(third.words.length > 0 && third.words.every(key => !onScreen.has(key)));

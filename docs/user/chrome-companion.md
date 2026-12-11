@@ -245,10 +245,10 @@ meaning. Compounds in the dictionary, such as *下人*, also stay whole.
 Particles such as *は*, *の*, and *を* are not underlined or counted. This
 needs a Japanese pack with parts of speech, such as JMdict. Until the pack
 answers, or without one, Japanese text shows the smaller pieces the browser
-splits it into. On a long page, the text on screen is joined first, even when
-you open the page scrolled down, and the rest of the page follows. A screen of
-short paragraphs usually takes a second or two; a screen full of dense text can
-take several seconds on a busy computer.
+splits it into. On a long page, the text on screen is joined first, paragraph by
+paragraph from the top, even when you open the page scrolled down, and the rest
+of the page follows. The page keeps scrolling while it is joined; a screen full
+of dense text takes a few seconds on a busy computer.
 
 A Japanese word written in kana can belong to several dictionary words: *ある*
 is *有る* or *或る*, and *なって* is *成る*, *鳴る*, or *生る*. Reading Mode uses

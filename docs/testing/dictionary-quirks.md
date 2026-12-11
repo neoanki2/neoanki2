@@ -281,6 +281,40 @@ already treated these words as known. Their meanings were missing until the fix 
    particle なり after a verb is counted with the copula 也 in BCCWJ, so one of the two なり
    occurrences got worse and the other better.
 
+   **Fixed (sixth audit):** measured on a full JMdict pack rebuilt with the README command:
+   - The screen joins progressively. Reading Mode asks about the on-screen words and spans in
+     batches of about 1,000 keys, from the top of the screen down, sent together; each answer
+     is shown as it arrives, so paragraphs join one after another. Segmenting the rest of the
+     page runs in passes of about 40 ms. On the 150,057-character page, in three runs at each
+     position interleaved with a3b5de7d (the fifth audit's single request) at load averages of
+     63 to 90 on 12 cores, the screen joined in 1.7 to 2.6 seconds, with its first update after
+     99 to 152 ms, 10 update steps, at most 0.47 seconds between updates, and no main-thread
+     task over 79 ms. The single request took 1.6 to 3.6 seconds, with 2 update steps, up to
+     3.1 seconds without one, and tasks of 355 to 556 ms. Three of the 12 runs, of both
+     versions, ended with the browser page closed under memory pressure.
+   - The short causative passive ranks instead of being dropped: 動かされて → 動かす, then 動く
+     (2.4 times as common); 飲まされた → 飲む, 言わされた → 言う, 笑わされた → 笑う, 聞かされた → 聞く,
+     知らされた → 知る, 驚かされた → 驚く, 待たされた → 待つ, each followed by the verb in す. The
+     base verb comes first when it is used over eight times as often.
+   - Kana nouns: とき → 時 in all 4 corpus occurrences (it was 解く at 31877769 too). 解く lists
+     とき only as its bare stem, which never replaces a word's own entries. きのう → 昨日: a noun
+     that takes する (機能) is a Sino-Japanese compound and counts a 32nd again in kana.
+     たいして → 大して: a commoner verb's conjugation (対して) replaces only nouns read so, or
+     JMdict's own entries for a conjugation of that verb (続いて, 危なく). みつ → 三つ: numerals
+     are left out of the noun rule, and a verb's count, which covers all its forms, counts a
+     quarter against nouns (満つ, mostly 満たない). おや, しない, めいめい, and ひび hold.
+   - Builder: a katakana reading (キる of 切る) is the same BCCWJ row as its hiragana one and
+     counts once (切る 23,697, not 47,394), and the merged-lemma rule borrows only from an entry
+     that conjugates alike (替える takes 変える's 15,971, not 返る's 24,114).
+   - Against a3b5de7d, 14 corpus occurrences changed their first form: とき → 時 (4, better),
+     まだよし → よし, not 止す (better), and the fragments いと, ほうが, いふ, がし, and おんなじこった
+     (neutral: wrong before and after). The regressions hold, 208 of 208 target occurrences
+     resolve, and the 130-word learner knows 27.1% of the corpus. In the seed-777, seed-4242,
+     and seed-2026 samples no unit is worse than at 31877769.
+   - Open: the noun rules are estimates, not counts of kana spellings, which BCCWJ's lemma
+     list lacks. Sino-Japanese nouns that do not take する (市内, 騎士) count like native ones,
+     and a classical verb whose count is mostly another form can still outrank a noun.
+
 2. **Fixed:** Ukrainian words had no meaning when the dictionary stores the headword with
    stress marks. 559 corpus words were affected: лісу → ліс, кни́жка, and м'яса in all three
    apostrophe spellings. Exact search now also tries the stressed and apostrophe spellings

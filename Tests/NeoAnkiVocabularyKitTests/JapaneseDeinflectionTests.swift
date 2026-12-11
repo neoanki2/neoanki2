@@ -88,7 +88,7 @@ func japaneseCorpusCountsRankHomophonesAndPriorityScoresStayCapped() {
                   Entry(canonical: "付く", match: .reading, classes: [.godanK], frequency: 60)]
     #expect(JapaneseDeinflection.ranked(scored, for: "つく").map(\.canonical) == ["吐く", "付く"])
     // 履く (3,145) dominates 排他 (350) and 歯痛; a priority score never dominates.
-    let readings = [Entry(canonical: "排他", match: .reading, classes: [], frequency: 350)]
+    let readings = [Entry(canonical: "排他", match: .reading, senseLabels: [["noun (common) (futsuumeishi)"]], frequency: 350)]
     #expect(JapaneseDeinflection.dominates([Entry(canonical: "履く", match: .inflected, classes: [.godanK], frequency: 3145)], readings))
     #expect(!JapaneseDeinflection.dominates([Entry(canonical: "履く", match: .inflected, classes: [.godanK], frequency: 80)], []))
 }
@@ -96,16 +96,41 @@ func japaneseCorpusCountsRankHomophonesAndPriorityScoresStayCapped() {
 @Test
 func japaneseKanaReadingsOfNounsAndLongerDictionaryForms() {
     typealias Entry = JapaneseDeinflection.Entry
+    let noun = ["noun (common) (futsuumeishi)"], suruNoun = noun + ["noun or participle which takes the aux. verb suru"]
     // BCCWJ counts 親 however it is written; a noun not usually written in kana seldom is, so the
     // interjection おや comes first.
-    let oya = [Entry(canonical: "親", match: .reading, classes: [], frequency: 14637),
-               Entry(canonical: "おや", match: .written, classes: [], frequency: 853)]
+    let oya = [Entry(canonical: "親", match: .reading, senseLabels: [noun], frequency: 14637),
+               Entry(canonical: "おや", match: .written, senseLabels: [["interjection (kandoushi)"]], frequency: 853)]
     #expect(JapaneseDeinflection.ranked(oya, for: "おや").map(\.canonical) == ["おや", "親"])
-    // 動かされて is the passive of 動かす before the causative passive of the commoner 動く.
+    // A noun that takes する is a Sino-Japanese compound, seldom written in kana: きのう is 昨日.
+    let kinou = [Entry(canonical: "機能", match: .reading, senseLabels: [suruNoun], frequency: 18949),
+                 Entry(canonical: "昨日", match: .reading, senseLabels: [noun + ["adverb (fukushi)"]], frequency: 11912)]
+    #expect(JapaneseDeinflection.ranked(kinou, for: "きのう").map(\.canonical) == ["昨日", "機能"])
+    // A verb's count covers all its forms, and numerals are often written in kana: みつ is 三つ.
+    let mitsu = [Entry(canonical: "満つ", match: .reading, senseLabels: [["Godan verb with 'tsu' ending"]], frequency: 849),
+                 Entry(canonical: "三つ", match: .reading, senseLabels: [["numeric"], noun], frequency: 644)]
+    #expect(JapaneseDeinflection.ranked(mitsu, for: "みつ").first?.canonical == "三つ")
+    // A verb that lists とき only as its bare stem follows the noun read so.
+    let toki: [String: [Entry]] = [
+        "とき": [Entry(canonical: "解く", match: .inflected, senseLabels: [["Godan verb with 'ku' ending"]], frequency: 2078, examples: 4),
+                Entry(canonical: "時", match: .reading, senseLabels: [noun, noun + ["adverb (fukushi)"]], frequency: 162023)],
+        "とく": [Entry(canonical: "解く", match: .reading, senseLabels: [["Godan verb with 'ku' ending"]], frequency: 2078)],
+    ]
+    #expect(JapaneseDeinflection.dictionaryForms(of: "とき") { toki[$0] ?? [] }?.first == "時")
+    // An adverb read so is not replaced by a commoner verb's て-form: たいして is 大して.
+    let taishite: [String: [Entry]] = [
+        "たいして": [Entry(canonical: "大して", match: .reading, senseLabels: [["adverb (fukushi)"]], frequency: 1299)],
+        "たいする": [Entry(canonical: "対する", match: .reading, senseLabels: [["suru verb - special class"]], frequency: 69928)],
+    ]
+    #expect(JapaneseDeinflection.dictionaryForms(of: "たいして") { taishite[$0] ?? [] }?.first == "大して")
+    // 動かされて is the passive of 動かす before the causative passive of 動く, used only 2.4 times as
+    // often; 飲まされた is the causative passive of 飲む, used 112 times as often as 飲ます. Both stay listed.
     let entries: [String: [Entry]] = [
         "動く": [Entry(canonical: "動く", match: .written, classes: [.godanK], frequency: 12498)],
         "動かす": [Entry(canonical: "動かす", match: .written, classes: [.godanS], frequency: 5272)],
+        "飲む": [Entry(canonical: "飲む", match: .written, classes: [.godanM], frequency: 20563)],
+        "飲ます": [Entry(canonical: "飲ます", match: .written, classes: [.godanS], frequency: 183)],
     ]
-    let forms = JapaneseDeinflection.dictionaryForms(of: "動かされて") { entries[$0] ?? [] }
-    #expect(forms?.first == "動かす", "\(forms ?? [])")
+    #expect(JapaneseDeinflection.dictionaryForms(of: "動かされて") { entries[$0] ?? [] } == ["動かす", "動く"])
+    #expect(JapaneseDeinflection.dictionaryForms(of: "飲まされた") { entries[$0] ?? [] } == ["飲む", "飲ます"])
 }

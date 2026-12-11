@@ -83,7 +83,7 @@
         "scoring": "corpus_frequency() and jmdict_entries() in Tools/VocabularySources/normalize_learning_dictionaries.py: the BCCWJ count, in the entry's parts of speech (affix uses left out unless the entry is only an affix), of each kanji spelling with the readings JMdict pairs with it, credited to that spelling and reading (the q of each form); a kana group of a kanji entry counts its readings with the entry's kanji; an entry usually written in kana or without kanji counts its kana as lemmas, leaving out kana verbs and adjectives for kanji entries; an entry BCCWJ lists under no reading, ranked by JMdict above the most frequent matched entry with its reading and part of speech, takes that entry's count (帰る, filed under 返る); any other unmatched entry takes the median count of the matched entries with its jmdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per second-tier tag, 49 - NN for nfNN)"
       },
       "entries": 6812,
-      "bytes": 2924441,
+      "bytes": 2924422,
       "inputs": [
         {
           "url": "https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz",

@@ -505,7 +505,7 @@ test('Japanese: a reader knows dictionary words, and conjugations read as their 
   const rashomon = plain(words('勇気が出ずにいた', 'ja').map(value => value.text));
   assert.deepEqual(rashomon, ['勇気', '出ず', 'いた']);
   for (const [word, form] of [['出ず', '出る'], ['こわがる', '怖がる'], ['だれ', '誰'], ['とうとう', '到頭'], ['つれて', '連れる'],
-    ['いと', '意図'], ['触れる', '触れる']]) {
+    ['いと', '糸'], ['触れる', '触れる']]) {
     assert.equal(formsOf('ja', word)[0], form, word);
   }
   assert.equal(stateOf(snapshotOf('ja', [{ expression: '出る', judgment: 'known' }]), '出ず'), 'known');
@@ -518,7 +518,7 @@ test('Japanese: a reader knows dictionary words, and conjugations read as their 
   // paragraphs' COUNTED words. Counting segmenter pieces instead gave 60% of 657, because endings
   // such as た, て, and し were frequent "words" every learner knew.
   const coverage = model.coverage(page(snapshotOf('ja', frequentLearner('ja', 300)), botchan, 5));
-  assert.deepEqual(plain(coverage), { counted: 435, known: 189, newWords: 221, percent: 43 });
+  assert.deepEqual(plain(coverage), { counted: 435, known: 191, newWords: 220, percent: 43 });
 });
 
 test('Japanese: a learner who knows the commonest words sees their kana spellings as known', () => {
