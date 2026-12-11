@@ -31,7 +31,7 @@ private let lookupSamples: [String: [String]] = [
     "uk": ["лис", "лиса", "лисі", "микита", "м'ясо", "м'яса", "м’яса", "мʼяса", "хитрий", "ліс", "лісі", "його",
            "стрільці", "псами", "заліза", "нічим", "кінця", "день", "руками", "гордим", "весна", "думи", "сльози",
            "ґрунт", "що", "умру", "могилі", "intermezzo", "contra", "ja", "мене", "я", "в", "осїннї", "соціольоґії",
-           "соціології", "лисиця", "пес", "кни́жка"],
+           "соціології", "лисиця", "пес", "кни́жка", "i", "кровъю"],
 ]
 
 /// The dictionary forms of every corpus word (and Japanese span) from each pack, and exact lookups
@@ -311,16 +311,20 @@ private let cardSentences: [(language: String, slug: String, word: String, sente
 }
 
 /// Exact lookups find a word as it appears in text: stressed Ukrainian headwords and forms,
-/// every apostrophe spelling, and listed irregular forms, through the companion's endpoint.
+/// every apostrophe spelling, older Ukrainian spellings, and listed irregular forms, through the
+/// companion's endpoint.
 @Test func readerScenarioLooksUpWordsAsWritten() async throws {
     let reader = try await Reader.start()
     let canonical = { (entries: [[String: Any]]) in
         entries.map { (($0["canonicalForm"] as? [String: Any])?["text"] as? [String: Any])?["value"] as? String ?? "" }
     }
     #expect(canonical(try await reader.lookUp("лісу", pack: "fixture.kaikki.uk", language: "uk")) == ["ліс"])
+    // Older spellings that the pack does not know find the entry of their modern spelling.
+    #expect(canonical(try await reader.lookUp("осїннї", pack: "fixture.kaikki.uk", language: "uk")) == ["осінній"])
+    #expect(canonical(try await reader.lookUp("кровъю", pack: "fixture.kaikki.uk", language: "uk")) == ["кров"])
     for spelling in ["м'яса", "м’яса", "мʼяса"] {
         let found = canonical(try await reader.lookUp(spelling, pack: "fixture.kaikki.uk", language: "uk"))
-        #expect(found == ["м'яса", "м'ясо"], "\(spelling): \(found)")
+        #expect(found == ["м'ясо"], "\(spelling): \(found). Rebuilt packs list м'яса under м'ясо.")
     }
     let was = canonical(try await reader.lookUp("was", pack: "fixture.oewn.en", language: "en"))
     #expect(was == ["be"], "Exact lookups also match listed forms: OEWN lists was under be.")

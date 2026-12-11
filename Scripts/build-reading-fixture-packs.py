@@ -29,7 +29,6 @@ Then refresh the recorded dictionary forms:
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import importlib.util
 import json
@@ -164,6 +163,42 @@ def match_key(text: str, language: str) -> str:
     return value
 
 
+UKRAINIAN_CONSONANTS = set("бвгґджзйклмнпрстфхцчшщ")
+UKRAINIAN_IOTATED = set("яюєї")
+
+
+def modern_spellings(key: str) -> list[str]:
+    """VocabularyMatchKey.modernSpellings: modern spellings of an older Ukrainian match key, so the
+    fixture holds the entries a word such as осїннї (осінні) or кровъю (кров'ю) resolves to."""
+    modern = []
+    for index, letter in enumerate(key):
+        previous = key[index - 1] if index else ""
+        following = key[index + 1] if index + 1 < len(key) else ""
+        if letter == "ї" and previous in UKRAINIAN_CONSONANTS:
+            letter = "і"
+        elif letter == "ъ" or (letter == "ь" and previous in UKRAINIAN_CONSONANTS and following in UKRAINIAN_IOTATED):
+            letter = "'"
+        elif letter == "ґ":
+            letter = "г"
+        modern.append(letter)
+    base = "".join(modern)
+    result = [base]
+    if "ґ" in key:
+        result.append(base.replace("льо", "ло"))
+    apostrophes = ""
+    for index, letter in enumerate(base):
+        apostrophes += letter
+        if (letter in "бпвмфр" and index + 1 < len(base) and base[index + 1] in UKRAINIAN_IOTATED
+                and (index == 0 or base[index - 1] not in UKRAINIAN_CONSONANTS or base[index - 1] == "р")):
+            apostrophes += "'"
+    result.append(apostrophes)
+    for ending, modern_ending in (("ннє", "ння"), ("єть", "ється")):
+        if base.endswith(ending):
+            result.append(base[: -len(ending)] + modern_ending)
+    result += [base[:index] + "і" + base[index + 1:] for index, letter in enumerate(base) if letter == "и" and len(base) >= 8]
+    return [value for value in dict.fromkeys(result) if value != key]
+
+
 def spellings(entry: dict) -> list[str]:
     return [entry["canonicalForm"]["text"]["value"], *(form["text"]["value"] for form in entry.get("forms", []))]
 
@@ -292,13 +327,13 @@ def entries(pack: dict, paths: dict[str, pathlib.Path]):
         yield from module.jmdict_entries(paths["jmdict"], owners, open_ids,
                                          frequencies=module.bccwj_frequencies(paths["bccwj"]))
     else:
-        module = load("normalize_kaikki")
-        with gzip.open(paths["kaikki-uk"], "rt", encoding="utf-8") as raw:
-            yield from module.normalized_records(
-                raw, stripped_codepoints=frozenset({0x301}), language="uk", definition_language="en",
-                source_id="kaikki-wiktionary", source_name="Kaikki.org extraction of Wiktionary",
-                attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
-                license_name="CC BY-SA 4.0 and GFDL", wiktionary_base_url="https://en.wiktionary.org/wiki")
+        # Two reads of the dump: inflected and alternative forms stored as entries of their own
+        # (лісі "locative of ліс") become forms of their lemma's entry, as in full packs.
+        yield from load("normalize_kaikki").normalized_records_from_path(
+            paths["kaikki-uk"], stripped_codepoints=frozenset({0x301}), language="uk", definition_language="en",
+            source_id="kaikki-wiktionary", source_name="Kaikki.org extraction of Wiktionary",
+            attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
+            license_name="CC BY-SA 4.0 and GFDL", wiktionary_base_url="https://en.wiktionary.org/wiki")
 
 
 def english_inputs(pack: dict) -> list[dict]:
@@ -333,6 +368,8 @@ def main() -> int:
     for pack in PACKS:
         language = pack["languages"][0]
         wanted = set(keys[language])
+        if language == "uk":
+            wanted |= {spelling for key in keys[language] for spelling in modern_spellings(key)}
         prefixes = {key[:end] for key in wanted for end in range(1, len(key) + 1)} if language == "ja" else set()
 
         def selected(entry: dict) -> bool:
@@ -359,7 +396,8 @@ def main() -> int:
             "inputs": [{"url": SOURCES[name]["url"], "sha256": digest(paths[name])} for name in pack["sources"]]
                       + english_inputs(pack),
             "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three "
-                         "(Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about "
+                         "(Japanese: four) adjacent corpus words; Ukrainian also adds the modern spellings of corpus "
+                         "words in older orthographies (modern_spellings()); Japanese also adds the spans Reading Mode asks about "
                          "(up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem "
                          "begins one; English also adds regular-inflection bases. "
                          f"Encoded compactly (see encode()): first {SENSES_PER_ENTRY} senses, {EXAMPLES_PER_SENSE} examples "

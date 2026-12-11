@@ -2,7 +2,7 @@ import './reading-model.js';
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
 import { allPages, APIError, functionWord, functionWordNote, hasCapabilities, hasClosedClassEntry, lookupSpellings, makeAPI,
-  onlyOtherCapitalization, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
+  inWordsAlphabet, onlyOtherCapitalization, postJudgmentBatches, rankedEntries, READING_CAPABILITIES, readingDefinitions,
   requireCapabilities, safeSource,
   undoJudgmentBatches } from './core.js';
 import { readState, storageReady, writeState } from './storage.js';
@@ -136,7 +136,7 @@ async function lookUpMeanings(api, packId, expression, mode, { initial = false }
   async function search(word) {
     const query = new URLSearchParams({ query: word, mode: 'exact', language: mode.language, limit: '20' });
     const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/entries?${query}`);
-    return data;
+    return inWordsAlphabet(data, word);
   }
 
   const entries = rankedEntries(await search(expression), expression, { initial });

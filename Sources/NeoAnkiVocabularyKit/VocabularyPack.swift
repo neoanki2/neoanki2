@@ -368,14 +368,25 @@ public actor VocabularyPack {
         let variants = mode == .exact
             ? Self.exactSpellings(of: query, language: language).map(VocabularySearchKey.make).filter { $0 != key }
             : []
-        guard !variants.isEmpty else { return try run(key) }
         let direct = try run(key)
         var seen = Set(direct.map(\.id))
         var entries = direct
         for spelling in variants {
             for entry in try run(spelling) where seen.insert(entry.id).inserted { entries.append(entry) }
         }
-        guard entries.count > direct.count else { return direct }
+        // A word in an older spelling that the pack does not know (осїннї) finds the entries of
+        // the first modern spelling it knows (осінні), as dictionary forms do.
+        if entries.isEmpty, mode == .exact, let language {
+            for modern in VocabularyMatchKey.modernSpellings(of: VocabularyMatchKey.make(query, language: language), language: language) {
+                for spelling in VocabularyMatchKey.dictionarySpellings(of: modern, language: language).map(VocabularySearchKey.make) {
+                    for entry in try run(spelling) where seen.insert(entry.id).inserted { entries.append(entry) }
+                }
+                if !entries.isEmpty { break }
+            }
+            if entries.isEmpty { return direct }
+        } else if entries.count == direct.count {
+            return direct
+        }
         // The database orders by canonical form with SQLite's NOCASE (ASCII-only) folding, then id.
         func sortKey(_ entry: LexicalEntry) -> [UInt8] {
             entry.canonicalForm.text.value.utf8.map { (65 ... 90).contains($0) ? $0 + 32 : $0 }

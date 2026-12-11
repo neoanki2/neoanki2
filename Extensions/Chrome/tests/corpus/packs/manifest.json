@@ -50,7 +50,7 @@
           "sha256": "c6612fc2d5d1dba958236748304b8861c632ea8d067508f0e8b5d9f40410d3f8"
         }
       ],
-      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Ukrainian also adds the modern spellings of corpus words in older orthographies (modern_spellings()); Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
     },
     {
       "id": "fixture.jmdict.ja-en",
@@ -102,7 +102,7 @@
           "sha256": "4e082faa51bedb77b69003358b55278c6736fd32124fc38a93b1b125c64834ba"
         }
       ],
-      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Ukrainian also adds the modern spellings of corpus words in older orthographies (modern_spellings()); Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
     },
     {
       "id": "fixture.kaikki.uk",
@@ -131,15 +131,15 @@
         "license": "CC BY-SA 4.0 and GFDL",
         "sourceURL": "https://en.wiktionary.org/wiki"
       },
-      "entries": 2319,
-      "bytes": 1632845,
+      "entries": 1644,
+      "bytes": 1558047,
       "inputs": [
         {
           "url": "https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
           "sha256": "2b8074025c192314a3906b6bb33587ff1c97f06b398f422308001561124b9586"
         }
       ],
-      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Ukrainian also adds the modern spellings of corpus words in older orthographies (modern_spellings()); Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
     }
   ]
 }

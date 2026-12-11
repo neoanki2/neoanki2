@@ -7,8 +7,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { functionWord, functionWordNote, lookupSpellings, oneClickEntries, onlyOtherCapitalization, rankedEntries,
-  readingDefinitions } from '../core.js';
+import { functionWord, functionWordNote, inWordsAlphabet, lookupSpellings, oneClickEntries, onlyOtherCapitalization,
+  rankedEntries, readingDefinitions } from '../core.js';
 import {
   initialDraft, itemBody, meaningFromEntry, oldestPending, pendingKey, pendingMessage, readingCapture, rememberDefaults,
   rememberedDefaults, resolveChoice, sourceFor, suggestRoles,
@@ -24,7 +24,8 @@ const lookups = JSON.parse(readFileSync(new URL('./corpus/packs/lookups.json', i
 // Dictionary forms as Reading Mode receives them: from the pack for the page language.
 const formsOf = (language, key) => forms[packOf(language)][key] || [];
 // An exact lookup as the panel and the Card Creator see it, best entry first.
-const lookUp = (language, word) => rankedEntries(lookups[language][word][packOf(language)], word);
+// Entries in another alphabet than the word are left out, as Reading Mode and the Card Creator do.
+const lookUp = (language, word) => rankedEntries(inWordsAlphabet(lookups[language][word][packOf(language)], word), word);
 const entry = (language, slug) => texts(language).find(value => value.slug === slug);
 
 // Known Words as the app reports them: each judgment keys its spelling and its dictionary form.
@@ -434,28 +435,42 @@ test('Ukrainian: apostrophes, stress marks, and case forms resolve to the right 
   assert.notEqual(model.matchKey('ґрунт', 'uk'), model.matchKey('грунт', 'uk'), 'ґ and г are different letters.');
   // Exact lookups find stressed forms and every apostrophe variant (NeoAnkiVocabularyKit search).
   for (const spelling of ["м'яса", 'м’яса', 'мʼяса']) {
-    assert.deepEqual(lookUp('uk', spelling).map(value => value.canonicalForm.text.value), ["м'ясо", "м'яса"], spelling);
+    assert.deepEqual(lookUp('uk', spelling).map(value => value.canonicalForm.text.value), ["м'ясо"], spelling);
   }
   assert.deepEqual(lookUp('uk', 'кни́жка').map(value => value.canonicalForm.text.value), ['книжка']);
   assert.deepEqual(lookUp('uk', 'псами').map(value => value.canonicalForm.text.value), ['пес']);
   const learner = snapshotOf('uk', ['ліс', 'пес', 'рука', 'гордий', 'лис', "м'ясо"].map(word => ({ expression: word, judgment: 'known' })));
   for (const word of ['лісу', 'псами', 'гордим']) assert.equal(stateOf(learner, word), 'known', word);
-  // Wiktionary also lists лісі and руками as entries of their own (an adverbial руками), so
-  // knowing ліс and рука leaves them unassessed.
-  assert.deepEqual(formsOf('uk', 'лісі'), ['лісі', 'ліс']);
-  assert.deepEqual(formsOf('uk', 'руками'), ['руками', 'рука']);
-  for (const word of ['Лісі', 'руками']) assert.equal(stateOf(learner, word), 'unassessed', word);
-  assert.equal(stateOf(learner, 'м’яса'), 'unassessed', "Wiktionary also lists м'яса as its own entry, so it stays ambiguous.");
+  // Wiktionary stores лісі, руками, and м'яса as entries of their own that only name their
+  // lemma; the pack builder merges them into ліс, рука, and м'ясо, so knowing the lemma is enough.
+  assert.deepEqual(formsOf('uk', 'лісі'), ['ліс']);
+  assert.deepEqual(formsOf('uk', 'руками'), ['рука']);
+  assert.deepEqual(formsOf('uk', "м'яса"), ["м'ясо"]);
+  for (const word of ['Лісі', 'руками', 'м’яса']) assert.equal(stateOf(learner, word), 'known', word);
+  assert.equal(lemmaOf('uk', 'лісі'), 'ліс', 'A judgment of лісі saves ліс.');
   // лиса is the genitive of лис and the feminine of лисий (bald): knowing лис is not enough.
-  assert.deepEqual(formsOf('uk', 'лиса'), ['лиса', 'лис', 'лисий']);
+  assert.deepEqual(formsOf('uk', 'лиса'), ['лис', 'лисий']);
   assert.equal(stateOf(learner, 'лиса'), 'unassessed');
-  // Wiktionary's pronoun tables list the whole paradigm under each pronoun, and the eight-form
-  // limit cuts я from the forms of мене: knowing я never makes мене known.
-  assert.deepEqual(formsOf('uk', 'мене'), ['мене', 'Мен', 'ви', 'вона', 'вони', 'воно', 'він', 'його']);
-  assert.equal(stateOf(snapshotOf('uk', [{ expression: 'я', judgment: 'known' }]), 'мене'), 'unassessed');
-  // 1903 orthography (осїннї for осінні) and 1920s ґ spellings (соціольоґії) have no entry.
-  assert.deepEqual(lookUp('uk', 'осїннї'), []);
-  assert.deepEqual(lookUp('uk', 'соціольоґії'), []);
+  // Pronouns keep their own paradigm only, and the name Мен (Maine) gives way to the pronoun.
+  const me = snapshotOf('uk', [{ expression: 'я', judgment: 'known' }]);
+  for (const word of ['мене', 'мені']) {
+    assert.deepEqual(formsOf('uk', word), ['я'], word);
+    assert.equal(stateOf(me, word), 'known', word);
+  }
+  // Latin words on a Ukrainian page are not Ukrainian words: no forms, and no я for ja.
+  for (const word of ['i', 'ja']) {
+    assert.deepEqual(formsOf('uk', word), [], word);
+    assert.deepEqual(lookUp('uk', word), [], word);
+  }
+  assert.ok(lookups.uk.ja[packOf('uk')].length, 'The general search still lists я for ja.');
+  // Older spellings resolve through their modern spelling when the pack has no entry as written:
+  // 1903 ї for і (осїннї → осінні), 1876 ъ for the apostrophe (кровъю → кров'ю), 1920s ґ and льо.
+  assert.deepEqual(formsOf('uk', 'осїннї'), ['осінній']);
+  assert.deepEqual(formsOf('uk', 'кровъю'), ['кров']);
+  assert.deepEqual(formsOf('uk', 'соціольоґії'), ['соціологія']);
+  assert.deepEqual(lookUp('uk', 'осїннї').map(value => value.canonicalForm.text.value), ['осінній']);
+  assert.deepEqual(lookUp('uk', 'кровъю').map(value => value.canonicalForm.text.value), ['кров']);
+  assert.equal(stateOf(snapshotOf('uk', [{ expression: 'кров', judgment: 'known' }]), 'кровъю'), 'known');
 });
 
 test('Ukrainian: meanings prefer real glosses over Wiktionary form-of notes', () => {
@@ -469,10 +484,10 @@ test('Ukrainian: meanings prefer real glosses over Wiktionary form-of notes', ()
   const onlyForm = [{ canonicalForm: { text: { value: 'лиса' } }, senses: [{ labels: ['form-of'],
     definitions: [{ text: { value: 'genitive singular of лис (lys)', language: 'en' } }] }] }];
   assert.deepEqual(readingDefinitions(onlyForm, mode).map(value => value.meaning), ['genitive singular of лис (lys)']);
-  // Every pronoun of the paradigm comes back for мене, the reader must pick a meaning.
-  assert.ok(readingDefinitions(lookUp('uk', 'мене'), mode).length > 10);
-  // Latin words on a Ukrainian page can match Wiktionary romanizations: "ja" finds я.
-  assert.ok(lookUp('uk', 'ja').some(value => value.canonicalForm.text.value === 'я'));
+  // мене is listed under я only, not under every pronoun of the table: я's meaning comes first.
+  assert.equal(readingDefinitions(lookUp('uk', 'мене'), mode)[0].meaning, 'I (first-person singular subject pronoun)');
+  // Latin "ja" on a Ukrainian page finds no meaning, though the pack lists it as a spelling of я.
+  assert.deepEqual(readingDefinitions(lookUp('uk', 'ja'), mode), []);
 });
 
 test('Ukrainian Card Creator: a fable sentence becomes a card with the page language and a clean meaning', () => {
@@ -559,21 +574,22 @@ test('dictionary quirk catalogue: each recorded quirk stays as documented', () =
   // so those segmenter cases are pinned on synthetic text.
   assert.ok(!/[《》｜［］]/.test(all('ja')));
   assert.deepEqual(plain(words('ラーメンをちょっとゐる１２３ヶ月', 'ja').map(value => value.text)), ['ラーメン', 'ちょっと', 'ゐる', 'ヶ月']);
-  // Ukrainian: case forms with one lemma (думи → дума, умру → умерти); в also resolves to у and the letter В.
+  // Ukrainian: case forms with one lemma (думи → дума, умру → умерти); в is its own entry and a form of у.
   assert.deepEqual(formsOf('uk', 'думи'), ['дума']);
   assert.deepEqual(formsOf('uk', 'умру'), ['умерти']);
-  assert.deepEqual(formsOf('uk', 'в'), ['В', 'у']);
-  assert.equal(stateOf(knows('uk', 'у'), 'в'), 'unassessed', 'The letter В keeps в from reading as known.');
-  // The whole pronoun paradigm comes back for я and його; the eight-form cap applies.
-  assert.equal(formsOf('uk', 'я').length, 8);
+  assert.deepEqual(formsOf('uk', 'в'), ['в', 'у'], 'The letter В gives way to the lowercase forms.');
+  assert.equal(stateOf(knows('uk', 'у'), 'в'), 'unassessed', 'в has an entry of its own, so knowing у is not enough.');
+  // Pronouns list their own paradigm only; його is also the genitive of воно and він.
+  assert.deepEqual(formsOf('uk', 'я'), ['я']);
   assert.deepEqual(formsOf('uk', 'його').slice(0, 2), ['його', 'йога']);
-  // Latin titles on Ukrainian pages have no entry; "ja" reaches я through a romanization.
+  // Latin titles on Ukrainian pages have no entry; "ja" no longer reaches я.
   assert.deepEqual(canonical('uk', 'intermezzo'), []);
-  assert.ok(canonical('uk', 'ja').includes('я'));
-  // Older orthography: ґ (1920s), ї for і (1903), ъ (1876: кровъю); none has an entry.
+  assert.deepEqual(canonical('uk', 'ja'), []);
+  // Older orthography: ґ (1920s), ї for і (1903), ъ (1876: кровъю); none has an entry, and they
+  // resolve through the modern spelling. A modern ґ word the pack lacks stays without one.
   assert.ok((all('uk').match(/ґ/g) || []).length >= 10);
   assert.ok(Object.hasOwn(wordCounts('uk'), 'кровъю'));
-  assert.deepEqual(formsOf('uk', 'кровъю'), []);
+  assert.deepEqual(formsOf('uk', 'кровъю'), ['кров']);
   assert.deepEqual(canonical('uk', 'ґрунт'), []);
   // Definitions are English in this pack; лисиця also finds лис through a listed form.
   assert.deepEqual(canonical('uk', 'лисиця'), ['лисиця', 'лис']);

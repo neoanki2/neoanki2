@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:407981c9b38dc71c1367020bd9ec4e7ecc955bf8cbd280d690fedcb78fd6311c
+contract_digest: sha256:ad1f82ea074f6c18b2ab362f331eaa3257d72262f57dd50bd48064fe96f56c48
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -340,7 +340,7 @@ curl --request GET \
 ```
 ## `POST /v1/vocabulary-packs/{id}/dictionary-forms`
 
-Resolve dictionary forms through the loopback-only NeoAnki API. Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. In Japanese, forms are ordered best first: a conjugated verb or adjective (食べました, 来た) maps to its dictionary form (食べる, 来る) when an entry with that spelling has the matching part of speech, ahead of expressions written the same way (来た, “here it comes”); homophones are ordered by the pack's frequency when it has one, then by JMdict's usually-kana marks and how much the entry shows the word in use (した → 為る, いた → 居る). A Japanese conjugation ending or auxiliary on its own (ます, れた) is not a word and is omitted from data, as are words the pack does not contain.
+Resolve dictionary forms through the loopback-only NeoAnki API. Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. Only the pack's entries in the requested language count, through spellings of that language, and only forms in the word's alphabet: a Latin word does not map to a Cyrillic or Greek form, nor the reverse; other scripts are not filtered. A capitalized form (a name, an acronym) is left out when a lowercase form exists, except in German and Luxembourgish; forms whose entry has the word as its headword come first; forms that differ only in case or stress are given once, spelled as the word is when the pack has that spelling, else in lowercase. A Ukrainian word that maps to nothing as written is also tried in its modern spelling when it uses an older one (осїннї → осінні, кровъю → кров'ю, ґенетичної, памятках). In Japanese, forms are ordered best first: a conjugated verb or adjective (食べました, 来た) maps to its dictionary form (食べる, 来る) when an entry with that spelling has the matching part of speech, ahead of expressions written the same way (来た, “here it comes”); homophones are ordered by the pack's frequency when it has one, then by JMdict's usually-kana marks and how much the entry shows the word in use (した → 為る, いた → 居る). A Japanese conjugation ending or auxiliary on its own (ます, れた) is not a word and is omitted from data, as are words the pack does not contain.
 
 - **Operation ID:** `resolveDictionaryForms`
 - **Authorization:** Bearer token with `vocabulary.read`
@@ -509,6 +509,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:407981c9b38dc71c1367020bd9ec4e7ecc955bf8cbd280d690fedcb78fd6311c`.
+Contract digest: `sha256:ad1f82ea074f6c18b2ab362f331eaa3257d72262f57dd50bd48064fe96f56c48`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

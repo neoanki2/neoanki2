@@ -253,6 +253,22 @@ words by how common they are. Older JMdict packs, built without them, use only
 its other notes, such as "usually written in kana", and often choose a rarer
 word; rebuild such a pack for better results.
 
+On Ukrainian pages, a case form such as *лісі*, *руками*, or *мене* counts as
+known when you know its dictionary form: *ліс*, *рука*, or *я*. A word that
+can belong to two different words, such as *лиса* (*лис* "fox" or *лисий*
+"bald"), counts as known only when you know both. Older spellings in classic
+texts are read as their modern spelling when the pack has no entry for them as
+written: *осїннї* counts as *осінній*, *кровъю* as *кров*, and *памятках* as
+*пам'ятка*. For the best results, rebuild a Ukrainian Kaikki pack with the
+current tools; older packs still work but leave more case forms unrecognized.
+
+In every language, dictionary forms come only from the pack's entries in the
+page language, written in the same alphabet as the word. A Latin word on a
+Ukrainian page, such as *ja*, is not taken for a Ukrainian word, and the panel
+does not offer *я* for it. A name or abbreviation, such as *Мен* (Maine), is
+not offered when a lowercase dictionary form matches too, except on German and
+Luxembourgish pages, where nouns are capitalized.
+
 Words you mark are saved with their dictionary form when the packs agree on
 exactly one, or for Japanese, with the likeliest one. Without a pack for the
 language, only the same spelling matches, apart from English inflections.

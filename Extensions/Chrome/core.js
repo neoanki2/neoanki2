@@ -397,6 +397,30 @@ export function readingDefinitions(entries, mode) {
   return [...meanings.values()];
 }
 
+// The Latin, Cyrillic, and Greek alphabets a text is written in; other scripts are not told apart.
+function alphabets(text) {
+  const found = new Set();
+  for (const letter of String(text || '').match(/\p{L}/gu) || []) {
+    if (/\p{Script=Latin}/u.test(letter)) found.add('latin');
+    else if (/\p{Script=Cyrillic}/u.test(letter)) found.add('cyrillic');
+    else if (/\p{Script=Greek}/u.test(letter)) found.add('greek');
+  }
+  return found;
+}
+
+// Exact-lookup entries for a word read on a page, without entries written in another alphabet
+// (Latin, Cyrillic, Greek): Latin "ja" on a Ukrainian page is not я, which a dictionary lists
+// with the romanization "ja". A word in another script keeps every entry. As the
+// dictionary-forms endpoint does; the general search keeps every entry.
+export function inWordsAlphabet(entries, text) {
+  const written = alphabets(text);
+  if (!written.size) return entries || [];
+  return (entries || []).filter(entry => {
+    const own = alphabets(entry?.canonicalForm?.text?.value);
+    return !own.size || [...own].some(alphabet => written.has(alphabet));
+  });
+}
+
 // Words to look up, in order, for a selection: the selection itself, then for one English word
 // its regular base forms (dictionaries such as Open English WordNet list only irregular forms,
 // so "animals" and "looked" have no entry of their own). `helper` is the reading model, or its

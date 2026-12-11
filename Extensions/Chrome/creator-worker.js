@@ -2,7 +2,7 @@
 // and drives a panel injected into the active tab. The page never receives
 // the token; it only sends the learner's choices back.
 import './reading-model.js';
-import { allPages, APIError, BASIC_ID, makeAPI, oneClickEntries, readCapture } from './core.js';
+import { allPages, APIError, BASIC_ID, inWordsAlphabet, makeAPI, oneClickEntries, readCapture } from './core.js';
 import {
   effectiveRoles, initialDraft, isUUID, itemBody, meaningFromEntry, missingRequired, normalizedTags, oldestPending,
   pendingKey, pendingMessage, pendingSource, primaryLanguage, rememberDefaults, rememberedDefaults, resolveChoice,
@@ -94,7 +94,7 @@ async function lookUpMeaning(api, config, text, language, { initial = false } = 
   const search = async spelling => {
     const query = new URLSearchParams({ query: spelling, mode: 'exact', limit: '5',
       ...(primaryLanguage(language) ? { language: primaryLanguage(language) } : {}) });
-    return (await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`)).data;
+    return inWordsAlphabet((await api(`/v1/vocabulary-packs/${encodeURIComponent(config.packId)}/entries?${query}`)).data, spelling);
   };
   try {
     const found = await oneClickEntries(text, language, globalThis.NeoAnkiReadingModel, search, { initial });

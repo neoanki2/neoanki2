@@ -49,6 +49,131 @@ public enum VocabularyMatchKey {
         }
         return spellings
     }
+
+    static let ukrainianConsonants: Set<Character> = Set("бвгґджзйклмнпрстфхцчшщ")
+    static let ukrainianIotatedVowels: Set<Character> = ["я", "ю", "є", "ї"]
+
+    /// Modern spellings an older Ukrainian text may stand for, as match keys, most certain first.
+    /// Used only for a word that resolves to nothing as written, so it never changes a word the
+    /// dictionary knows, and it never changes `make`, which keys stored judgments.
+    ///
+    /// - Kulishivka and Zhelekhivka: ї for і after a consonant (осїннї → осінні); ъ for the
+    ///   apostrophe (кровъю → кров'ю); ь for it before я, ю, є, ї (сімьї → сім'ї).
+    /// - 1920s spelling: ґ in loanwords (ґенетичної → генетичної), with льо for ло (соціольоґії).
+    /// - Galician spelling: no apostrophe after a labial or р (памятках, обєктивно, імя), -ннє for
+    ///   -ння (питаннє), -єть for -ється (спираєть), и for і in loanwords of eight letters or more
+    ///   (публикацією).
+    static func modernSpellings(of key: String, language: String) -> [String] {
+        guard primaryLanguage(language) == "uk", !key.isEmpty else { return [] }
+        let letters = Array(key)
+        var modern: [Character] = []
+        for (index, letter) in letters.enumerated() {
+            let previous = index > 0 ? letters[index - 1] : nil
+            let next = index + 1 < letters.count ? letters[index + 1] : nil
+            switch letter {
+            case "ї" where previous.map(ukrainianConsonants.contains) == true: modern.append("і")
+            case "ъ": modern.append("'")
+            case "ь" where previous.map(ukrainianConsonants.contains) == true
+                && next.map(ukrainianIotatedVowels.contains) == true: modern.append("'")
+            case "ґ": modern.append("г")
+            default: modern.append(letter)
+            }
+        }
+        let base = String(modern)
+        var spellings = [base]
+        if key.contains("ґ") { spellings.append(base.replacingOccurrences(of: "льо", with: "ло")) }
+
+        let characters = Array(base)
+        var apostrophes = ""
+        for (index, letter) in characters.enumerated() {
+            apostrophes.append(letter)
+            if "бпвмфр".contains(letter), index + 1 < characters.count, ukrainianIotatedVowels.contains(characters[index + 1]),
+               index == 0 || !ukrainianConsonants.contains(characters[index - 1]) || characters[index - 1] == "р" {
+                apostrophes.append("'")
+            }
+        }
+        var galician = [apostrophes]
+        for (ending, modernEnding) in [("ннє", "ння"), ("єть", "ється")] where base.hasSuffix(ending) {
+            galician.append(String(base.dropLast(ending.count)) + modernEnding)
+        }
+        // Only long words: loanwords (економика, публикація). In short words и is mostly right
+        // as written (завив is not завів, мині is not міна).
+        for (index, letter) in characters.enumerated() where letter == "и" && characters.count >= 8 {
+            var replaced = characters
+            replaced[index] = "і"
+            galician.append(String(replaced))
+        }
+        spellings += galician
+        var seen: Set<String> = [key]
+        return spellings.filter { seen.insert($0).inserted }
+    }
+}
+
+/// A dictionary form found for a search key: the entry's canonical form, and whether the key
+/// matched that canonical form itself (a headword) rather than one of the entry's listed forms.
+struct DictionaryFormMatch: Equatable, Sendable {
+    let canonical: String
+    let headword: Bool
+}
+
+enum DictionaryFormRanking {
+    /// Letters of the scripts whose words can be told apart by alphabet.
+    enum Alphabet { case latin, cyrillic, greek }
+
+    static func alphabets(of text: String) -> Set<Alphabet> {
+        var result: Set<Alphabet> = []
+        for scalar in text.unicodeScalars where scalar.properties.isAlphabetic {
+            switch scalar.value {
+            case 0x41...0x5A, 0x61...0x7A, 0xAA, 0xBA, 0xC0...0x24F, 0x1E00...0x1EFF, 0x2C60...0x2C7F, 0xA720...0xA7FF:
+                result.insert(.latin)
+            case 0x400...0x52F, 0x1C80...0x1C8F, 0x2DE0...0x2DFF, 0xA640...0xA69F: result.insert(.cyrillic)
+            case 0x370...0x3FF, 0x1F00...0x1FFF: result.insert(.greek)
+            default: break
+            }
+        }
+        return result
+    }
+
+    static func isCapitalized(_ text: String) -> Bool {
+        text.first(where: \.isLetter)?.isUppercase == true
+    }
+
+    /// German and Luxembourgish capitalize every noun, so a capitalized form is no proper name.
+    static let nounCapitalizingLanguages: Set<String> = ["de", "lb"]
+
+    /// The dictionary forms of `word` from its matches, in the order the resolver reports them:
+    /// - forms in another alphabet than the word (Latin, Cyrillic, Greek) are dropped: *ja* is not
+    ///   я, and *i* is not І; words in other scripts keep every form;
+    /// - a capitalized form (a name, an acronym) is dropped when a lowercase one exists, except in
+    ///   German and Luxembourgish: мене is я, not Мен (Maine); *be* is be, not Be (beryllium);
+    /// - headword matches come before matches of listed forms, otherwise in the given order;
+    /// - one spelling per match key: the word as written, else the lowercase one, else the first.
+    static func forms(_ matches: [DictionaryFormMatch], of word: String, language: String) -> [String] {
+        let primary = VocabularyMatchKey.primaryLanguage(language)
+        let written = alphabets(of: word)
+        var candidates = matches.filter { match in
+            guard !written.isEmpty else { return true }
+            let own = alphabets(of: match.canonical)
+            return own.isEmpty || !own.isDisjoint(with: written)
+        }
+        if !nounCapitalizingLanguages.contains(primary), candidates.contains(where: { !isCapitalized($0.canonical) }) {
+            candidates.removeAll { isCapitalized($0.canonical) }
+        }
+        candidates = candidates.filter(\.headword) + candidates.filter { !$0.headword }
+        var order: [String] = []
+        var chosen: [String: String] = [:]
+        for candidate in candidates.map(\.canonical) {
+            let key = VocabularyMatchKey.make(candidate, language: language)
+            guard let current = chosen[key] else {
+                order.append(key)
+                chosen[key] = candidate
+                continue
+            }
+            func preference(_ value: String) -> Int { value == word ? 0 : value == value.lowercased() ? 1 : 2 }
+            if preference(candidate) < preference(current) { chosen[key] = candidate }
+        }
+        return order.compactMap { chosen[$0] }
+    }
 }
 
 public extension VocabularyPack {
@@ -91,9 +216,32 @@ extension VocabularySQLiteDatabase {
                                        languagePrimary: primary, entryCount: entryCount)
         var result: [String: [String]] = [:]
         for (word, keys) in searchKeysByWord {
-            var seen: Set<String> = []
-            let forms = keys.flatMap { found[$0] ?? [] }.filter { seen.insert(VocabularyMatchKey.make($0, language: language)).inserted }
+            let forms = DictionaryFormRanking.forms(keys.flatMap { found[$0] ?? [] }, of: word, language: language)
             if !forms.isEmpty { result[word] = Array(forms.prefix(8)) }
+        }
+        // A word written in an older spelling (осїннї, кровъю) resolves through the first modern
+        // spelling the pack knows, only when it resolves to nothing as written.
+        var modernKeysByWord: [String: [[String]]] = [:]
+        for word in searchKeysByWord.keys where result[word] == nil {
+            let spellings = VocabularyMatchKey.modernSpellings(of: VocabularyMatchKey.make(word, language: language), language: language)
+            if !spellings.isEmpty {
+                modernKeysByWord[word] = spellings.map {
+                    VocabularyMatchKey.dictionarySpellings(of: $0, language: language).map(VocabularySearchKey.make)
+                }
+            }
+        }
+        if !modernKeysByWord.isEmpty {
+            let modern = try canonicalForms(searchKeys: modernKeysByWord.values.flatMap { $0.flatMap { $0 } },
+                                            languagePrimary: primary, entryCount: entryCount)
+            for (word, spellings) in modernKeysByWord {
+                for keys in spellings {
+                    let forms = DictionaryFormRanking.forms(keys.flatMap { modern[$0] ?? [] }, of: word, language: language)
+                    if !forms.isEmpty {
+                        result[word] = Array(forms.prefix(8))
+                        break
+                    }
+                }
+            }
         }
         if primary == "ja" {
             try resolveJapaneseConjugations(of: Array(searchKeysByWord.keys), language: language, into: &result)
