@@ -1,7 +1,7 @@
 // In-page Card Creator: the worker captures the selection, talks to NeoAnki2,
 // and drives a panel injected into the active tab. The page never receives
 // the token; it only sends the learner's choices back.
-import { allPages, APIError, BASIC_ID, hasCapabilities, makeAPI, READING_ANALYSIS, readCapture } from './core.js';
+import { allPages, APIError, BASIC_ID, hasCapabilities, makeAPI, READING_ANALYSIS, readCapture, wellFormed } from './core.js';
 import {
   effectiveRoles, initialDraft, isUUID, itemBody, missingRequired, normalizedTags, oldestPending,
   pendingKey, pendingMessage, pendingSource, primaryLanguage, rememberDefaults, rememberedDefaults, resolveChoice,
@@ -90,6 +90,18 @@ async function library(api) {
 // entries (it: IT), gives function words such as "a" or "will" no automatic meaning, and treats
 // a capitalized word that starts its sentence ("He") as lowercase. Returns `{ sentence?, meaning,
 // outdated }`; `outdated` when the app has no Reading analysis.
+// The language of the selected pack when it has one, else the one language every installed pack
+// is for; '' when that is ambiguous.
+async function packLanguage(api, config) {
+  if (!config.packId) return '';
+  try {
+    const { data: packs } = await api('/v1/vocabulary-packs');
+    const selected = packs.find(pack => pack.id === config.packId);
+    const one = languages => { const set = new Set(languages.map(primaryLanguage)); return set.size === 1 ? [...set][0] : ''; };
+    return (selected && one(selected.languages || [])) || one(packs.flatMap(pack => pack.languages || []));
+  } catch { return ''; }
+}
+
 async function readingLookup(api, config, capture, { wantMeaning, language }) {
   const text = capture.text || '';
   const wantSentence = Boolean(capture.block);
@@ -97,9 +109,10 @@ async function readingLookup(api, config, capture, { wantMeaning, language }) {
   if ((!wantSentence && !wantMeaning) || !language) return { meaning: '' };
   if (!(await hasCapabilities(config, [READING_ANALYSIS]).catch(() => false))) return { meaning: '', outdated: true };
   const at = capture.sentence ? capture.sentence.indexOf(text) : -1;
-  const context = capture.block ? { block: capture.block } : at >= 0 ? { before: capture.sentence.slice(0, at) } : undefined;
+  const context = capture.block ? { block: { ...capture.block, text: wellFormed(capture.block.text) } }
+    : at >= 0 ? { before: wellFormed(capture.sentence.slice(0, at)) } : undefined;
   try {
-    const found = await api('/v1/reading/lookups', { method: 'POST', body: { text, language,
+    const found = await api('/v1/reading/lookups', { method: 'POST', body: { text: wellFormed(text), language,
       ...(config.packId ? { packId: config.packId } : {}), ...(context ? { context } : {}) } });
     return { meaning: wantMeaning ? found.oneClickMeaning || '' : '', sentence: found.context?.sentence };
   } catch { return { meaning: '' }; }
@@ -166,8 +179,10 @@ export async function openCreator(tabId, capture, { origin, oneClick = false, me
   const stored = await local([MAPPINGS, DEFAULTS, PINNED, 'readingLanguages']);
   const defaults = rememberedDefaults({ creatorDefaults: stored[DEFAULTS], creatorPinned: stored[PINNED] }, capture.language);
   const choice = resolveChoice(defaults, lib.decks, lib.types, BASIC_ID);
-  // A page without a declared language is read in the Reading Mode language last chosen.
-  const language = primaryLanguage(capture.language) || primaryLanguage(stored.readingLanguages?.language);
+  // A page without a declared language is read in the Reading Mode language last chosen, else in
+  // the language of the dictionary.
+  const language = primaryLanguage(capture.language) || primaryLanguage(stored.readingLanguages?.language)
+    || await packLanguage(api, config);
   const found = await readingLookup(api, config, capture, { wantMeaning: !meaning.trim(), language });
   if (found.sentence !== undefined) {
     capture.sentence = found.sentence.length <= 2000 ? found.sentence : '';

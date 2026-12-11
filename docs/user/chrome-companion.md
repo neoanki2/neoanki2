@@ -35,6 +35,12 @@ places your level, and the extension only shows the results. With an older
 app the companion says "Update NeoAnki2 to use Reading Mode"; saving cards
 from the popup still works.
 
+One-Click and the Card Creator look a word up in the page's language. When a
+page declares none, they use the Reading Mode language you last chose, then
+the language of the selected vocabulary pack, or the only language your
+installed packs cover. If none of these settles a language, the card is
+created without an automatic meaning.
+
 This is a local unpacked extension, not a Store download. After updating the
 checkout, choose **Reload** for the extension on `chrome://extensions`. Moving
 its folder may require pairing again.

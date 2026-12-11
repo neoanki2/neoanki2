@@ -1,6 +1,6 @@
 import { openCreator } from './creator-worker.js';
 import { readingCapture } from './creator-model.js';
-import { allPages, makeAPI, postJudgmentBatches, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, safeSource,
+import { allPages, makeAPI, wellFormed, postJudgmentBatches, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, safeSource,
   undoJudgmentBatches } from './core.js';
 import { readState, writeState } from './storage.js';
 
@@ -41,7 +41,7 @@ async function details(message, mode) {
   return allPages(makeAPI(config), `/v1/known-words?${query}`);
 }
 
-const textOf = value => typeof value === 'string' ? value : '';
+const textOf = wellFormed;
 
 // Units, states, and coverage for blocks of page text (POST /v1/reading/analysis). The app picks
 // the packs for dictionary forms, starting with the selected one, and keeps them cached.
@@ -55,13 +55,13 @@ async function analysis(message, mode) {
   const { config } = await readState();
   return makeAPI(config)('/v1/reading/analysis', { method: 'POST', timeout: 60000, body: {
     language: mode.language, ...(config.packId ? { packId: config.packId } : {}),
-    blocks: blocks.map(block => ({ id: block.id, text: block.text })),
-    ...(message.restOfPage ? { restOfPage: { touched: Array.isArray(touched) ? touched.filter(value => typeof value === 'string') : [] } } : {}),
+    blocks: blocks.map(block => ({ id: block.id, text: wellFormed(block.text) })),
+    ...(message.restOfPage ? { restOfPage: { touched: Array.isArray(touched) ? touched.filter(value => typeof value === 'string').map(wellFormed) : [] } } : {}),
   } });
 }
 
-const termFor = (term, mode) => ({ language: mode.language, expression: String(term?.expression || ''),
-  ...(term?.lemma ? { lemma: String(term.lemma) } : {}) });
+const termFor = (term, mode) => ({ language: mode.language, expression: wellFormed(String(term?.expression || '')),
+  ...(term?.lemma ? { lemma: wellFormed(String(term.lemma)) } : {}) });
 
 // The word panel: the app's meanings, note, lemma, and the word's sentence in its block
 // (POST /v1/reading/lookups), with the decks for a card set.
@@ -70,7 +70,7 @@ async function captureOptions(message, mode) {
   const api = makeAPI(config);
   const block = message.block;
   const context = block && typeof block.text === 'string' && Number.isInteger(block.start) && Number.isInteger(block.end)
-    ? { block: { text: block.text, start: block.start, end: block.end } } : undefined;
+    ? { block: { text: wellFormed(block.text), start: block.start, end: block.end } } : undefined;
   const [decks, lookup] = await Promise.all([allPages(api, '/v1/decks'), api('/v1/reading/lookups', { method: 'POST', body: {
     text: textOf(message.expression), language: mode.language, meaningLanguage: mode.meaningLanguage,
     ...(config.packId ? { packId: config.packId } : {}), ...(context ? { context } : {}),

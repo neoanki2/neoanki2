@@ -28,6 +28,27 @@ globalThis.NeoAnkiReadingModel = (() => {
     };
   }
 
+  // Whether an analysis reply may draw a block: not when it was asked before a judgment
+  // (`sent` < `current` epoch) and the block already shows words, nor over a newer reply
+  // (`rendered`, the epoch the block's words come from; -1 before any).
+  function drawable({ sent, rendered, current }) {
+    return sent >= rendered && (sent === current || rendered < 0);
+  }
+
+  // Analysis requests in the order they were sent: `next()` numbers one; `newest(number)` says
+  // whether its reply is the newest so far, so an older reply never sets the Known Words version.
+  function replyOrder() {
+    let sent = 0, newestSeen = 0;
+    return {
+      next: () => ++sent,
+      newest(number) {
+        if (number <= newestSeen) return false;
+        newestSeen = number;
+        return true;
+      },
+    };
+  }
+
   // `items` from the nearest to the viewport to the farthest, by `distance(item)`: 0 on screen,
   // otherwise pixels above or below it. Ties keep page order.
   function nearestFirst(items, distance) {
@@ -78,5 +99,5 @@ globalThis.NeoAnkiReadingModel = (() => {
     return result;
   }
 
-  return { describe, nearestFirst, nextBatch, requestLimits, requests };
+  return { describe, drawable, nearestFirst, nextBatch, replyOrder, requestLimits, requests };
 })();

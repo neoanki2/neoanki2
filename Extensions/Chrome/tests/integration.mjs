@@ -71,7 +71,7 @@ try {
       </main></html>`);
       return;
     }
-    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><p id="japanese" lang="ja">下人は<em>云った</em>。</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
+    response.end(`<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p><p id="unicode">їжак 🦔</p><p id="surrogate"></p><script>document.getElementById('surrogate').textContent = 'cats \\uD83D dogs';</script><p id="contextual">The novel revealed a <em>subtlety</em> she had missed.</p><p id="fortunate">A <em>serendipitous</em> meeting changed her plans. Then she left.</p><p id="bank">bank</p><p id="name">Zorblax</p><p id="count">Chapter 42</p><p id="inflected">Lanterns glowed.</p><p>${bulkWords.join(' ')}</p><p id="railing" lang="uk">Степан стояв за <em>поруччям</em> на палубі.</p><p id="sooty" lang="uk">На столі стояв <em>кіптявий</em> чайник.</p><p id="missing-word" lang="uk">Його огорнула <em>млость</em>.</p><p id="dictionary-only" lang="uk"><em>чередою</em>.</p><p id="japanese" lang="ja">下人は<em>云った</em>。</p><textarea id="input">selected phrase</textarea><button id="focus">Focus</button></html>`);
   });
   sourceServer.listen(0, '127.0.0.1'); await once(sourceServer, 'listening');
   const sourceURL = `http://127.0.0.1:${sourceServer.address().port}/watch?v=fixture`;
@@ -101,6 +101,13 @@ try {
   context.on('request', request => {
     const name = request.url().startsWith(base + '/v1/reading/') && request.url().slice((base + '/v1/reading/').length);
     if (readingRequests[name]) readingRequests[name].push(request.postDataJSON());
+  });
+  // Reading requests the app rejected, by path and status; none are expected.
+  const readingRejections = [];
+  context.on('response', response => {
+    if (response.url().startsWith(base + '/v1/reading/') && response.status() >= 400) {
+      readingRejections.push(`${new URL(response.url()).pathname} ${response.status()}`);
+    }
   });
   const browserCDP = await context.browser().newBrowserCDPSession();
   await browserCDP.send('Target.setDiscoverTargets', { discover: true, filter: [{}] });
@@ -388,6 +395,14 @@ try {
   assert.ok(!known.some(row => row.term.expression === 'serendipity' && row.judgment === 'known'));
   await underlined('42', false);
   assert.match(await badgeText(), /\d+% known · \d+ new/, 'The badge shows page coverage.');
+  // A lone UTF-16 surrogate (a split emoji) goes to the app as U+FFFD, so the block's words are
+  // underlined at their own offsets rather than the whole batch being rejected.
+  await underlined('dogs');
+  assert.deepEqual(await source.evaluate(() => Array.from(CSS.highlights.get('neoanki-unassessed'))
+    .filter(range => range.startContainer.parentElement?.id === 'surrogate')
+    .map(range => [String(range), range.startOffset, range.endOffset])), [['cats', 0, 4], ['dogs', 7, 11]]);
+  assert.ok(readingRequests.analysis.some(body => body.blocks.some(block => block.text === 'cats \uFFFD dogs')),
+    'The block is sent well formed, with the same length.');
   // Reading Mode sends the page's blocks to the app and underlines the units it returns.
   const analyzed = readingRequests.analysis.flatMap(body => body.blocks.map(block => block.text));
   assert.ok(analyzed.includes('serendipity') && analyzed.includes('The novel revealed a subtlety she had missed.'),
@@ -527,6 +542,7 @@ try {
   assert.ok(words.footerVisible, 'The confirmation buttons remain visible when the list scrolls.');
   assert.deepEqual(words.actions, ['×'], 'The full list uses compact controls at narrow widths.');
   assert.deepEqual(words.entries.filter(word => bulkWords.includes(word)), bulkWords, 'The preview includes every bulk word in page order.');
+  assert.ok(words.entries.includes('cats') && words.entries.includes('dogs'), 'Mark the rest includes the words around a lone surrogate.');
   assert.ok(['serendipity', 'subtlety', 'bank', 'Zorblax'].every(word => !words.entries.includes(word)),
     'The full preview omits every word excluded from the batch.');
   await tap('button', 'Ignore evergreen');
@@ -547,6 +563,9 @@ try {
   known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   const judgment = word => known.find(row => !row.term.sense && row.term.expression === word)?.judgment;
   assert.equal(judgment('revealed'), 'known');
+  assert.equal(judgment('dogs'), 'known');
+  await underlined('dogs', false);
+  assert.deepEqual(readingRejections, [], 'The app accepts every Reading request.');
   assert.equal(judgment('pathway'), 'known', 'Keep restores the word to the known portion of the batch.');
   assert.equal(judgment('evergreen'), 'ignored', 'Ignore saves the word as ignored, even at the end of the full list.');
   await tap('button', 'Undo');

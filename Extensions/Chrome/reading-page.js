@@ -31,7 +31,8 @@
   // `session` changes on every stop, so replies for an earlier session are dropped. `epoch`
   // changes after every judgment: blocks analyzed before it are analyzed again. `version` is the
   // Known Words version of the latest answer; a new one means Known Words changed in the app.
-  let session = 0, epoch = 0, version = null, shown = false, restyled = false, nextId = 0;
+  // Older replies never draw over newer states or set `version` (`model.drawable`, `order`).
+  let session = 0, epoch = 0, version = null, order = model.replyOrder(), shown = false, restyled = false, nextId = 0;
   let highlights = {}, positions = new WeakMap(), groups = new WeakMap(), ids = new WeakMap();
   // Block element → `{ id, group, words, epoch }`: its collected text and the units the app
   // returned for it. `dirty` blocks changed and must be collected again; `queue` blocks wait for
@@ -236,27 +237,31 @@
   }
 
   async function analyze(list, screen) {
-    const requested = session, sentEpoch = epoch;
+    const requested = session, sentEpoch = epoch, number = order.next();
     const sent = list.map(block => ({ block, data: blockData.get(block) }));
     if (screen) screenRequests++; else pageRequests++;
     try {
-      const result = await send('Analyze', { blocks: sent.map(({ data }) => ({ id: data.id, text: data.group.text })) });
+      const result = await send('Analyze', { blocks: sent.map(({ data }) => ({ id: data.id, text: data.group.text.toWellFormed() })) });
       if (requested !== session) return;
       offline = false;
       backoff = 0;
       const units = new Map((result?.blocks || []).map(value => [value.id, value.units || []]));
       for (const { block, data } of sent) {
         // A block collected again meanwhile waits for its own answer.
-        if (blockData.get(block) !== data) continue;
+        // A reply asked before a judgment draws only a block with no words yet; the block is
+        // queued again either way.
+        if (blockData.get(block) !== data || !model.drawable({ sent: sentEpoch, rendered: data.epoch, current: epoch })) continue;
         render(data, units.get(data.id) || []);
         data.epoch = sentEpoch;
       }
       // Known Words changed in the app (a review, or another device): the rest of the page too.
-      if (version !== null && result.version !== version && sentEpoch === epoch) {
-        epoch++;
-        outdate(() => false, new Set(list));
+      if (order.newest(number)) {
+        if (version !== null && result.version !== version && sentEpoch === epoch) {
+          epoch++;
+          outdate(() => false, new Set(list));
+        }
+        version = result.version;
       }
-      version = result.version;
     } catch (error) {
       if (requested !== session) return;
       for (const { block, data } of sent) if (blockData.get(block) === data && !queue.has(block)) queue.set(block, false);
@@ -347,7 +352,8 @@
       text = text.slice(offset, Math.min(text.length, end + margin));
       if (text.length > CONTEXT_CHARACTERS) return undefined;
     }
-    return { text, start: start - offset, end: end - offset };
+    // Well formed, as the app requires; a window's cut through a surrogate pair included.
+    return { text: text.toWellFormed(), start: start - offset, end: end - offset };
   }
 
   function captureFrom(range, unit) {
@@ -448,7 +454,7 @@
     panel.hidden = false;
     renderPanel();
     void loadDetails(picked);
-    picked.optionsRequest = send('Options', { expression: picked.expression, ...(picked.block ? { block: picked.block } : {}) });
+    picked.optionsRequest = send('Options', { expression: picked.expression.toWellFormed(), ...(picked.block ? { block: picked.block } : {}) });
     try {
       const options = await picked.optionsRequest;
       picked.options = options;
@@ -640,8 +646,8 @@
     const byId = new Map(sent.map(([block, data]) => [data.id, data]));
     const chosen = new Map();
     try {
-      for (const list of model.requests(sent.map(([, data]) => ({ id: data.id, text: data.group.text })))) {
-        const result = await send('Analyze', { blocks: list, restOfPage: { touched: [...touched].slice(-10000) } });
+      for (const list of model.requests(sent.map(([, data]) => ({ id: data.id, text: data.group.text.toWellFormed() })))) {
+        const result = await send('Analyze', { blocks: list, restOfPage: { touched: [...touched].slice(-10000).map(value => value.toWellFormed()) } });
         if (selection !== picked || !current(picked)) return;
         for (const value of result.blocks || []) {
           const data = byId.get(value.id);
@@ -1002,6 +1008,7 @@
     retryAt = backoff = screenRequests = pageRequests = 0;
     epoch = 0;
     version = null;
+    order = model.replyOrder();
     selection = undefined;
     shown = false;
     host?.remove();

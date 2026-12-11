@@ -73,6 +73,31 @@ difference, set `NEOANKI_READING_PARITY_REPORT=/path/to/report.txt`.
 Coverage, "Mark the rest as known", and every recorded selection context are identical in
 all three languages. **Known differences: none.**
 
+## Lookup differences
+
+The lookup goldens (`Lookup/Fixtures/js-lookup-*.json`) cover every reader-scenario sample
+word and every distinct corpus word. `LookupParityTests.swift` compares them twice:
+
+- asking for 20 exact entries, as the JavaScript did: every case is identical;
+- asking for up to 500, as the app does: seven cases differ.
+
+The JavaScript's 20 entries were cut after the pack sorted them alphabetically, so single-kana
+Japanese words with more than 20 JMdict entries lost some. The app keeps them. The best
+entry and the One-Click meaning are the same in all seven:
+
+| Case (JMdict pack `fixture.jmdict.ja-en`) | Difference |
+|---|---|
+| き | gains the entries the 20-entry cut dropped |
+| こう | gains the entries the 20-entry cut dropped |
+| し | gains the entries the 20-entry cut dropped |
+| そう | gains the entries the 20-entry cut dropped |
+| そう, starting a sentence | gains the entries the 20-entry cut dropped |
+| ひ | gains the entries the 20-entry cut dropped |
+| ふ | gains the entries the 20-entry cut dropped |
+
+Future work on what remains in the companion's JavaScript is listed in the
+[Reading analysis ADR]({{ '/adr/0012-reading-analysis-in-the-app/' | relative_url }}).
+
 ## Word segmentation
 
 Chrome's `Intl.Segmenter` is ICU's word break iterator. Japanese and Chinese words come from

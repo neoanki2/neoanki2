@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, hasCapabilities, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches } from '../core.js';
+import { allPages, apiBase, APIError, applyAutofill, BASIC_ID, BATCH_LIMIT, batchKeys, basicFields, capabilities, DictionaryLookup, emptyDraft, hasCapabilities, makeAPI, PLACEMENT_CAPABILITIES, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, readSelection, renderEntry, requireCapabilities, revokeClient, safeSource, saveDraft, undoJudgmentBatches, wellFormed } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -332,4 +332,26 @@ test('a whole page is split into analysis requests within the API limits', () =>
   assert.deepEqual(ids(model.requests(blocks, { blocks: 2, characters: 100 })), [['b0', 'b1'], ['b2', 'b3'], ['b4']]);
   assert.deepEqual(ids(model.requests(blocks, { blocks: 10, characters: 6 })), [['b0', 'b1', 'b2'], ['b3'], ['b4']]);
   assert.deepEqual(plain(model.requestLimits), { blocks: 10000, characters: 1000000 });
+});
+
+test('analysis replies asked before a judgment never draw over newer states or the Known Words version', () => {
+  // Asked at epoch 0, answered after a judgment (epoch 1): only a block with no words yet draws.
+  assert.equal(model.drawable({ sent: 0, rendered: 0, current: 1 }), false);
+  assert.equal(model.drawable({ sent: 0, rendered: -1, current: 1 }), true);
+  assert.equal(model.drawable({ sent: 1, rendered: 0, current: 1 }), true);
+  // A reply never draws over one from a later epoch.
+  assert.equal(model.drawable({ sent: 0, rendered: 1, current: 1 }), false);
+  const order = model.replyOrder();
+  const first = order.next(), second = order.next();
+  assert.equal(order.newest(second), true);
+  assert.equal(order.newest(first), false, 'The older reply does not set the version back.');
+  assert.equal(order.newest(order.next()), true);
+});
+
+test('text for the app is well formed with unchanged offsets', () => {
+  const text = 'cats \uD83D dogs';
+  assert.equal(wellFormed(text), 'cats \uFFFD dogs');
+  assert.equal(wellFormed(text).length, text.length);
+  assert.equal(wellFormed('🦔 ok'), '🦔 ok');
+  assert.equal(wellFormed(undefined), '');
 });

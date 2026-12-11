@@ -61,6 +61,9 @@ export const READING_ANALYSIS = 'reading.analysis';
 export const READING_CAPABILITIES = [READING_ANALYSIS, 'vocabulary.known-words.batches'];
 export const PLACEMENT_CAPABILITIES = [...READING_CAPABILITIES, 'vocabulary.frequency-bands'];
 export const READING_UPDATE = 'Update NeoAnki2 to use Reading Mode.';
+// Page text may hold a lone UTF-16 surrogate (a split emoji), which the app's JSON parser rejects.
+// U+FFFD replaces it; the length, and so every offset, stays the same.
+export const wellFormed = value => typeof value === 'string' ? value.toWellFormed() : '';
 const capabilityCache = new Map();
 export async function capabilities(config, fetcher = fetch) {
   const port = Number(config.port);
