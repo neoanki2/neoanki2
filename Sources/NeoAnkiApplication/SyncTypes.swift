@@ -306,6 +306,9 @@ public protocol SyncService: Sendable {
     /// Sends every committed local change as the app leaves the foreground and
     /// returns when none remains unsent. Does not wait for downloads.
     func finishLocalChanges() async -> Bool
+    /// Whether a long background task is worth requesting: something is
+    /// queued, unsent, unapplied, retrying, or unfinished. `true` when unsure.
+    func needsBackgroundProcessing() async -> Bool
     func stop() async
     func status() async -> SyncStatus
     func issues() async -> [SyncIssue]
@@ -342,6 +345,7 @@ public extension SyncService {
         return !Task.isCancelled
     }
     func finishLocalChanges() async -> Bool { await synchronizeInBackground(includeMedia: false) }
+    func needsBackgroundProcessing() async -> Bool { true }
     func libraryChanges() async -> AsyncStream<Void> { AsyncStream { $0.finish() } }
     func retryIssue(id: UUID) async { _ = id; await synchronize() }
     func dismissIssue(id: UUID) async { _ = id }

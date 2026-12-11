@@ -101,6 +101,22 @@ public actor OfflineFirstSyncService: SyncService {
     private var metricsLoaded = false
     private var metricsDirty = false
     private var metricsSave: Task<Void, Never>?
+    /// Minimum time between routine diagnostics writes. Pacing changes
+    /// (CloudKit deadlines, holds, and streaks) are always saved at once.
+    private let diagnosticsSaveInterval: TimeInterval
+    private var lastMetricsSave: Date?
+    private var savedPacing: PacingCheckpoint?
+    private struct PacingCheckpoint: Equatable {
+        let cloudRetryUntil: Date?
+        let bulkHoldUntil: Date?
+        let throttleStreak: Int
+    }
+    /// The activity-zone safety-net poll doubles while it finds nothing, up
+    /// to `idleActivityPollLimit`. Pushes, local commits, activation, and
+    /// Sync Now restore the base interval.
+    static let activityPollInterval: Duration = .seconds(30)
+    static let idleActivityPollLimit: Duration = .seconds(300)
+    private var activityPollDelay: Duration = OfflineFirstSyncService.activityPollInterval
     private var pacingWakes: [Work: (deadline: Date, task: Task<Void, Never>)] = [:]
     private var admittedRequests: [Work: Int] = [:]
     private var currentOperation: [Work: CloudOperationKind] = [:]
@@ -132,6 +148,7 @@ public actor OfflineFirstSyncService: SyncService {
         self.inactiveRecoveryPollInterval = inactiveRecoveryPollInterval
         self.timing = .continuous
         self.timingUsesSystemNetwork = true
+        self.diagnosticsSaveInterval = 60
         self.pacer = CloudRequestPacer(policy: .standard)
         self.metrics = SyncTransferMetrics(since: .now)
     }
@@ -149,6 +166,7 @@ public actor OfflineFirstSyncService: SyncService {
         statistics: StatisticsSyncService? = nil,
         learningTime: LearningTimeSyncService? = nil,
         knownWords: VocabularyJudgmentSyncService? = nil,
+        diagnosticsSaveInterval: TimeInterval = 0,
         backupURL: @escaping @Sendable () -> URL
     ) {
         self.repository = repository
@@ -163,6 +181,7 @@ public actor OfflineFirstSyncService: SyncService {
         self.inactiveRecoveryPollInterval = inactiveRecoveryPollInterval
         self.timing = timing
         self.timingUsesSystemNetwork = false
+        self.diagnosticsSaveInterval = diagnosticsSaveInterval
         self.pacer = CloudRequestPacer(policy: pacing)
         self.metrics = SyncTransferMetrics(since: timing.now())
     }
@@ -194,7 +213,7 @@ public actor OfflineFirstSyncService: SyncService {
                 knownWordsMonitor = Task { [weak self] in
                     for await _ in changes {
                         guard !Task.isCancelled else { return }
-                        await self?.request(.knownWords)
+                        await self?.localActivityCommitted(.knownWords)
                     }
                 }
             }
@@ -204,7 +223,7 @@ public actor OfflineFirstSyncService: SyncService {
                 learningTimeMonitor = Task { [weak self] in
                     for await _ in changes {
                         guard !Task.isCancelled else { return }
-                        await self?.request(.learningTime)
+                        await self?.localActivityCommitted(.learningTime)
                     }
                 }
             }
@@ -216,6 +235,9 @@ public actor OfflineFirstSyncService: SyncService {
     public func setForeground(_ foreground: Bool) async {
         guard self.foreground != foreground else { return }
         self.foreground = foreground
+        if foreground { activityPollDelay = Self.activityPollInterval }
+        // Leaving the foreground saves diagnostics a suspended app could lose.
+        else { persistTransferMetrics(force: true) }
         configurePollTimers()
         if foreground, isStarted { request(.download, .upload, .media, .statistics, .learningTime, .knownWords) }
     }
@@ -231,6 +253,7 @@ public actor OfflineFirstSyncService: SyncService {
         case .knownWords: .knownWords
         }
         let before = appliedGenerations[work, default: 0]
+        if work != .download { resetActivityPoll() }
         request(work)
         await wait(for: [work])
         guard generation == lifecycle, !Task.isCancelled else { return .noData }
@@ -239,6 +262,7 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     public func synchronize() async {
+        resetActivityPoll()
         let core: Set<Work> = [.upload, .download]
         let alreadyRunning = core.contains { workers[$0] != nil }
         request(.upload, .download, .media, .statistics, .learningTime, .knownWords)
@@ -246,6 +270,7 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     public func synchronizeAndWait() async {
+        resetActivityPoll()
         request(.upload, .download, .media, .statistics, .learningTime, .knownWords)
         await wait(for: Set(Work.allCases))
     }
@@ -263,6 +288,8 @@ public actor OfflineFirstSyncService: SyncService {
             request(.media)
         }
         await wait(for: work)
+        // iOS may suspend the process as soon as this wake returns.
+        await flushTransferMetrics()
         let now = timing.now()
         return generation == lifecycle && !Task.isCancelled && failedWork.isDisjoint(with: work)
             && cloudRetryUntil == nil
@@ -280,6 +307,13 @@ public actor OfflineFirstSyncService: SyncService {
         let generation = lifecycle
         await startMonitoring()
         guard generation == lifecycle, isStarted, !Task.isCancelled else { return false }
+        let finished = await sendCommittedChanges(generation: generation)
+        // iOS may suspend the process as soon as this returns, on any path.
+        await flushTransferMetrics()
+        return finished
+    }
+
+    private func sendCommittedChanges(generation: Int) async -> Bool {
         func live() -> Bool { generation == lifecycle && !Task.isCancelled }
         // The window only batches edits in the foreground; nothing else is coming.
         localSyncTask?.cancel()
@@ -329,6 +363,23 @@ public actor OfflineFirstSyncService: SyncService {
         return live()
     }
 
+    /// iOS grants a long processing task rarely and wakes the app for it.
+    /// It is worth requesting only when work remains: queued or unsent
+    /// library changes, attachments in either direction, staged changes not
+    /// yet applied, or work that is running, requested, failed, or waiting
+    /// for a retry (including an activity zone's). Any doubt answers `true`.
+    /// Downloads of changes not yet fetched do not depend on it: the hourly
+    /// app refresh, pushes, and activation all read the zones.
+    public func needsBackgroundProcessing() async -> Bool {
+        guard isStarted, let summary = try? await metadataStore.queueSummary(),
+              let cursor = try? await repository.currentChangeCursor() else { return true }
+        let queued = summary.depth.total > 0 || summary.depth.awaitingConfirmation > 0
+            || cursor > summary.outboundCursor
+        let unfinished = !workers.isEmpty || !requested.isEmpty || !failedWork.isEmpty
+            || cloudRetryUntil != nil || !retryUntil.isEmpty || !pacingWakes.isEmpty
+        return queued || unfinished
+    }
+
     /// The next recovery probe should send local changes, not read the zone.
     private func preferUploadProbe() {
         guard cloudRetryUntil != nil, let index = Work.probeOrder.firstIndex(of: .upload) else { return }
@@ -368,9 +419,8 @@ public actor OfflineFirstSyncService: SyncService {
 
     private func configurePollTimers() {
         automaticSyncTask?.cancel()
-        activityPollTask?.cancel()
         automaticSyncTask = nil
-        activityPollTask = nil
+        configureActivityPoll()
         guard isStarted else { return }
         let scheduler = timing
         if let interval = foreground ? recoveryPollInterval : inactiveRecoveryPollInterval {
@@ -382,16 +432,37 @@ public actor OfflineFirstSyncService: SyncService {
                 }
             }
         }
-        if foreground, statistics != nil || learningTime != nil || knownWords != nil {
-            activityPollTask = Task { [weak self] in
-                while !Task.isCancelled {
-                    do { try await scheduler.sleep(.seconds(30), .activityPoll) }
-                    catch { return }
-                    guard !Task.isCancelled else { return }
-                    await self?.pollActivity()
-                }
+    }
+
+    /// The activity zones have their own pushes. This foreground poll only
+    /// recovers missed ones, so it slows down while it finds nothing.
+    private func configureActivityPoll() {
+        activityPollTask?.cancel()
+        activityPollTask = nil
+        guard isStarted, foreground, statistics != nil || learningTime != nil || knownWords != nil else { return }
+        let scheduler = timing
+        activityPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let delay = await self?.activityPollDelay else { return }
+                do { try await scheduler.sleep(delay, .activityPoll) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                await self?.pollActivity()
             }
         }
+    }
+
+    private func resetActivityPoll() {
+        guard activityPollDelay != Self.activityPollInterval else { return }
+        activityPollDelay = Self.activityPollInterval
+        configureActivityPoll()
+    }
+
+    /// A committed Known Words or learning-time change is sent at once and,
+    /// like a library commit, restores the 30-second activity poll.
+    private func localActivityCommitted(_ work: Work) {
+        resetActivityPoll()
+        request(work)
     }
 
     private func pollLibrary() {
@@ -399,9 +470,16 @@ public actor OfflineFirstSyncService: SyncService {
         request(.download)
     }
 
-    private func pollActivity() {
+    private func pollActivity() async {
         guard foreground else { return }
+        let zones: Set<Work> = [.statistics, .learningTime, .knownWords]
+        func applied() -> Int { zones.reduce(0) { $0 + appliedGenerations[$1, default: 0] } }
+        let before = applied()
         request(.statistics, .learningTime, .knownWords)
+        await wait(for: zones)
+        guard !Task.isCancelled else { return }
+        activityPollDelay = applied() > before ? Self.activityPollInterval
+            : min(activityPollDelay * 2, Self.idleActivityPollLimit)
     }
 
     private func monitorConnectivity() {
@@ -646,6 +724,7 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     private func scheduleLocalSync(after cursor: Int64) {
+        resetActivityPoll()
         // Review delivery latency starts at the commit, not at staging.
         if commitTimes.count < SyncTransferMetrics.pendingReviewLimit { commitTimes.append((cursor, timing.now())) }
         guard localSyncTask == nil else { return }
@@ -695,8 +774,11 @@ public actor OfflineFirstSyncService: SyncService {
         let changes = latest.values.sorted { $0.cursor < $1.cursor }
         if let mediaAdapter = adapter as? any MediaSyncAdapter,
            transport is any IncrementalLibraryTransport {
+            // Only the changed records' accepted versions are read.
+            let acknowledged = try await metadataStore.baseline(
+                for: Set(changes.lazy.map { "\($0.resourceType):\($0.resourceID)" }))
             let outbound = try await mediaAdapter.encodeForIncrementalSync(changes: changes, deviceID: metadata.deviceID,
-                baseline: metadata.serverBaseline ?? [:])
+                baseline: acknowledged)
             try checkLifecycle(generation)
             try await metadataStore.appendOutgoing(outbound, cursor: cursor)
             recordQueuedReviews(outbound, changes: changes, through: cursor)
@@ -732,8 +814,10 @@ public actor OfflineFirstSyncService: SyncService {
         let staged = Dictionary(metadata.stagedInbound.filter(\.isMedia).map { ($0.id, $0) },
             uniquingKeysWith: { _, latest in latest })
         var knownMedia: [String: SyncAssetDescriptor] = [:]
-        for change in changes where change.resourceKind == .media && !change.isTombstone {
-            let record = staged[change.resourceID] ?? metadata.serverBaseline?["media:\(change.resourceID)"]
+        let media = changes.filter { $0.resourceKind == .media && !$0.isTombstone }
+        let acknowledged = try await metadataStore.baseline(for: Set(media.map { "media:\($0.resourceID)" }))
+        for change in media {
+            let record = staged[change.resourceID] ?? acknowledged["media:\(change.resourceID)"]
             if let record, !record.isTombstone { knownMedia[change.resourceID] = record.asset }
         }
         return try await mediaAdapter.encode(changes: changes, deviceID: metadata.deviceID, knownMedia: knownMedia)
@@ -753,14 +837,19 @@ public actor OfflineFirstSyncService: SyncService {
         if separatesMedia, candidates.contains(where: \.isMedia) { request(.media) }
         // Keep later versions of a resource queued until its in-flight
         // version has been acknowledged. CKSyncEngine keys writes by ID.
-        let baseline = queued.serverBaseline ?? [:]
+        // Batch selection needs only whether each queued record was accepted
+        // and deleted, not its accepted payload.
+        let states = try await metadataStore.baselineStates(for: pending.lazy.map(\.syncKey))
+        let acknowledgedTombstone: (String) -> Bool? = { states[$0]?.isTombstone }
         let prioritized = queued.prioritizedCardKeys ?? []
-        var batch = Self.uploadBatch(pending, baseline: baseline, prioritizedCards: prioritized)
-        observeQueue(queued)
+        var batch = Self.uploadBatch(pending, acknowledgedTombstone: acknowledgedTombstone, prioritizedCards: prioritized)
+        await observeQueue()
         guard !batch.isEmpty else { return }
         // One lookup and one send. Reviews, undos, and the card schedules they
         // changed lead the batch and never wait for bulk work.
-        let urgent = batch.prefix { Self.isUrgentUpload($0, baseline: baseline, prioritizedCards: prioritized) }.count
+        let urgent = batch.prefix {
+            Self.isUrgentUpload($0, acknowledgedTombstone: acknowledgedTombstone, prioritizedCards: prioritized)
+        }.count
         if urgent == 0 {
             guard try admit(2, .bulk, .upload, for: .upload) else { return }
         } else {
@@ -804,7 +893,7 @@ public actor OfflineFirstSyncService: SyncService {
         metrics.deliverReviews(batch.filter(\.isReviewHistory).map(\.syncKey), at: timing.now())
         metricsDirty = true
         let metadata = try await metadataStore.load()
-        observeQueue(metadata)
+        await observeQueue()
         if !metadata.stagedInbound.isEmpty {
             await applyReadyInbound(generation: generation)
             try checkLifecycle(generation)
@@ -817,21 +906,35 @@ public actor OfflineFirstSyncService: SyncService {
     /// that a local grade or undo changed.
     static func isUrgentUpload(_ record: SyncRecordEnvelope, baseline: [String: SyncRecordEnvelope],
                                prioritizedCards: Set<String>) -> Bool {
+        isUrgentUpload(record, acknowledgedTombstone: { baseline[$0]?.isTombstone }, prioritizedCards: prioritizedCards)
+    }
+
+    /// `acknowledgedTombstone` is `nil` for a record iCloud has not accepted,
+    /// otherwise whether the accepted version is a deletion.
+    static func isUrgentUpload(_ record: SyncRecordEnvelope, acknowledgedTombstone: (String) -> Bool?,
+                               prioritizedCards: Set<String>) -> Bool {
         if record.isReviewHistory { return true }
         return record.isCardUpdate && prioritizedCards.contains(record.syncKey)
-            && baseline[record.syncKey]?.isTombstone == false
+            && acknowledgedTombstone(record.syncKey) == false
     }
 
     static func uploadBatch(
         _ pending: [SyncRecordEnvelope], baseline: [String: SyncRecordEnvelope],
         prioritizedCards: Set<String> = []
     ) -> [SyncRecordEnvelope] {
+        uploadBatch(pending, acknowledgedTombstone: { baseline[$0]?.isTombstone }, prioritizedCards: prioritizedCards)
+    }
+
+    static func uploadBatch(
+        _ pending: [SyncRecordEnvelope], acknowledgedTombstone: (String) -> Bool?,
+        prioritizedCards: Set<String> = []
+    ) -> [SyncRecordEnvelope] {
         // Bulk scheduling snapshots can wait behind reviews and records a
         // receiver needs to create a deck. Keep the oldest version for each key.
         let limit = 200
-        let unpublishedItems = Set(pending.lazy.filter {
+        let unpublishedItems = Set(pending.filter {
             $0.resourceKind == LibraryResourceKind.item.rawValue && !$0.isTombstone
-                && baseline[$0.syncKey]?.isTombstone != false
+                && acknowledgedTombstone($0.syncKey) != false
         }.map { $0.id.lowercased() })
         let decoder = JSONDecoder()
         var seen: Set<String> = []
@@ -849,13 +952,13 @@ public actor OfflineFirstSyncService: SyncService {
                 if reviews.count == limit { return reviews }
             case .deck, .item, .itemType, .itemTypeMembership, .portableTypeMapping,
                  .schedulingSettings, .library:
-                if !record.isTombstone && baseline[record.syncKey]?.isTombstone != false {
+                if !record.isTombstone && acknowledgedTombstone(record.syncKey) != false {
                     if newContent.count < limit { newContent.append(record) }
                 } else if contentEdits.count < limit {
                     contentEdits.append(record)
                 }
             case .card where gradedCards.count < limit
-                && isUrgentUpload(record, baseline: baseline, prioritizedCards: prioritizedCards):
+                && isUrgentUpload(record, acknowledgedTombstone: acknowledgedTombstone, prioritizedCards: prioritizedCards):
                 // A grade's schedule travels with its review, never behind
                 // a migration or import backlog.
                 gradedCards.append(record)
@@ -863,7 +966,7 @@ public actor OfflineFirstSyncService: SyncService {
                 && dependentCards.count < limit && SQLiteLibrarySyncAdapter.queuedCardItemID(record, decoder: decoder)
                     .map(unpublishedItems.contains) == true:
                 dependentCards.append(record)
-            case .card where !record.isTombstone && baseline[record.syncKey]?.isTombstone != false:
+            case .card where !record.isTombstone && acknowledgedTombstone(record.syncKey) != false:
                 if newCards.count < limit { newCards.append(record) }
             default:
                 if remaining.count < limit { remaining.append(record) }
@@ -962,7 +1065,7 @@ public actor OfflineFirstSyncService: SyncService {
                 && metadata.inboundNeedingConfirmation?.contains(record.syncKey) != true))
         }
         if !incoming.isEmpty {
-            let baseline = metadata.serverBaseline ?? [:]
+            let baseline = try await metadataStore.baseline(for: Set(incoming.map(\.syncKey)))
             let changes = incoming.filter { record in
                 guard let prior = baseline[record.syncKey] else { return true }
                 return !SyncMetadataStore.sameContent(prior, record)
@@ -1002,7 +1105,7 @@ public actor OfflineFirstSyncService: SyncService {
         }
         try await resolveConflictsAutomatically(generation: generation)
         metadata = try await metadataStore.load()
-        observeQueue(metadata)
+        await observeQueue()
         currentIssues = metadata.issues
         if incremental != nil, metadata.stagedInbound.contains(where: \.isMedia) { request(.media) }
         if workers[.upload] == nil, !failedWork.contains(.upload),
@@ -1018,6 +1121,13 @@ public actor OfflineFirstSyncService: SyncService {
             appliedGenerations[.download, default: 0] += 1
             await libraryChangeEvents.publish()
             CKSyncEngineTransport.latencyLog.info("Receiver SQLite applied records=\(changed)")
+            // Another device's reviews also wrote statistics and learning
+            // time. Read them now instead of relying on their own pushes,
+            // which iOS may drop, or a slowed safety-net poll.
+            if incoming.contains(where: \.isReviewHistory) {
+                resetActivityPoll()
+                request(.statistics, .learningTime)
+            }
         }
     }
 
@@ -1076,7 +1186,7 @@ public actor OfflineFirstSyncService: SyncService {
         if let record = try await mediaAdapter.orderedMedia(ready).first {
             var installed = record
             if !record.isTombstone {
-                let baseline = metadata.serverBaseline?[record.syncKey]
+                let baseline = try await metadataStore.baseline(for: [record.syncKey])[record.syncKey]
                 let confirmed = await mediaAdapter.hasLocalMedia(record)
                 if !confirmed || baseline.map({ !SyncMetadataStore.sameContent($0, record) }) != false {
                     if record.stagedFileURL == nil {
@@ -1093,7 +1203,7 @@ public actor OfflineFirstSyncService: SyncService {
             try checkLifecycle(generation)
             try await metadataStore.finishApplying([installed])
         }
-        observeQueue(metadata)
+        await observeQueue()
         if outgoing.count > 1 || ready.count > 1 { request(.media) }
     }
 
@@ -1182,7 +1292,7 @@ public actor OfflineFirstSyncService: SyncService {
         didFetchLibrary = false
         currentStatus = .offline
         // Keep the pacing checkpoint and metrics; a restart restores them.
-        persistTransferMetrics()
+        persistTransferMetrics(force: true)
         await metricsSave?.value
         metricsLoaded = false
         await transport.stop()
@@ -1196,9 +1306,10 @@ public actor OfflineFirstSyncService: SyncService {
         let generation = lifecycle
         // A pending local commit may still be inside the debounce window.
         // Check the journal before claiming the library itself is current.
-        guard let metadata = try? await metadataStore.load(),
-              let backlog = metadata.cardUpdateBacklog,
-              (try? await repository.currentChangeCursor()) == metadata.outboundCursor,
+        // An in-memory summary, recomputed only after a queue change.
+        guard let summary = try? await metadataStore.queueSummary(),
+              let backlog = summary.cardUpdateBacklog,
+              (try? await repository.currentChangeCursor()) == summary.outboundCursor,
               generation == lifecycle, libraryReady, failures.isEmpty else { return currentStatus }
         let retryAt = cloudRetryUntil.flatMap { $0 > timing.now() ? $0 : nil }
         return .reconcilingCardUpdates(pendingUploads: backlog.uploads, pendingIncoming: backlog.incoming,
@@ -1394,19 +1505,17 @@ public actor OfflineFirstSyncService: SyncService {
     }
 
     public func mediaProgress() async -> SyncMediaProgress {
-        guard isStarted, let metadata = try? await metadataStore.load() else { return .none }
-        let uploads = Set((metadata.pendingOutbound ?? []).filter { $0.isMedia && !$0.isTombstone }.map(\.id))
-        let downloads = Set(metadata.stagedInbound.filter { $0.isMedia && !$0.isTombstone }.map(\.id))
-            .subtracting(uploads)
-        return SyncMediaProgress(pendingDownloads: downloads.count, pendingUploads: uploads.count)
+        guard isStarted, let summary = try? await metadataStore.queueSummary() else { return .none }
+        let downloads = summary.mediaDownloads.subtracting(summary.mediaUploads)
+        return SyncMediaProgress(pendingDownloads: downloads.count, pendingUploads: summary.mediaUploads.count)
     }
 
     public func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
-        guard isStarted, let metadata = try? await metadataStore.load() else {
+        guard isStarted, let summary = try? await metadataStore.queueSummary() else {
             return Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) })
         }
-        let uploads = Set((metadata.pendingOutbound ?? []).filter { $0.isMedia && !$0.isTombstone }.map(\.id))
-        let downloads = Set(metadata.stagedInbound.filter { $0.isMedia && !$0.isTombstone }.map(\.id))
+        let uploads = summary.mediaUploads
+        let downloads = summary.mediaDownloads
         let canRequest = transport is any IncrementalLibraryTransport
         return Dictionary(uniqueKeysWithValues: hashes.map { hash in
             let state: SyncMediaAvailability = downloads.contains(hash) ? .pendingDownload
@@ -1564,8 +1673,9 @@ public actor OfflineFirstSyncService: SyncService {
         request(work)
     }
 
-    private func observeQueue(_ metadata: SyncMetadata) {
-        metrics.observeQueueDepth(SyncQueueDepth(metadata).total, at: timing.now())
+    private func observeQueue() async {
+        guard let summary = try? await metadataStore.queueSummary() else { return }
+        metrics.observeQueueDepth(summary.depth.total, at: timing.now())
         metricsDirty = true
     }
 
@@ -1601,8 +1711,26 @@ public actor OfflineFirstSyncService: SyncService {
         checkpointPacing()
     }
 
-    private func persistTransferMetrics() {
+    /// Saves diagnostics now and waits for the write. Short iOS background
+    /// wakes call this before returning, so their counters are not lost to
+    /// the routine save interval.
+    private func flushTransferMetrics() async {
+        persistTransferMetrics(force: true)
+        await metricsSave?.value
+    }
+
+    private func persistTransferMetrics(force: Bool = false) {
         guard metricsDirty else { return }
+        let pacing = PacingCheckpoint(cloudRetryUntil: metrics.cloudRetryUntil, bulkHoldUntil: metrics.bulkHoldUntil,
+                                      throttleStreak: metrics.throttleStreak)
+        let now = timing.now()
+        // Every recovery poll changes request counters. Save those at most
+        // once per interval; a changed retry deadline is saved immediately so
+        // a relaunch still honors it.
+        if !force, diagnosticsSaveInterval > 0, pacing == savedPacing,
+           let last = lastMetricsSave, now.timeIntervalSince(last) < diagnosticsSaveInterval { return }
+        lastMetricsSave = now
+        savedPacing = pacing
         metricsDirty = false
         let snapshot = metrics
         let store = metadataStore
@@ -1616,9 +1744,9 @@ public actor OfflineFirstSyncService: SyncService {
     /// A privacy-preserving plain-text summary for troubleshooting.
     public func diagnosticsReport() async -> String? {
         await restoreTransferMetrics()
-        let metadata = (try? await metadataStore.load()) ?? SyncMetadata()
+        let queue = (try? await metadataStore.queueSummary())?.depth ?? SyncQueueDepth()
         let current = await status()
-        return metrics.report(status: Self.describe(current), queue: SyncQueueDepth(metadata), now: timing.now())
+        return metrics.report(status: Self.describe(current), queue: queue, now: timing.now())
     }
 
     static func describe(_ status: SyncStatus) -> String {

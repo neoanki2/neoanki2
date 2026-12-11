@@ -76,16 +76,13 @@ public actor VocabularyJudgmentSyncService {
                           deviceID: state.deviceID, order: row.sequence, isTombstone: false,
                           payload: try encoder.encode(row.change))
                 }
-                state.pendingOutbound = records
-                try await metadata.save(state)
+                try await metadata.stageUpload(records)
             }
             try await transport.enqueue(records)
             try check(generation)
-            try await metadata.acknowledge(records)
+            // Acceptance, the cleared queue, and the cursor commit together.
+            try await metadata.finishUpload(records, through: records.last?.order)
             state = try await metadata.load()
-            state.pendingOutbound = []
-            if let last = records.last { state.outboundCursor = max(state.outboundCursor, last.order) }
-            try await metadata.save(state)
         }
         return !staged.isEmpty
     }

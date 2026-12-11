@@ -31,28 +31,26 @@ func statisticsCalendarRendersDailyCells(
     let points = try calendarFixture(series: series, active: active)
     // Keep the capture on the main actor and let the test runner analyze
     // each image concurrently.
-    let image = try await MainActor.run {
-        let renderer = ImageRenderer(
-            content:
-                StatisticsHeatmap(points: points)
+    let bitmap = try await MainActor.run {
+        let bitmap = try renderOwnedBitmap(
+            StatisticsHeatmap(points: points)
                 .frame(width: width).accentColor(.blue)
                 .padding(24)
                 .environment(\.colorScheme, scheme)
                 .background(scheme == .dark ? Color(white: 0.2) : .white))
-        renderer.scale = 2
-        let image = try #require(renderer.cgImage)
         if let directory = ProcessInfo.processInfo.environment["NEOANKI_CALENDAR_RENDER_DIR"] {
             let output = URL(fileURLWithPath: directory, isDirectory: true)
             try FileManager.default.createDirectory(
                 at: output, withIntermediateDirectories: true)
             let png = try #require(
-                NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+                NSBitmapImageRep(cgImage: try bitmap.image()).representation(
+                    using: .png, properties: [:]))
             try png.write(
                 to: output.appendingPathComponent("\(series)-\(active)-\(Int(width))-\(scheme).png"))
         }
-        return image
+        return bitmap
     }
-    let components = try calendarCellComponents(image)
+    let components = calendarCellComponents(bitmap)
     #expect(components.count == 365, "Every day must be visible in the full-year layout")
     #expect(
         components.allSatisfy { $0.aspect >= 0.75 && $0.aspect <= 1.3 },
@@ -68,18 +66,70 @@ private struct CalendarCellComponent {
     let aspect: Double
     let color: UInt32
 }
-private func calendarCellComponents(_ image: CGImage) throws -> [CalendarCellComponent] {
-    let width = image.width
-    let height = image.height
-    var pixels = [UInt8](repeating: 0, count: width * height * 4)
-    try pixels.withUnsafeMutableBytes { buffer in
-        let context = try #require(
-            CGContext(
-                data: buffer.baseAddress, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+/// Pixels the test owns, rasterized synchronously on the main actor.
+///
+/// `ImageRenderer.cgImage` returns an image whose backing store is not
+/// guaranteed to be materialized when it is handed back. Under heavy load the
+/// first off-main-actor `CGContext.draw` of such an image could read blank
+/// pixels even though the same image drew completely moments later, so the
+/// analysis found 0 cells in a correct chart. Rendering straight into this
+/// buffer through `ImageRenderer.render` finishes drawing before the call
+/// returns, so the analysis always sees the final pixels.
+private struct RenderedBitmap: Sendable {
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+
+    func image() throws -> CGImage {
+        let data = try #require(CFDataCreate(nil, pixels, pixels.count))
+        let provider = try #require(CGDataProvider(data: data))
+        return try #require(
+            CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false,
+                intent: .defaultIntent))
     }
+}
+
+@MainActor
+private func renderOwnedBitmap(_ content: some View, scale: CGFloat = 2) throws -> RenderedBitmap {
+    let renderer = ImageRenderer(content: content)
+    var bitmap: RenderedBitmap?
+    var failure: (any Error)?
+    renderer.render { size, draw in
+        do {
+            let width = Int((size.width * scale).rounded(.up))
+            let height = Int((size.height * scale).rounded(.up))
+            try #require(width > 0 && height > 0, "The rendered view must have a size")
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            try pixels.withUnsafeMutableBytes { buffer in
+                let context = try #require(
+                    CGContext(
+                        data: buffer.baseAddress, width: width, height: height,
+                        bitsPerComponent: 8, bytesPerRow: width * 4,
+                        space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                // SwiftUI draws with a top-left origin; flip into the bitmap so
+                // row 0 of `pixels` is the top of the view.
+                context.translateBy(x: 0, y: CGFloat(height))
+                context.scaleBy(x: scale, y: -scale)
+                draw(context)
+            }
+            bitmap = RenderedBitmap(width: width, height: height, pixels: pixels)
+        } catch {
+            failure = error
+        }
+    }
+    if let failure { throw failure }
+    return try #require(bitmap, "ImageRenderer must draw synchronously into the bitmap")
+}
+
+private func calendarCellComponents(_ bitmap: RenderedBitmap) -> [CalendarCellComponent] {
+    let width = bitmap.width
+    let height = bitmap.height
+    let pixels = bitmap.pixels
     func blue(_ index: Int) -> Bool {
         let offset = index * 4
         return Int(pixels[offset + 2]) > Int(pixels[offset]) + 15
@@ -176,19 +226,17 @@ func statisticsMatricesRenderCompleteCells() async throws {
                     value: Double((row * columns + column) % 9), label: "Cell")
             }
         }
-        let image = try await MainActor.run {
-            let renderer = ImageRenderer(
-                content: StatisticsMatrixPlot(
+        let bitmap = try await MainActor.run {
+            try renderOwnedBitmap(
+                StatisticsMatrixPlot(
                     cells: cells,
                     columns: (0..<columns).map(String.init), rows: (0..<rows).map(String.init),
                     unit: "reviews"
                 )
                 .frame(width: 760).accentColor(.blue).padding(24)
                 .environment(\.colorScheme, .dark).background(Color(white: 0.2)))
-            renderer.scale = 2
-            return try #require(renderer.cgImage)
         }
-        let components = try calendarCellComponents(image)
+        let components = calendarCellComponents(bitmap)
         #expect(components.count == rows * columns)
     }
 }

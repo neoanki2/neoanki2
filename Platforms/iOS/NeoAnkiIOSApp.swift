@@ -134,7 +134,7 @@ struct NeoAnkiIOSApp: App {
                 if phase == .background {
                     IOSBackgroundRefresh.shared.schedule()
                     if model.syncEnabled {
-                        IOSBackgroundRefresh.shared.scheduleLibraryProcessing()
+                        // Requests the processing task too, when work remains.
                         IOSBackgroundRefresh.shared.finishSyncOnBackgrounding()
                     }
                 } else if previous == .active, model.syncEnabled {
@@ -202,9 +202,11 @@ final class IOSCloudSyncAppDelegate: NSObject, UIApplicationDelegate {
             guard model.loadState == .ready else { completionHandler(.failed); return }
             guard model.syncEnabled else { completionHandler(.noData); return }
             background.schedule()
-            background.scheduleLibraryProcessing()
             let result = await model.receiveRemoteChanges(scope)
             guard !Task.isCancelled else { return }
+            // Attachments and any unfinished catch-up continue in the processing task.
+            let remaining = await model.needsBackgroundProcessing()
+            if result == .failed || remaining { background.scheduleLibraryProcessing() }
             switch result {
             case .changed: completionHandler(.newData)
             case .noData: completionHandler(.noData)
@@ -217,6 +219,7 @@ final class IOSCloudSyncAppDelegate: NSObject, UIApplicationDelegate {
             do { try await Task.sleep(for: .seconds(25)) }
             catch { return }
             work.cancel()
+            background.scheduleLibraryProcessing()
             completionHandler(.failed)
         }
     }

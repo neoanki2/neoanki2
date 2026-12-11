@@ -244,8 +244,9 @@ private final class ContractFixture {
         if legacy {
             // Encode the previous installation's absolute URLs as old releases
             // did. Never rebase them in the fixture: production load must do it.
-            let old = try await device.metadata.load()
-            try PropertyListEncoder().encode(old).write(to: device.directory.appendingPathComponent("sync/cloud-sync-metadata.plist"))
+            // The indexed store is converted back to that single file, and the
+            // reopened replica must convert it again.
+            try await device.metadata.exportLegacyPropertyList(absoluteAssetURLs: true)
         }
         let moved = root.appendingPathComponent("\(device.name)-update-\(UUID().uuidString)")
         try FileManager.default.moveItem(at: device.directory, to: moved)

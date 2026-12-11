@@ -60,44 +60,76 @@ public actor LearningTimeSyncService {
             metadata = try await metadataStore.completeIncoming(staged, metadata: metadata)
         }
         if let pending = metadata.pendingOutbound, !pending.isEmpty {
-            try await send(pending, generation: generation)
+            // An interrupted upload resumes first. Records iCloud already
+            // accepted are not sent again.
+            let remaining = try await unsent(pending)
+            if remaining.isEmpty { try await metadataStore.finishUpload([], through: nil) }
+            else { try await send(remaining, generation: generation) }
             metadata = try await metadataStore.load()
         }
-        // Collision mappings are small and immutable; enqueueing the snapshot is
-        // safe because the transport skips content already present on the server.
+        // Collision mappings are small and immutable. Only mappings iCloud has
+        // not accepted are sent; an unchanged snapshot makes no request.
         let aliasRecords = try await repository.learningTimeItemAliases().map { value in
             SyncRecordEnvelope(id: value.id, resourceKind: "learningTimeItemAlias", revision: 1,
                 deviceID: metadata.deviceID, order: 0, isTombstone: false, payload: try encoder.encode(value))
         }
-        if !aliasRecords.isEmpty { try await send(aliasRecords, generation: generation) }
+        let newAliases = try await unsent(aliasRecords)
+        if !newAliases.isEmpty { try await send(newAliases, generation: generation) }
+        var committedCursor = try await metadataStore.load().outboundCursor
+        var scannedCursor = committedCursor
         while true {
             try check(generation)
-            metadata = try await metadataStore.load()
-            let page = try await repository.learningTimeSegments(after: metadata.outboundCursor, limit: 500)
+            let page = try await repository.learningTimeSegments(after: scannedCursor, limit: 500)
             guard let last = page.last else { break }
             let records = try page.map { row in
                 SyncRecordEnvelope(id: row.segment.id.uuidString, resourceKind: "learningTime", revision: 1,
                     deviceID: row.segment.deviceID.uuidString, order: row.sequence,
                     isTombstone: false, payload: try encoder.encode(row.segment))
             }
-            try await send(records, generation: generation)
-            metadata = try await metadataStore.load()
-            metadata.outboundCursor = last.sequence
-            try await metadataStore.save(metadata)
+            // Received segments are journaled too; they need no upload.
+            let remaining = try await unsent(records)
+            if !remaining.isEmpty {
+                try await send(remaining, generation: generation, through: last.sequence)
+                committedCursor = last.sequence
+            }
+            scannedCursor = last.sequence
+        }
+        if scannedCursor > committedCursor {
+            try check(generation)
+            try await metadataStore.advanceCursor(to: scannedCursor)
         }
         return !staged.isEmpty
     }
 
-    private func send(_ records: [SyncRecordEnvelope], generation: Int) async throws {
-        var metadata = try await metadataStore.load()
-        metadata.pendingOutbound = records
-        try await metadataStore.save(metadata)
+    private func unsent(_ records: [SyncRecordEnvelope]) async throws -> [SyncRecordEnvelope] {
+        guard !records.isEmpty else { return [] }
+        let baseline = try await metadataStore.baseline(for: Set(records.map(\.syncKey)))
+        return records.filter { record in
+            guard let known = baseline[record.syncKey], known.revision == record.revision,
+                  known.isTombstone == record.isTombstone else { return true }
+            if known.payload == record.payload { return false }
+            // JSON key order can differ across clients; compare the values.
+            switch record.resourceKind {
+            case "learningTime":
+                guard let remote = try? decoder.decode(LearningTimeSegment.self, from: known.payload) else { return true }
+                return (try? decoder.decode(LearningTimeSegment.self, from: record.payload)) != remote
+            case "learningTimeItemAlias":
+                guard let remote = try? decoder.decode(LearningTimeItemAlias.self, from: known.payload) else { return true }
+                return (try? decoder.decode(LearningTimeItemAlias.self, from: record.payload)) != remote
+            default: return true
+            }
+        }
+    }
+
+    /// Queue, send, then record the acceptance, clear the queue, and advance
+    /// the cursor in one commit. A crash before that commit resends the queue,
+    /// which the transport and `unsent` recognize as already accepted.
+    private func send(_ records: [SyncRecordEnvelope], generation: Int, through cursor: Int64? = nil) async throws {
+        try check(generation)
+        try await metadataStore.stageUpload(records)
         try await transport.enqueue(records)
         try check(generation)
-        try await metadataStore.acknowledge(records)
-        metadata = try await metadataStore.load()
-        metadata.pendingOutbound = []
-        try await metadataStore.save(metadata)
+        try await metadataStore.finishUpload(records, through: cursor)
     }
     private func check(_ generation: Int) throws {
         guard generation == lifecycle, !Task.isCancelled else { throw CancellationError() }

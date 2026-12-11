@@ -219,7 +219,7 @@ private actor SimulationTransport: IncrementalLibraryTransport {
     private func commit(_ records: [SyncRecordEnvelope], blobs: [String: Data] = [:]) async throws {
         var accepted: [SyncRecordEnvelope] = []
         var conflicts: [SyncMetadataStore.Conflict] = []
-        let baseline = try await metadata.load().serverBaseline ?? [:]
+        let baseline = try await metadata.baseline(for: Set(records.map(\.syncKey)))
         for record in records {
             let prior = baseline[record.syncKey]
             switch await cloud.commit(record, baseline: prior, blob: blobs[record.syncKey]) {
@@ -837,13 +837,16 @@ private func runUpgradeRecoveryCampaign(cards: Int) async throws {
     }
     let changes = latest.values.sorted { $0.cursor < $1.cursor }
     let queued = try await SQLiteLibrarySyncAdapter(repository: mac.repository).encodeForIncrementalSync(
-        changes: changes, deviceID: metadata.deviceID, baseline: metadata.serverBaseline ?? [:])
+        changes: changes, deviceID: metadata.deviceID,
+        baseline: try await mac.metadata.baseline(for: Set(changes.map { "\($0.resourceType):\($0.resourceID)" })))
     try await mac.metadata.appendOutgoing(queued, cursor: cursor)
     try #require(try await pendingCardCount(mac) == items.count + graded.count)
 
     // Rewrite what 1.0.371 would have saved, then relaunch.
     let now = clock.now()
     try await mac.relaunch(root: root, cloud: cloud, clock: clock, pacing: .standard) { directory in
+        // Convert the indexed store back to 1.0.371's single file first.
+        try await SyncMetadataStore(directory: directory).exportLegacyPropertyList()
         let url = directory.appendingPathComponent("cloud-sync-metadata.plist")
         var saved = try PropertyListDecoder().decode(SyncMetadata.self, from: Data(contentsOf: url))
         // The reviews themselves were delivered before the upgrade.

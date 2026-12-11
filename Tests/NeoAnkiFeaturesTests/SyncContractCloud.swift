@@ -222,7 +222,7 @@ actor SyncContractTransport: CloudSyncTransport {
         if loseAcknowledgement { fault = .none }
         let committedPrefix = max(1, (records.count + 1) / 2)
         for (index, record) in records.enumerated() {
-            let baseline = try await metadata.load().serverBaseline?["\(record.resourceKind):\(record.id)"]
+            let baseline = try await metadata.baseline(for: ["\(record.resourceKind):\(record.id)"])["\(record.resourceKind):\(record.id)"]
             let result = try await cloud.commit(record, baseline: baseline, sender: deviceID)
             switch result {
             case .accepted:

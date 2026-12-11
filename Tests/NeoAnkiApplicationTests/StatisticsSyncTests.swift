@@ -35,6 +35,43 @@ private actor StatisticsTransport: CloudSyncTransport {
     func sentRecords() -> [SyncRecordEnvelope] { sent }
 }
 
+private actor PagedStatisticsTransport: StagedZoneTransport {
+    let fetcher: LibraryZoneChangeFetcher
+    let records: [SyncRecordEnvelope]
+    private var failAfterSecondPage = true
+    private(set) var sent: [SyncRecordEnvelope] = []
+
+    init(metadata: SyncMetadataStore, records: [SyncRecordEnvelope]) {
+        fetcher = LibraryZoneChangeFetcher(metadataStore: metadata)
+        self.records = records
+    }
+
+    func start() async throws {}
+    func stop() async {}
+    func enqueue(_ records: [SyncRecordEnvelope]) async throws { sent += records }
+    func fetchPendingChanges() async throws -> [SyncRecordEnvelope] {
+        Issue.record("Statistics sync should consume each staged page before fetching the next")
+        return []
+    }
+
+    func fetchStagedZoneChanges(didStagePage: @escaping @Sendable () async throws -> Void) async throws {
+        _ = try await fetcher.fetch(collectRecords: false, didStagePage: didStagePage) { token in
+            try await self.page(after: token)
+        }
+    }
+
+    private func page(after token: Data?) throws -> LibraryZoneChangeFetcher.Page {
+        let next = Int(token?.first ?? 0)
+        if next == 2, failAfterSecondPage {
+            failAfterSecondPage = false
+            throw StatisticsSyncFailure.offline
+        }
+        let page = next < records.count ? [records[next]] : []
+        return LibraryZoneChangeFetcher.Page(records: page, token: Data([UInt8(next + page.count)]),
+                                             moreComing: next + page.count < records.count)
+    }
+}
+
 @Test func throttledStatisticsBacksOffWithoutHoldingLibraryRequests() async throws {
     let (library, folder) = try await statisticsSyncFixture()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -198,7 +235,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     }
     let transport = StatisticsTransport()
     await transport.receive(envelopes)
-    let metadata = SyncMetadataStore(directory: folder.appendingPathComponent("stats-sync"))
+    let metadata = SyncMetadataStore(statisticsDirectory: folder.appendingPathComponent("stats-sync"))
     let sync = StatisticsSyncService(repository: library, transport: transport, metadataStore: metadata)
     try await sync.synchronize()
 
@@ -223,7 +260,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     try await library.recordStatisticsEvents([event])
     let transport = StatisticsTransport()
     let directory = folder.appendingPathComponent("stats-sync")
-    let metadata = SyncMetadataStore(directory: directory)
+    let metadata = SyncMetadataStore(statisticsDirectory: directory)
     let sync = StatisticsSyncService(repository: library, transport: transport, metadataStore: metadata)
     await transport.setFailing(true)
     await #expect(throws: StatisticsSyncFailure.self) { try await sync.synchronize() }
@@ -232,7 +269,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
 
     await transport.setFailing(false)
     await transport.receive([queued])
-    let reopenedMetadata = SyncMetadataStore(directory: directory)
+    let reopenedMetadata = SyncMetadataStore(statisticsDirectory: directory)
     let restarted = StatisticsSyncService(repository: library, transport: transport, metadataStore: reopenedMetadata)
     try await restarted.synchronize()
 
@@ -241,6 +278,84 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     #expect(checkpoint.pendingOutbound?.isEmpty == true)
     #expect(checkpoint.outboundCursor == queued.order)
 }
+
+@Test func statisticsSyncAppliesEachReceivedPageAndResumesFromItsDurableToken() async throws {
+    let (library, folder) = try await statisticsSyncFixture()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let card = UUID()
+    let records = try (1...3).map { number in
+        let event = StatisticsEvent(id: "created:\(UUID())", kind: "created", occurredAt: .now, cardID: card)
+        return SyncRecordEnvelope(id: event.id, resourceKind: "statistics", revision: 1, deviceID: "other",
+            order: Int64(number), isTombstone: false, payload: try JSONEncoder().encode(event))
+    }
+    let directory = folder.appendingPathComponent("stats-sync")
+    let metadata = SyncMetadataStore(statisticsDirectory: directory)
+    let transport = PagedStatisticsTransport(metadata: metadata, records: records)
+    let sync = StatisticsSyncService(repository: library, transport: transport, metadataStore: metadata)
+
+    await #expect(throws: StatisticsSyncFailure.self) { try await sync.synchronize() }
+    let checkpoint = try await SyncMetadataStore(statisticsDirectory: directory).load()
+    #expect(checkpoint.libraryZoneChangeToken == Data([2]))
+    #expect(checkpoint.stagedInbound.isEmpty)
+    #expect(try await library.statisticsEvents(after: 0, limit: 3).map(\.event.id) == records.prefix(2).map(\.id))
+
+    #expect(try await sync.synchronize())
+    #expect(try await library.statisticsEvents(after: 0, limit: 3).map(\.event.id) == records.map(\.id))
+    #expect(await transport.sent.isEmpty)
+}
+
+@Test func statisticsMetadataMigratesLegacyCheckpointAndKeepsHistoryOutOfIt() async throws {
+    let (_, folder) = try await statisticsSyncFixture()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appendingPathComponent("stats-sync")
+    let records = (1...1_000).map { number in
+        SyncRecordEnvelope(id: "review:\(number)", resourceKind: "statistics", revision: 1, deviceID: "original",
+            order: Int64(number), isTombstone: false, payload: Data(repeating: 1, count: 512))
+    }
+    let staged = try #require(records.first)
+    let pending = try #require(records.last)
+    let checkpoint = SyncMetadata(libraryZoneChangeToken: Data([3]), deviceID: "original", outboundCursor: 999,
+        stagedInbound: [staged], pendingOutbound: [pending],
+        serverBaseline: Dictionary(uniqueKeysWithValues: records.dropLast().map { ($0.syncKey, $0) }))
+    try SyncMetadataStore.writeLegacyPropertyList(checkpoint, in: directory)
+
+    let indexed = SyncMetadataStore(statisticsDirectory: directory)
+    let migrated = try await indexed.load()
+    #expect(migrated.libraryZoneChangeToken == checkpoint.libraryZoneChangeToken)
+    #expect(migrated.deviceID == checkpoint.deviceID)
+    #expect(migrated.outboundCursor == checkpoint.outboundCursor)
+    #expect(migrated.stagedInbound == [staged])
+    #expect(migrated.pendingOutbound == [pending])
+    #expect(migrated.serverBaseline == nil)
+    #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("cloud-sync-metadata.plist").path))
+    #expect(try await indexed.baseline(for: [staged.syncKey, pending.syncKey]) == [staged.syncKey: staged])
+
+    try await indexed.finishStatisticsUpload([pending], through: 1_000)
+    let reopened = SyncMetadataStore(statisticsDirectory: directory)
+    #expect(try await reopened.baseline(for: [staged.syncKey, pending.syncKey]) == [
+        staged.syncKey: staged, pending.syncKey: pending,
+    ])
+    let saved = try await reopened.load()
+    #expect(saved.outboundCursor == 1_000)
+    #expect(saved.pendingOutbound == [])
+    #expect(saved.stagedInbound == [staged])
+    #expect(saved.serverBaseline == nil)
+}
+
+@Test func failedStatisticsMetadataMigrationKeepsTheLegacyFileForRetry() async throws {
+    let (_, directory) = try await statisticsSyncFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let legacyURL = directory.appendingPathComponent("cloud-sync-metadata.plist")
+    let invalid = Data("invalid plist".utf8)
+    try invalid.write(to: legacyURL)
+    let indexed = SyncMetadataStore(statisticsDirectory: directory)
+    await #expect(throws: DecodingError.self) { try await indexed.load() }
+    #expect(try Data(contentsOf: legacyURL) == invalid)
+
+    try PropertyListEncoder().encode(SyncMetadata(outboundCursor: 92)).write(to: legacyURL, options: .atomic)
+    #expect(try await indexed.load().outboundCursor == 92)
+}
+
 @Test func statisticsUsesAnIndependentPrivateZone() {
     #expect(CKSyncEngineTransport.statisticsZoneName != CKSyncEngineTransport.zoneName)
     #expect(CKSyncEngineTransport.statisticsZoneName != CKSyncEngineTransport.learningTimeZoneName)
@@ -280,4 +395,22 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     #expect(await service.synchronizeInBackground(includeMedia: false) == false)
     #expect(await timeTransport.sentRecords().contains { $0.id == segment.id.uuidString })
     await service.stop()
+}
+
+@Test func statisticsCheckpointStaysSmallAsAcknowledgedHistoryGrows() async throws {
+    let (_, folder) = try await statisticsSyncFixture()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = SyncMetadataStore(statisticsDirectory: folder.appendingPathComponent("stats-sync"))
+    let records = (1...5_000).map { n in
+        SyncRecordEnvelope(id: "review:\(n)", resourceKind: "statistics", revision: 1, deviceID: "d",
+            order: Int64(n), isTombstone: false, payload: Data(repeating: 1, count: 512))
+    }
+    for page in stride(from: 0, to: records.count, by: 500) {
+        try await store.finishStatisticsUpload(Array(records[page..<page + 500]), through: Int64(page + 500))
+    }
+    let checkpoint = try await store.load()
+    // The acknowledged history lives in the indexed table, not the rewritten checkpoint.
+    #expect(checkpoint.serverBaseline == nil)
+    #expect(try PropertyListEncoder().encode(checkpoint).count < 4_096)
+    #expect(try await store.baseline(for: [records[0].syncKey, records[4_999].syncKey]).count == 2)
 }
