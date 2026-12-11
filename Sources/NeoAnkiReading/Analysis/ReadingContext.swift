@@ -80,5 +80,6 @@ extension ReadingSegmenter {
         return String(String.UnicodeScalarView(scalars))
     }
 
-    static func trim(_ value: String) -> String { trimEnd(trimStart(value)) }
+    /// `value.trim()`, with JavaScript's whitespace.
+    public static func trim(_ value: String) -> String { trimEnd(trimStart(value)) }
 }

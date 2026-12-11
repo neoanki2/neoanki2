@@ -35,7 +35,8 @@ App Store or TestFlight download; see the [iPhone and iPad guide](../iphone-ipad
 The current package supports macOS 14 or newer and iOS 17 or newer, using Swift
 tools 6.0. These deployment targets are shared by release and source builds;
 platform installation and distribution still follow the separate paths below.
-Shared native text-editing and vocabulary modules do not raise those minimums.
+Shared native text-editing and vocabulary modules, and the Reading Mode language
+module the local API uses, do not raise those minimums.
 The Prose Deck builder is included in the same app targets; it adds no platform
 requirement. The feature test target also links the offline-first sync module to
 exercise cross-device convergence directly; this does not change app targets. Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.

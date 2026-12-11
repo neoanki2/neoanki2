@@ -75,11 +75,21 @@ public typealias ReadingFormsResolver = @Sendable (_ keys: [String]) async throw
 
 /// Dictionary forms already resolved, by match key, for one language and set of packs. Share one
 /// across analyses so that analyzing again after a judgment asks the packs nothing new.
+///
+/// A cache holds at most `limit` keys; the oldest answers go first, so one long Japanese page,
+/// which asks about tens of thousands of spans, does not empty it (reading-worker.js keeps
+/// 200,000 per pack).
 public final class ReadingFormsCache: @unchecked Sendable {
     private let lock = NSLock()
     private var forms: [String: [String]] = [:]
+    /// Keys in the order they were first stored; `head` is the oldest still cached.
+    private var order: [String] = []
+    private var head = 0
+    public let limit: Int
 
-    public init() {}
+    public init(limit: Int = 200_000) {
+        self.limit = max(1, limit)
+    }
 
     public var count: Int { lock.withLock { forms.count } }
 
@@ -95,7 +105,19 @@ public final class ReadingFormsCache: @unchecked Sendable {
     }
 
     func store(_ values: [String: [String]]) {
-        lock.withLock { forms.merge(values) { _, new in new } }
+        lock.withLock {
+            for (key, value) in values {
+                if forms.updateValue(value, forKey: key) == nil { order.append(key) }
+            }
+            while forms.count > limit, head < order.count {
+                forms.removeValue(forKey: order[head])
+                head += 1
+            }
+            if head > 4_096, head * 2 > order.count {
+                order.removeFirst(head)
+                head = 0
+            }
+        }
     }
 }
 
@@ -310,6 +332,11 @@ public struct ReadingAnalyzer: Sendable {
     }
 
     // MARK: - Dictionary forms
+
+    /// The dictionary forms of match keys, through the cache; keys without forms map to [].
+    public func forms(ofKeys keys: some Sequence<String>) async throws -> [String: [String]] {
+        try await resolve(Set(keys))
+    }
 
     private func resolve(_ keys: Set<String>) async throws -> [String: [String]] {
         var (known, missing) = cache.values(for: keys)

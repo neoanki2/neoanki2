@@ -71,7 +71,8 @@
         "Sources/NeoAnkiReading/Analysis/ReadingAnalyzer.swift",
         "Sources/NeoAnkiReading/Analysis/ReadingSegmenter.swift",
         "Sources/NeoAnkiReading/Analysis/JapaneseWords.swift",
-        "Sources/NeoAnkiReading/Analysis/ReadingKnownWords.swift"
+        "Sources/NeoAnkiReading/Analysis/ReadingKnownWords.swift",
+        "Sources/NeoAnkiAPI/APIReading.swift"
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/PersonalVocabularyTests.swift",
@@ -90,7 +91,8 @@
         "Tests/NeoAnkiFeaturesTests/KnownWordGroupingEquivalenceTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift",
         "Tests/NeoAnkiReadingTests/Analysis/ReadingParityTests.swift",
-        "Tests/NeoAnkiReadingTests/Analysis/ReadingModelTests.swift"
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingModelTests.swift",
+        "Tests/NeoAnkiAPITests/APIReadingTests.swift"
       ]
     },
     {
@@ -587,8 +589,8 @@
       "id": "local-http-api-contract",
       "name": "Integrate with the local HTTP API contract",
       "article": "api/index.md",
-      "sources": ["Sources/NeoAnkiAPI/APIEndpointRegistry.swift", "Sources/NeoAnkiAPI/APIOpenAPI.swift", "Sources/NeoAnkiAPI/NeoAnkiAPIService.swift"],
-      "tests": ["Tests/NeoAnkiAPITests/NeoAnkiAPIServiceTests.swift"]
+      "sources": ["Sources/NeoAnkiAPI/APIEndpointRegistry.swift", "Sources/NeoAnkiAPI/APIOpenAPI.swift", "Sources/NeoAnkiAPI/NeoAnkiAPIService.swift", "Sources/NeoAnkiAPI/APIReading.swift"],
+      "tests": ["Tests/NeoAnkiAPITests/NeoAnkiAPIServiceTests.swift", "Tests/NeoAnkiAPITests/APIReadingTests.swift"]
     },
     {
       "id": "learn-in-context",

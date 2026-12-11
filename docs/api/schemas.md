@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:ad1f82ea074f6c18b2ab362f331eaa3257d72262f57dd50bd48064fe96f56c48
+contract_digest: sha256:4dca6942c8ea7c58a81458a89a512d7d39cc7c46f4225f39d48b92d00df8b33f
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -971,6 +971,180 @@ Type: **object**.
 
 Type: **array of RatingPreview**.
 
+## ReadingAnalysis {#schema-readinganalysis}
+
+Type: **object**.
+
+### Properties
+
+- `blocks` — array of ReadingBlockAnalysis; required
+- `coverage` — ReadingCoverage; required
+- `language` — string; required
+- `packIds` — array of string; required
+- `restOfPage` — array of ReadingRestEntry; optional
+- `version` — string; required
+
+## ReadingAnalysisInput {#schema-readinganalysisinput}
+
+Type: **object**.
+
+### Properties
+
+- `blocks` — array of ReadingBlockInput; required
+- `language` — string; required
+- `packId` — string; optional
+- `restOfPage` — object; optional
+
+## ReadingBlockAnalysis {#schema-readingblockanalysis}
+
+Type: **object**.
+
+### Properties
+
+- `id` — string; required
+- `units` — array of ReadingUnit; required
+
+## ReadingBlockInput {#schema-readingblockinput}
+
+Type: **object**.
+
+### Properties
+
+- `id` — string; required
+- `text` — string; required
+
+## ReadingContext {#schema-readingcontext}
+
+Type: **object**.
+
+### Properties
+
+- `initial` — boolean; required
+- `occurrence` — integer; required
+- `prefix` — string; required
+- `sentence` — string; required
+- `suffix` — string; required
+
+## ReadingCoverage {#schema-readingcoverage}
+
+Type: **object**.
+
+### Properties
+
+- `counted` — integer; required
+- `known` — integer; required
+- `newWords` — integer; required
+- `percent` — integer; optional
+
+## ReadingExample {#schema-readingexample}
+
+Type: **object**.
+
+### Properties
+
+- `form` — string; required
+- `sentence` — string; required
+- `source` — string; required
+
+## ReadingLookup {#schema-readinglookup}
+
+Type: **object**.
+
+### Properties
+
+- `automatic` — boolean; required
+- `context` — ReadingContext; optional
+- `forms` — array of string; required
+- `judgmentLemma` — string; optional
+- `key` — string; required
+- `lemma` — string; optional
+- `meanings` — array of ReadingMeaning; required
+- `note` — string; optional
+- `oneClick` — ReadingOneClick; optional
+- `oneClickMeaning` — string; optional
+- `packIds` — array of string; required
+- `state` — VocabularyReadingState; optional
+
+## ReadingLookupInput {#schema-readinglookupinput}
+
+Type: **object**.
+
+### Properties
+
+- `context` — object; optional
+- `language` — string; required
+- `meaningLanguage` — string; optional
+- `packId` — string; optional
+- `text` — string; required
+
+## ReadingMeaning {#schema-readingmeaning}
+
+Type: **object**.
+
+### Properties
+
+- `examples` — array of ReadingExample; required
+- `language` — string; required
+- `meaning` — string; required
+
+## ReadingOneClick {#schema-readingoneclick}
+
+Type: **object**.
+
+### Properties
+
+- `entryIDs` — array of string; required
+- `meaning` — string; required
+- `spelling` — string; required
+
+## ReadingPlacement {#schema-readingplacement}
+
+Type: **object**.
+
+### Properties
+
+- `entries` — array of VocabularyJudgmentInput; required
+- `target` — integer; required
+- `total` — integer; required
+
+## ReadingPlacementInput {#schema-readingplacementinput}
+
+Type: **object**.
+
+### Properties
+
+- `bands` — array of object; required
+- `language` — string; required
+- `packId` — string; required
+
+## ReadingRestEntry {#schema-readingrestentry}
+
+Type: **object**.
+
+### Properties
+
+- `expression` — string; required
+- `judgment` — string; required
+- `key` — string; required
+- `lemma` — string; optional
+
+## ReadingUnit {#schema-readingunit}
+
+Type: **object**.
+
+### Properties
+
+- `countable` — boolean; required
+- `end` — integer; required
+- `forms` — array of string; required
+- `judgmentLemma` — string; optional
+- `key` — string; required
+- `kind` — string; required
+- `lemma` — string; optional
+- `start` — integer; required
+- `state` — VocabularyReadingState; required
+- `text` — string; required
+
 ## RenameTagInput {#schema-renametaginput}
 
 Type: **object**.
@@ -1510,6 +1684,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:ad1f82ea074f6c18b2ab362f331eaa3257d72262f57dd50bd48064fe96f56c48`.
+Contract digest: `sha256:4dca6942c8ea7c58a81458a89a512d7d39cc7c46f4225f39d48b92d00df8b33f`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

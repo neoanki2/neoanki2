@@ -301,6 +301,7 @@ Required mappings include:
 | 428 | `precondition_required` | Required `If-Match` is absent |
 | 429 | `rate_limited` | A defensive limit was exceeded |
 | 500 | `internal_error` | Unexpected server failure |
+| 503 | `dictionary_unavailable` | No vocabulary pack Reading Mode reads could be read |
 
 **Acceptance criteria**
 
@@ -715,6 +716,72 @@ dictionary lookup.
 
 The complete normative route, lifecycle, validation, security, and acceptance
 contract is defined in [Vocabulary API requirements]({{ '/VOCABULARY_API/' | relative_url }}).
+
+## 13A. Reading Mode operations
+
+Reading Mode's language work runs in the app, in the `NeoAnkiReading` library,
+so a browser companion only collects page text, draws what the app returns, and
+records judgments. When `/v1/meta` lists the `reading.analysis` capability, the
+server exposes:
+
+| Method | Path | Scope | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/v1/reading/analysis` | `known-words.read` | Units, states, coverage, and "mark the rest" for blocks of page text |
+| `POST` | `/v1/reading/lookups` | `vocabulary.read` | Word-panel meanings, notes, lemma, One-Click meaning, and sentence context |
+| `POST` | `/v1/reading/placements` | `known-words.read` | The judgments "Estimate my level" records for the checked frequency bands |
+
+These operations only read. They take no `Idempotency-Key`, are not serialized
+with library mutations, and never return `X-NeoAnki-Change-Cursor`.
+
+An analysis request is `{language, packId?, blocks: [{id, text}], restOfPage?:
+{touched?}}`. Each block is a paragraph, list item, or table cell, analyzed on
+its own: ICU word boundaries as Chrome's `Intl.Segmenter` finds them, Japanese
+pieces joined into dictionary words, hyphenated compounds the dictionary knows
+joined into one word, and Known Words spellings of several words matched as
+phrases. Each unit carries UTF-16 `start` and `end` offsets into its block, its
+`text`, match `key`, `kind` (`word`, `compound`, or `phrase`), dictionary
+`forms`, `lemma` and `judgmentLemma` when there is one, Known Words `state`,
+and whether it is `countable` vocabulary. `coverage` counts the request's
+countable units; `version` is the Known Words snapshot version the states come
+from. Dictionary forms come from `packId` when it covers the language and has
+morphology, otherwise from it and up to two other installed packs with
+morphology for the language, merged in that order (`packIds`). With
+`restOfPage`, the response lists, for the request's blocks, each distinct
+unassessed single word that "mark the rest" records, except the expressions in
+`touched` that the reader opened and their words.
+
+A lookup request is `{text, language, meaningLanguage?, packId?, context?:
+{before?, initial?, block?: {text, start, end}}}`; `meaningLanguage` defaults to
+`en`. The response has the expression's match `key`, `forms`, `lemma`,
+`judgmentLemma`, the panel's `meanings`, `note`, and `automatic`, One-Click's
+`oneClick` entries and `oneClickMeaning` from `packId` alone, the sentence
+`context` of `context.block`, and `state` when the client may also read Known
+Words. `initial`, else the block's sentence, else `before` decides whether a
+capitalized expression starts its sentence.
+
+A placement request is `{language, packId, bands: [{end, sample, known,
+unknown?}]}`, the frequency bands the reader checked, most frequent first. The
+response has the `target` number of top words to mark, the pack's `total`, and
+the `entries` to post to `/v1/known-words/judgment-batches`.
+
+**Acceptance criteria**
+
+- **READ-001:** For the reading corpus and its fixture packs, analysis units,
+  coverage, and "mark the rest" equal the Chrome companion's recorded
+  JavaScript answers, whether a page is sent whole or in screen-sized batches.
+- **READ-002:** For every recorded lookup sample, the panel's meanings, note,
+  `automatic`, lemma, and One-Click entries and meaning equal the recorded
+  JavaScript answers.
+- **READ-003:** Dictionary forms are cached per language and pack revision;
+  analyzing the same text again after a judgment asks the packs nothing new.
+- **READ-004:** An analysis of more than 10,000 blocks or 1,000,000 UTF-16 code
+  units of text, more than 10,000 touched expressions, or a lookup block or
+  `before` of more than 100,000 code units returns HTTP 413
+  `payload_too_large`; an empty or duplicate block ID, an invalid language, an
+  offset outside the block, or an unknown member returns HTTP 422.
+- **READ-005:** A token without the operation's scope receives HTTP 403
+  `insufficient_scope`; a lookup omits `state` for a client without
+  `known-words.read`.
 
 ## 14. Bulk and transaction operations
 

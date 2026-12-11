@@ -154,27 +154,60 @@ struct ReaderLanguage: Sendable, CustomTestStringConvertible {
     ]
 }
 
-/// Share of word occurrences in the whole corpus the snapshot shows as known, per thousand.
-private func knownShare(_ snapshot: VocabularySnapshot, counts: [String: Int], forms: [String: [String]]) -> Int {
-    let total = counts.values.reduce(0, +)
-    let known = counts.reduce(0) { sum, entry in
-        sum + (snapshot.state(of: entry.key, lemmas: forms[entry.key] ?? []) == .known ? entry.value : 0)
+/// The language's whole corpus through `POST /v1/reading/analysis`, as Reading Mode reads it:
+/// every unit, coverage per thousand, and what "Mark the rest as known" would record.
+private struct CorpusReading {
+    var units: [[String: Any]] = []
+    var counted = 0
+    var known = 0
+    var rest: [[String: Any]] = []
+    var share: Int { known * 1_000 / max(counted, 1) }
+
+    func state(of key: String) -> String? { units.first { $0["key"] as? String == key }?["state"] as? String }
+}
+
+private func readCorpus(_ reader: Reader, _ scenario: ReaderLanguage) async throws -> CorpusReading {
+    var reading = CorpusReading()
+    for text in try ReadingCorpus.texts(scenario.language) {
+        let response = try await reader.call(.post, "/v1/reading/analysis", json: [
+            "language": scenario.language, "packId": scenario.pack, "restOfPage": [:] as [String: Any],
+            "blocks": text.blocks.enumerated().map { ["id": "\($0.offset)", "text": $0.element] },
+        ])
+        #expect(response.status == 200, "\(text.slug): \(String(describing: response.body))")
+        let body = try #require(response.body as? [String: Any])
+        for block in body["blocks"] as? [[String: Any]] ?? [] { reading.units += block["units"] as? [[String: Any]] ?? [] }
+        let coverage = try #require(body["coverage"] as? [String: Any])
+        reading.counted += coverage["counted"] as? Int ?? 0
+        reading.known += coverage["known"] as? Int ?? 0
+        // Each text is one page: a word new on two pages is listed by both.
+        let listed = Set(reading.rest.compactMap { $0["key"] as? String })
+        reading.rest += (body["restOfPage"] as? [[String: Any]] ?? []).filter { !listed.contains($0["key"] as? String ?? "") }
     }
-    return known * 1_000 / max(total, 1)
+    return reading
+}
+
+/// The state Reading Mode shows for `word` on a page of its own.
+private func pageState(_ reader: Reader, _ scenario: ReaderLanguage, _ word: String) async throws -> String? {
+    let response = try await reader.call(.post, "/v1/reading/analysis", json: [
+        "language": scenario.language, "packId": scenario.pack, "blocks": [["id": "word", "text": word]],
+    ])
+    let units = ((response.body as? [String: Any])?["blocks"] as? [[String: Any]])?.first?["units"] as? [[String: Any]] ?? []
+    #expect(units.count == 1, "\(word): \(units)")
+    return units.first?["state"] as? String
 }
 
 /// A reader marks a book's frequent words known in one batch, judges single words known, not
-/// known, and ignored, marks the rest, and undoes; the snapshot the companion highlights from
-/// follows each step, through dictionary forms from the language's real pack.
+/// known, and ignored, marks the rest, and undoes; the page Reading Mode analyzes follows each
+/// step, through dictionary forms from the language's real pack.
 @Test(arguments: ReaderLanguage.all)
 func readerScenarioMarksWordsAndUndoes(_ scenario: ReaderLanguage) async throws {
     let reader = try await Reader.start()
     let language = scenario.language
     let counts = try #require(try ReadingCorpus.wordCounts()[language])
     let forms = try await reader.dictionaryForms(pack: scenario.pack, language: language, words: counts.keys.sorted())
-    let empty = try await reader.snapshot(language)
-    #expect(knownShare(empty, counts: counts, forms: forms) == 0)
-    #expect(empty.state(of: scenario.inflected, lemmas: forms[scenario.inflected] ?? []) == .unassessed)
+    let empty = try await readCorpus(reader, scenario)
+    #expect(empty.known == 0 && empty.counted > 1_000)
+    #expect(try await pageState(reader, scenario, scenario.inflected) == "unassessed")
 
     // The 200 most frequent dictionary forms of the book, as a returning learner would import them.
     var totals: [String: Int] = [:]
@@ -186,37 +219,39 @@ func readerScenarioMarksWordsAndUndoes(_ scenario: ReaderLanguage) async throws 
     let frequent = totals.filter { $0.key != scenario.inflected }
         .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(200).map(\.key)
     let imported = try await reader.judge(frequent.map { ($0, $0, "known") }, language: language)
-    let learner = try await reader.snapshot(language)
-    let share = knownShare(learner, counts: counts, forms: forms)
-    #expect(share > 300 && share < 1_000, "\(language): \(share)‰ known")
+    let learner = try await readCorpus(reader, scenario)
+    // Reading Mode does not count Japanese particles, the most frequent pieces of the text.
+    #expect(learner.share > (language == "ja" ? 200 : 300) && learner.share < 1_000, "\(language): \(learner.share)‰ known")
 
     // Knowing the dictionary forms makes the inflected spelling known; one not-known form keeps it unassessed.
     try await reader.judge(scenario.lemmas.map { ($0, $0, "known") }, language: language)
-    #expect(try await reader.snapshot(language).state(of: scenario.inflected, lemmas: forms[scenario.inflected] ?? []) == .known)
+    #expect(try await pageState(reader, scenario, scenario.inflected) == "known")
     if scenario.lemmas.count > 1 {
         let doubt = try await reader.judge([(scenario.lemmas[0], scenario.lemmas[0], "unfamiliar")], language: language)
-        #expect(try await reader.snapshot(language).state(of: scenario.inflected, lemmas: forms[scenario.inflected] ?? []) == .unassessed)
+        #expect(try await pageState(reader, scenario, scenario.inflected) == "unassessed")
         try await reader.undo(batch: doubt)
     }
 
     // Single judgments from the panel: not known, then ignored (a name), each visible at once.
-    let rare = try #require(counts.keys.sorted().first { learner.state(of: $0, lemmas: forms[$0] ?? []) == .unassessed })
-    for (judgment, state) in [("unfamiliar", VocabularyReadingState.unfamiliar), ("ignored", .ignored)] {
+    let rare = try #require(learner.units.filter { $0["countable"] as? Bool == true && $0["kind"] as? String == "word"
+        && $0["state"] as? String == "unassessed" }.compactMap { $0["key"] as? String }.sorted().first)
+    for (judgment, state) in [("unfamiliar", "unfamiliar"), ("ignored", "ignored")] {
         let response = try await reader.call(.post, "/v1/known-words/judgments", key: UUID().uuidString,
                                              json: ["term": ["language": language, "expression": rare], "judgment": judgment])
         #expect(response.status == 200)
-        #expect(try await reader.snapshot(language).state(of: rare) == state)
+        #expect(try await pageState(reader, scenario, rare) == state)
     }
 
-    // Mark the rest: every still-unassessed word in one batch; a retried request replays it.
+    // Mark the rest: every still-unassessed word in one batch, as the analysis lists them; a
+    // retried request replays it.
     let current = try await reader.snapshot(language)
-    let rest = counts.keys.sorted().filter { current.state(of: $0, lemmas: forms[$0] ?? []) == .unassessed }
+    let rest = try await readCorpus(reader, scenario).rest
     #expect(!rest.isEmpty)
-    let entries = rest.map { word -> [String: Any] in
-        let found = forms[word] ?? []
-        var term: [String: Any] = ["language": language, "expression": word]
-        if found.count == 1 { term["lemma"] = found[0] }
-        return ["term": term, "judgment": "known"]
+    #expect(!rest.contains { $0["key"] as? String == rare })
+    let entries = rest.map { entry -> [String: Any] in
+        var term: [String: Any] = ["language": language, "expression": entry["expression"] as? String ?? ""]
+        if let lemma = entry["lemma"] as? String { term["lemma"] = lemma }
+        return ["term": term, "judgment": entry["judgment"] as? String ?? ""]
     }
     let key = "mark-the-rest-\(language)"
     let marked = try await reader.call(.post, "/v1/known-words/judgment-batches", key: key, json: ["entries": entries])
@@ -224,13 +259,19 @@ func readerScenarioMarksWordsAndUndoes(_ scenario: ReaderLanguage) async throws 
     #expect(marked.status == 201 && retried.status == 201)
     #expect(try sortedJSON(marked.body ?? [:]) == sortedJSON(retried.body ?? [:]))
     #expect((marked.body as? [String: Any])?["recorded"] as? Int == rest.count)
-    let finished = try await reader.snapshot(language)
-    #expect(rest.allSatisfy { finished.state(of: $0, lemmas: forms[$0] ?? []) == .known })
-    #expect(finished.state(of: rare) == .ignored)
+    let finished = try await readCorpus(reader, scenario)
+    // Known words can join Japanese pieces differently (ちんと), so a page may show a word or
+    // two it did not before; every word marked is known wherever it still appears.
+    #expect(finished.rest.count * 100 <= rest.count, "\(finished.rest.prefix(8))")
+    #expect(language == "ja" || finished.rest.isEmpty)
+    #expect(rest.allSatisfy { finished.state(of: $0["key"] as? String ?? "").map { $0 == "known" } ?? true })
+    #expect(rest.filter { finished.state(of: $0["key"] as? String ?? "") != nil }.count * 100 >= rest.count * 99)
+    #expect(finished.state(of: rare) == "ignored")
 
     // Undo restores the page as it was before marking the rest, then before the import.
     try await reader.undo(batch: try #require((marked.body as? [String: Any])?["batchId"] as? String))
     #expect(try await reader.snapshot(language).expressions == current.expressions)
+    #expect(try await readCorpus(reader, scenario).rest.count == rest.count)
     try await reader.undo(batch: imported)
     let undone = try await reader.snapshot(language)
     #expect(frequent.allSatisfy { undone.lemmas[$0] != .known || scenario.lemmas.contains($0) })

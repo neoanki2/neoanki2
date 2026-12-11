@@ -139,6 +139,7 @@ let package = Package(
             dependencies: [
                 "NeoAnkiApplication",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                "NeoAnkiReading",
                 "NeoAnkiVocabularyKit",
             ],
             path: "Sources/NeoAnkiAPI",
@@ -285,6 +286,7 @@ let package = Package(
             dependencies: [
                 "NeoAnkiAPI",
                 "NeoAnkiApplication",
+                "NeoAnkiReading",
                 "NeoAnkiVocabularyKit",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
