@@ -44,14 +44,14 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_no_matches_checks_every_boundary_and_succeeds(self):
         result, scans = self.exercise(1)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(scans), 16)
+        self.assertEqual(len(scans), 17)
         self.assertIn("Architecture boundaries passed", result.stdout)
 
     def test_forbidden_matches_fail_and_preserve_all_boundary_checks(self):
         result, scans = self.exercise(0)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(len(scans), 16)
-        self.assertEqual(result.stderr.count("Architecture violation:"), 16)
+        self.assertEqual(len(scans), 17)
+        self.assertEqual(result.stderr.count("Architecture violation:"), 17)
         self.assertIn("source.swift:1:import SwiftUI", result.stderr)
         self.assertNotIn("boundaries passed", result.stdout)
 
@@ -64,7 +64,8 @@ class PresentationBoundaryTests(unittest.TestCase):
             script = root / "Scripts/validate-architecture.sh"
             script.write_text(SCRIPT.read_text())
             for name in ["NeoAnkiApplication", "NeoAnkiFeatures", "NeoAnkiSharedUI", "NeoAnkiCloudSync",
-                         "NeoAnkiDeckBuilderCore", "NeoAnkiAPI", "NeoAnki2", "NeoAnkiIOS", "NeoAnkiTextEditing"]:
+                         "NeoAnkiDeckBuilderCore", "NeoAnkiAPI", "NeoAnki2", "NeoAnkiIOS", "NeoAnkiTextEditing",
+                         "NeoAnkiReading"]:
                 folder = root / "Sources" / name
                 folder.mkdir(parents=True)
                 (folder / "Empty.swift").write_text("// fixture\n")
