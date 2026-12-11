@@ -256,6 +256,17 @@ python3 Scripts/build-reading-fixture-packs.py          # packs, corpus-words.js
 NEOANKI_RECORD_READING_FORMS=1 swift test --filter readerScenarioRecorded
 ```
 
+The Swift Reading Mode lookup (`Sources/NeoAnkiReading/Lookup`) is checked against what the
+companion's JavaScript lookup answers over the same packs. The goldens are
+`Tests/NeoAnkiReadingTests/Lookup/Fixtures/js-lookup-*.json`. They cover every `lookupSamples`
+word and every distinct corpus word. Each case records the ranked entries, the panel's meanings,
+notes and lemma, and the One-Click meaning. Record them again after changing the packs or the
+JavaScript lookup:
+
+```bash
+node Scripts/record-reading-lookup-goldens.mjs --fill  # then: swift test --filter NeoAnkiReadingTests
+```
+
 The [dictionary quirk catalogue]({{ '/testing/dictionary-quirks/' | relative_url }})
 lists what real dictionary data does to Reading Mode, with counts and the test that pins
 each quirk. To audit every corpus word again, run:

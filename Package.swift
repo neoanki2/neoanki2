@@ -308,6 +308,8 @@ let package = Package(
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
             ],
             path: "Tests/NeoAnkiReadingTests",
+            // Lookup parity goldens are read in place (#filePath), not bundled.
+            exclude: ["Lookup/Fixtures"],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(
