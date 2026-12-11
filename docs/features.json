@@ -67,7 +67,11 @@
         "Sources/NeoAnkiSharedUI/KnownWordsView.swift",
         "Extensions/Chrome/reading-model.js",
         "Extensions/Chrome/reading-worker.js",
-        "Extensions/Chrome/reading-page.js"
+        "Extensions/Chrome/reading-page.js",
+        "Sources/NeoAnkiReading/Analysis/ReadingAnalyzer.swift",
+        "Sources/NeoAnkiReading/Analysis/ReadingSegmenter.swift",
+        "Sources/NeoAnkiReading/Analysis/JapaneseWords.swift",
+        "Sources/NeoAnkiReading/Analysis/ReadingKnownWords.swift"
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/PersonalVocabularyTests.swift",
@@ -84,7 +88,9 @@
         "Extensions/Chrome/tests/integration.mjs",
         "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
         "Tests/NeoAnkiFeaturesTests/KnownWordGroupingEquivalenceTests.swift",
-        "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift"
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularySnapshotEquivalenceTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingParityTests.swift",
+        "Tests/NeoAnkiReadingTests/Analysis/ReadingModelTests.swift"
       ]
     },
     {

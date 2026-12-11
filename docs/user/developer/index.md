@@ -19,7 +19,8 @@ documentation, and releases.
 2. [Run the supported test and validation commands](testing/).
 3. [Measure interaction latency against a library copy](performance-benchmarks/).
 4. [Know the dictionary quirks Reading Mode meets in real books]({{ '/testing/dictionary-quirks/' | relative_url }}).
-5. Read the [architecture and dependency rules]({{ '/ARCHITECTURE/' | relative_url }}).
+5. [Check Reading Mode analysis against the companion's JavaScript]({{ '/testing/reading-parity/' | relative_url }}).
+6. Read the [architecture and dependency rules]({{ '/ARCHITECTURE/' | relative_url }}).
 
 ## Change a contract
 

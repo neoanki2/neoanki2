@@ -147,21 +147,9 @@
     const words = [];
     for (const part of group.parts) positions.set(part.node, []);
     let first = 0;
-    for (let index = 0; index < tokens.length; index++) {
-      const head = tokens[index];
-      let last = head;
-      for (let candidate = Math.min(tokens.length - 1, index + phraseLimit - 1); candidate > index; candidate--) {
-        const tail = tokens[candidate];
-        if (phrases.has(keyOf(group.text.slice(head.index, tail.index + tail.segment.length)))) {
-          last = tail;
-          index = candidate;
-          break;
-        }
-      }
-      if (last === head && !model.isCountableWord(head, mode.language)) continue;
-      const start = head.index, end = last.index + last.segment.length;
-      const text = group.text.slice(start, end);
-      const word = { key: keyOf(text), text, phrase: last !== head, range: makeRange(group, start, end) };
+    for (const { start, end, text, key, phrase } of model.readingUnits(tokens, group.text, { phrases, limit: phraseLimit,
+      language: mode.language, keyOf })) {
+      const word = { key, text, phrase, range: makeRange(group, start, end) };
       setState(word, stateOf(word.key));
       words.push(word);
       while (first < group.parts.length && group.parts[first].start + group.parts[first].node.length <= start) first++;
@@ -332,17 +320,7 @@
 
   // Tracked phrases from the snapshot, matched before single words. Returns whether they changed.
   function updatePhrases() {
-    const next = new Set();
-    let limit = 1;
-    // In languages written with spaces, a run of letters is one word; skip segmenting it.
-    const spaced = !['ja', 'zh', 'th', 'lo', 'km', 'my'].includes(model.primaryLanguage(mode.language));
-    for (const key of Object.keys(snapshot.expressions)) {
-      if (spaced && /^[\p{L}\p{M}]+$/u.test(key)) continue;
-      const length = wordCount(key);
-      if (length < 2) continue;
-      next.add(key);
-      limit = Math.max(limit, Math.min(32, length));
-    }
+    const { phrases: next, limit } = model.phraseSet(Object.keys(snapshot.expressions), mode.language, wordCount);
     const same = next.size === phrases.size && [...next].every(key => phrases.has(key));
     phrases = next;
     phraseLimit = limit;
@@ -504,25 +482,8 @@
     if (!expression || expression.length > 250) return null;
     const start = group && groupOffset(group, range.startContainer, range.startOffset);
     const end = group && groupOffset(group, range.endContainer, range.endOffset);
-    const context = start !== undefined && end !== undefined
-      ? Array.from(sentenceSegmenter.segment(group.text)).find(value => start >= value.index && end <= value.index + value.segment.length)
-      : null;
-    const sentence = context?.segment?.trim() || '';
-    // A capitalized word that starts its sentence (He, Do) may be an ordinary lowercase word.
-    const initial = Boolean(context) && model.startsSentence(context.segment.slice(0, start - context.index));
-    let occurrence = 0;
-    if (context) {
-      const prefix = context.segment.slice(0, start - context.index).toLocaleLowerCase(mode.language);
-      const sought = expression.toLocaleLowerCase(mode.language);
-      const starts = new Set(Array.from(wordSegmenter.segment(prefix), part => part.index));
-      for (let match = prefix.indexOf(sought); match >= 0; match = prefix.indexOf(sought, match + sought.length)) {
-        if (starts.has(match) && (match + sought.length === prefix.length || starts.has(match + sought.length))) occurrence++;
-      }
-    }
-    // Up to 32 characters around the word, so a card's source can find this passage again.
-    const collapse = value => value.replace(/\s+/g, ' ');
-    const prefix = start !== undefined ? collapse(group.text.slice(0, start)).trimStart().slice(-32) : '';
-    const suffix = end !== undefined ? collapse(group.text.slice(end)).trimEnd().slice(0, 32) : '';
+    const { sentence, occurrence, prefix, suffix, initial } = model.sentenceContext(group?.text, start, end, expression,
+      mode.language, { word: wordSegmenter, sentence: sentenceSegmenter });
     return { expression, sentence, occurrence, prefix, suffix, initial, rect: range.getBoundingClientRect() };
   }
 

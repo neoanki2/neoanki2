@@ -1,0 +1,207 @@
+import Foundation
+import NeoAnkiCore
+
+/// Share of word occurrences that are known. Ignored words are left out; `newWords` counts
+/// distinct unassessed words (reading-model.js `coverage`).
+public struct ReadingCoverage: Codable, Equatable, Sendable {
+    public var counted: Int
+    public var known: Int
+    public var newWords: Int
+    /// Whole percent known, rounded down; nil when nothing is counted.
+    public var percent: Int?
+
+    public init(counted: Int, known: Int, newWords: Int, percent: Int?) {
+        self.counted = counted
+        self.known = known
+        self.newWords = newWords
+        self.percent = percent
+    }
+
+    /// Coverage of `{ key, state }` occurrences.
+    public init<Occurrences: Sequence>(_ occurrences: Occurrences) where Occurrences.Element == (key: String, state: VocabularyReadingState) {
+        var counted = 0, known = 0
+        var fresh = Set<String>()
+        for (key, state) in occurrences where state != .ignored {
+            counted += 1
+            if state == .known { known += 1 }
+            if state == .unassessed { fresh.insert(key) }
+        }
+        self.init(counted: counted, known: known, newWords: fresh.count, percent: counted > 0 ? known * 100 / counted : nil)
+    }
+
+    /// Coverage of the countable units of an analysis.
+    public init(units: [ReadingUnit]) {
+        self.init(units.lazy.filter(\.countable).map { (key: $0.key, state: $0.state) })
+    }
+}
+
+/// "Mark the rest as known": one entry per distinct unassessed word on the page.
+public struct ReadingRestEntry: Codable, Equatable, Sendable {
+    public var key: String
+    public var expression: String
+    public var lemma: String?
+    public var judgment: VocabularyJudgment
+
+    public init(key: String, expression: String, lemma: String?, judgment: VocabularyJudgment = .known) {
+        self.key = key
+        self.expression = expression
+        self.lemma = lemma
+        self.judgment = judgment
+    }
+}
+
+/// What the panel says about one spelling (reading-model.js `describe`).
+public struct ReadingDescription: Equatable, Sendable {
+    public var state: VocabularyReadingState
+    public var label: String
+    public var detail: String
+    public var clozeMature: Bool
+    /// The general (sense-free) row has an explicit judgment: known, not known, or ignored.
+    public var explicit: Bool
+    /// The general row's judgment, or `reviewHistory`: what Undo restores.
+    public var previous: String
+}
+
+/// The pure Reading Mode rules of reading-model.js that do not segment text.
+public enum ReadingRules {
+    static let labels: [VocabularyReadingState: String] = [
+        .known: "Known", .learning: "Learning", .unfamiliar: "Not known", .unassessed: "Unassessed", .ignored: "Ignored",
+    ]
+
+    /// The packs Reading Mode asks for dictionary forms in `language`, from `GET /v1/vocabulary-packs`:
+    /// the selected pack when it covers the language and has morphology; otherwise the selected pack
+    /// if it covers the language, then other installed packs for the language with morphology.
+    public static func formsPacks(_ packs: [(id: String, languages: [String], capabilities: [String])], selectedID: String?,
+                                  language: String, limit: Int = 3) -> [String] {
+        let primary = ReadingText.primaryLanguage(language)
+        let list = packs.filter { pack in pack.languages.contains { ReadingText.primaryLanguage($0) == primary } }
+        let morphology: ((id: String, languages: [String], capabilities: [String])) -> Bool = { $0.capabilities.contains("morphology") }
+        let selected = list.first { $0.id == selectedID }
+        if let selected, morphology(selected) { return [selected.id] }
+        let others = list.filter { $0.id != selectedID && morphology($0) }.map(\.id)
+        return Array(((selected.map { [$0.id] } ?? []) + others).prefix(max(0, limit)))
+    }
+
+    /// Whether a word starts its sentence, given the sentence's text before it: nothing but spaces,
+    /// opening quotes, brackets, and dashes; or an opening quote after punctuation and a space,
+    /// which starts quoted speech ('No,' said Lizzie, 'No, no'), but not a quoted word (in “May”).
+    public static func startsSentence(_ before: String) -> Bool {
+        let scalars = Array(before.unicodeScalars)
+        // /^[\s\p{Ps}\p{Pi}\p{Pd}"'*_]*$/u
+        if scalars.allSatisfy({ scalar in
+            ReadingText.isJavaScriptSpace(scalar) || ["\"", "'", "*", "_"].contains(scalar)
+                || [.openPunctuation, .initialPunctuation, .dashPunctuation].contains(scalar.properties.generalCategory)
+        }) { return true }
+        // /[.!?,:;—][\p{Pe}\p{Pf}"']*\s+[\p{Ps}\p{Pi}"']+$/u
+        let opening: (Unicode.Scalar) -> Bool = {
+            $0 == "\"" || $0 == "'" || [.openPunctuation, .initialPunctuation].contains($0.properties.generalCategory)
+        }
+        let closing: (Unicode.Scalar) -> Bool = {
+            $0 == "\"" || $0 == "'" || [.closePunctuation, .finalPunctuation].contains($0.properties.generalCategory)
+        }
+        var index = scalars.count
+        while index > 0, opening(scalars[index - 1]) { index -= 1 }
+        guard index < scalars.count else { return false }
+        let spaceEnd = index
+        while index > 0, ReadingText.isJavaScriptSpace(scalars[index - 1]) { index -= 1 }
+        guard index < spaceEnd else { return false }
+        while index > 0, closing(scalars[index - 1]) { index -= 1 }
+        guard index > 0 else { return false }
+        return [".", "!", "?", ",", ":", ";", "\u{2014}"].contains(scalars[index - 1])
+    }
+
+    /// Word-like segments with at least one letter. Numbers and symbols are not vocabulary;
+    /// Japanese particles and honorific prefixes are not vocabulary either.
+    public static func isCountableWord(_ text: String, language: String) -> Bool {
+        if ReadingText.primaryLanguage(language) == "ja", JapaneseWords.particles.contains(text) || JapaneseWords.prefixes.contains(text) {
+            return false
+        }
+        return ReadingText.hasLetter(text)
+    }
+
+    /// Tracked phrases: the snapshot's spellings of two or more words, which Reading Mode matches
+    /// before single words, and the most words one spans (at most 32). In languages written with
+    /// spaces, a run of letters is one word and is not segmented.
+    public static func phraseSet<Keys: Sequence>(_ keys: Keys, language: String, wordCount: (String) -> Int)
+        -> (phrases: Set<String>, limit: Int) where Keys.Element == String {
+        var phrases = Set<String>()
+        var limit = 1
+        let spaced = !["ja", "zh", "th", "lo", "km", "my"].contains(ReadingText.primaryLanguage(language))
+        for key in keys {
+            if spaced, !key.isEmpty, key.unicodeScalars.allSatisfy({ ReadingText.isLetter($0) || ReadingText.isMark($0) }) { continue }
+            let length = wordCount(key)
+            guard length >= 2 else { continue }
+            phrases.insert(key)
+            limit = max(limit, min(32, length))
+        }
+        return (phrases, limit)
+    }
+
+    /// What the panel says about one spelling, from its `GET /v1/known-words?expression=` rows.
+    /// `fallback` is the snapshot state, used when the spelling has no rows (for example, known
+    /// through its dictionary form).
+    public static func describe(_ rows: [VocabularyStatus], fallback: VocabularyReadingState = .unassessed) -> ReadingDescription {
+        let general = rows.first { $0.term.sense == nil || $0.term.sense?.isEmpty == true }
+        // Rows reach the companion with `expressionState` always set (it encodes `state` when nil).
+        let state = rows.first.map { $0.expressionState ?? $0.state } ?? fallback
+        var detail = ""
+        if state == .known {
+            let marked = general?.judgment == .known ? general : rows.first { $0.judgment == .known }
+            if let marked {
+                detail = marked.origin == .archivedReviews ? "Kept from deleted cards" : "Marked by you"
+            } else if rows.contains(where: \.readingMature) {
+                detail = "From reviews"
+            } else {
+                detail = rows.isEmpty ? "Through its dictionary form" : ""
+            }
+        }
+        let judgment = general?.judgment
+        return ReadingDescription(state: state, label: labels[state] ?? "Unassessed", detail: detail,
+                                  clozeMature: rows.contains(where: \.clozeMature),
+                                  explicit: [.known, .unfamiliar, .ignored].contains(judgment),
+                                  previous: judgment?.rawValue ?? "reviewHistory")
+    }
+
+    /// The dictionary form of an exact pack search, when every entry agrees on one: the canonical
+    /// forms (trimmed, non-empty) of `entries`, by match key.
+    public static func lemma(fromCanonicalForms forms: [String?], language: String) -> String? {
+        let values = forms.compactMap { $0.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }.filter { !$0.isEmpty }
+        return Set(values.map { ReadingText.matchKey($0, language: language) }).count == 1 ? values[0] : nil
+    }
+
+    /// "Mark the rest as known": each distinct unassessed single word on the page, except words
+    /// the reader opened here (`touched` match keys) or whose dictionary form they opened. A word
+    /// is listed lowercase when the page has it lowercase anywhere, else as first written.
+    /// `formsOf` and `lemmaOf` take a match key.
+    public static func restOfPage(_ units: [ReadingUnit], language: String, touched: Set<String> = [],
+                                  formsOf: (String) -> [String] = { _ in [] },
+                                  lemmaOf: (String) -> String? = { _ in nil }) -> [ReadingRestEntry] {
+        let locale = Locale(identifier: language)
+        let lower: (String) -> String = { $0.lowercased(with: locale) }
+        var order: [String] = []
+        var chosen: [String: String] = [:]
+        for unit in units where unit.countable && unit.kind != .phrase && unit.state == .unassessed {
+            if touched.contains(unit.key) || formsOf(unit.key).contains(where: { touched.contains(ReadingText.matchKey($0, language: language)) }) {
+                continue
+            }
+            if let prior = chosen[unit.key] {
+                if !prior.jsEquals(lower(prior)), unit.text.jsEquals(lower(unit.text)) { chosen[unit.key] = unit.text }
+            } else {
+                order.append(unit.key)
+                chosen[unit.key] = unit.text
+            }
+        }
+        return order.map { key in ReadingRestEntry(key: key, expression: chosen[key]!, lemma: lemmaOf(key).flatMap { $0.isEmpty ? nil : $0 }) }
+    }
+
+    /// Placement bands `{ end, sample, known }` from most frequent: how many top words to mark,
+    /// every band up to the first one where the learner knows less than 80% of the sample.
+    public static func placementTarget(_ bands: [(end: Int, sample: Int, known: Int)], total: Int = .max) -> Int {
+        var end = 0
+        for band in bands {
+            if band.sample == 0 || Double(band.known) / Double(band.sample) < 0.8 { break }
+            end = band.end
+        }
+        return min(end, total)
+    }
+}

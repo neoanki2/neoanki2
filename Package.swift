@@ -1,6 +1,14 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+/// Build switches for the vendored ICU: the common library only, statically linked, renamed with a
+/// suffix of its own, data linked in (never read from files), UTF-8 `char *`, no legacy converters.
+let icuSettings: [(String, String)] = [
+    ("U_COMMON_IMPLEMENTATION", "1"), ("U_STATIC_IMPLEMENTATION", "1"), ("U_LIB_SUFFIX_C_NAME", "_neoanki"),
+    ("UCONFIG_NO_FILE_IO", "1"), ("U_CHARSET_IS_UTF8", "1"), ("UCONFIG_NO_LEGACY_CONVERSION", "1"),
+    ("U_USING_ICU_NAMESPACE", "0"),
+]
+
 let package = Package(
     name: "NeoAnki2",
     platforms: [
@@ -146,10 +154,20 @@ let package = Package(
                 .linkedLibrary("sqlite3"),
             ]
         ),
+        // ICU 78.3's common library and break iterator data (Sources/CNeoAnkiICU/README.md),
+        // whose word and sentence boundaries match Chrome's Intl.Segmenter. Symbols are renamed.
+        .target(
+            name: "CNeoAnkiICU",
+            path: "Sources/CNeoAnkiICU",
+            exclude: ["data", "icu/LICENSE", "README.md"],
+            cSettings: icuSettings.map { .define($0.0, to: $0.1) } + [.headerSearchPath("icu/common")],
+            cxxSettings: icuSettings.map { .define($0.0, to: $0.1) } + [.headerSearchPath("icu/common")]
+        ),
         // Reading Mode language analysis and lookup: pure, deterministic, no UI.
         .target(
             name: "NeoAnkiReading",
             dependencies: [
+                "CNeoAnkiICU",
                 "NeoAnkiVocabularyKit",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
             ],
@@ -308,9 +326,8 @@ let package = Package(
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
             ],
             path: "Tests/NeoAnkiReadingTests",
-            // Lookup parity goldens are read in place (#filePath), not bundled.
-            exclude: ["Lookup/Fixtures"],
-            resources: [.copy("Fixtures")]
+            // Parity goldens (analysis and lookup) are read in place (#filePath), not bundled.
+            exclude: ["Fixtures", "Lookup/Fixtures"]
         ),
         .testTarget(
             name: "NeoAnkiVocabularyCLITests",
@@ -321,5 +338,6 @@ let package = Package(
             ],
             path: "Tests/NeoAnkiVocabularyCLITests"
         ),
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )

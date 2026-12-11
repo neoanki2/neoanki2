@@ -465,6 +465,73 @@ globalThis.NeoAnkiReadingModel = (() => {
     return words;
   }
 
+  // Tracked phrases: the snapshot's spellings of two or more words (`wordCount`), which Reading
+  // Mode matches before single words, and the most words one spans (at most 32). In languages
+  // written with spaces, a run of letters is one word and is not segmented.
+  function phraseSet(keys, language, wordCount) {
+    const phrases = new Set();
+    let limit = 1;
+    const spaced = !['ja', 'zh', 'th', 'lo', 'km', 'my'].includes(primaryLanguage(language));
+    for (const key of keys) {
+      if (spaced && /^[\p{L}\p{M}]+$/u.test(key)) continue;
+      const length = wordCount(key);
+      if (length < 2) continue;
+      phrases.add(key);
+      limit = Math.max(limit, Math.min(32, length));
+    }
+    return { phrases, limit };
+  }
+
+  // The units Reading Mode underlines in a block: each tracked phrase (`phrases`, up to `limit`
+  // tokens, longest first) and each other countable token. Tokens are segment-like
+  // `{ segment, index }` values in `text`. Returns `{ start, end, text, key, phrase }`.
+  function readingUnits(tokens, text, { phrases, limit = 1, language, keyOf = value => matchKey(value, language) }) {
+    const units = [];
+    for (let index = 0; index < tokens.length; index++) {
+      const head = tokens[index];
+      let last = head;
+      for (let candidate = Math.min(tokens.length - 1, index + limit - 1); candidate > index; candidate--) {
+        const tail = tokens[candidate];
+        if (phrases.has(keyOf(text.slice(head.index, tail.index + tail.segment.length)))) {
+          last = tail;
+          index = candidate;
+          break;
+        }
+      }
+      if (last === head && !isCountableWord(head, language)) continue;
+      const start = head.index, end = last.index + last.segment.length;
+      const value = text.slice(start, end);
+      units.push({ start, end, text: value, key: keyOf(value), phrase: last !== head });
+    }
+    return units;
+  }
+
+  // The sentence around `start`..`end` of a block's `text`, from segmenters for the page language
+  // (`word` and `sentence` granularity): its text, whether the selection starts it (`initial`),
+  // how often `expression` occurs as whole words before it there (`occurrence`), and up to 32
+  // characters of the block on each side (`prefix`, `suffix`), so a card's source finds it again.
+  function sentenceContext(text, start, end, expression, language, segmenters) {
+    const context = start !== undefined && end !== undefined
+      ? Array.from(segmenters.sentence.segment(text)).find(value => start >= value.index && end <= value.index + value.segment.length)
+      : null;
+    const sentence = context?.segment?.trim() || '';
+    // A capitalized word that starts its sentence (He, Do) may be an ordinary lowercase word.
+    const initial = Boolean(context) && startsSentence(context.segment.slice(0, start - context.index));
+    let occurrence = 0;
+    if (context) {
+      const prefix = context.segment.slice(0, start - context.index).toLocaleLowerCase(language);
+      const sought = expression.toLocaleLowerCase(language);
+      const starts = new Set(Array.from(segmenters.word.segment(prefix), part => part.index));
+      for (let match = prefix.indexOf(sought); match >= 0; match = prefix.indexOf(sought, match + sought.length)) {
+        if (starts.has(match) && (match + sought.length === prefix.length || starts.has(match + sought.length))) occurrence++;
+      }
+    }
+    const collapse = value => value.replace(/\s+/g, ' ');
+    const prefix = start !== undefined ? collapse(text.slice(0, start)).trimStart().slice(-32) : '';
+    const suffix = end !== undefined ? collapse(text.slice(end)).trimEnd().slice(0, 32) : '';
+    return { sentence, occurrence, prefix, suffix, initial };
+  }
+
   // Share of word occurrences that are known. Ignored words are left out; `newWords`
   // counts distinct unassessed words. Takes `{ key, state }` occurrences.
   function coverage(words) {
@@ -583,6 +650,6 @@ globalThis.NeoAnkiReadingModel = (() => {
   }
 
   return { batchLimit, chunks, compoundSpellings, coverage, describe, englishBases, formsBatch, formsIn, formsPacks, hyphenChains, isCountableWord,
-    japaneseSpans, japaneseWords, joinCompounds, lemmaFromEntries, lookup, matchKey, startsSentence,
-    nearestFirst, placementTarget, primaryLanguage, record, restOfPage, stateFor, withoutStress };
+    japaneseSpans, japaneseWords, joinCompounds, lemmaFromEntries, lookup, matchKey, phraseSet, readingUnits, sentenceContext,
+    startsSentence, nearestFirst, placementTarget, primaryLanguage, record, restOfPage, stateFor, withoutStress };
 })();

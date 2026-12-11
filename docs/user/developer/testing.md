@@ -267,6 +267,17 @@ JavaScript lookup:
 node Scripts/record-reading-lookup-goldens.mjs --fill  # then: swift test --filter NeoAnkiReadingTests
 ```
 
+The Swift Reading Mode analysis (`Sources/NeoAnkiReading/Analysis`) is checked against the
+companion's JavaScript segmentation, joining, states, coverage, and "Mark the rest as known"
+over the corpus. The goldens are `Tests/NeoAnkiReadingTests/Fixtures/js-golden-*.json`; see
+[Reading Mode analysis parity]({{ '/testing/reading-parity/' | relative_url }}). Record them again
+after changing the corpus, the packs, or the JavaScript rules, with a Node whose ICU version is the
+vendored one (`Sources/CNeoAnkiICU`):
+
+```bash
+cd Extensions/Chrome && node tests/reading-golden.mjs   # then: swift test --filter NeoAnkiReadingTests
+```
+
 The [dictionary quirk catalogue]({{ '/testing/dictionary-quirks/' | relative_url }})
 lists what real dictionary data does to Reading Mode, with counts and the test that pins
 each quirk. To audit every corpus word again, run:
