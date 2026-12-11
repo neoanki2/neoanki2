@@ -322,21 +322,41 @@ private let cardSentences: [(language: String, slug: String, word: String, sente
 }
 
 /// Japanese conjugations from the corpus resolve to their dictionary forms through the companion's
-/// endpoint, checked against JMdict parts of speech; words with entries of their own keep them.
-@Test func readerScenarioResolvesJapaneseConjugations() async throws {
-    let reader = try await Reader.start()
-    let forms = try await reader.dictionaryForms(pack: "fixture.jmdict.ja-en", language: "ja", words: [
-        "云った", "抜かした", "死んだ", "飛び降りて", "している", "知れぬ", "使えぬ", "思わなかった", "二階", "ある", "云", "っ",
-    ])
-    #expect(forms["云った"] == ["云う"])
-    #expect(forms["抜かした"] == ["抜かす"])
-    #expect(forms["死んだ"] == ["死ぬ"])
-    #expect(forms["飛び降りて"] == ["飛び降りる"])
-    #expect(forms["している"] == ["為る"])
-    #expect(forms["知れぬ"] == ["知れる"])
-    #expect(forms["使えぬ"] == ["使える"])
-    #expect(forms["思わなかった"] == ["思う"])
+/// endpoint, checked against the parts of speech of the corpus pack's real JMdict entries, best
+/// first. The same answers hold for a pack built without frequencies (JMdict priority tags), as
+/// packs installed before them were.
+@Test(arguments: [false, true])
+func readerScenarioResolvesJapaneseConjugations(withoutFrequencies: Bool) async throws {
+    let reader = try await Reader.start(withoutFrequencies: withoutFrequencies)
+    let top: [String: String] = [
+        // Ordinary conjugations.
+        "云った": "云う", "抜かした": "抜かす", "死んだ": "死ぬ", "飛び降りて": "飛び降りる", "している": "為る",
+        "知れぬ": "知れる", "使えぬ": "使える", "思わなかった": "思う", "見くびった": "見くびる", "わかった": "分かる",
+        // An expression, interjection, or prenominal entry with the same spelling does not hide
+        // the verb, which comes first (来た "here it comes", 困った "troublesome", 飛んで "zero").
+        "来た": "来る", "困った": "困る", "飛んで": "飛ぶ", "出来た": "出来る", "尖った": "尖る", "構わない": "構う",
+        "すれば": "為る",
+        // The copula and its conjugations.
+        "だった": "だ", "だろう": "だ", "でした": "です", "である": "である",
+        // Kana spellings of common verbs and words, which a learner knows by their kanji headword.
+        "する": "為る", "した": "為る", "いる": "居る", "いた": "居る", "ある": "有る", "あった": "有る", "なる": "成る",
+        "なって": "成る", "この": "此の", "その": "其の", "こと": "事", "ない": "無い", "きた": "来る",
+        // Endings and compounds the rules read (はずし, 白くって, さびれ方), a kanji variant read as a
+        // verb stem (見え), an attested conjugation (とまっている, たって), and a listed kana-kanji spelling.
+        "はずし": "外す", "白くって": "白い", "さびれ方": "寂れる", "見え": "見える", "とまっている": "止まる",
+        "たって": "立つ", "つき出した": "突き出す",
+    ]
+    let forms = try await reader.dictionaryForms(pack: "fixture.jmdict.ja-en", language: "ja",
+                                                 words: Array(top.keys) + ["二階", "だ", "です", "もんだ", "れた", "てく", "云", "っ"])
+    for (word, form) in top.sorted(by: { $0.key < $1.key }) {
+        #expect(forms[word]?.first == form, "\(word): \(forms[word] ?? [])")
+    }
+    #expect(forms["来た"]?.contains("来た") == true, "The interjection follows the verb.")
+    #expect(forms["とまっている"]?.contains("とまっている") == true, "An attested kana spelling is listed so the reader can join it.")
     #expect(forms["二階"] == ["二階"])
-    #expect(forms["ある"] == ["或る", "有る"])
-    #expect(forms["云"] == nil && forms["っ"] == nil, "Fragments of a conjugation are not words.")
+    // だ and です are only the copula, not 駄, 打, or 出す.
+    #expect(forms["だ"] == ["だ"])
+    #expect(forms["です"] == ["です"])
+    // もんだ is もん and だ, not 揉んだ; endings and auxiliaries alone are not words.
+    for word in ["もんだ", "れた", "てく", "云", "っ"] { #expect(forms[word] == nil, "\(word): \(forms[word] ?? [])") }
 }

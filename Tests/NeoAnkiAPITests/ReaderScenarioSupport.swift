@@ -89,6 +89,7 @@ enum ReadingCorpus {
         let s: [Sense]
         let r: String?
         let u: String?
+        let fr: Double?
     }
 
     /// The real entries of `pack`, expanded from the compact fixture lines.
@@ -134,6 +135,7 @@ enum ReadingCorpus {
                                   representations: [.text(LocalizedText(value[0] ?? ""))])
                 },
                 senses: senses,
+                frequency: line.fr,
                 provenance: Provenance(sourceID: pack.provenance.sourceID, sourceName: pack.provenance.sourceName,
                                        recordID: line.r, attribution: pack.provenance.attribution,
                                        license: pack.provenance.license, sourceURL: line.u ?? pack.provenance.sourceURL)
@@ -143,8 +145,10 @@ enum ReadingCorpus {
 
     /// Compiled packs, built once per test process and copied (an APFS clone) for each test,
     /// because the service may keep caches next to the packs it serves.
-    static func vocabularyRoot() async throws -> URL {
-        let template = try await CompiledPacks.shared.directory()
+    /// `withoutFrequencies` builds the packs as they were before JMdict priority tags became
+    /// frequencies, like a pack installed from an older build.
+    static func vocabularyRoot(withoutFrequencies: Bool = false) async throws -> URL {
+        let template = try await (withoutFrequencies ? CompiledPacks.withoutFrequencies : CompiledPacks.shared).directory()
         let copy = TestTemporaryDirectory.url.appendingPathComponent("reader-scenario-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
         let root = copy.appendingPathComponent("Vocabulary Packs", isDirectory: true)
@@ -153,11 +157,15 @@ enum ReadingCorpus {
     }
 
     private actor CompiledPacks {
-        static let shared = CompiledPacks()
+        static let shared = CompiledPacks(frequencies: true)
+        static let withoutFrequencies = CompiledPacks(frequencies: false)
+        private let frequencies: Bool
         private var compiled: Task<URL, Error>?
+        init(frequencies: Bool) { self.frequencies = frequencies }
 
         func directory() async throws -> URL {
             if let compiled { return try await compiled.value }
+            let frequencies = frequencies
             let task = Task<URL, Error> {
                 let parent = TestTemporaryDirectory.url
                     .appendingPathComponent("reader-scenario-packs-\(UUID().uuidString)", isDirectory: true)
@@ -166,7 +174,8 @@ enum ReadingCorpus {
                 let encoder = JSONEncoder()
                 for pack in try ReadingCorpus.packs() {
                     var bytes = Data()
-                    for entry in try ReadingCorpus.entries(pack) {
+                    for var entry in try ReadingCorpus.entries(pack) {
+                        if !frequencies { entry.frequency = nil }
                         bytes.append(try encoder.encode(entry))
                         bytes.append(0x0A)
                     }
@@ -198,8 +207,8 @@ struct Reader {
     let token: String
     var origin: String? = Reader.origin
 
-    static func start() async throws -> Reader {
-        let root = try await ReadingCorpus.vocabularyRoot()
+    static func start(withoutFrequencies: Bool = false) async throws -> Reader {
+        let root = try await ReadingCorpus.vocabularyRoot(withoutFrequencies: withoutFrequencies)
         let store = try ItemStore(databaseURL: root.deletingLastPathComponent().appendingPathComponent("library.sqlite"))
         try await store.bootstrap()
         let api = NeoAnkiAPIService(

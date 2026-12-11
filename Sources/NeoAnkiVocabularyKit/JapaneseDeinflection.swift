@@ -81,7 +81,8 @@ public enum JapaneseDeinflection {
                     guard current.text.hasSuffix(rule.inflected),
                           rule.requiresKanji == false || hasKanji else { continue }
                     let base = String(current.text.dropLast(rule.inflected.count)) + rule.base
-                    guard base.count >= 2 else { continue }
+                    // The copula だ is the one dictionary form of a single character.
+                    guard base.count >= 2 || rule.to == .word(.copula) else { continue }
                     let state = State(text: base, state: rule.to, weak: current.weak || rule.weak)
                     guard visited.insert(state).inserted else { continue }
                     // いい (and かっこいい) conjugates on よ: よく, よかった; いく is not a form of it.
@@ -118,80 +119,195 @@ public enum JapaneseDeinflection {
 
         public let canonical: String
         public let match: Match
-        /// The entry also lists the spelling as an attested inflected form.
+        /// The spelling is the entry's headword, not one of its variants (行く for 行った, not 遣る
+        /// through its variant 行る).
+        public let headword: Bool
+        /// The entry also lists the spelling as an attested inflected form (from its examples).
         public let inflected: Bool
         public let classes: Set<WordClass>
         /// Every sense is archaic, rare, slang, or vulgar, or the entry is only an affix or an
         /// auxiliary (なう, まう): a word is read as such an entry only when nothing else fits.
         public let marginal: Bool
+        /// Every sense is an auxiliary (れる, てく): a conjugation of one is an ending, not a word.
+        public let auxiliary: Bool
         /// JMdict marks a sense as usually written in kana alone.
         public let usuallyKana: Bool
+        /// How many senses JMdict marks so: 6 for 有る, 1 for 会う.
+        public let usuallyKanaSenses: Int
+        /// Every sense is an expression, interjection, or prenominal use (来た "here goes!",
+        /// 困った, 飛んで "zero"): such an entry does not stop a conjugation from being undone.
+        public let phrase: Bool
+        /// How often the word is used, from the pack's frequency column (JMdict priority tags);
+        /// nil in packs built without it.
+        public let frequency: Double?
+        /// How much the dictionary says about the entry: its senses and their examples.
+        public let senses: Int
+        public let examples: Int
+        /// Inflected forms the entry lists from its examples (立った, 立っている).
+        public let attestations: Int
 
         public init(canonical: String, match: Match, inflected: Bool = false, classes: Set<WordClass>,
-                    marginal: Bool = false, usuallyKana: Bool = false) {
+                    marginal: Bool = false, auxiliary: Bool = false, usuallyKana: Bool = false, usuallyKanaSenses: Int? = nil, phrase: Bool = false,
+                    frequency: Double? = nil, senses: Int = 1, examples: Int = 0, attestations: Int = 0, headword: Bool? = nil) {
             self.canonical = canonical
             self.match = match
+            self.headword = headword ?? (match == .written)
             self.inflected = inflected || match == .inflected
             self.classes = classes
-            self.marginal = marginal
+            self.marginal = marginal || auxiliary
+            self.auxiliary = auxiliary
             self.usuallyKana = usuallyKana
+            self.usuallyKanaSenses = usuallyKanaSenses ?? (usuallyKana ? 1 : 0)
+            self.phrase = phrase
+            self.frequency = frequency
+            self.senses = senses
+            self.examples = examples
+            self.attestations = attestations
         }
 
         /// An entry from its senses' JMdict labels.
-        public init(canonical: String, match: Match, inflected: Bool = false, senseLabels: [[String]]) {
+        public init(canonical: String, match: Match, inflected: Bool = false, senseLabels: [[String]],
+                    frequency: Double? = nil, examples: Int = 0, attestations: Int = 0, headword: Bool? = nil) {
             let labels = senseLabels.flatMap { $0 }
             let restricted = !senseLabels.isEmpty && senseLabels.allSatisfy { !Set($0).isDisjoint(with: JapaneseDeinflection.marginalLabels) }
-            let affix = !labels.contains(where: JapaneseDeinflection.lexicalLabels.contains)
-                && labels.contains(where: JapaneseDeinflection.affixLabels.contains)
+            // An affix in every sense (ない the suffix, なう); 又 is an adverb that is also a prefix.
+            let affix = !senseLabels.isEmpty && senseLabels.allSatisfy { sense in
+                !sense.contains("copula") && sense.contains(where: JapaneseDeinflection.affixLabels.contains)
+            }
+            let phrase = !senseLabels.isEmpty && senseLabels.allSatisfy { !Set($0).isDisjoint(with: JapaneseDeinflection.phraseLabels) }
             self.init(canonical: canonical, match: match, inflected: inflected,
                       classes: JapaneseDeinflection.wordClasses(labels: labels), marginal: restricted || affix,
-                      usuallyKana: labels.contains("word usually written using kana alone"))
+                      auxiliary: !senseLabels.isEmpty && !labels.contains("copula")
+                          && senseLabels.allSatisfy { $0.contains { $0.hasPrefix("auxiliary") } },
+                      usuallyKana: labels.contains("word usually written using kana alone"),
+                      usuallyKanaSenses: senseLabels.filter { $0.contains("word usually written using kana alone") }.count,
+                      phrase: phrase,
+                      frequency: frequency, senses: senseLabels.count, examples: examples,
+                      attestations: attestations, headword: headword)
         }
 
         var written: Bool { match == .written }
     }
 
     static let marginalLabels: Set<String> = [
-        "archaic", "obsolete term", "rare term", "obscure term", "vulgar expression or word", "Internet slang", "slang",
+        "archaic", "obsolete term", "rare term", "poetical term", "obscure term", "vulgar expression or word", "Internet slang", "slang",
     ]
-    static let affixLabels: Set<String> = ["suffix", "prefix", "auxiliary verb", "auxiliary", "expressions (phrases, clauses, etc.)"]
-    /// Labels of words that stand on their own, which an affix label does not make marginal.
-    static let lexicalLabels: Set<String> = [
-        "transitive verb", "intransitive verb", "adjective (keiyoushi)", "adjective (keiyoushi) - yoi/ii class", "copula",
+    static let affixLabels: Set<String> = ["suffix", "prefix", "auxiliary verb", "auxiliary"]
+    /// Labels of entries that are phrases or particles rather than words of their own; the
+    /// particle たって ("even if") does not hide 立つ.
+    static let phraseLabels: Set<String> = [
+        "expressions (phrases, clauses, etc.)", "interjection (kandoushi)", "noun or verb acting prenominally",
+        "particle",
     ]
 
-    /// The dictionary forms of a conjugated `word`, or nil when it is not a conjugation of a
-    /// dictionary verb or adjective and the entries that list its spelling apply as they are.
-    /// `entries` looks up one spelling.
+    /// The most forms a word maps to.
+    public static let maximumForms = 8
+
+    /// The dictionary forms of `word`, best first; nil when no entry lists it or any form it
+    /// conjugates from, and empty when it is a conjugation ending on its own. `entries` looks up one spelling.
     ///
     /// - A word the dictionary lists as written (して, 二階, 腰を抜かす), or as the reading of a word
     ///   usually written in kana (つける for 付ける, そうして for 然うして), is not undone further.
+    ///   Entries that are only expressions or interjections do not count: 来た is 来る first,
+    ///   then the interjection 来た.
+    /// - A kana spelling an entry's examples attest is listed after the forms found
+    ///   (とまっている: 止まる, …, とまっている).
     /// - Otherwise the verbs and adjectives it is a conjugation of, checked against each entry's
     ///   part of speech, replace entries that only share its reading: した → する, not 下 or 舌.
     /// - Among several candidates, ordinary words outrank archaic, rare, slang, or affix-only
     ///   entries (なって → 成る, not the suffix なう), and an entry written as the candidate
     ///   outranks entries only read that way (であった → である, not 出会う).
-    /// - Kana conjugations of homophones stay ambiguous: いた lists 居る, 射る, and 鋳る.
+    /// - The copula is only the copula: だ is だ, not 駄 or 打.
+    /// - Homophones are ordered by `ranked(_:for:)`: いた is 居る, then 射る and 鋳る.
     public static func dictionaryForms(of word: String, entries: (String) -> [Entry]) -> [String]? {
         let own = entries(word)
+        let copula = own.filter { $0.written && $0.classes.contains(.copula) }
+        if !copula.isEmpty { return forms(ranked(copula, for: word)) }
         // A kana spelling that is the usual way to write a word of its own (そうして for 然うして)
         // is that word, as one written that way would be.
-        guard !own.contains(where: { $0.written || ($0.match == .reading && $0.usuallyKana) }) else { return nil }
-        let readings = own.filter { $0.match == .reading }
+        // A kanji spelling listed only as a variant (見え for 見栄) is also read as a conjugation:
+        // 見え is first the stem of 見える, which is written so.
+        let kanji = word.unicodeScalars.contains(where: isKanji)
+        // So is a kana word that an entry's examples attest as its conjugation (たって for 経つ),
+        // even when a word usually written in kana reads so too (達て).
+        let attested = own.contains(where: \.inflected)
+        let listed = own.contains { !$0.phrase && (($0.written && ($0.headword || !kanji))
+            || ($0.match == .reading && $0.usuallyKana && !attested)) }
+        // In kana, an expression written that way (こった for ことだ) is read as such unless the
+        // conjugation is of a word usually written in kana too.
+        let kana = !word.unicodeScalars.contains(where: isKanji)
+        let readings = own.filter { ($0.match == .reading && !$0.phrase) || (kana && $0.phrase && $0.written) }
         func matching(_ candidate: Candidate) -> [Entry] {
             entries(candidate.base).filter { $0.classes.contains(candidate.wordClass) }
         }
-        let candidates = candidates(of: word) { !matching($0).isEmpty }.filter { readings.isEmpty || !$0.weak }
-        var found = candidates.flatMap(matching)
-        // A kana word that some entry reads as (おれ, そうして) is only read as a conjugation of a
-        // verb or adjective usually written in kana (した → 為る, いた → 居る, きた → 来る).
-        guard !found.isEmpty, readings.isEmpty || found.contains(where: { $0.written || $0.usuallyKana }) else { return nil }
+        var found: [Entry] = []
+        if !listed {
+            let candidates = candidates(of: word) { !matching($0).isEmpty }.filter { readings.isEmpty || !$0.weak }
+            found = candidates.flatMap(matching)
+            // A kana word that some entry reads as (おれ) is only read as a conjugation of a verb or
+            // adjective usually written in kana (した → 為る, いた → 居る, きた → 来る).
+            // An entry that attests the spelling as its inflection (経つ for たって) confirms that
+            // reading, so the verbs it may be compete: 立つ before 経つ.
+            if !readings.isEmpty, !found.contains(where: { $0.written || $0.usuallyKana }), !own.contains(where: \.inflected) {
+                found = []
+            }
+            // A word written in kana before the copula (もん|だ, "it's a thing") is not the past of a
+            // verb (揉んだ) unless the verb's examples attest that spelling.
+            if kana, word.hasSuffix("んだ"), entries(String(word.dropLast())).contains(where: { $0.written && !$0.marginal }) {
+                found = found.filter(\.inflected)
+            }
+        }
+        guard !found.isEmpty else {
+            // A conjugation ending on its own (ます) is a leftover piece whose readings (枡) are
+            // other words, unless one is usually written in kana (ろう, 蝋); an auxiliary alone
+            // (てく) is the ending of the word before it.
+            if kana, endings.contains(word), !own.contains(where: { $0.written || $0.usuallyKana }) { return [] }
+            if kana, !own.isEmpty, own.allSatisfy(\.auxiliary) { return [] }
+            return own.isEmpty ? nil : forms(ranked(own, for: word))
+        }
+        // An auxiliary in kana (れた, てく) is the ending of the word before it, which the
+        // segmenter split off: 珍重|し|てく|れた is 珍重して and くれた.
+        if kana, found.allSatisfy(\.auxiliary), !own.contains(where: { !$0.auxiliary }) { return [] }
         if found.contains(where: { !$0.marginal }) { found = found.filter { !$0.marginal } }
         if found.contains(where: \.written) { found = found.filter(\.written) }
-        var forms: [String] = []
+        // Attested inflections and the expressions written this way follow the verbs.
+        var result = forms(ranked(found, for: word) + ranked(own.filter { $0.inflected || $0.written }, for: word))
+        // A kana spelling an entry's examples attest is listed too, so a reader can tell that the
+        // dictionary writes it so: とまっている (止まる) is not と and まっている (待つ).
+        if kana, own.contains(where: \.inflected), !result.contains(word) { result.insert(word, at: min(result.count, maximumForms - 1)) }
+        return result
+    }
+
+    /// Entries from the likeliest reading of `word` to the least: ordinary words before archaic,
+    /// rare, or affix-only ones; then entries other than those written so only as a variant; then
+    /// by a score of how common the word is and how well it suits the spelling.
+    static func ranked(_ entries: [Entry], for word: String) -> [Entry] {
+        let kana = !word.unicodeScalars.contains(where: isKanji)
+        // A kana spelling favors words usually written in kana, by how many of their senses
+        // JMdict marks so (あった: 有る, 6, before 会う, 1; いった: 行く, 3, before 要る, 1), or
+        // written that way. Use is estimated from Tatoeba examples, attested inflections, and
+        // senses (どう: 如何 before 道). A pack frequency (JMdict priority tags) adds to the score
+        // rather than overruling it, so packs without one still rank sensibly. It is capped at one
+        // first-tier tag (8): newspaper bands would otherwise put 行う, nf02, above 行く, which has
+        // only ichi1, for 行った, and every listed word is common, while untagged words are not.
+        func key(_ entry: Entry) -> [Double] {
+            let suits = kana ? 1.5 * log2(Double(entry.usuallyKanaSenses) + 1) + (entry.written ? 1 : 0) : 0
+            let use = (log2(Double(entry.examples + entry.attestations) + 1) + log2(Double(entry.senses) + 1)) / 2
+            let common = log2(min(max(entry.frequency ?? 0, 0), 8) + 1)
+            // An entry that lists the word as an inflection seen in its examples is likelier (して: 為る),
+            // but not above a word usually written so (ため: 為 before 溜める).
+            return [entry.marginal ? 0 : 1, entry.written && !entry.headword ? 0 : 1,
+                    suits + use + common + (entry.inflected ? 2 : 0)]
+        }
+        return entries.enumerated().sorted { left, right in
+            let a = key(left.element), b = key(right.element)
+            return a != b ? a.lexicographicallyPrecedes(b, by: >) : left.offset < right.offset
+        }.map(\.element)
+    }
+
+    private static func forms(_ entries: [Entry]) -> [String] {
         var seen: Set<String> = []
-        for entry in found + own.filter(\.inflected) where seen.insert(entry.canonical).inserted { forms.append(entry.canonical) }
-        return forms
+        return entries.map(\.canonical).filter { seen.insert($0).inserted }
     }
 
     // MARK: - Rules
@@ -213,12 +329,17 @@ public enum JapaneseDeinflection {
         let weak: Bool
     }
 
+    /// Every conjugation ending the rules undo, as written in kana.
+    static let endings: Set<String> = Set(rules.map(\.inflected).filter { ending in
+        !ending.isEmpty && !ending.unicodeScalars.contains(where: isKanji)
+    })
+
     struct Rule {
         let inflected: String
         let base: String
         let from: Set<Step>
         let to: Step
-        /// The bare continuative stem (飛び, 云い) is only read as a verb when written with a kanji.
+        /// The bare ichidan stem (食べ) is only read as a verb when written with a kanji.
         let requiresKanji: Bool
         /// See `Candidate.weak`.
         let weak: Bool
@@ -340,9 +461,12 @@ public enum JapaneseDeinflection {
             add(continuative + "たがる", base, from: [.start, .word(.godanR)], to: to)
             add(continuative + "すぎる", base, from: [.start, ichidan], to: to)
             for ending in ["やすい", "にくい", "がたい"] { add(continuative + ending, base, from: [.start, adjective], to: to) }
-            for ending in ["ながら", "つつ", "そう", "なさい"] { add(continuative + ending, base, to: to) }
-            // The bare continuative (飛び, 云い, 食べ) joins clauses in written Japanese.
-            add(continuative, base, to: to, kanji: true)
+            // さびれ方 (the way it fell into decay) when the dictionary has no entry for the compound.
+            for ending in ["ながら", "つつ", "そう", "なさい", "方"] { add(continuative + ending, base, to: to) }
+            // The bare continuative (飛び, 云い, 食べ) joins clauses in written Japanese. In kana it is
+            // a weak reading (はずし → はずす), and an ichidan stem is not read at all: every kana
+            // word would otherwise be a stem of itself + る.
+            add(continuative, base, to: to, kanji: continuative.isEmpty, weak: true)
             // て and た forms: 食べて, 読んだ, 行ったら, 書いたり, 来ても.
             add(verb.te, base, from: [.start, .te], to: to)
             add(verb.ta, base, to: to)
@@ -372,7 +496,7 @@ public enum JapaneseDeinflection {
             add(te + "ある", te, from: [.start, .word(.godanR)], to: .te)
         }
         // i-adjectives: 美しく, 美しくて, 美しかった, 美しくない, 美しければ, 美しすぎる, 美しき.
-        for ending in ["く", "くて", "かった", "ければ", "かったら", "かったり", "かろう", "くても", "そう"] {
+        for ending in ["く", "くて", "かった", "ければ", "かったら", "かったり", "かろう", "くても", "そう", "くって"] {
             add(ending, "い", to: adjective)
         }
         add("くない", "い", from: [.start, adjective], to: adjective)

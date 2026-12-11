@@ -59,12 +59,14 @@ actor KnownWordFormCache {
         // The file is about to change; decode it again on the next read.
         decoded[url.standardizedFileURL] = nil
         let encoder = JSONEncoder()
-        if let data = try? encoder.encode(Projection(revisions: revisions, forms: merged)),
-           data.count <= Self.maximumBytes {
-            try? data.write(to: url, options: .atomic)
-        } else if let data = try? encoder.encode(Projection(revisions: revisions, forms: forms)),
-                  data.count <= Self.maximumBytes {
-            try? data.write(to: url, options: .atomic)
+        // Over the limit, misses go first: they are cheap to look up again, while the forms found
+        // are what saves reopening the pack. Only then does the latest batch replace the rest.
+        for candidate in [merged, merged.filter { !$0.value.isEmpty }, forms] {
+            if let data = try? encoder.encode(Projection(revisions: revisions, forms: candidate)),
+               data.count <= Self.maximumBytes {
+                try? data.write(to: url, options: .atomic)
+                return
+            }
         }
     }
 

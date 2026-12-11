@@ -46,8 +46,12 @@ function page(snapshot, value, count = Infinity) {
   return paragraphs(value).slice(0, count).flatMap(block => words(block, snapshot.language))
     .map(word => ({ ...word, phrase: false, state: model.stateFor(snapshot, word.key, formsOf(snapshot.language, word.key)) }));
 }
-// The dictionary form a judgment is saved with: the one form the pack agrees on, if any.
-const lemmaOf = (language, key) => { const value = formsOf(language, key); return value.length === 1 ? value[0] : undefined; };
+// The dictionary form a judgment is saved with: the one form the pack agrees on, if any; in
+// Japanese, the best of the forms, which the pack lists first.
+const lemmaOf = (language, key) => {
+  const value = formsOf(language, key);
+  return value.length === 1 || (language === 'ja' && value.length) ? value[0] : undefined;
+};
 // A learner who knows the `count` most frequent dictionary forms of the corpus.
 function frequentLearner(language, count) {
   const totals = new Map();
@@ -217,40 +221,89 @@ test('Japanese: segmenter pieces join into the dictionary words the pack resolve
   assert.equal(meaningFromEntry(lookUp('ja', '々')[0]), 'kanji repetition mark');
 });
 
+test('Japanese: kana pieces split and rejoin at any character, as the dictionary reads them', () => {
+  const split = text => words(text, 'ja').map(value => value.text).join('|');
+  // The segmenter fuses kana across words; each hiragana piece may split at any character.
+  assert.equal(Array.from(new Intl.Segmenter('ja', { granularity: 'word' }).segment('にわかった'), value => value.segment).join('|'), 'にわか|っ|た');
+  assert.equal(split('容易にわかったと'), '容易|わかった');
+  assert.equal(formsOf('ja', 'わかった')[0], '分かる');
+  assert.equal(split('山のなかだとおもって見くびったんだよ'), '山|なか|だ|おもって|見くびった|んだ');
+  assert.equal(split('あまりの'), 'あまり');
+  assert.equal(split('早く何か喰べたいんだが'), '早く|何|喰べたい|だが');
+  assert.equal(split('斜につき出した甍'), '斜|つき出した|甍', 'に is the particle before つき出した, not に付き.');
+  assert.equal(split('蟋蟀が一匹とまっている'), '蟋蟀|一匹|とまっている', 'The pack attests とまっている for 止まる.');
+  assert.equal(formsOf('ja', 'とまっている')[0], '止まる');
+  assert.equal(split('前途に霧がかかっている'), '前途|霧|かかっている', 'No particle follows が.');
+  assert.equal(split('二人は鉄砲をはずし'), '二人|鉄砲|はずし');
+  assert.equal(split('無暗に珍重してくれた'), '無暗|珍重して|くれた', 'The auxiliaries てく and れた are not words.');
+  // Words the segmenter keeps whole stay whole when they are words: な|もの, not 南無 and のに.
+  assert.equal(split('碌なものにはならない'), '碌|もの|ならない');
+  assert.equal(split('実に立派なもんです'), '実に|立派|もん|です');
+  assert.equal(split('いりたいもんだな'), 'いりたい|もん|だ', 'もんだ is もん and だ, not 揉んだ.');
+  assert.deepEqual(formsOf('ja', 'もんだ'), []);
+  // Particles side by side stay particles (のに|と, not 二兎); a particle and the copula after a
+  // word stay apart (から|だ, not 体).
+  assert.equal(split('廃せばいいのにと思った'), '廃せば|いい|思った');
+  assert.equal(split('奪ってしまったからだ'), '奪ってしまった|だ');
+  // The copula keeps its conjugations: である, であった, だろう, and ろう (蝋) is not left over.
+  assert.equal(split('論理の連鎖である'), '論理|連鎖|である');
+  assert.equal(split('「そうだろう。'), 'そう|だろう');
+  assert.deepEqual(formsOf('ja', 'だ'), ['だ']);
+  assert.deepEqual(formsOf('ja', 'です'), ['です']);
+});
+
 test('Japanese: the corpus reads as words the dictionary can assess', () => {
   const all = texts('ja').flatMap(paragraphs).flatMap(block => words(block, 'ja'));
   const unassessable = all.filter(value => !formsOf('ja', value.key).length);
-  // 4,547 words; 111 have no dictionary form: names (勘太郎), old spellings (來, 當, といふ, 思ひ),
+  // 4,498 words; 166 have no dictionary form: names (勘太郎), old spellings (來, 當, といふ, 思ひ),
   // and archaic okurigana (詫まって, 吠って). Before joining, 8,759 pieces had 484 such fragments
   // (っ alone 84 times) and 2,539 particles.
-  assert.deepEqual([all.length, unassessable.length], [4547, 111]);
+  assert.deepEqual([all.length, unassessable.length], [4498, 166]);
+  // っ is left once, in the sound word どうっと, which JMdict does not list.
   assert.equal(all.filter(value => value.text === 'っ').length, 1);
   const distinct = new Set(all.map(value => value.key));
   assert.ok([...distinct].filter(key => formsOf('ja', key).length).length / distinct.size > 0.95);
 });
 
 test('Japanese: a reader knows dictionary words, and conjugations read as their dictionary form', () => {
-  const learner = snapshotOf('ja', ['親譲り', '紳士', '犬', '飛び降りる', '有る', '或る', '抜かす', '云う', '為る']
+  const learner = snapshotOf('ja', ['親譲り', '紳士', '犬', '飛び降りる', '有る', '抜かす', '云う', '為る']
     .map(word => ({ expression: word, judgment: 'known' })));
   assert.equal(stateOf(learner, '親譲り'), 'known');
-  // ある resolves to 或る and 有る; the reader must know both for the kana spelling to count.
-  assert.deepEqual(formsOf('ja', 'ある'), ['或る', '有る']);
+  // ある is 有る first, then 或る: a reader who knows 有る knows ある, unless they marked 或る not known.
+  assert.deepEqual(formsOf('ja', 'ある').slice(0, 2), ['有る', '或る']);
   assert.equal(stateOf(learner, 'ある'), 'known');
-  assert.equal(stateOf(snapshotOf('ja', [{ expression: '有る', judgment: 'known' }]), 'ある'), 'unassessed');
+  assert.equal(stateOf(snapshotOf('ja', [{ expression: '有る', judgment: 'known' }, { expression: '或る', judgment: 'unfamiliar' }]), 'ある'), 'unassessed');
+  assert.equal(stateOf(snapshotOf('ja', [{ expression: '或る', judgment: 'known' }]), 'ある'), 'unassessed', 'Only the best form decides.');
   // Knowing 飛び降りる covers 飛び降りて on the page, and so on for each conjugation.
   assert.deepEqual(formsOf('ja', '飛び降りて'), ['飛び降りる']);
-  for (const word of ['飛び降りて', '抜かした', '云った', 'している']) assert.equal(stateOf(learner, word), 'known', word);
+  for (const word of ['飛び降りて', '抜かした', '云った', 'している', 'した', 'あった']) assert.equal(stateOf(learner, word), 'known', word);
   assert.equal(stateOf(snapshotOf('ja', [{ expression: '抜かす', judgment: 'learning' }]), '抜かした'), 'learning');
   assert.equal(stateOf(snapshotOf('ja', [{ expression: '抜かす', judgment: 'unfamiliar' }]), '抜かした'), 'unassessed');
-  // A judgment on the conjugated word is saved with its one dictionary form.
+  // An expression written like the conjugation (来た "here it comes") follows the verb.
+  for (const [word, verb] of [['来た', '来る'], ['困った', '困る'], ['飛んで', '飛ぶ'], ['出来た', '出来る'], ['構わない', '構う']]) {
+    assert.equal(formsOf('ja', word)[0], verb, word);
+  }
+  // A judgment is saved with the best dictionary form, kana homophones included.
   assert.equal(lemmaOf('ja', '抜かした'), '抜かす');
-  assert.equal(lemmaOf('ja', 'なって'), undefined, 'Kana homophones (成る, 鳴る, 綯う, 生る) save no lemma.');
+  assert.equal(lemmaOf('ja', 'なって'), '成る');
   const botchan = entry('ja', 'botchan-1');
-  // A learner who knows the 300 most frequent dictionary forms knows 40% of the first five
-  // paragraphs' 438 words. Counting segmenter pieces instead gave 60% of 657, because endings
+  // A learner who knows the 300 most frequent dictionary forms knows PERCENT% of the first five
+  // paragraphs' COUNTED words. Counting segmenter pieces instead gave 60% of 657, because endings
   // such as た, て, and し were frequent "words" every learner knew.
   const coverage = model.coverage(page(snapshotOf('ja', frequentLearner('ja', 300)), botchan, 5));
-  assert.deepEqual(plain(coverage), { counted: 438, known: 176, newWords: 236, percent: 40 });
+  assert.deepEqual(plain(coverage), { counted: 435, known: 191, newWords: 218, percent: 43 });
+});
+
+test('Japanese: a learner who knows the commonest words sees their kana spellings as known', () => {
+  // The audit's learner: 為る, 居る, 有る, 成る, 此の, 其の, 事, 無い, 来る.
+  const learner = snapshotOf('ja', ['為る', '居る', '有る', '成る', '此の', '其の', '事', '無い', '来る']
+    .map(word => ({ expression: word, judgment: 'known' })));
+  const targets = new Set(['する', 'した', 'いる', 'いた', 'ある', 'あった', 'なる', 'なって', 'この', 'その', 'こと', 'ない', 'きた']);
+  const seen = texts('ja').flatMap(paragraphs).flatMap(block => words(block, 'ja')).filter(value => targets.has(value.key));
+  const known = seen.filter(value => stateOf(learner, value.key) === 'known');
+  assert.ok(seen.length > 200, `${seen.length} occurrences`);
+  assert.ok(known.length / seen.length >= 0.9, `${known.length} of ${seen.length}`);
+  assert.deepEqual([known.length, seen.length], [208, 208]);
 });
 
 test('Japanese: meanings come from JMdict for headwords, kana spellings, and readings', () => {

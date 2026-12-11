@@ -59,13 +59,13 @@ the conjugation fix: segmenter pieces joined into dictionary words, particles le
 
 | | English (OEWN) | Japanese (JMdict) | Ukrainian (Kaikki) |
 |---|---|---|---|
-| Distinct words / occurrences | 1,834 / 7,782 | 2,372 / 4,547, from 2,028 / 8,759 segmenter pieces | 2,097 / 4,298 |
-| No dictionary form | 436 (2,743 occurrences) | 84 (111), down from 178 (484) | 456 (526) |
+| Distinct words / occurrences | 1,834 / 7,782 | 2,399 / 4,498, from 2,028 / 8,759 segmenter pieces | 2,097 / 4,298 |
+| No dictionary form | 436 (2,743 occurrences) | 100 (166), down from 178 (484) | 456 (526) |
 | Self only | 1,281 | 1,065 | 324 |
 | One other dictionary form | 47 | 790 | 539 |
-| Several dictionary forms (ambiguous) | 70 | 433 (1,336 occurrences) | 778 |
-| Forms cut at the eight-form cap | 0 | 50 | 34 |
-| No exact entry | 436 | 84 have neither an entry nor a dictionary form; conjugations show their dictionary form's entry | 456, down from 1,015 before the fix |
+| Several dictionary forms (Japanese: ranked, the first decides) | 70 | 444 (1,188 occurrences) | 778 |
+| Forms cut at the eight-form cap | 0 | 38 | 34 |
+| No exact entry | 436 | 100 have neither an entry nor a dictionary form; conjugations show their dictionary form's entry | 456, down from 1,015 before the fix |
 | Several exact entries | 684 | 649 (segmenter pieces, before the fix) | 890 |
 
 English needs one more number. 322 of its words have no entry of their own, but their
@@ -86,20 +86,50 @@ already treated these words as known. Their meanings were missing until the fix 
    with that spelling has the matching part of speech.
 
    Particles mark word boundaries and are not counted as vocabulary: the result is 私 | 行く,
-   not 私は. The corpus now reads as 4,547 words. 111 of them (84 distinct) have no
-   dictionary form, and っ occurs once (見くびったんだ). The rest are names (勘太郎), old
-   spellings in Takekurabe (來, 當, 思ひ, といふ), and archaic okurigana (詫まって, 吠って).
+   not 私は. The segmenter also fuses kana across words (にわか|っ|た, 見|く|び|っ|たん|だ,
+   あまりの), so each hiragana piece may split at any character and rejoin as the dictionary
+   reads it: に | わかった, 見くびった | んだ, あまり | の. The joining prefers words that keep the
+   segmenter's word pieces whole (な | もの | に, not 南無 | のに) and treats particles side by
+   side as particles (のに | と, not 二兎). A particle's kana yields to a longer word written
+   with a kanji (に | つき出した); no particle follows が or を (霧 | が | かかっている); after a
+   word, a particle and the copula stay apart (から | だ, not 体). The copula keeps its
+   conjugations (である, でした, そう | だろう), and auxiliaries alone (てく, れた) are not
+   words, so 珍重して | くれた joins.
 
-   Coverage now reflects real vocabulary. Take a learner who knows the 300 most frequent
-   dictionary forms: they know 49% of the corpus words and 40% of Botchan's first five
-   paragraphs. Counted over pieces, the second figure was 60%, because endings such as た, て,
-   and し counted as known words. With the top 1,000 forms, the share of the corpus is 75%.
-   The installed full JMdict pack gives the same segmentation; 2 of 3,586 span answers
-   differ, because the fixture keeps six senses per entry.
+   The corpus now reads as 4,498 words. 166 of them (100 distinct) have no dictionary form:
+   names (勘太郎), old spellings in Takekurabe (來, 當, 思ひ, といふ), archaic okurigana
+   (詫まって, 吠って), and one っ in the sound word どうっと.
 
-   *JS: Japanese segmenter, corpus, reader, and meanings tests; unit tests for joining.
-   Swift: `JapaneseDeinflectionTests`, `readerScenarioResolvesJapaneseConjugations`.
-   Integration: Japanese Reading Mode.*
+   Coverage reflects real vocabulary. A learner who knows the 300 most frequent dictionary
+   forms knows 43% of Botchan's first five paragraphs (435 words). Counted over pieces, the
+   figure was 60%, because endings such as た, て, and し counted as known words.
+
+   *JS: Japanese segmenter, kana pieces, corpus, reader, and learner tests; unit tests for
+   joining. Swift: `JapaneseDeinflectionTests`, `readerScenarioResolvesJapaneseConjugations`
+   (with and without frequencies). Integration: Japanese Reading Mode.*
+
+   **Fixed (second audit):** homophones and expressions. JMdict lists expressions,
+   interjections, and prenominal uses written like conjugations (来た "here it comes", 困った,
+   飛んで "zero"); they no longer stop the verb, which comes first: 来た → 来る, then 来た.
+   Japanese forms are ranked best first (`JapaneseDeinflection.ranked`): ordinary words before
+   archaic, rare, affix, or auxiliary entries; a word's own spelling before a variant; then a
+   score from JMdict's "usually written in kana" marks, Tatoeba examples, attested inflections,
+   senses, and, in packs built with them, JMdict priority tags (capped at one first-tier tag).
+   A Japanese word is known when its first form is known and no form is marked not known, and
+   a judgment saves that first form as the lemma.
+
+   On the installed full JMdict pack (built before priority tags), a learner who knows 為る,
+   居る, 有る, 成る, 此の, 其の, 事, 無い, and 来る now sees every corpus occurrence of する,
+   した, いる, いた, ある, あった, なる, なって, この, その, こと, ない, and きた as known;
+   before, 有る covered 12 of 115 such occurrences. A 130-word learner knows 26.7% of the
+   corpus, up from 14.4%. The same answers hold for a pack built with priority tags, and the
+   corpus fixture, which has them, gives 208 of 208.
+
+   *Measured on the auditor's sample:* 160 units drawn with the seeded LCG (seed 12345) over
+   the corpus occurrences, with forms from the installed full pack. About one unit is wrong in
+   modern text (木片 split as 松の木 | 片; 認め kept as the noun before そうして); the rest are
+   right or archaic Takekurabe spellings (樣, 校舍, classical -き and -し), which stay open.
+
 2. **Fixed:** Ukrainian words had no meaning when the dictionary stores the headword with
    stress marks. 559 corpus words were affected: лісу → ліс, кни́жка, and м'яса in all three
    apostrophe spellings. Exact search now also tries the stressed and apostrophe spellings
@@ -164,12 +194,14 @@ already treated these words as known. Their meanings were missing until the fix 
 
 | Quirk | Example | Behavior | Test |
 |---|---|---|---|
-| Segmenter splits versus JMdict | 下人 → 下 \| 人 (22 times); 科学者 → 科学 \| 者 | Joined into the JMdict word (**Fixed**). Spans that end with a particle or join words across one stay apart: これ \| は, 何 \| か, 立派 \| な, 事 \| が \| ある. で \| ある is read as the particle and ある (44 times). | JS segmenter; unit tests |
+| Segmenter splits versus JMdict | 下人 → 下 \| 人 (22 times); 科学者 → 科学 \| 者 | Joined into the JMdict word (**Fixed**). Spans that end with a particle or join words across one stay apart: これ \| は, 何 \| か, 立派 \| な, 事 \| が \| ある. で \| ある joins as the copula である. | JS segmenter; unit tests |
 | Conjugations | 云った, 抜かした, 飛び降りて, 思わなかった | One word with its dictionary form: knowing 飛び降りる covers 飛び降りて, and judgments save the lemma (**Fixed**). | JS reader; Swift conjugations |
-| Kana conjugations of homophones | なって → 成る, 鳴る, 綯う, 生る; いた → 居る, 射る, 鋳る | Every verb the kana fits is listed; the word is known only when all are, and no lemma is saved (**Open**). | JS reader |
+| Kana conjugations of homophones | なって → 成る, 鳴る, 綯う, 生る; いた → 居る, 射る, 鋳る | Ranked best first; the first form decides and is saved as the lemma (**Fixed**). | JS reader and learner; Swift conjugations |
+| Expressions written like conjugations | 来た ("here it comes"), 困った, 飛んで ("zero") | The verb comes first, the expression after it (**Fixed**). | JS reader; Swift conjugations |
+| Fused kana pieces | にわか\|っ\|た, 見\|く\|び\|っ\|たん\|だ, あまりの, ん\|だが | Split at any character and rejoined as the dictionary reads them (**Fixed**). | JS kana pieces |
 | Okurigana pieces | 飛び降りて → 飛 \| び \| 降り \| て; 威張って → 威 \| 張 \| って | Joined into the conjugated word (**Fixed**). Archaic okurigana (詫まって, 吠って) has no verb to join. | JS segmenter |
 | Particles | の, が, を | Not counted as vocabulary, and never part of a joined word (**Fixed**). Before, they resolved to unrelated kanji homographs (の → 乃, 幅, 箆, 野). | JS segmenter; unit tests |
-| Ambiguous kana | ある → 或る and 有る | The word is known only when both are known. No lemma is saved with the judgment. | JS reader; Swift marking |
+| Ambiguous kana | ある → 有る, then 或る | Known when 有る is known and 或る is not marked not known; 有る is saved as the lemma (**Fixed**). | JS reader; Swift conjugations |
 | Endings matching readings | ました → 真下 | An exact lookup of the ending alone finds an unrelated reading; on a page it joins its verb (食べました). | JS quirk catalogue |
 | Kana versus kanji | あたま and 頭; ぴかぴか → ピカピカ | あたま has its own kana entry; hiragana ぴかぴか finds the katakana headword. 頭 has ten entries. | JS meanings; quirk catalogue |
 | Long vowels and small kana | ラーメン, ちょっと | Kept whole by the segmenter. | JS quirk catalogue |
@@ -177,7 +209,7 @@ already treated these words as known. Their meanings were missing until the fix 
 | Ruby leftovers | 《》, ｜, ［＃…］ in Aozora sources | Removed by the corpus extractor; none remain. | JS quirk catalogue |
 | 々 and ヶ | 時々, 少々, 所々 (13 times); ヶ月 | 々 stays with its kanji; 々 alone has the entry "kanji repetition mark". | JS segmenter; quirk catalogue |
 | Full-width digits | none in the corpus; １２３ | Not counted as words. | JS quirk catalogue |
-| Unknown fragments | Before: っ (84 times), れ (63), 云 (23), 思 (21), ありま (16). Now: 111 occurrences, mostly names and old spellings (勘太郎 9, れ and 思 4 each in Takekurabe's 思ひ and 夫れ) | Counted but never assessable through the dictionary (**Open** for old spellings). | JS corpus |
+| Unknown fragments | Before: っ (84 times), れ (63), 云 (23), 思 (21), ありま (16). Now: 166 occurrences, mostly names and old spellings in Takekurabe (勘太郎, 思ひ, 夫れ) | Counted but never assessable through the dictionary (**Open** for old spellings). | JS corpus |
 
 ## Ukrainian
 

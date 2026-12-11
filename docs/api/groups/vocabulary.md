@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34
+contract_digest: sha256:407981c9b38dc71c1367020bd9ec4e7ecc955bf8cbd280d690fedcb78fd6311c
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -340,7 +340,7 @@ curl --request GET \
 ```
 ## `POST /v1/vocabulary-packs/{id}/dictionary-forms`
 
-Resolve dictionary forms through the loopback-only NeoAnki API. Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. In Japanese, a conjugated verb or adjective the pack does not list (食べました, 云った) maps to its dictionary form (食べる, 云う) when an entry with that spelling has the matching part of speech. Words the pack does not contain are omitted from data.
+Resolve dictionary forms through the loopback-only NeoAnki API. Maps up to 2,000 words from text to the dictionary forms the pack lists for them, at most eight each. Matching ignores case and, where dictionaries mark stress, the stress marks that ordinary text omits. In Japanese, forms are ordered best first: a conjugated verb or adjective (食べました, 来た) maps to its dictionary form (食べる, 来る) when an entry with that spelling has the matching part of speech, ahead of expressions written the same way (来た, “here it comes”); homophones are ordered by the pack's frequency when it has one, then by JMdict's usually-kana marks and how much the entry shows the word in use (した → 為る, いた → 居る). A Japanese conjugation ending or auxiliary on its own (ます, れた) is not a word and is omitted from data, as are words the pack does not contain.
 
 - **Operation ID:** `resolveDictionaryForms`
 - **Authorization:** Bearer token with `vocabulary.read`
@@ -509,6 +509,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:761f020fa00ca4da281cb3ed148292a6080e972e36c710b347ce12ca7717cf34`.
+Contract digest: `sha256:407981c9b38dc71c1367020bd9ec4e7ecc955bf8cbd280d690fedcb78fd6311c`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

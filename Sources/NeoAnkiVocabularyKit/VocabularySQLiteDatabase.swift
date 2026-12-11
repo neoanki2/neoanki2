@@ -510,13 +510,14 @@ extension VocabularySQLiteDatabase {
         struct Summary: Decodable {
             struct Text: Decodable { let value: String }
             struct Form: Decodable { let text: Text; let kind: String? }
-            struct Sense: Decodable { let labels: [String]? }
+            struct Example: Decodable {}
+            struct Sense: Decodable { let labels: [String]?; let examples: [Example]? }
             let canonicalForm: Form
             let forms: [Form]?
             let senses: [Sense]?
         }
         let statement = try prepare("""
-            SELECT DISTINCT e.id, e.payload FROM entry_forms f JOIN entries e ON e.id = f.entry_id
+            SELECT DISTINCT e.id, e.payload, e.frequency FROM entry_forms f JOIN entries e ON e.id = f.entry_id
             WHERE f.search_key = ?
               AND (COALESCE(f.language, e.language) = ? OR COALESCE(f.language, e.language) LIKE ?)
             ORDER BY e.canonical, e.id;
@@ -552,7 +553,11 @@ extension VocabularySQLiteDatabase {
                 result[key, default: []].append(JapaneseDeinflection.Entry(
                     canonical: summary.canonicalForm.text.value, match: match,
                     inflected: listed.contains { $0.kind == "inflected" },
-                    senseLabels: (summary.senses ?? []).map { $0.labels ?? [] }
+                    senseLabels: (summary.senses ?? []).map { $0.labels ?? [] },
+                    frequency: sqlite3_column_type(statement, 2) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 2),
+                    examples: (summary.senses ?? []).reduce(0) { $0 + ($1.examples?.count ?? 0) },
+                    attestations: (summary.forms ?? []).filter { $0.kind == "inflected" }.count,
+                    headword: VocabularySearchKey.make(summary.canonicalForm.text.value) == key
                 ))
             }
         }

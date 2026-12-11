@@ -35,7 +35,7 @@
           "sha256": "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
         }
       ],
-      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to ten pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
     },
     {
       "id": "fixture.jmdict.ja-en",
@@ -62,8 +62,13 @@
         "license": "CC BY 2.0 FR (Tatoeba default)",
         "sourceURL": "https://tatoeba.org/en/sentences/show/{recordID}"
       },
-      "entries": 5750,
-      "bytes": 2432430,
+      "frequency": {
+        "source": "JMdict priority tags (ke_pri, re_pri) of the same JMdict file",
+        "license": "CC BY-SA 4.0 (EDRDG), attribution as in provenance",
+        "scoring": "jmdict_priority() in Tools/VocabularySources/normalize_learning_dictionaries.py: 8 per news1/ichi1/spec1/gai1 tag, 4 per news2/ichi2/spec2/gai2 tag, 49 - NN for nfNN; the highest of the entry's spellings"
+      },
+      "entries": 6812,
+      "bytes": 2796450,
       "inputs": [
         {
           "url": "https://www.edrdg.org/pub/Nihongo/JMdict_e_examp.gz",
@@ -78,7 +83,7 @@
           "sha256": "39e6768de61f901a0904d9e74e554772d4e12286121ec3e2c6bd5307ce543465"
         }
       ],
-      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to ten pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
     },
     {
       "id": "fixture.kaikki.uk",
@@ -115,7 +120,7 @@
           "sha256": "2b8074025c192314a3906b6bb33587ff1c97f06b398f422308001561124b9586"
         }
       ],
-      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to ten pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
+      "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three (Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about (up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem begins one; English also adds regular-inflection bases. Encoded compactly (see encode()): first 6 senses, 1 examples per sense, each spelling once per kind, shared provenance in exampleProvenance."
     }
   ]
 }

@@ -73,6 +73,8 @@ async function details(message, mode) {
 
 // Dictionary forms of words the snapshot doesn't list, from the packs `model.formsPacks` picks
 // for the Reading Mode language, cached per pack and language. Forms from several packs are merged.
+const FORMS_CACHE_LIMIT = 200000;
+const NO_FORMS = Object.freeze([]);
 async function dictionaryForms(message, mode) {
   const { config } = await readState();
   if (!(await hasCapabilities(config, ['vocabulary.dictionary-forms']))) return {};
@@ -87,20 +89,31 @@ async function dictionaryForms(message, mode) {
   for (const packId of packIds) {
     const cacheKey = `${packId}\u001f${mode.language}`;
     const cache = resolvedForms.get(cacheKey) || new Map();
-    if (cache.size > 50000) cache.clear();
     resolvedForms.set(cacheKey, cache);
     try {
       for (const chunk of model.chunks(words.filter(word => !cache.has(word)), 2000)) {
         const { data } = await api(`/v1/vocabulary-packs/${encodeURIComponent(packId)}/dictionary-forms`,
           { method: 'POST', body: { language: mode.language, words: chunk } });
-        for (const word of chunk) cache.set(word, model.formsIn(data, word));
+        for (const word of chunk) {
+          const found = model.formsIn(data, word);
+          cache.set(word, found.length ? found : NO_FORMS);
+        }
       }
       caches.push(cache);
     } catch (error) { failure ??= error; }
   }
   // One pack that fails is skipped; when every pack fails, the page retries later.
   if (failure && !caches.length) throw failure;
-  return Object.fromEntries(words.map(word => [word, [...new Set(caches.flatMap(cache => cache.get(word) || []))]]));
+  const result = Object.fromEntries(words.map(word => [word, [...new Set(caches.flatMap(cache => cache.get(word) || []))]]));
+  // The oldest answers go first, so one long Japanese page, which asks about tens of thousands
+  // of spans, does not empty the cache and make every later page ask again.
+  for (const cache of caches) {
+    for (const word of cache.keys()) {
+      if (cache.size <= FORMS_CACHE_LIMIT) break;
+      cache.delete(word);
+    }
+  }
+  return result;
 }
 
 const termFor = (term, mode) => ({ language: mode.language, expression: String(term?.expression || ''),
@@ -148,6 +161,15 @@ async function readingDictionary(api, selectedPack, expression, mode) {
     return selected;
   }
   const [word, ...bases] = lookupSpellings(expression, mode.language, model.englishBases);
+  // Japanese forms come best first, and a conjugated word's own entries are often unrelated
+  // (来た, the interjection "here goes!"): its first dictionary form is looked up first.
+  if (model.primaryLanguage(mode.language) === 'ja') {
+    const [lemma] = (await dictionaryForms({ words: [word] }, mode).catch(() => ({})))[word] || [];
+    if (lemma && lemma !== word) {
+      const found = await inPacks(lemma);
+      if (found.meanings.length) return { ...found, lemma };
+    }
+  }
   const own = await inPacks(word);
   if (own.meanings.length) return own;
   for (const base of bases) {

@@ -1,8 +1,10 @@
 import NeoAnkiVocabularyKit
 import Testing
 
-// Japanese conjugations undone by NeoAnki2's own rules and checked against JMdict part-of-speech
-// labels. The words come from the reading corpus (Botchan, Rashomon, Takekurabe).
+// Japanese conjugations undone by NeoAnki2's own rules, and word classes read from JMdict
+// part-of-speech labels. The words come from the reading corpus (Botchan, Rashomon, Takekurabe).
+// How the candidates are checked against real JMdict entries and ranked is tested on the corpus
+// pack in `readerScenarioResolvesJapaneseConjugations` and `readerScenarioRanksJapaneseHomophones`.
 
 private func has(_ word: String, _ base: String, _ wordClass: JapaneseDeinflection.WordClass) -> Bool {
     JapaneseDeinflection.candidates(of: word).contains { $0.base == base && $0.wordClass == wordClass }
@@ -25,6 +27,16 @@ private func has(_ word: String, _ base: String, _ wordClass: JapaneseDeinflecti
     #expect(has("見たくない", "見る", .ichidan))
     #expect(has("よかった", "よい", .adjectiveI))
     #expect(!has("いく", "いい", .adjectiveI), "いい conjugates on よ: よく, not いく.")
+    // The copula conjugates too: だろう and だった are だ.
+    #expect(has("だろう", "だ", .copula))
+    #expect(has("だった", "だ", .copula))
+    #expect(has("すれば", "する", .suru))
+    // Spoken and written endings from the corpus: 白くって (白い), さびれ方 (the way it decayed).
+    #expect(has("白くって", "白い", .adjectiveI))
+    #expect(has("さびれ方", "さびれる", .ichidan))
+    // A bare continuative in kana is a weak reading (はずし → はずす); an ichidan stem is not read.
+    #expect(JapaneseDeinflection.candidates(of: "はずし").contains { $0.base == "はずす" && $0.wordClass == .godanS && $0.weak })
+    #expect(!JapaneseDeinflection.candidates(of: "たべ").contains { $0.base == "たべる" })
     // Not conjugations: too short, or no ending the rules know.
     #expect(JapaneseDeinflection.candidates(of: "た").isEmpty)
     #expect(JapaneseDeinflection.candidates(of: "ラーメン").isEmpty)
@@ -39,44 +51,20 @@ private func has(_ word: String, _ base: String, _ wordClass: JapaneseDeinflecti
     #expect(JapaneseDeinflection.wordClasses(labels: ["suru verb - special class"]) == [.suru, .godanS])
 }
 
-@Test func japaneseDictionaryFormsAreCheckedAgainstPartOfSpeech() {
+@Test func japaneseEntryLabelsMarkMarginalPhraseAndAuxiliaryEntries() {
     typealias Entry = JapaneseDeinflection.Entry
-    let godanRu = "Godan verb with 'ru' ending", verb = "intransitive verb"
-    let dictionary: [String: [Entry]] = [
-        "食べる": [Entry(canonical: "食べる", match: .written, senseLabels: [["Ichidan verb", "transitive verb"]])],
-        "云う": [Entry(canonical: "云う", match: .written, senseLabels: [["Godan verb with 'u' ending", verb]])],
-        "知れる": [Entry(canonical: "知れる", match: .written, senseLabels: [["Ichidan verb", verb]])],
-        "知る": [Entry(canonical: "知る", match: .written, senseLabels: [[godanRu, "transitive verb"]])],
-        "する": [Entry(canonical: "為る", match: .written, senseLabels: [["suru verb - included", "word usually written using kana alone"]])],
-        "した": [Entry(canonical: "下", match: .reading, senseLabels: [["noun (common) (futsuumeishi)"]]),
-                 Entry(canonical: "舌", match: .reading, senseLabels: [["noun (common) (futsuumeishi)"]])],
-        "なる": [Entry(canonical: "成る", match: .reading, senseLabels: [[godanRu, verb]])],
-        "なう": [Entry(canonical: "なう", match: .written, senseLabels: [["Godan verb with 'u' ending", "suffix"]])],
-        "おれ": [Entry(canonical: "俺", match: .reading, senseLabels: [["pronoun"]])],
-        "おる": [Entry(canonical: "居る", match: .reading, senseLabels: [[godanRu, verb, "word usually written using kana alone"]])],
-        "二階": [Entry(canonical: "二階", match: .written, senseLabels: [["noun (common) (futsuumeishi)"]])],
-        "つける": [Entry(canonical: "付ける", match: .reading, senseLabels: [["Ichidan verb", "transitive verb", "word usually written using kana alone"]])],
-        "つく": [Entry(canonical: "付く", match: .reading, senseLabels: [["Godan verb with 'ku' ending", verb, "word usually written using kana alone"]])],
-        "勉強": [Entry(canonical: "勉強", match: .written, senseLabels: [["noun or participle which takes the aux. verb suru"]])],
-    ]
-    let forms = { (word: String) in JapaneseDeinflection.dictionaryForms(of: word) { dictionary[$0] ?? [] } }
-    #expect(forms("食べました") == ["食べる"])
-    #expect(forms("食べさせられなかった") == ["食べる"])
-    #expect(forms("云った") == ["云う"])
-    // The first verb reached wins: 知れぬ is the negative of 知れる, not of 知る.
-    #expect(forms("知れぬ") == ["知れる"])
-    // A verb replaces nouns that only share the reading: した → する (為る), not 下 or 舌.
-    #expect(forms("した") == ["為る"])
-    // An ordinary verb outranks a suffix: なって → 成る, not なう.
-    #expect(forms("なって") == ["成る"])
-    #expect(forms("勉強しました") == ["勉強"])
-    // A word with its own entry keeps it: 二階, and おれ (俺), which only a bare imperative of おる would undo.
-    #expect(forms("二階") == nil)
-    #expect(forms("おれ") == nil)
-    // A kana spelling that is the usual way to write a word of its own keeps it: つける is 付ける,
-    // not the potential of 付く. つけた is still a conjugation of 付ける.
-    #expect(forms("つける") == nil)
-    #expect(forms("つけた") == ["付ける"])
-    // No dictionary verb behind the ending.
-    #expect(forms("走った") == nil)
+    // Labels as JMdict gives them for real entries: the suffix ない, the expression 来た, the
+    // auxiliary れる, the copula です, and 又, an adverb with a prefix sense.
+    let suffix = Entry(canonical: "ない", match: .written, senseLabels: [["suffix", "adjective (keiyoushi)"]])
+    #expect(suffix.marginal && !suffix.phrase)
+    let expression = Entry(canonical: "来た", match: .written, senseLabels: [["expressions (phrases, clauses, etc.)", "interjection (kandoushi)"]])
+    #expect(expression.phrase && !expression.marginal)
+    let auxiliary = Entry(canonical: "れる", match: .written, senseLabels: [["auxiliary verb", "Ichidan verb"]])
+    #expect(auxiliary.auxiliary && auxiliary.marginal)
+    let copula = Entry(canonical: "です", match: .written, senseLabels: [["copula", "auxiliary verb"]])
+    #expect(!copula.auxiliary && !copula.marginal && copula.classes.contains(.copula))
+    let adverb = Entry(canonical: "又", match: .written, senseLabels: [["adverb (fukushi)"], ["prefix"]])
+    #expect(!adverb.marginal)
+    let poetic = Entry(canonical: "鳴る", match: .written, senseLabels: [["Godan verb with 'ru' ending", "poetical term"]])
+    #expect(poetic.marginal)
 }

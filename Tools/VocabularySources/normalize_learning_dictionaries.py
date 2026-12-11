@@ -155,12 +155,35 @@ def japanese_example(example, owners, open_ids):
     return result
 
 
+# JMdict priority tags: news/ichi/spec/gai mark common words (1 = more common), and nfNN gives the
+# word's band of 500 in a newspaper frequency count (nf01 is the most frequent band).
+def jmdict_priority(tags):
+    """A word's commonness from its JMdict priority tags, or None when it has none.
+
+    Each first-tier tag scores 8 and each second-tier tag 4; band nfNN adds 49 - NN, so nf01 adds 48.
+    The value is a rank signal, not a corpus count."""
+    score = 0
+    for tag in set(tags):
+        if band := re.fullmatch(r"nf(\d\d)", tag):
+            score += 49 - int(band.group(1))
+        elif re.fullmatch(r"(news|ichi|spec|gai)1", tag):
+            score += 8
+        elif re.fullmatch(r"(news|ichi|spec|gai)2", tag):
+            score += 4
+    return score or None
+
+
 def jmdict_entries(path, owners, open_ids):
     for entry in elements(path, {"entry"}, "JMdict"):
         record_id = entry.findtext("ent_seq")
         provenance = {**JMDICT, "recordID": record_id}
         written = values(entry, "k_ele/keb")
         readings = values(entry, "r_ele/reb")
+        priority = {}
+        for node in entry.findall("k_ele"):
+            priority[node.findtext("keb")] = jmdict_priority(values(node, "ke_pri"))
+        for node in entry.findall("r_ele"):
+            priority.setdefault(node.findtext("reb"), jmdict_priority(values(node, "re_pri")))
         pairs = set()
         for reading in entry.findall("r_ele"):
             kana = reading.findtext("reb")
@@ -205,6 +228,7 @@ def jmdict_entries(path, owners, open_ids):
             attested = dict.fromkeys(example["target"]["exactText"] for sense in group_senses
                                     for example in sense["examples"] if "target" in example)
             forms.extend(form(value, "ja", "inflected") for value in attested if value not in membership)
+            frequency = max((priority.get(spelling) or 0 for spelling in spellings), default=0)
             yield {
                 "id": f"jmdict:{record_id}:{index}",
                 "language": "ja",
@@ -213,6 +237,7 @@ def jmdict_entries(path, owners, open_ids):
                 "senses": group_senses,
                 "pronunciations": [],
                 "provenance": provenance,
+                **({"frequency": float(frequency)} if frequency else {}),
             }
 
 

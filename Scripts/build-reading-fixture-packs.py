@@ -78,6 +78,11 @@ PACKS = [
          exampleProvenance=dict(sourceID="tatoeba", sourceName="Tatoeba via JMdict",
                                 license="CC BY 2.0 FR (Tatoeba default)",
                                 sourceURL="https://tatoeba.org/en/sentences/show/{recordID}"),
+         frequency=dict(source="JMdict priority tags (ke_pri, re_pri) of the same JMdict file",
+                        license="CC BY-SA 4.0 (EDRDG), attribution as in provenance",
+                        scoring="jmdict_priority() in Tools/VocabularySources/normalize_learning_dictionaries.py: "
+                                "8 per news1/ichi1/spec1/gai1 tag, 4 per news2/ichi2/spec2/gai2 tag, 49 - NN for nfNN; "
+                                "the highest of the entry's spellings"),
          sources=["jmdict", "tatoeba-details", "tatoeba-cc0"]),
     dict(id="fixture.kaikki.uk", file="kaikki-uk", title="Kaikki / English Wiktionary — Ukrainian (corpus extract)",
          languages=["uk"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
@@ -147,7 +152,7 @@ def encode(entry: dict, pack: dict) -> dict:
     Format, by key: id; w/k/g canonical text, kind, traits; f forms (a string is an inflected
     form in the pack language, otherwise {t, k, l}); ipa [[value, label]]; s senses
     {d definitions, dl their language, l labels, x examples {t, e target, o its scalar offset, r record, a attribution,
-    lic license}}; r/u the entry's source record and URL.
+    lic license}}; r/u the entry's source record and URL; fr the entry's frequency (JMdict: from its priority tags).
     """
     language = pack["languages"][0]
     canonical = entry["canonicalForm"]
@@ -206,6 +211,8 @@ def encode(entry: dict, pack: dict) -> dict:
         line["r"] = provenance["recordID"]
     if provenance.get("sourceURL") and provenance["sourceURL"] != pack["provenance"]["sourceURL"]:
         line["u"] = provenance["sourceURL"]
+    if entry.get("frequency") is not None:
+        line["fr"] = entry["frequency"]
     return line
 
 
@@ -285,12 +292,13 @@ def main() -> int:
         manifest.append({
             "id": pack["id"], "file": target.name, "title": pack["title"], "languages": pack["languages"],
             "capabilities": pack["capabilities"], "provenance": pack["provenance"],
-            "exampleProvenance": pack["exampleProvenance"], "entries": len(kept),
+            "exampleProvenance": pack["exampleProvenance"],
+            **({"frequency": pack["frequency"]} if "frequency" in pack else {}), "entries": len(kept),
             "bytes": len(body.encode()),
             "inputs": [{"url": SOURCES[name]["url"], "sha256": digest(paths[name])} for name in pack["sources"]],
             "selection": "Entries whose headword or listed forms match a corpus word or a run of up to three "
                          "(Japanese: four) adjacent corpus words; Japanese also adds the spans Reading Mode asks about "
-                         "(up to ten pieces of twelve characters) and the verbs and adjectives whose conjugation stem "
+                         "(up to twelve pieces of twelve characters) and the verbs and adjectives whose conjugation stem "
                          "begins one; English also adds regular-inflection bases. "
                          f"Encoded compactly (see encode()): first {SENSES_PER_ENTRY} senses, {EXAMPLES_PER_SENSE} examples "
                          "per sense, each spelling once per kind, shared provenance in exampleProvenance.",

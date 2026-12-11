@@ -460,10 +460,11 @@ test('Japanese: segmenter pieces join into the dictionary words the pack resolve
 });
 
 test('Japanese: the spans Reading Mode asks about, and particles left out of vocabulary', () => {
-  assert.deepEqual(plain(model.japaneseSpans(pieces('云|っ|た は'))), ['云っ', '云った', 'った']);
-  // Up to ten pieces and twelve characters.
-  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k'))).includes('abcdefghij'), true);
-  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k'))).includes('abcdefghijk'), false);
+  // No word begins with a small kana, so った is not asked.
+  assert.deepEqual(plain(model.japaneseSpans(pieces('云|っ|た は'))), ['云っ', '云った']);
+  // Up to twelve pieces and twelve characters (kana pieces split into characters).
+  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k|l|m'))).includes('abcdefghijkl'), true);
+  assert.equal(plain(model.japaneseSpans(pieces('a|b|c|d|e|f|g|h|i|j|k|l|m'))).includes('abcdefghijklm'), false);
   assert.equal(plain(model.japaneseSpans(pieces('一二三四五六|七八九十一二|三'))).includes('一二三四五六七八九十一二三'), false);
   // Fused endings are asked without their particle.
   assert.ok(plain(model.japaneseSpans(pieces('使|っ|たか'))).includes('使った'));

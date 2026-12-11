@@ -30,6 +30,9 @@
   // Dictionary forms by match key, for words the snapshot doesn't list. In Japanese, `spans` are
   // runs of segmenter pieces still to be asked about, which may join into one word.
   const forms = new Map(), asked = new Set(), spans = new Set();
+  // Span key → the blocks whose pieces could join into it, so a span that turns out to be a word
+  // redraws only those blocks.
+  const spanBlocks = new Map();
   let japanese = false;
   // Words opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
@@ -104,12 +107,15 @@
 
   // Japanese pieces of the segmenter, joined into dictionary words once the pack has resolved
   // the spans they could form (`model.japaneseWords`). Other languages keep the segmenter's words.
-  function wordsOf(text) {
+  function wordsOf(text, block) {
     const pieces = Array.from(wordSegmenter.segment(text)).filter(value => value.isWordLike);
     if (!japanese) return pieces;
     for (const span of model.japaneseSpans(pieces)) {
       const key = keyOf(span);
-      if (!forms.has(key) && !asked.has(key)) spans.add(key);
+      if (forms.has(key)) continue;
+      if (!asked.has(key)) spans.add(key);
+      if (!spanBlocks.has(key)) spanBlocks.set(key, new Set());
+      spanBlocks.get(key).add(block);
     }
     return model.japaneseWords(pieces, text => forms.get(keyOf(text)),
       text => Boolean(snapshot) && Object.hasOwn(snapshot.expressions, keyOf(text)));
@@ -119,7 +125,7 @@
   function segment(block, group) {
     forget(block);
     stale?.delete(block);
-    const tokens = wordsOf(group.text);
+    const tokens = wordsOf(group.text, block);
     const words = [];
     for (const part of group.parts) positions.set(part.node, []);
     let first = 0;
@@ -238,6 +244,20 @@
     schedule();
   }
 
+  // Segment `blocks` again, as after a change to their text. Returns whether any is still shown.
+  function redrawBlocks(blocks) {
+    let any = false;
+    for (const block of blocks) {
+      const data = blockData.get(block);
+      if (!data || !block.isConnected) continue;
+      data.layout = -1;
+      dirty.add(block);
+      any = true;
+    }
+    if (any) schedule();
+    return any;
+  }
+
   // Recompute states without segmenting again, after a judgment or new dictionary forms.
   function restate() {
     for (const word of occurrences()) setState(word, stateOf(word.key));
@@ -327,17 +347,20 @@
     const requested = session;
     formsRequest = send('Forms', { words }).then(result => {
       if (requested !== session) return;
-      let joined = false;
+      const joined = new Set();
       for (const word of words) {
         forms.set(word, model.formsIn(result, word));
-        joined ||= japanese && forms.get(word).length > 0 && wordCount(word) > 1;
+        if (japanese && forms.get(word).length > 0 && wordCount(word) > 1) {
+          for (const block of spanBlocks.get(word) || []) joined.add(block);
+        }
+        spanBlocks.delete(word);
       }
       formsRequest = null;
       formsBackoff = 0;
       if (!mode) return;
-      // Pieces that turned out to form a word are joined on the next pass, which asks again.
-      if (joined) { redrawAll(); return; }
       restate();
+      // Pieces that turned out to form a word are joined when their blocks are segmented again.
+      if (redrawBlocks(joined)) return;
       return resolveForms();
     }, () => {
       // Until a later refresh succeeds, Reading Mode matches exact spellings only.
@@ -356,7 +379,8 @@
   function lemmaFor(key, options) {
     if (options?.lemma) return options.lemma;
     const resolved = forms.get(key);
-    return resolved?.length === 1 ? resolved[0] : undefined;
+    // Japanese forms come best first; the first is the word's dictionary form.
+    return resolved?.length === 1 || (japanese && resolved?.length) ? resolved[0] : undefined;
   }
 
   function updateBadge() {
@@ -1024,6 +1048,7 @@
     forms.clear();
     asked.clear();
     spans.clear();
+    spanBlocks.clear();
     japanese = false;
     touched.clear();
     positions = new WeakMap();

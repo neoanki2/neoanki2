@@ -218,9 +218,23 @@ needs a Japanese pack with parts of speech, such as JMdict. Until the pack
 answers, or without one, Japanese text shows the smaller pieces the browser
 splits it into.
 
+A Japanese word written in kana can belong to several dictionary words: *ある*
+is *有る* or *或る*, and *なって* is *成る*, *鳴る*, or *生る*. Reading Mode uses
+the likeliest one, which the pack lists first. *ある* counts as known when you
+know *有る*, unless you marked one of its other dictionary forms **Not known**.
+A Japanese word you mark is saved with that dictionary form, and the panel
+shows its meaning first. A pack built with JMdict's priority tags orders these
+words by how common they are; older JMdict packs use its other notes, such as
+"usually written in kana".
+
 Words you mark are saved with their dictionary form when the packs agree on
-exactly one. Without a pack for the language, only the same spelling matches, apart
-from English inflections.
+exactly one, or for Japanese, with the likeliest one. Without a pack for the
+language, only the same spelling matches, apart from English inflections.
+
+In every language, a word with no entry of its own and no English base, such
+as a Ukrainian case form that a pack lists only under its dictionary form, shows
+the meanings of the dictionary forms the packs list for it. It is saved with a
+dictionary form only when there is exactly one.
 
 ### Estimate your level
 

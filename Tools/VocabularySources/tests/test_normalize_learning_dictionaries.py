@@ -56,3 +56,21 @@ class LearningDictionaryTests(unittest.TestCase):
         self.assertEqual(example["provenance"]["attribution"], "test-author")
         self.assertEqual(example["provenance"]["license"], "CC0 1.0")
         self.assertIn("開いた", [form["text"]["value"] for form in opening["forms"]])
+
+    def test_jmdict_priority_tags_become_the_entry_frequency(self):
+        entries = self.convert("""
+            <JMdict><entry><ent_seq>2</ent_seq>
+              <k_ele><keb>立つ</keb><ke_pri>ichi1</ke_pri><ke_pri>news1</ke_pri><ke_pri>nf21</ke_pri></k_ele>
+              <r_ele><reb>たつ</reb><re_pri>ichi1</re_pri><re_pri>news1</re_pri><re_pri>nf21</re_pri></r_ele>
+              <sense><gloss>to stand</gloss></sense>
+            </entry><entry><ent_seq>3</ent_seq>
+              <k_ele><keb>経つ</keb><ke_pri>ichi1</ke_pri><ke_pri>news2</ke_pri><ke_pri>nf41</ke_pri></k_ele>
+              <r_ele><reb>たつ</reb></r_ele>
+              <sense><gloss>to pass</gloss></sense>
+            </entry><entry><ent_seq>4</ent_seq>
+              <k_ele><keb>絶つ</keb></k_ele><r_ele><reb>たつ</reb></r_ele>
+              <sense><gloss>to sever</gloss></sense>
+            </entry></JMdict>
+        """, lambda path: jmdict_entries(path, {}, set()))
+        frequency = {entry["canonicalForm"]["text"]["value"]: entry.get("frequency") for entry in entries}
+        self.assertEqual(frequency, {"立つ": 8 + 8 + 28, "経つ": 8 + 4 + 8, "絶つ": None})

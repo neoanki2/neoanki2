@@ -35,6 +35,16 @@ The Japanese Tatoeba exports supply sentence-owner attribution and CC0
 information. Examples retain their source links and use their exact surface
 form when it occurs once.
 
+Each JMdict entry's frequency is derived from JMdict's own priority tags
+(`ke_pri`, `re_pri`; same file and license, CC BY-SA 4.0): 8 for each of
+`news1`, `ichi1`, `spec1`, `gai1`, 4 for each second-tier tag, and `49 - NN`
+for the newspaper band `nfNN`, taking the best of the entry's spellings.
+Entries without tags have no frequency. Reading Mode uses it, capped at one first-tier
+tag, to put common words before rare homophones (`がら` → 柄 before 殻), and the pack's
+frequency bands rank Japanese words for "Estimate my level". Packs built before
+this have no Japanese frequencies and rank homophones by JMdict's other
+signals.
+
 | Local input | Source | SHA-256 of the verified snapshot |
 | --- | --- | --- |
 | `english/english-wordnet-2025.xml.gz` | [Open English WordNet 2025](https://en-word.net/static/english-wordnet-2025.xml.gz) | `9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe` |
@@ -64,7 +74,7 @@ swift run neoanki-vocab compile --input .local/vocab-packs/english-wordnet.jsonl
 swift run neoanki-vocab compile --input .local/vocab-packs/japanese-jmdict.jsonl \
   --output .local/vocab-packs/Japanese-English-JMdict.neovocab \
   --id edrdg.jmdict.ja-en --title 'Japanese → English — JMdict with examples' \
-  --language ja --capability lexicon --capability corpus --capability morphology \
+  --language ja --capability lexicon --capability corpus --capability morphology --capability frequency \
   --source-id edrdg-jmdict --source-name 'JMdict and Tatoeba' \
   --attribution 'Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors' \
   --license 'JMdict CC BY-SA 4.0; Tatoeba per-sentence terms' \

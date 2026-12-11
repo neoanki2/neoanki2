@@ -95,29 +95,45 @@ extension VocabularySQLiteDatabase {
             let forms = keys.flatMap { found[$0] ?? [] }.filter { seen.insert(VocabularyMatchKey.make($0, language: language)).inserted }
             if !forms.isEmpty { result[word] = Array(forms.prefix(8)) }
         }
-        if primary == "ja" { try resolveJapaneseConjugations(of: Array(searchKeysByWord.keys), language: language, into: &result) }
+        if primary == "ja" {
+            try resolveJapaneseConjugations(of: Array(searchKeysByWord.keys), language: language, into: &result)
+            // A lone kana other than the copula だ and し is a piece left over from a longer word (り, ら,
+            // く), not a word: its entries (利, 等, 九) are unrelated.
+            result = result.filter { word, _ in
+                word == "だ" || word == "し" || word.count != 1 || !word.unicodeScalars.allSatisfy { (0x3041...0x30FA).contains($0.value) }
+            }
+        }
         return result
     }
 
-    /// Conjugated Japanese words resolve to the verbs and adjectives they inflect from, checked
-    /// against the part of speech of each candidate's entry (`JapaneseDeinflection.dictionaryForms(of:entries:)`).
+    /// Japanese words resolve to their dictionary forms best first, and conjugated words to the
+    /// verbs and adjectives they inflect from, checked against the part of speech of each
+    /// candidate's entry (`JapaneseDeinflection.dictionaryForms(of:entries:)`).
     private func resolveJapaneseConjugations(of words: [String], language: String, into result: inout [String: [String]]) throws {
         var candidates: [(word: String, key: String)] = []
         var keys: Set<String> = []
         for word in words {
             let key = VocabularyMatchKey.make(word, language: language)
             let found = JapaneseDeinflection.candidates(of: key)
-            guard !found.isEmpty else { continue }
+            guard !found.isEmpty || result[word] != nil || key == "し" else { continue }
             candidates.append((word, key))
             keys.insert(VocabularySearchKey.make(key))
             for candidate in found { keys.insert(VocabularySearchKey.make(candidate.base)) }
+            if key == "し" { keys.insert("する") }
+            // もんだ may be もん and the copula (see `dictionaryForms(of:entries:)`).
+            if key.hasSuffix("んだ") { keys.insert(VocabularySearchKey.make(String(key.dropLast()))) }
         }
         guard !candidates.isEmpty else { return }
         let entries = try japaneseEntries(searchKeys: keys, languagePrimary: "ja")
-        for (word, key) in candidates {
+        // し alone is the stem of する (実験をし, 大胆な理論を); its own entries (詩, 死) are other words.
+        if candidates.contains(where: { $0.key == "し" }), let suru = entries["する"]?.filter({ $0.classes.contains(.suru) }),
+           !suru.isEmpty {
+            result[candidates.first { $0.key == "し" }!.word] = Array(Set(suru.map(\.canonical))).sorted()
+        }
+        for (word, key) in candidates where key != "し" {
             guard let forms = JapaneseDeinflection.dictionaryForms(of: key, entries: { entries[VocabularySearchKey.make($0)] ?? [] })
             else { continue }
-            result[word] = Array(forms.prefix(8))
+            result[word] = forms.isEmpty ? nil : Array(forms.prefix(JapaneseDeinflection.maximumForms))
         }
     }
 }
