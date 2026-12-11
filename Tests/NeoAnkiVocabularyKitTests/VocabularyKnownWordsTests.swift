@@ -111,6 +111,40 @@ import Testing
     #expect(de["öfen"] == ["öfen", "Ofen"], "Capitalized German nouns are not dropped.")
 }
 
+@Test func modernSpellingsAgreeWithTheSharedVectors() throws {
+    struct Vectors: Decodable {
+        struct Vector: Decodable { let language, input: String; let spellings: [String] }
+        let vectors: [Vector]
+    }
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("NeoAnkiCore/Tests/Fixtures/ukrainian-modern-spellings.json")
+    let vectors = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url)).vectors
+    #expect(vectors.count > 20)
+    for vector in vectors {
+        #expect(VocabularyMatchKey.modernSpellings(of: vector.input, language: vector.language) == vector.spellings, "\(vector.input)")
+    }
+}
+
+/// Modern words a pack lacks do not read as another word through the и → і rule.
+@Test func modernWordsThePackLacksDoNotFallBackToOtherWords() async throws {
+    let workspace = try KnownWordsWorkspace()
+    defer { workspace.cleanup() }
+    let entries = ["провал", "перелом", "квіточка", "публікація"].map { canonical in
+        LexicalEntry(id: canonical, language: "uk", canonicalForm: LexicalForm(text: LocalizedText(canonical)),
+                     forms: canonical == "публікація" ? [LexicalForm(text: LocalizedText("публіка́цією"))]
+                         : canonical == "квіточка" ? [LexicalForm(text: LocalizedText("кві́точкам"))]
+                         : [LexicalForm(text: LocalizedText(canonical + "ів"))])
+    }
+    let packURL = workspace.root.appendingPathComponent("Lacking.neovocab")
+    try VocabularyPackCompiler.compile(jsonlURL: try workspace.writeJSONL(entries), to: packURL,
+        descriptor: .init(id: "lacking", title: "Lacking", languages: ["uk"], capabilities: [.lexicon]))
+    let pack = try await VocabularyPack.open(at: packURL)
+    let words = ["провалив", "переломив", "квиточкам"]
+    #expect(try await pack.resolveDictionaryForms(of: words, language: "uk").isEmpty)
+    for word in words { #expect(try await pack.search(query: word, mode: .exact, language: "uk").isEmpty, "\(word)") }
+    #expect(try await pack.resolveDictionaryForms(of: ["публикацією"], language: "uk")["публикацією"] == ["публікація"])
+}
+
 /// A Ukrainian word in an older spelling resolves, and is found, through its modern spelling only
 /// when the pack knows nothing as written.
 @Test func olderUkrainianSpellingsFallBackToModernOnes() async throws {

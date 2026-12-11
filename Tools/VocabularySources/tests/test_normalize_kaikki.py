@@ -403,6 +403,19 @@ class FormOfResolutionTests(unittest.TestCase):
         self.assertEqual(sorted(by_word(records)), ["гай", "ліси"])
         self.assertEqual(plan.missing_target, 1)
 
+    def test_forms_of_an_archaic_lemma_keep_their_entry_and_join_the_lemma(self):
+        сей = lemma("сей", pos="det")
+        сей["senses"][0]["tags"] = ["archaic", "demonstrative", "poetic"]
+        plan, records = merged(form_of("ся", "сей", ["feminine", "nominative", "singular"], pos="det"), сей)
+        words = by_word(records)
+        self.assertEqual(sorted(words), ["сей", "ся"], "ся is also the detached reflexive particle.")
+        self.assertIn("ся", form_values(words["сей"][0]))
+        self.assertEqual(plan.kept_archaic, 1)
+        # A lemma with a sense of its own that is not archaic still absorbs its forms.
+        plan, records = merged(form_of("ця", "цей", ["feminine"], pos="det"), lemma("цей", pos="det"))
+        self.assertEqual(sorted(by_word(records)), ["цей"])
+        self.assertEqual(plan.kept_archaic, 0)
+
     def test_entry_is_kept_unless_every_sense_finds_its_lemma(self):
         його = {
             "word": "його",

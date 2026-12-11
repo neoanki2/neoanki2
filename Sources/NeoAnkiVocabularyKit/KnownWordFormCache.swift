@@ -114,8 +114,9 @@ actor KnownWordFormCache {
     /// the forms a word maps to change, so earlier answers are not reused: 2 maps Japanese
     /// conjugations to their dictionary forms; 3 ranks Japanese homophones by corpus frequency;
     /// 4 keeps forms in the word's language and alphabet, drops capitalized forms beside lowercase
-    /// ones, lists headwords first, and reads older Ukrainian spellings.
-    static let resolverVersion = 4
+    /// ones, lists headwords first, and reads older Ukrainian spellings; 5 limits the Ukrainian и → і
+    /// spelling to loanword suffixes.
+    static let resolverVersion = 5
 
     /// The folder name carries the resolver version.
     static let folderName = ".known-word-forms-v\(resolverVersion)"

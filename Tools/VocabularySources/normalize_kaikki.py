@@ -573,7 +573,8 @@ class FormOfPlan:
     `merged_entry_ids` are the form-of entries that are dropped; `additions` maps a lemma entry's
     ID to the spellings it gains. The counts describe the decision for every form-of-only entry:
     merged (the lemma gained a spelling), already_listed (the lemma had them all), and the kept
-    ones: derivational and missing_target.
+    ones: derivational and missing_target. kept_archaic counts merged entries that are also kept
+    because every lemma they name is archaic (see `plan_form_of_merges`).
     """
 
     def __init__(self) -> None:
@@ -585,6 +586,7 @@ class FormOfPlan:
         self.already_listed = 0
         self.derivational = 0
         self.missing_target = 0
+        self.kept_archaic = 0
 
 
 def form_of_target(value: Any) -> str | None:
@@ -637,6 +639,15 @@ def is_derivational(source: dict[str, Any]) -> bool:
     return False
 
 
+ARCHAIC_SENSE_TAGS = frozenset({"archaic", "obsolete"})
+
+
+def is_archaic_only(source: dict[str, Any]) -> bool:
+    """Whether every sense of a non-form-of entry is tagged archaic or obsolete (сей "this")."""
+    senses = [sense for sense in list_value(source.get("senses")) if isinstance(sense, dict)]
+    return bool(senses) and all(ARCHAIC_SENSE_TAGS.intersection(string_tags(sense.get("tags"))) for sense in senses)
+
+
 def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> FormOfPlan:
     """First pass: decide which form-of entries merge into which lemma entries.
 
@@ -646,13 +657,15 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
     are preferred. A link to another merging entry (усі → уве́сь → весь) is followed to its lemma.
     Each lemma gains the entry's spelling and the forms the entry lists (ввесь brings its own
     declension to весь), except the ones it already lists. Derivational links and links whose
-    lemma is missing keep their entry.
+    lemma is missing keep their entry. So do forms of lemmas that are only archaic (ся, сих of
+    сей), which also gain the spelling: the word stays ambiguous between the two.
 
     Extra keyword arguments (the options of `normalized_records`) are accepted and ignored, so
     callers can pass one set of options to both passes.
     """
     lemmas: dict[str, list[tuple[str, str | None]]] = {}
     lemmas_folded: dict[str, list[tuple[str, str | None]]] = {}
+    archaic_ids: set[str] = set()
     listed: dict[str, set[str]] = {}
     candidates: list[tuple[str, str, str | None, str, list[FormOfLink], list[SourceForm]]] = []
     seen_ids: set[str] = set()
@@ -690,6 +703,8 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
             candidates.append((entry_id, word, pos, spelling, links, listed_forms))
             continue
         key = lemma_key(word)
+        if is_archaic_only(raw):
+            archaic_ids.add(entry_id)
         lemmas.setdefault(key, []).append((entry_id, pos))
         lemmas_folded.setdefault(key.casefold(), []).append((entry_id, pos))
         listed[entry_id] = {key} | {lemma_key(form.value) for form in lexical_source_forms(raw)}
@@ -723,7 +738,13 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
         if len(resolved) != len(links):
             plan.missing_target += 1
             continue
-        plan.merged_entry_ids.add(entry_id)
+        # The forms of a word that is only archaic (сей) are often other words in modern or older
+        # text: ся is above all the detached reflexive particle. Such an entry is kept beside the
+        # spelling its lemma gains, so the word stays ambiguous rather than known through сей.
+        if all(target in archaic_ids for targets, _ in resolved for target in targets):
+            plan.kept_archaic += 1
+        else:
+            plan.merged_entry_ids.add(entry_id)
         added = False
         for targets, link in resolved:
             link_name = "form-of" if link.kind == "inflected" else "alt-of"

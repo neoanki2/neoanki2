@@ -271,8 +271,11 @@ In every language, dictionary forms come only from the pack's entries in the
 page language, written in the same alphabet as the word. A Latin word on a
 Ukrainian page, such as *ja*, is not taken for a Ukrainian word, and the panel
 does not offer *я* for it. A name or abbreviation, such as *Мен* (Maine), is
-not offered when a lowercase dictionary form matches too, except on German and
-Luxembourgish pages, where nouns are capitalized.
+not used as the dictionary form when a lowercase one matches too, except on
+German and Luxembourgish pages, where nouns are capitalized. The panel still
+lists its meaning, after the lowercase word's. A few names whose spelling is
+also a form of a common word, such as *Київ* (a form of *кий*), count as that
+word.
 
 Words you mark are saved with their dictionary form when the packs agree on
 exactly one, or for Japanese, with the likeliest one. Without a pack for the

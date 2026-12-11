@@ -62,8 +62,8 @@ the conjugation fix: segmenter pieces joined into dictionary words, particles le
 | Distinct words / occurrences | 1,834 / 7,782 | 2,399 / 4,498, from 2,028 / 8,759 segmenter pieces | 2,097 / 4,298 |
 | No dictionary form | 434 (2,741 occurrences), from 436 (2,743) | 100 (166), down from 178 (484) | 431 (496), down from 456 (526) |
 | Self only | 1,281 | 1,065 | 340, from 324 |
-| One other dictionary form | 53, from 47 | 790 | 1,033, from 539 |
-| Several dictionary forms (Japanese: ranked, the first decides) | 66, from 70 | 444 (1,188 occurrences) | 293 (854), down from 778 (1,804) |
+| One other dictionary form | 53, from 47 | 790 | 1,029, from 539 |
+| Several dictionary forms (Japanese: ranked, the first decides) | 66, from 70 | 444 (1,188 occurrences) | 297 (875), down from 778 (1,804) |
 | Forms cut at the eight-form cap | 0 | 38 | 0, down from 34 |
 | No exact entry | 434, from 436 | 100 have neither an entry nor a dictionary form; conjugations show their dictionary form's entry | 431, down from 456 (1,015 before the stress fix) |
 | Several exact entries | 685, from 684 | 649 (segmenter pieces, before the fix) | 458, down from 890 |
@@ -302,8 +302,14 @@ already treated these words as known. Their meanings were missing until the fix 
      rows of the headword's own person, number, and gender (`normalize_kaikki.py`).
    - Wiktionary stores many inflected forms as entries of their own whose senses only name the
      lemma: лісі, руками, м'яса ("genitive of м'ясо"). The builder merges them into the lemma's
-     entry as forms, and alternative spellings (уже → вже) as variants. Derivational links stay
-     entries: diminutives, participles, comparatives, female equivalents, aspect pairs.
+     entry as forms, and alternative spellings as variants: Wiktionary has вже as an
+     alternative form of уже, so both resolve to уже. Derivational links stay entries:
+     diminutives, participles, comparatives, female equivalents, aspect pairs. So do the forms of
+     a word that is only archaic: ся, сих, and сю name сей ("this", archaic and poetic), but ся
+     is above all the reflexive particle that older texts write apart (13 of its 14 corpus
+     uses). These words keep their own entry beside сей and stay ambiguous (ся → ся, сей), so
+     knowing сей no longer makes ся known. For a learner who knows сей, that removes 13 false
+     knowns and loses 8 right ones (сих 3, сього 3, сю 1, and the one ся that is сей).
    - The resolver now keeps only the pack's entries in the requested language (a Russian entry
      with a Ukrainian translation is not a Ukrainian form), and only forms in the word's
      alphabet. A capitalized form (Мен, the state of Maine) gives way to a lowercase one, except
@@ -311,18 +317,28 @@ already treated these words as known. Their meanings were missing until the fix 
    - Older spellings resolve through their modern spelling when nothing resolves as written
      (item 8).
 
-   Now: 1,373 words (2,948 occurrences) have one dictionary form, 293 (854) several, 431 (496)
+   Now: 1,369 words (2,927 occurrences) have one dictionary form, 297 (875) several, 431 (496)
    none, and none is cut at the cap. лісі → ліс, руками → рука, м'яса → м'ясо, мене and мені → я;
    лиса stays ambiguous (лис, лисий). A learner who knows the 300 most frequent dictionary forms
-   knows 63.4% of the corpus occurrences, up from 48.5%; one who knows 1,000 knows 84.3%, up from
-   66.4% (the same learner, measured with the earlier and the current forms). A VESUM
+   knows 63.2% of the corpus occurrences, up from 48.9%; one who knows 1,000 knows 84.2%, up from
+   66.8% (the same learner, measured with the earlier and the current forms). A VESUM
    (morfologik-ukrainian-search) form table would fill only 5 of the 431 words left without a
    form: their lemmas are missing from Kaikki altogether (вовчиця, русалка, грізно), so the fixture
-   does not use it. The known-word form cache starts afresh (`resolverVersion` 4).
+   does not use it. The known-word form cache starts afresh (`resolverVersion` 5).
    *JS: Ukrainian forms, meanings, and quirk catalogue tests. Swift:
    `dictionaryFormsKeepTheWordsLanguageAlphabetAndCase`,
    `olderUkrainianSpellingsFallBackToModernOnes`, `readerScenarioLooksUpWordsAsWritten`. Python:
    `test_normalize_kaikki.py`.*
+
+   **Open:** a capitalized form gives way to a lowercase one even when the lowercase word
+   matches only through its inflected forms. In a rebuilt full Kaikki pack this hides 114
+   proper-noun headwords: київ → кий (Київ), яків → як, рим → рима, адам → ад, куба → куб. Before
+   the fix these words were ambiguous. Reading Mode asks with match keys, which are lowercase, so
+   the resolver cannot tell a name in mid-sentence from a word at the start of one. Keeping a
+   capitalized headword when the lowercase forms match only as inflections changes 4 corpus words
+   (6 occurrences), all for the worse: того → Того (the country) and той, лісова, мале, старе;
+   it gains none. So the rule stays. *Measured with the auditor's simulation over the rebuilt
+   fixture.*
 6. **Open:** Function words resolve to rare homographs:
    - *it* → IT (the acronym only), and *i* → I, the element iodine. **Fixed** for meanings in
      English (item 11): the panel shows a function-word note, and neither the panel nor One-Click
@@ -354,11 +370,20 @@ already treated these words as known. Their meanings were missing until the fix 
    осінній, піснї → пісня); ъ and ь before я, ю, є, ї for the apostrophe (1876: кровъю → кров,
    сімьї → сім'я); ґ for г, with льо for ло (1920s: соціольоґії → соціологія, ґенетичної); and the
    Galician spellings: no apostrophe after a labial or р (памятках → пам'ятка, імя → ім'я), -ннє
-   (питаннє → питання), -єть (спираєть → спиратися), and и for і in loanwords of eight letters or
-   more (публикацією → публікація). 26 corpus words now resolve this way. Shorter words keep и:
-   завив is not завів, and мині is not міна. Spellings these rules do not cover stay without a form:
+   (питаннє → питання), -єть (спираєть → спиратися), and и for і in the suffixes of loanwords
+   (-ика, -ичн-, -икац-, -ифік-, -иці-, -изац-) of eight letters or more, except after д, т, з, с,
+   ц, ч, ш, ж, р, where modern spelling keeps и (публикацією → публікація, економики → економіка,
+   етноґрафичних → етнографічний). 26 corpus words now resolve this way. Elsewhere и stays: modern
+   words a pack lacks would otherwise read as other words (провалив is not провал, переломив is
+   not перелом, квиточкам is not квіточка, мині is not міна). Against VESUM forms missing from a
+   full rebuilt Kaikki pack, the rule first fired 1,264 times and was right 118 times; restricted,
+   it fires 12 times, mostly on spelling variants (алергика, спецтехника). The apostrophe rules leave
+   мільярд, ательє, and бюро alone. `NeoAnkiCore/Tests/Fixtures/ukrainian-modern-spellings.json`
+   holds the shared test vectors for the resolver and the fixture builder. Spellings these rules do not cover stay without a form:
    сьміятись, житя, голосїннї. *JS: English, Ukrainian, and Japanese tests; Swift:
-   `olderUkrainianSpellingsFallBackToModernOnes`.*
+   `olderUkrainianSpellingsFallBackToModernOnes`, `modernSpellingsAgreeWithTheSharedVectors`,
+   `modernWordsThePackLacksDoNotFallBackToOtherWords`; Python:
+   `Scripts/tests/test_reading_fixture_modern_spellings.py`.*
 9. **Fixed:** Intl.Segmenter splits hyphenated words (door-nail, to-morrow, Rabbit-Hole), so
    their parts were judged separately. Reading Mode now asks the pack about each run of two to
    four parts joined by single hyphens (not "--" or dashes), in English also spaced, closed, and
@@ -505,7 +530,9 @@ already treated these words as known. Their meanings were missing until the fix 
 | Uk versus en definitions | Kaikki defines in English; the installed SUM-11 pack defines in Ukrainian | The panel follows the meaning language; only English Kaikki glosses are in the fixture. | JS quirk catalogue |
 | Form-of glosses | "genitive of м'ясо (mʺjáso)" | Now ranked after real glosses and hidden when one exists (**Fixed**). | JS Ukrainian meanings |
 | Romanization leaks | *ja* → я, *i* → І | Latin words no longer match Cyrillic forms or entries (**Fixed**). | JS Ukrainian forms and meanings |
-| Names beside words | мене → Мен (Maine) | A capitalized form gives way to a lowercase one, except in German and Luxembourgish (**Fixed**). | JS Ukrainian; Swift ranking |
+| Names beside words | мене → Мен (Maine) | A capitalized form gives way to a lowercase one as dictionary form, except in German and Luxembourgish (**Fixed**). The word panel still lists Maine after я. | JS Ukrainian; Swift ranking |
+| Names behind inflected forms | київ → кий, яків → як, рим → рима | The lowercase word matched through its inflections wins over the name (**Open**; 114 headwords in a full pack, item 5). | Audit only |
+| Archaic forms that are other words | ся → ся, сей | Forms of a lemma that is only archaic keep their own entry: ся is mostly the detached reflexive particle (**Fixed**). | JS Ukrainian; Python |
 | Russian entries in a Ukrainian pack | та → 22 Russian nouns, що → что (Russian–Ukrainian aligned pack) | Only entries in the page language count (**Fixed**). | Swift ranking |
 | Latin titles | Intermezzo, Contra spem spero | No entry. | JS quirk catalogue |
 

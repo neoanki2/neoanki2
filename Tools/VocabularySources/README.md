@@ -180,7 +180,7 @@ swift run neoanki-vocab validate \
 
 The normalizer reads the input twice. Wiktionary stores many inflected and
 alternative spellings as entries of their own whose senses only point at
-another word ("locative singular of ліс", "alternative form of вже"). These
+another word ("locative singular of ліс", "alternative form of уже"). These
 entries become forms of the entry they point to: kind `inflected` for form-of
 links, `variant` for alt-of links, with the sense's tags as features and the
 source page as provenance. Links are followed up to two levels (усі → увесь →
@@ -189,7 +189,10 @@ and augmentative forms, participles, adverbial and passive forms, verbal
 nouns, comparatives and superlatives, abbreviations, initialisms, acronyms,
 clippings, ellipses, contractions, morphemes, and the female or male,
 aspect-pair, possessive, and relational equivalents. An entry whose target is
-missing is kept. `--keep-form-of-entries` turns the merge off.
+missing is kept. Forms of a word that is only archaic or obsolete (сей) also
+keep their entry while their lemma gains them: ся names сей but is mostly the
+detached reflexive particle, so it stays ambiguous. `--keep-form-of-entries`
+turns the merge off.
 
 Personal-pronoun tables list every person's paradigm under each pronoun; only
 the rows of the headword's own person, number, gender, and register are kept

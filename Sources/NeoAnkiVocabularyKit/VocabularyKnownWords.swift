@@ -52,6 +52,11 @@ public enum VocabularyMatchKey {
 
     static let ukrainianConsonants: Set<Character> = Set("бвгґджзйклмнпрстфхцчшщ")
     static let ukrainianIotatedVowels: Set<Character> = ["я", "ю", "є", "ї"]
+    /// Letters an apostrophe follows before я, ю, є, ї.
+    static let apostropheConsonants: Set<Character> = ["б", "п", "в", "м", "ф", "р"]
+    /// The loanword suffixes whose и older spellings wrote for і: -ика (економика), -ичн-, -икац-,
+    /// -ифік-, -иці-, -изац-. `modern_spellings` in Scripts/build-reading-fixture-packs.py matches it.
+    nonisolated(unsafe) static let loanwordSuffix = try! Regex("^и(к(а|и|у|ою|ам|ами|ах|і)$|чн|кац|фік|ці[яює]|зац)")
 
     /// Modern spellings an older Ukrainian text may stand for, as match keys, most certain first.
     /// Used only for a word that resolves to nothing as written, so it never changes a word the
@@ -61,8 +66,8 @@ public enum VocabularyMatchKey {
     ///   apostrophe (кровъю → кров'ю); ь for it before я, ю, є, ї (сімьї → сім'ї).
     /// - 1920s spelling: ґ in loanwords (ґенетичної → генетичної), with льо for ло (соціольоґії).
     /// - Galician spelling: no apostrophe after a labial or р (памятках, обєктивно, імя), -ннє for
-    ///   -ння (питаннє), -єть for -ється (спираєть), и for і in loanwords of eight letters or more
-    ///   (публикацією).
+    ///   -ння (питаннє), -єть for -ється (спираєть), и for і in the suffixes of loanwords of eight
+    ///   letters or more (публикацією, економики).
     static func modernSpellings(of key: String, language: String) -> [String] {
         guard primaryLanguage(language) == "uk", !key.isEmpty else { return [] }
         let letters = Array(key)
@@ -73,7 +78,8 @@ public enum VocabularyMatchKey {
             switch letter {
             case "ї" where previous.map(ukrainianConsonants.contains) == true: modern.append("і")
             case "ъ": modern.append("'")
-            case "ь" where previous.map(ukrainianConsonants.contains) == true
+            // After a labial or р only: мільярд and ательє keep their ь.
+            case "ь" where previous.map(apostropheConsonants.contains) == true
                 && next.map(ukrainianIotatedVowels.contains) == true: modern.append("'")
             case "ґ": modern.append("г")
             default: modern.append(letter)
@@ -87,8 +93,12 @@ public enum VocabularyMatchKey {
         var apostrophes = ""
         for (index, letter) in characters.enumerated() {
             apostrophes.append(letter)
-            if "бпвмфр".contains(letter), index + 1 < characters.count, ukrainianIotatedVowels.contains(characters[index + 1]),
-               index == 0 || !ukrainianConsonants.contains(characters[index - 1]) || characters[index - 1] == "р" {
+            // Not after another consonant of the root (свято), and at the start of a word not before
+            // ю, which loanwords begin with (бюро, бюджет; but мясо → м'ясо).
+            if apostropheConsonants.contains(letter), index + 1 < characters.count,
+               ukrainianIotatedVowels.contains(characters[index + 1]),
+               index == 0 ? characters[index + 1] != "ю"
+                   : !ukrainianConsonants.contains(characters[index - 1]) || characters[index - 1] == "р" {
                 apostrophes.append("'")
             }
         }
@@ -96,9 +106,13 @@ public enum VocabularyMatchKey {
         for (ending, modernEnding) in [("ннє", "ння"), ("єть", "ється")] where base.hasSuffix(ending) {
             galician.append(String(base.dropLast(ending.count)) + modernEnding)
         }
-        // Only long words: loanwords (економика, публикація). In short words и is mostly right
-        // as written (завив is not завів, мині is not міна).
-        for (index, letter) in characters.enumerated() where letter == "и" && characters.count >= 8 {
+        // Only in the suffixes of loanwords, and only in words of eight letters or more: економика,
+        // публикація, етнографичний. Elsewhere и is mostly right as written, and a modern word the
+        // pack lacks would read as another (провалив is not провал, квиточкам is not квіточка).
+        // As modern spelling does, и stays after д, т, з, с, ц, ч, ш, ж, р (математика, генетичний).
+        for (index, letter) in characters.enumerated() where letter == "и" && characters.count >= 8 && index > 0
+            && !"дтзсцчшжр".contains(characters[index - 1])
+            && String(characters[index...]).prefixMatch(of: loanwordSuffix) != nil {
             var replaced = characters
             replaced[index] = "і"
             galician.append(String(replaced))

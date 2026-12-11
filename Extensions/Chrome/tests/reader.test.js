@@ -537,6 +537,10 @@ test('Ukrainian: apostrophes, stress marks, and case forms resolve to the right 
   // лиса is the genitive of лис and the feminine of лисий (bald): knowing лис is not enough.
   assert.deepEqual(formsOf('uk', 'лиса'), ['лис', 'лисий']);
   assert.equal(stateOf(learner, 'лиса'), 'unassessed');
+  // ся names the archaic сей, but in the corpus it is mostly the detached reflexive particle:
+  // forms of a word that is only archaic keep their own entry, so knowing сей is not enough.
+  assert.deepEqual(formsOf('uk', 'ся'), ['ся', 'сей']);
+  assert.equal(stateOf(snapshotOf('uk', [{ expression: 'сей', judgment: 'known' }]), 'ся'), 'unassessed');
   // Pronouns keep their own paradigm only, and the name Мен (Maine) gives way to the pronoun.
   const me = snapshotOf('uk', [{ expression: 'я', judgment: 'known' }]);
   for (const word of ['мене', 'мені']) {

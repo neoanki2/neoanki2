@@ -168,6 +168,9 @@ def match_key(text: str, language: str) -> str:
 
 UKRAINIAN_CONSONANTS = set("бвгґджзйклмнпрстфхцчшщ")
 UKRAINIAN_IOTATED = set("яюєї")
+APOSTROPHE_CONSONANTS = set("бпвмфр")
+# VocabularyMatchKey.loanwordSuffix: loanword suffixes whose и older spellings wrote for і.
+LOANWORD_SUFFIX = re.compile("и(к(а|и|у|ою|ам|ами|ах|і)$|чн|кац|фік|ці[яює]|зац)")
 
 
 def modern_spellings(key: str) -> list[str]:
@@ -179,7 +182,7 @@ def modern_spellings(key: str) -> list[str]:
         following = key[index + 1] if index + 1 < len(key) else ""
         if letter == "ї" and previous in UKRAINIAN_CONSONANTS:
             letter = "і"
-        elif letter == "ъ" or (letter == "ь" and previous in UKRAINIAN_CONSONANTS and following in UKRAINIAN_IOTATED):
+        elif letter == "ъ" or (letter == "ь" and previous in APOSTROPHE_CONSONANTS and following in UKRAINIAN_IOTATED):
             letter = "'"
         elif letter == "ґ":
             letter = "г"
@@ -191,14 +194,17 @@ def modern_spellings(key: str) -> list[str]:
     apostrophes = ""
     for index, letter in enumerate(base):
         apostrophes += letter
-        if (letter in "бпвмфр" and index + 1 < len(base) and base[index + 1] in UKRAINIAN_IOTATED
-                and (index == 0 or base[index - 1] not in UKRAINIAN_CONSONANTS or base[index - 1] == "р")):
+        if (letter in APOSTROPHE_CONSONANTS and index + 1 < len(base) and base[index + 1] in UKRAINIAN_IOTATED
+                and (base[index + 1] != "ю" if index == 0
+                     else base[index - 1] not in UKRAINIAN_CONSONANTS or base[index - 1] == "р")):
             apostrophes += "'"
     result.append(apostrophes)
     for ending, modern_ending in (("ннє", "ння"), ("єть", "ється")):
         if base.endswith(ending):
             result.append(base[: -len(ending)] + modern_ending)
-    result += [base[:index] + "і" + base[index + 1:] for index, letter in enumerate(base) if letter == "и" and len(base) >= 8]
+    result += [base[:index] + "і" + base[index + 1:] for index, letter in enumerate(base)
+               if letter == "и" and len(base) >= 8 and index > 0 and base[index - 1] not in "дтзсцчшжр"
+               and LOANWORD_SUFFIX.match(base, index)]
     return [value for value in dict.fromkeys(result) if value != key]
 
 
