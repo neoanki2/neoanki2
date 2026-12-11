@@ -24,7 +24,8 @@ priority over a large import or schedule update, so study on one device keeps
 reaching your others while that transfer continues. When you leave the app right after
 your last card, those final grades are sent before the app is suspended, unless
 iCloud asks it to wait longer than iOS allows; then they follow when the app
-next runs. If you move an
+next runs. A grade saves only its own sync records, so a long review history
+doesn't slow down saving. If you move an
 item, its cards follow its new deck on other devices when the item change
 arrives, along with their existing review history.
 
