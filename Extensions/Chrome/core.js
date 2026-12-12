@@ -1,4 +1,5 @@
-export const SCOPES = ['library.read', 'items.write', 'vocabulary.read'];
+// media.write: a sentence mined from a video carries its frame and audio.
+export const SCOPES = ['library.read', 'items.write', 'vocabulary.read', 'media.write'];
 export const READING_SCOPES = ['known-words.read', 'known-words.write'];
 
 export function apiBase(port = 8766) {
@@ -19,9 +20,10 @@ export class APIError extends Error {
   }
 }
 
+// `raw` `{ bytes, type }` sends bytes instead of JSON, with `headers` such as a media upload's.
 export function makeAPI(config, fetcher = fetch) {
   const base = apiBase(config.port);
-  return async (path, { method = 'GET', body, key, ifMatch, timeout = 15000, signal } = {}) => {
+  return async (path, { method = 'GET', body, raw, headers: extra = {}, key, ifMatch, timeout = 15000, signal } = {}) => {
     if (!path.startsWith('/v1/')) throw new Error('Invalid API path.');
     const headers = {};
     // Privileged Chrome extension GETs omit Origin unless explicitly supplied.
@@ -30,6 +32,8 @@ export function makeAPI(config, fetcher = fetch) {
     if (origin?.startsWith('chrome-extension://')) headers.Origin = origin;
     if (config.token) headers.Authorization = `Bearer ${config.token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (raw) headers['Content-Type'] = raw.type;
+    Object.assign(headers, extra);
     if (key) headers['Idempotency-Key'] = key;
     if (ifMatch) headers['If-Match'] = ifMatch;
     let response;
@@ -37,7 +41,7 @@ export function makeAPI(config, fetcher = fetch) {
       response = await fetcher(base + path, {
         method, headers, mode: 'cors', credentials: 'omit', redirect: 'error',
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(body !== undefined ? { body: JSON.stringify(body) } : raw ? { body: raw.bytes } : {}),
       });
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -59,6 +63,32 @@ export function makeAPI(config, fetcher = fetch) {
 export const READING_ANALYSIS = 'reading.analysis';
 export const READING_CAPABILITIES = [READING_ANALYSIS, 'vocabulary.known-words.batches'];
 export const READING_UPDATE = 'Update NeoAnki2 to use Reading Mode.';
+// Video mining: the app plans subtitles (`video.mining`) and converts captured media
+// (`media.browser-captures`).
+export const VIDEO_MINING = 'video.mining';
+export const BROWSER_CAPTURES = 'media.browser-captures';
+export const VIDEO_UPDATE = 'Update NeoAnki2 to mine sentences from videos.';
+
+// The caption tracks of a video to send to the app: those in the learning language, matching the
+// primary language subtag (`pt` for `pt-BR`), human captions before recognized speech. The app
+// chooses among them.
+export function captionTracksFor(tracks, language) {
+  const primary = value => languageTag(value).split('-')[0];
+  const wanted = primary(language);
+  return (Array.isArray(tracks) ? tracks : [])
+    .filter(track => typeof track?.baseUrl === 'string' && track.baseUrl && primary(track.languageCode) === wanted)
+    .sort((left, right) => (left.kind === 'recognized') - (right.kind === 'recognized'))
+    .slice(0, 4);
+}
+
+// Base64 from a page message, as bytes to upload.
+export function bytesOf(base64) {
+  const text = atob(String(base64 || ''));
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index++) bytes[index] = text.charCodeAt(index);
+  return bytes;
+}
+
 // Page text may hold a lone UTF-16 surrogate (a split emoji), which the app's JSON parser rejects.
 // U+FFFD replaces it; the length, and so every offset, stays the same.
 export const wellFormed = value => typeof value === 'string' ? value.toWellFormed() : '';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, BATCH_LIMIT, capabilities, choosePair, hasCapabilities, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
+import { allPages, apiBase, BATCH_LIMIT, bytesOf, captionTracksFor, SCOPES, capabilities, choosePair, hasCapabilities, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -224,4 +224,40 @@ test('the page language picks the learner\'s pair, and an unpaired page offers t
   assert.deepEqual(choosePair([], { declared: 'uk' }, 'en-US'), { pair: { language: 'uk', meaningLanguage: 'en' } },
     'Without pairs, the page is read with meanings in the browser\'s language.');
   assert.deepEqual(choosePair(undefined, {}), { choices: [], detected: '' });
+});
+
+test('the subtitle line shows the phrase being said, and nothing in long silences', () => {
+  const phrases = [
+    { playbackStart: 0.8, start: 1, end: 3 }, { playbackStart: 3.2, start: 3.4, end: 6 }, { playbackStart: 20, start: 20.2, end: 22 },
+  ];
+  assert.deepEqual([0, 0.8, 2.9, 3.1, 3.2, 7.4, 7.5, 19.9, 21, 30].map(time => model.phraseAt(phrases, time)),
+    [-1, 0, 0, 0, 1, 1, -1, -1, 2, -1]);
+  assert.equal(model.phraseAt([], 4), -1);
+  assert.equal(model.phraseAt(phrases, 12, Infinity), 1, 'Moving between phrases finds the last one said.');
+});
+
+test('a video sends the app its caption tracks in the learning language, human captions first', () => {
+  const tracks = [
+    { baseUrl: '/api/timedtext?lang=es&kind=asr', languageCode: 'es', kind: 'recognized' },
+    { baseUrl: '/api/timedtext?lang=en', languageCode: 'en', kind: 'captions' },
+    { baseUrl: '/api/timedtext?lang=es-419', languageCode: 'es-419', kind: 'captions' },
+    { baseUrl: '', languageCode: 'es', kind: 'captions' },
+  ];
+  assert.deepEqual(captionTracksFor(tracks, 'es').map(track => track.languageCode + ':' + track.kind), ['es-419:captions', 'es:recognized']);
+  assert.deepEqual(captionTracksFor(tracks, 'pt-BR'), []);
+  assert.deepEqual(captionTracksFor(undefined, 'es'), []);
+});
+
+test('captured media upload as raw bytes with their headers, and pairing asks for media.write', async () => {
+  assert.ok(SCOPES.includes('media.write'));
+  assert.deepEqual([...bytesOf(btoa('\x00\xffab'))], [0, 255, 97, 98]);
+  await makeAPI(config, async (url, request) => {
+    assert.equal(url, 'http://127.0.0.1:8766/v1/media');
+    assert.equal(request.headers['Content-Type'], 'audio/webm');
+    assert.equal(request.headers['NeoAnki-Media-Capture'], 'browser');
+    assert.equal(request.headers['Idempotency-Key'], 'set:audio');
+    assert.deepEqual([...request.body], [1, 2, 3]);
+    return Response.json({ reservationId: 'r' }, { status: 201 });
+  })('/v1/media', { method: 'POST', key: 'set:audio', raw: { bytes: new Uint8Array([1, 2, 3]), type: 'audio/webm' },
+    headers: { 'NeoAnki-Media-Capture': 'browser' } });
 });

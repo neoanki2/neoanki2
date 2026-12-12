@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -68,7 +68,9 @@ try {
   const sourceURL = `http://127.0.0.1:${sourceServer.address().port}/watch?v=fixture`;
     context = await chromium.launchPersistentContext(path.join(temporary, 'profile'), {
     channel: 'chromium', headless: true,
-    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, '--enable-unsafe-extension-debugging'],
+    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, '--enable-unsafe-extension-debugging',
+      // The video fixture plays when a sentence is mined, as a click on Save would allow.
+      '--autoplay-policy=no-user-gesture-required'],
   });
   context.setDefaultTimeout(10000);
   // Fail closed: even a bad settings default must never contact the user's local API.
@@ -88,7 +90,7 @@ try {
   });
   context.on('page', page => page.on('pageerror', error => failures.push(error.message)));
   // Bodies of the Reading requests the extension sends, by path, to check it uses the app's endpoints.
-  const readingRequests = { analysis: [], lookups: [] };
+  const readingRequests = { analysis: [], lookups: [], transcripts: [] };
   context.on('request', request => {
     const name = request.url().startsWith(base + '/v1/reading/') && request.url().slice((base + '/v1/reading/').length);
     if (readingRequests[name]) readingRequests[name].push(request.postDataJSON());
@@ -133,7 +135,7 @@ try {
   }), { key, property, expected });
   const grant = await apiCall(settings, '/v1/clients/current');
   assert.equal(grant.origin, origin, 'Pairing binds the actual extension origin.');
-  assert.deepEqual(grant.scopes.sort(), ['items.write', 'known-words.read', 'known-words.write', 'library.read', 'vocabulary.read']);
+  assert.deepEqual(grant.scopes.sort(), ['items.write', 'known-words.read', 'known-words.write', 'library.read', 'media.write', 'vocabulary.read']);
   console.log('PASS: real-origin pairing and authenticated dictionary/deck reads');
 
   const source = await context.newPage();
@@ -554,6 +556,172 @@ try {
   await reading.close();
 
   console.log('PASS: opt-in Reading Mode, mark and undo, meanings, Ignore, Option-click, mark the rest, sentence mining, navigation, English inflections, Japanese conjugations, and cleanup');
+
+  // Video mining on a YouTube watch page. www.youtube.com is routed to a fixture: a player stub
+  // whose getPlayerResponse() lists caption tracks, served captions, and a short video with
+  // sound from the same origin, so the page may record it and read its frames.
+  const lecture = await readFile(new URL('./fixtures/lecture.webm', import.meta.url));
+  const json3 = events => JSON.stringify({ events: events.map(([start, end, text]) => ({
+    tStartMs: start * 1000, dDurationMs: (end - start) * 1000, segs: [{ utf8: text }] })) });
+  const youtubeVideos = {
+    fixture: { title: 'A lecture on luck', captions: json3([[0.5, 3, 'Then she left the bank.'], [3.5, 6.5, 'Serendipity changed her plans.']]) },
+    // Its captions come only with the player's own request, as when YouTube asks for a proof token.
+    second: { title: 'A second lecture', captions: json3([[0.5, 4, 'The novel revealed a subtlety she had missed.']]), proof: true },
+    silent: { title: 'No captions here', captions: null },
+  };
+  const watchPage = `<!doctype html><html lang="en"><title>Lecture - YouTube</title><body><main>
+    <div id="movie_player" class="html5-video-player" style="position:relative;width:768px;height:432px;background:#000">
+      <video class="html5-main-video" src="/fixture/lecture.webm" style="width:768px;height:432px"></video>
+      <div class="ytp-caption-window-container">YouTube's own captions</div></div>
+    <p id="description">A description in English that video mode leaves alone.</p></main>
+    <script>
+      const videos = ${JSON.stringify(Object.fromEntries(Object.entries(youtubeVideos).map(([id, value]) => [id, { title: value.title, captions: Boolean(value.captions) }])))};
+      const player = document.getElementById('movie_player');
+      const current = () => new URLSearchParams(location.search).get('v');
+      player.getPlayerResponse = () => ({ videoDetails: { videoId: current(), title: videos[current()].title, isLive: false },
+        ...(videos[current()].captions ? { captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+          { baseUrl: '/api/timedtext?v=' + current() + '&lang=en', languageCode: 'en', name: { simpleText: 'English' } }] } } } : {}) });
+      player.setOption = (module, option, value) => {
+        if (module === 'captions' && option === 'track' && value.languageCode) fetch('/api/timedtext?v=' + current() + '&lang=' + value.languageCode + '&pot=proof');
+      };
+      window.navigateTo = id => { history.pushState({}, '', '/watch?v=' + id); document.title = videos[id].title + ' - YouTube';
+        document.dispatchEvent(new Event('yt-navigate-finish')); };
+    </script></body></html>`;
+  await context.route('https://www.youtube.com/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/watch') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: watchPage });
+    if (url.pathname === '/fixture/lecture.webm') {
+      // Byte ranges, as a video server answers them: Chromium seeks only in media served this way.
+      const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range || '');
+      const from = range ? Number(range[1]) : 0, to = range?.[2] ? Number(range[2]) : lecture.length - 1;
+      return route.fulfill({ status: range ? 206 : 200, body: lecture.subarray(from, to + 1), headers: {
+        'Content-Type': 'video/webm', 'Accept-Ranges': 'bytes', 'Content-Length': String(to - from + 1),
+        ...(range ? { 'Content-Range': `bytes ${from}-${to}/${lecture.length}` } : {}) } });
+    }
+    if (url.pathname === '/api/timedtext') {
+      const video = youtubeVideos[url.searchParams.get('v')];
+      const shared = video?.captions && (!video.proof || url.searchParams.get('pot'));
+      return route.fulfill({ contentType: 'application/json', body: shared ? video.captions : '' });
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const watch = await context.newPage();
+  await watch.setViewportSize({ width: 1000, height: 700 });
+  const watchURL = 'https://www.youtube.com/watch?v=fixture';
+  await watch.goto(watchURL);
+  await watch.waitForFunction(() => document.querySelector('video').readyState >= 1, null, { timeout: 10000 });
+  const step = name => process.env.VIDEO_STEPS && console.log('video step:', name);
+  step('loaded');
+  const { targetInfos: watchTargets } = await browserCDP.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+  const watchTarget = watchTargets.find(target => target.url === watchURL);
+  {
+    // The toolbar gesture grants the companion this tab, as for the reading page above.
+    await watch.bringToFront();
+    const opened = new Promise((resolve, reject) => {
+      setTimeout(() => reject(new Error('The toolbar action did not open its popup on the video.')), 10000);
+      const changed = ({ targetInfo: info }) => {
+        if (info.type !== 'page' || info.url !== origin + '/popup.html') return;
+        browserCDP.off('Target.targetCreated', changed);
+        browserCDP.off('Target.targetInfoChanged', changed);
+        resolve(info);
+      };
+      browserCDP.on('Target.targetCreated', changed);
+      browserCDP.on('Target.targetInfoChanged', changed);
+    });
+    await browserCDP.send('Extensions.triggerAction', { id: extension.id, targetId: watchTarget.targetId });
+    await browserCDP.send('Target.closeTarget', { targetId: (await opened).targetId });
+  }
+  const watchTabId = await settings.evaluate(async () => (await chrome.tabs.query({ url: 'https://www.youtube.com/*' }))[0]?.id);
+  const videoPopup = await popup(watchTabId);
+  const watchAction = type => videoPopup.evaluate(async ({ type, tabId }) => {
+    const result = await chrome.runtime.sendMessage({ type, tabId, language: 'en', meaningLanguage: 'en' });
+    if (result.error) throw new Error(result.error);
+  }, { type, tabId: watchTabId });
+  step('granted');
+  await watchAction('neoankiReadingStart');
+  step('started');
+  const subtitle = watch.locator('[data-neoanki-subtitle]');
+  const seekTo = time => watch.locator('video').evaluate((video, time) => new Promise((resolve, reject) => {
+    video.pause();
+    setTimeout(() => reject(new Error('The video did not seek.')), 5000);
+    video.addEventListener('seeked', resolve, { once: true });
+    video.currentTime = time;
+  }), time);
+  await seekTo(4.2);
+  await subtitle.filter({ hasText: 'Serendipity changed her plans.' }).waitFor().catch(async error => {
+    console.error('Video overlay:', await watch.evaluate(() => ({ overlay: document.querySelector('[data-neoanki-video]')?.outerHTML,
+      time: document.querySelector('video').currentTime })));
+    throw error;
+  });
+  assert.equal(await watch.locator('.ytp-caption-window-container').isVisible(), false, 'YouTube\'s own captions give way to the subtitle line.');
+  await watch.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-unassessed') || [], String).includes('Serendipity'));
+  assert.equal(await watch.evaluate(() => Array.from(CSS.highlights.get('neoanki-unassessed') || [], String).includes('description')), false,
+    'Video mode reads the subtitle line, not the rest of the page.');
+  const transcriptRequest = readingRequests.transcripts.at(-1);
+  assert.deepEqual([transcriptRequest.language, transcriptRequest.tracks.length, transcriptRequest.tracks[0].kind], ['en', 1, 'captions']);
+  await watch.screenshot({ path: path.join(results, 'video-subtitle.png') });
+
+  // Opening a word pauses the video; mining it records the phrase once and saves its frame and audio.
+  const wordPoint = await subtitle.evaluate(line => {
+    const text = line.firstChild, range = document.createRange();
+    range.setStart(text, 0); range.setEnd(text, 'Serendipity'.length);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await watch.locator('video').evaluate(video => video.play());
+  await watch.mouse.click(wordPoint.x, wordPoint.y);
+  await watch.waitForFunction(() => document.querySelector('video').paused);
+  const watchCDP = await context.newCDPSession(watch);
+  const watchElement = async (role, name) => {
+    const end = Date.now() + 10000;
+    while (Date.now() < end) {
+      const { nodes } = await watchCDP.send('Accessibility.getFullAXTree');
+      const found = nodes.find(node => node.role?.value === role && node.name?.value === name
+        && !node.properties?.some(property => property.name === 'disabled' && property.value?.value));
+      if (found?.backendDOMNodeId) return found.backendDOMNodeId;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error(`${role}: ${name}`);
+  };
+  const watchTap = async (role, name) => {
+    await watchCDP.send('DOM.focus', { backendNodeId: await watchElement(role, name) });
+    await watch.keyboard.press('Enter');
+  };
+  await watchTap('button', 'Mine sentence');
+  await watchElement('checkbox', 'Screenshot and audio');
+  await watchCDP.send('DOM.focus', { backendNodeId: await watchElement('textbox', 'Meaning') });
+  await watch.keyboard.press('ControlOrMeta+A');
+  await watch.keyboard.type('a happy accident');
+  const pausedAt = await watch.locator('video').evaluate(video => video.currentTime);
+  await watchTap('button', 'Save cards');
+  await watchElement('StaticText', 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.');
+  await watch.screenshot({ path: path.join(results, 'video-mined.png') });
+  // Saving closes the panel, and the video goes on from where the panel paused it.
+  const restored = await watch.locator('video').evaluate(video => ({ paused: video.paused, time: video.currentTime }));
+  assert.ok(!restored.paused && restored.time >= pausedAt - 0.3 && restored.time < pausedAt + 2,
+    `Recording the phrase puts the player back as it was: ${JSON.stringify({ pausedAt, ...restored })}`);
+  const mined = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.source?.url === watchURL);
+  assert.ok(mined, 'The set\'s source is the video\'s canonical link.');
+  assert.deepEqual(mined.source.locator, { kind: 'timestamp', seconds: 3 });
+  assert.equal(mined.source.excerpt, 'Serendipity changed her plans.');
+  const media = mined.fields.map(field => field.value).filter(value => value.type === 'media');
+  assert.deepEqual(media.map(value => [value.kind, value.fileExtension]).sort(), [['audio', 'm4a'], ['image', 'jpg']]);
+  const audio = await apiCall(settings, `/v1/media/${media.find(value => value.kind === 'audio').sha256}/metadata`);
+  assert.ok(audio.byteSize > 1000, 'The phrase\'s audio was recorded.');
+
+  // In-site navigation loads the next video's captions, through the player's own request when
+  // YouTube wants its proof token; a video without captions in the language says so.
+  await watch.evaluate(() => window.navigateTo('second'));
+  await seekTo(1);
+  await subtitle.filter({ hasText: 'The novel revealed a subtlety she had missed.' }).waitFor({ timeout: 15000 });
+  await watch.evaluate(() => window.navigateTo('silent'));
+  await watch.locator('[data-neoanki-ui] [role="status"]').filter({ hasText: 'This video has no captions in English.' }).waitFor({ timeout: 15000 });
+  assert.equal(await subtitle.isVisible(), false);
+  await watchAction('neoankiReadingStop');
+  assert.equal(await watch.locator('[data-neoanki-video]').count(), 0, 'Stopping Reading Mode removes the subtitle line.');
+  await videoPopup.close();
+  await watch.close();
+  console.log('PASS: YouTube video mining: subtitle line, underlines, panel pause, frame and audio, timestamp source, in-site navigation, proof-token captions, and no captions');
 
   await settings.evaluate(async () => { window.fixtureConfig = (await chrome.storage.local.get('config')).config; });
   await settings.locator('#disconnect').click();
