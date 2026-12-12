@@ -729,6 +729,7 @@ server exposes:
 | `POST` | `/v1/reading/analysis` | `known-words.read` | Units, states, coverage, and "mark the rest" for blocks of page text |
 | `POST` | `/v1/reading/lookups` | `vocabulary.read` | Word-panel meanings, notes, lemma, One-Click meaning, and sentence context |
 | `POST` | `/v1/reading/placements` | `known-words.read` | The judgments "Estimate my level" records for the checked frequency bands |
+| `POST` | `/v1/reading/transcripts` | any | A video's subtitle phrases from its caption tracks (`video.mining`) |
 
 These operations only read. They take no `Idempotency-Key`, are not serialized
 with library mutations, and never return `X-NeoAnki-Change-Cursor`.
@@ -764,6 +765,26 @@ unknown?}]}`, the frequency bands the reader checked, most frequent first. The
 response has the `target` number of top words to mark, the pack's `total`, and
 the `entries` to post to `/v1/known-words/judgment-batches`.
 
+When `/v1/meta` lists the `video.mining` capability, `POST
+/v1/reading/transcripts` turns a video's caption tracks into the phrases video
+sentence mining shows. Any paired client may call it, since it reads nothing
+from the library. The request is `{language, tracks: [{language, kind?, name?,
+format?, body? | cues?}]}`: each track is the page's raw caption text in
+`body` (YouTube `json3` or `xml` (srv1, srv3), `webvtt`, or `srt`; sniffed when
+`format` is omitted) or the browser's parsed `cues` (`{start, end, text}` in
+seconds), with `kind` `captions` (human) or `recognized` (speech recognition).
+The `NeoAnkiTimedMedia` library picks the best track in the learning
+language: human captions before recognized ones, a track's own language before
+a machine translation, then the order sent, and a track that cannot be read or
+has no speech yields to the next. It groups that track's cues into phrases at
+silences, speaker changes, and sentence and clause ends, after Deep Shadow's
+caption phrase planner. The response is `{track: {index, language, kind},
+phrases: [{id, text, start, end, playbackStart, playbackEnd, speakerChange,
+recognized}]}`; `playbackStart` and `playbackEnd` widen the text's bounds so
+playing or recording the phrase never cuts a word. Requests may be up to
+16,000,000 bytes, more than other JSON operations, because two hours of
+recognized captions are several megabytes.
+
 **Acceptance criteria**
 
 - **READ-001:** For the reading corpus and its fixture packs, analysis units,
@@ -782,6 +803,12 @@ the `entries` to post to `/v1/known-words/judgment-batches`.
 - **READ-005:** A token without the operation's scope receives HTTP 403
   `insufficient_scope`; a lookup omits `state` for a client without
   `known-words.read`.
+- **READ-006:** A transcript uses the best readable track in the learning
+  language and returns its phrases; with no track in the language it returns
+  HTTP 422 `no_captions_in_language`, and with none readable HTTP 422
+  `unreadable_captions`. More than 8 tracks, a track with both or neither of
+  `body` and `cues`, or an invalid cue returns HTTP 422; a body over
+  16,000,000 bytes returns HTTP 413.
 
 ## 14. Bulk and transaction operations
 

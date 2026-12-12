@@ -1,0 +1,7 @@
+{"wireMagic":"pb3","events":[
+{"tStartMs":1000,"dDurationMs":2500,"segs":[{"utf8":"Mañana vamos a la playa"}]},
+{"tStartMs":3500,"dDurationMs":2000,"segs":[{"utf8":"con mis primos."}]},
+{"tStartMs":6200,"dDurationMs":2600,"segs":[{"utf8":"¿Quieres venir con nosotros?"}]},
+{"tStartMs":9400,"dDurationMs":1800,"segs":[{"utf8":"(Risas)"}]},
+{"tStartMs":11500,"dDurationMs":2500,"segs":[{"utf8":"Claro, ¡me encanta el mar!"}]}
+]}

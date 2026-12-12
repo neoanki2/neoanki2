@@ -1,0 +1,4 @@
+{"wireMagic":"pb3","events":[
+{"tStartMs":500,"dDurationMs":5000,"segs":[{"utf8":"今日","acAsrConf":0},{"utf8":"は","tOffsetMs":400,"acAsrConf":0},{"utf8":"天気","tOffsetMs":600,"acAsrConf":0},{"utf8":"が","tOffsetMs":1000,"acAsrConf":0},{"utf8":"いい","tOffsetMs":1200,"acAsrConf":0},{"utf8":"です","tOffsetMs":1500,"acAsrConf":0},{"utf8":"ね","tOffsetMs":1800,"acAsrConf":0}]},
+{"tStartMs":3200,"dDurationMs":5000,"segs":[{"utf8":"散歩","acAsrConf":0},{"utf8":"に","tOffsetMs":400,"acAsrConf":0},{"utf8":"行き","tOffsetMs":560,"acAsrConf":0},{"utf8":"ましょう","tOffsetMs":880,"acAsrConf":0}]}
+]}

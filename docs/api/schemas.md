@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8
+contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -1145,6 +1145,62 @@ Type: **object**.
 - `key` — string; required
 - `lemma` — string; optional
 
+## ReadingTranscript {#schema-readingtranscript}
+
+Type: **object**.
+
+### Properties
+
+- `phrases` — array of ReadingTranscriptPhrase; required
+- `track` — object; required
+
+## ReadingTranscriptCue {#schema-readingtranscriptcue}
+
+Type: **object**.
+
+### Properties
+
+- `end` — number; required
+- `start` — number; required
+- `text` — string; required
+
+## ReadingTranscriptInput {#schema-readingtranscriptinput}
+
+Type: **object**.
+
+### Properties
+
+- `language` — string; required
+- `tracks` — array of ReadingTranscriptTrackInput; required
+
+## ReadingTranscriptPhrase {#schema-readingtranscriptphrase}
+
+Type: **object**.
+
+### Properties
+
+- `end` — number; required
+- `id` — string; required
+- `playbackEnd` — number; required
+- `playbackStart` — number; required
+- `recognized` — boolean; required
+- `speakerChange` — boolean; required
+- `start` — number; required
+- `text` — string; required
+
+## ReadingTranscriptTrackInput {#schema-readingtranscripttrackinput}
+
+Type: **object**.
+
+### Properties
+
+- `body` — string; optional
+- `cues` — array of ReadingTranscriptCue; optional
+- `format` — string; optional
+- `kind` — string; optional
+- `language` — string; required
+- `name` — string; optional
+
 ## ReadingUnit {#schema-readingunit}
 
 Type: **object**.
@@ -1701,6 +1757,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8`.
+Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
 
 _Generated from the runtime schema catalog; do not edit by hand._
