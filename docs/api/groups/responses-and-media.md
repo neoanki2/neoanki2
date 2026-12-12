@@ -2,7 +2,7 @@
 title: Responses and media
 description: Generated NeoAnki local API operations for responses and media.
 audience: api
-contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
+contract_digest: sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0
 parent: Local API reference
 permalink: /api/responses-and-media/
 ---
@@ -13,7 +13,7 @@ permalink: /api/responses-and-media/
 
 ## `POST /v1/media`
 
-Upload media through the loopback-only NeoAnki API. Media bytes must match the declared kind. An M4A or M4B major brand identifies M4A audio even when generic MP4 brands are listed for compatibility.
+Upload media through the loopback-only NeoAnki API. Media bytes must match the declared kind. An M4A or M4B major brand identifies M4A audio even when generic MP4 brands are listed for compatibility. With NeoAnki-Media-Capture: browser (the media.browser-captures capability), the app normalizes what a browser page captured: audio that is a WebM recording with Opus becomes mono AAC .m4a of at most 30 seconds (recording_too_long or unreadable_recording, 422), and a PNG or JPEG image becomes a JPEG no larger than 1280 pixels, first cut to NeoAnki-Media-Crop when given (crop_outside_image or unreadable_image, 422).
 
 - **Operation ID:** `uploadMedia`
 - **Authorization:** Bearer token with `media.write`
@@ -27,6 +27,8 @@ Upload media through the loopback-only NeoAnki API. Media bytes must match the d
 - `Idempotency-Key` — header; required. Caller-generated key used to replay a mutation safely.
 - `NeoAnki-Media-Kind` — header; required. Declared kind of the uploaded media.
 - `NeoAnki-Alt-Text` — header; optional. Accessible description stored with the media.
+- `NeoAnki-Media-Capture` — header; optional. browser: the body is a browser capture the app normalizes. Audio is a WebM recording with Opus, stored as AAC .m4a; an image is a PNG or JPEG frame, stored as JPEG no larger than 1280 pixels.
+- `NeoAnki-Media-Crop` — header; optional. x,y,width,height in pixels from the top left: the part of a browser image capture to keep, such as the video in a whole-tab capture.
 
 ### Example request
 
@@ -221,6 +223,6 @@ curl --request HEAD \
   --header 'Authorization: Bearer <token>'
 ```
 
-Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
+Contract digest: `sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

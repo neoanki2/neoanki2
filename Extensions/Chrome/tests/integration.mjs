@@ -388,6 +388,10 @@ try {
   const sets = (await apiCall(settings, '/v1/items?limit=200')).data.filter(item => item.cardIds.length === 2);
   assert.equal(sets.length, 1);
   assert.equal(sets[0].deckId, deckId);
+  // The item's source is the page and the sentence in it, so NeoAnki2 can show where it came from.
+  assert.equal(sets[0].source?.url, sourceURL);
+  assert.deepEqual([sets[0].source?.locator?.kind, sets[0].source?.locator?.exact],
+    ['textQuote', 'The novel revealed a subtlety she had missed.']);
   // Review it now; the next Reading Mode refresh shows it as Learning.
   await reviewInFixture(sets[0].cardIds[0]);
 

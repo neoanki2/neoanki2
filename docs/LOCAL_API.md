@@ -684,6 +684,18 @@ The current limits are 20,000,000 bytes for audio, 10,000,000 for images,
 transaction. Reservations last at least one hour. Unadopted assets eventually
 become eligible for garbage collection.
 
+When `/v1/meta` lists the `media.browser-captures` capability, a browser page
+can upload what it captured while mining a video and let the app normalize it.
+Send `NeoAnki-Media-Capture: browser` with an audio body that is a WebM
+recording with Opus, as Chrome's `MediaRecorder` writes it, and the app stores
+it as mono AAC `.m4a` of at most 30 seconds. Send it with a PNG or JPEG image
+body, optionally with `NeoAnki-Media-Crop: x,y,width,height` in the image's
+pixels from its top left to keep only the video of a whole-tab capture, and the
+app stores a JPEG no wider or taller than 1280 pixels. Both headers enter the
+idempotency hash. `unreadable_recording`, `recording_too_long`,
+`unreadable_image`, and `crop_outside_image` (422) report a capture the app
+cannot use.
+
 The API does not expose media deletion in version 1. A download's content type
 and filename derive from validated stored metadata, never request input.
 
@@ -704,6 +716,9 @@ and filename derive from validated stored metadata, never request input.
 - **MEDIA-006:** Range requests, when advertised as a capability, return exact
   byte ranges; otherwise every range request fails consistently rather than
   returning a misleading partial response.
+- **MEDIA-007:** A browser WebM/Opus recording uploads as playable mono `.m4a`
+  audio and a whole-tab PNG with a crop uploads as a JPEG of only that region;
+  a retry with the same key and headers returns the same reservation.
 
 ## 13. Vocabulary pack operations
 
@@ -785,6 +800,16 @@ playing or recording the phrase never cuts a word. Requests may be up to
 16,000,000 bytes, more than other JSON operations, because two hours of
 recognized captions are several megabytes.
 
+A sentence mined from a page or a video is saved with `POST
+/v1/vocabulary-sets`. Besides the draft, the body may carry an `itemSource`
+(the item source of section 9: a page's `textQuote`, or a video's link and
+`timestamp`) and the `screenshot` and `audio` uploaded as browser captures
+(section 12), each as `{reservationId, sha256, fileExtension, altText?}` from
+the upload's response. Media need `media.write`. The first set saved with
+media gives the library's Vocabulary Set its `Screenshot` and `Sentence
+audio` fields and media setups in place, without changing any card; see
+[ADR 0013]({{ '/adr/0013-video-sentence-mining/' | relative_url }}).
+
 **Acceptance criteria**
 
 - **READ-001:** For the reading corpus and its fixture packs, analysis units,
@@ -809,6 +834,10 @@ recognized captions are several megabytes.
   `unreadable_captions`. More than 8 tracks, a track with both or neither of
   `body` and `cues`, or an invalid cue returns HTTP 422; a body over
   16,000,000 bytes returns HTTP 413.
+- **READ-007:** A set created with a timestamp source, a screenshot, and audio
+  keeps all three and adopts both reservations; retrying the same key and body
+  returns the same set; a screenshot that is not an image returns HTTP 422,
+  and media without `media.write` return HTTP 403.
 
 ## 14. Bulk and transaction operations
 

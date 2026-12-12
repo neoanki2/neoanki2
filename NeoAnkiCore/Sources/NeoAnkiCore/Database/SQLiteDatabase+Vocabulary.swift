@@ -9,6 +9,17 @@ public extension ItemStore {
         return id
     }
 
+    /// A set with its source, and with the frame and audio of the sentence it was mined from. The
+    /// set adopts the media reservations in the same transaction.
+    func createVocabularySet(_ draft: VocabularySetDraft, id: UUID = UUID(), attachments: VocabularySetAttachments,
+                             now: Date = .now) async throws -> UUID {
+        guard attachments != .none else { return try await createVocabularySet(draft, id: id, now: now) }
+        let item = try VocabularySet.makeItem(draft, id: id, attachments: attachments)
+        let descriptors = try await newMediaDescriptors(in: item, comparedTo: nil)
+        try await database.insertVocabularySet(item, legacy: nil, mediaDescriptors: descriptors, now: now)
+        return id
+    }
+
     func createVocabularyExample(_ draft: VocabularySetDraft, id: UUID, recognition: Bool, cloze: Bool) async throws -> UUID {
         let item = try VocabularySet.makeExampleItem(draft, id: id, recognition: recognition, cloze: cloze)
         try await database.insertVocabularySet(item, legacy: nil, now: .now)
@@ -110,27 +121,35 @@ extension SQLiteDatabase {
         publishVocabularyChange()
     }
 
-    func insertVocabularySet(_ item: Item, legacy: Item?, now: Date) throws {
+    func insertVocabularySet(_ item: Item, legacy: Item?, mediaDescriptors: [String: MediaAssetDescriptor] = [:],
+                             now: Date) throws {
         try inTransaction(recordNativeCommand: true, affectedCount: 1) {
             if let existing = try fetchItem(id: item.id) {
-                guard existing.item == item || existing.item == legacy else { throw VocabularySetError.idConflict }
+                guard VocabularySet.isSameSet(existing.item, as: item) || existing.item == legacy
+                else { throw VocabularySetError.idConflict }
                 return
             }
             if let deckID = item.deckID, try fetchDeck(id: deckID) == nil {
                 throw DatabaseError.deckNotFound(deckID)
             }
-            let type = try vocabularySetType()
+            let type = try vocabularySetType(withMedia: !VocabularySet.acceptsExamples(item))
+            try ItemStore.validateContent(item, against: type)
             let cards = CardGenerator.cards(for: item, type: type, now: now, deterministicIDs: true)
-            try insertItemWithCards(item, cards: cards, createdAt: now, updatedAt: now)
+            try insertItemWithCards(item, cards: cards, createdAt: now, updatedAt: now, mediaDescriptors: mediaDescriptors)
             for card in cards { _ = try ensureSchedulerCardHistory(cardID: card.id, now: now) }
         }
     }
 
-    private func vocabularySetType() throws -> ItemType {
-        let preset = VocabularySet.itemType
+    /// The library's Vocabulary Set, created when missing. `withMedia` adds the screenshot and
+    /// audio setups in place; the template and field identities stay, so no card changes.
+    private func vocabularySetType(withMedia: Bool = false) throws -> ItemType {
+        let preset = withMedia ? VocabularySet.withMedia(VocabularySet.itemType)! : VocabularySet.itemType
         if let existing = try fetchItemType(id: preset.id) {
             guard VocabularySet.supportsDefinition(existing) else { throw VocabularySetError.changedPreset }
-            return existing
+            guard withMedia, !VocabularySet.hasMedia(existing) else { return existing }
+            guard let upgraded = VocabularySet.withMedia(existing) else { throw VocabularySetError.changedPreset }
+            try updateItemType(upgraded)
+            return upgraded
         }
         try ItemTypeValidation.validate(preset)
         try createScopedType(preset, deckID: nil, shared: false)
@@ -139,7 +158,7 @@ extension SQLiteDatabase {
 
     func matchingVocabularySets(_ candidate: Item) throws -> [VocabularySetMatch] {
         try fetchItems(itemTypeID: VocabularySet.typeID).compactMap { record in
-            guard VocabularySet.matches(record.item, candidate) else { return nil }
+            guard VocabularySet.matches(record.item, candidate), VocabularySet.acceptsExamples(record.item) else { return nil }
             let rows = VocabularySet.examples.rows(in: record.item)
             let label = VocabularySet.firstExampleLabel(in: record.item)
             return VocabularySetMatch(id: record.item.id, exampleCount: rows.count, firstExample: label)
@@ -150,6 +169,7 @@ extension SQLiteDatabase {
         try inTransaction(recordNativeCommand: true, affectedCount: 1) {
             guard var target = try fetchItem(id: itemID)?.item,
                   target.itemTypeID == VocabularySet.typeID, VocabularySet.matches(target, candidate),
+                  VocabularySet.acceptsExamples(target),
                   let row = VocabularySet.examples.rows(in: candidate).first else { throw VocabularySetError.idConflict }
             let type = try vocabularySetType()
             var rows = VocabularySet.examples.rows(in: target)

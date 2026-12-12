@@ -879,6 +879,7 @@
         sentence: sentence.value, occurrence: sentence.value === picked.sentence ? picked.occurrence : 0,
         deckID: deck.value, productionSentence: second?.sentence, productionForm: second?.form,
         usePageSource: Boolean(pageSentence && sentence.value === pageSentence),
+        quote: { prefix: picked.prefix || '', suffix: picked.suffix || '' },
         dictionarySources: [...new Set([readingExample?.source, second?.source].filter(Boolean))] };
       back.disabled = true;
       for (const field of form.elements) field.disabled = true;

@@ -15,6 +15,10 @@ public struct ItemSourcePresentation: Equatable, Sendable {
     /// excerpt itself.
     public let position: String?
     public let capturedAt: Date
+    /// The link to open: at the moment for a timestamp in a video the link can start at.
+    public let openLink: URL?
+    /// "Open at 1:23" when `openLink` starts at the moment.
+    public let openTitle: String?
 
     public init(_ source: ItemSource) {
         let title = source.title?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -36,6 +40,34 @@ public struct ItemSourcePresentation: Equatable, Sendable {
         }
         position = source.locator.flatMap(Self.position)
         capturedAt = source.capturedAt
+        if case let .timestamp(seconds)? = source.locator, let safeLink, let moment = Self.link(safeLink, at: seconds) {
+            openLink = moment
+            openTitle = "Open " + (position.map { $0.prefix(1).lowercased() + $0.dropFirst() } ?? "")
+        } else {
+            openLink = safeLink
+            openTitle = nil
+        }
+    }
+
+    static let mediaFileExtensions: Set<String> = ["mp4", "m4v", "mov", "webm", "ogv", "mp3", "m4a", "ogg", "oga", "wav", "flac", "opus"]
+
+    /// YouTube watch, short, and youtu.be links take `t=<seconds>s`; direct media files take a
+    /// `#t=<seconds>` media fragment. Other pages cannot be opened at a moment.
+    static func link(_ url: URL, at seconds: Double) -> URL? {
+        guard seconds.isFinite, seconds >= 0, var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host?.lowercased() else { return nil }
+        let start = Int(seconds.rounded(.down))
+        let youtube = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].contains(host)
+            && (components.path == "/watch" || components.path.hasPrefix("/shorts/") || components.path.hasPrefix("/live/"))
+        if youtube || host == "youtu.be" {
+            var items = (components.queryItems ?? []).filter { $0.name != "t" && $0.name != "start" }
+            items.append(URLQueryItem(name: "t", value: "\(start)s"))
+            components.queryItems = items
+            return components.url
+        }
+        guard mediaFileExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+        components.fragment = "t=\(start)"
+        return components.url
     }
 
     static func position(_ locator: ItemSourceLocator) -> String? {

@@ -37,8 +37,8 @@ tools 6.0. These deployment targets are shared by release and source builds;
 platform installation and distribution still follow the separate paths below.
 Shared native text-editing and vocabulary modules, the Reading Mode language
 module the local API uses, and the timed-media module that reads video
-captions for sentence mining from videos (Foundation only) do not raise those
-minimums.
+captions and converts captured frames and audio for sentence mining from videos
+(Apple system frameworks only) do not raise those minimums.
 The Prose Deck builder is included in the same app targets; it adds no platform
 requirement. The feature test target also links the offline-first sync module to
 exercise cross-device convergence directly; this does not change app targets. Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.

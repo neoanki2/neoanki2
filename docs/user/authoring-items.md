@@ -129,8 +129,10 @@ After importing, choose **Undo** to reverse the whole import. **Export Word
 List…** saves the selected language as a CSV file you can import again.
 
 For Vocabulary Sets with examples, **Add Word** can create a set or append to
-a matching set in the same deck. Choose Recognition, Cloze, or both for the
-example. Edit its **Examples** list to update the sentence or its card choices.
+a matching set in the same deck. A set saved with a screenshot or sentence
+audio, such as one mined from a video, belongs to its one sentence, so
+**Add Word** creates a new set instead of appending to it. Choose
+Recognition, Cloze, or both for the example. Edit its **Examples** list to update the sentence or its card choices.
 Each generated card retains its schedule when its row and blank group are kept.
 
 ## Add an item
@@ -388,7 +390,8 @@ which cards an item creates or how they are scheduled.
 Item detail shows the source under the item's content on Mac, iPhone, and
 iPad: the title, which opens the link in your browser, the site, the quoted
 excerpt, any page or time, and when it was saved. Only http and https links
-open.
+open. A time in a YouTube video or a linked audio or video file shows as
+**Open at 1:23**, which opens the video at that moment.
 
 Editing an item's fields keeps its source. To remove it, choose **Remove
 Source** in item detail and confirm. The item's fields and cards stay the same,

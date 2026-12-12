@@ -236,6 +236,12 @@ package enum APIOpenAPI {
                     ["name": "NeoAnki-Alt-Text", "in": "header", "required": false,
                      "description": "Accessible description stored with the media.",
                      "schema": ["type": "string"]],
+                    ["name": "NeoAnki-Media-Capture", "in": "header", "required": false,
+                     "description": "browser: the body is a browser capture the app normalizes. Audio is a WebM recording with Opus, stored as AAC .m4a; an image is a PNG or JPEG frame, stored as JPEG no larger than 1280 pixels.",
+                     "schema": ["type": "string", "enum": ["browser"]]],
+                    ["name": "NeoAnki-Media-Crop", "in": "header", "required": false,
+                     "description": "x,y,width,height in pixels from the top left: the part of a browser image capture to keep, such as the video in a whole-tab capture.",
+                     "schema": ["type": "string", "pattern": "^[0-9.]+,[0-9.]+,[0-9.]+,[0-9.]+$"]],
                 ]
             }
             if path == "/v1/events" {
@@ -734,6 +740,13 @@ package enum APIOpenAPI {
                 "productionSentence": ["type": ["string", "null"]], "productionForm": ["type": ["string", "null"]],
                 "productionOccurrence": nonnegative, "acceptedVariants": array(["type": "string"], max: 16),
                 "source": ["type": ["string", "null"]], "deckID": uuid,
+                "itemSource": reference("ItemSource"),
+                "screenshot": reference("VocabularySetMedia"), "audio": reference("VocabularySetMedia"),
+            ]),
+            "VocabularySetMedia": object(["reservationId", "sha256", "fileExtension"], [
+                "reservationId": uuid, "sha256": sha256, "fileExtension": ["type": "string"],
+                "altText": ["type": ["string", "null"], "maxLength": 1_000],
+                "durationMs": ["type": ["integer", "null"], "minimum": 0],
             ]),
             "VocabularySetReceipt": object(["itemId", "cardCount"], [
                 "itemId": uuid, "cardCount": ["type": "integer", "const": 2],
