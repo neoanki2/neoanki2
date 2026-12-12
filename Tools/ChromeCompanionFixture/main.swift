@@ -33,6 +33,13 @@ struct ChromeCompanionFixture {
         try await store.bootstrap()
         try await store.createDeck(Deck(name: "Browser vocabulary"))
         try await store.createDeck(Deck(name: "Ukrainian vocabulary"))
+        // Known Words → Languages: an English reader of English pages, and English meanings for
+        // Japanese and Ukrainian. Reading Mode picks the pair for the page's language.
+        try await store.setLanguagePairs([
+            LanguagePair(learningLanguage: "en", meaningLanguage: "en"),
+            LanguagePair(learningLanguage: "ja", meaningLanguage: "en"),
+            LanguagePair(learningLanguage: "uk", meaningLanguage: "en"),
+        ])
         let vocabularyRoot = root.appendingPathComponent("vocabulary", isDirectory: true)
         let entries = [
             entry("serendipity", "Finding something good by chance.", pronunciation: "ˌserənˈdɪpəti"),

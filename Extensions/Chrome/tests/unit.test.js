@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, BATCH_LIMIT, capabilities, hasCapabilities, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
+import { allPages, apiBase, BATCH_LIMIT, capabilities, choosePair, hasCapabilities, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -203,4 +203,16 @@ test('text for the app is well formed with unchanged offsets', () => {
   assert.equal(wellFormed(text).length, text.length);
   assert.equal(wellFormed('🦔 ok'), '🦔 ok');
   assert.equal(wellFormed(undefined), '');
+});
+
+test('the page language picks the learner\'s pair, and an unpaired page offers the pairs', () => {
+  const pairs = [{ learningLanguage: 'ja', meaningLanguage: 'en' }, { learningLanguage: 'pt', meaningLanguage: 'uk' }];
+  assert.deepEqual(choosePair(pairs, { detected: 'ja', declared: 'en' }), { pair: { language: 'ja', meaningLanguage: 'en' } },
+    'What Chrome reads in the text wins over a template\'s lang attribute.');
+  assert.deepEqual(choosePair(pairs, { detected: 'und', declared: 'pt-BR' }), { pair: { language: 'pt', meaningLanguage: 'uk' } });
+  assert.deepEqual(choosePair(pairs, { detected: 'fr' }), { choices: [{ language: 'ja', meaningLanguage: 'en' },
+    { language: 'pt', meaningLanguage: 'uk' }], detected: 'fr' });
+  assert.deepEqual(choosePair([], { declared: 'uk' }, 'en-US'), { pair: { language: 'uk', meaningLanguage: 'en' } },
+    'Without pairs, the page is read with meanings in the browser\'s language.');
+  assert.deepEqual(choosePair(undefined, {}), { choices: [], detected: '' });
 });

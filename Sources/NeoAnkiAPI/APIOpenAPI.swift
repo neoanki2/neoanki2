@@ -29,7 +29,9 @@ package enum APIOpenAPI {
             if path.hasPrefix("/v1/study-responses") || path.hasPrefix("/v1/media") {
                 return .responses
             }
-            if path.hasPrefix("/v1/vocabulary") || path.hasPrefix("/v1/known-words") || path.hasPrefix("/v1/reading/") {
+            if path.hasPrefix("/v1/vocabulary") || path.hasPrefix("/v1/known-words") || path.hasPrefix("/v1/reading/")
+                || path == "/v1/language-pairs"
+            {
                 return .vocabulary
             }
             if path.hasPrefix("/v1/imports") || path.hasPrefix("/v1/exports") {
@@ -368,6 +370,7 @@ package enum APIOpenAPI {
         add("/v1/vocabulary-sets", .post, .createVocabularySet, authorization: .scope(.itemsWrite), success: 201, request: "VocabularySetInput", response: "VocabularySetReceipt")
 
         add("/v1/vocabulary-packs", .get, .listVocabularyPacks, authorization: .scope(.vocabularyRead), response: "VocabularyPackCollection")
+        add("/v1/language-pairs", .get, .listLanguagePairs, authorization: .scope(.vocabularyRead), response: "LanguagePairCollection")
         add("/v1/vocabulary-packs/{id}", .get, .getVocabularyPack, authorization: .scope(.vocabularyRead), response: "VocabularyPack", successHeaders: ["ETag": vocabularyETagHeader])
         add("/v1/vocabulary-packs/{id}", .delete, .deleteVocabularyPack, authorization: .scope(.vocabularyWrite), success: 204, response: nil)
         add("/v1/vocabulary-packs/{id}/entries", .get, .searchVocabularyEntries, authorization: .scope(.vocabularyRead), response: "LexicalEntryCollection", query: ["query", "mode", "limit", "language"], requiredQuery: ["query"])
@@ -758,6 +761,13 @@ package enum APIOpenAPI {
             ]),
             "VocabularyPackCollection": object(["data"], [
                 "data": array(reference("VocabularyPack"), max: 1_000),
+            ]),
+            "LanguagePair": object(["learningLanguage", "meaningLanguage"], [
+                "learningLanguage": ["type": "string", "minLength": 2, "maxLength": 64],
+                "meaningLanguage": ["type": "string", "minLength": 2, "maxLength": 64],
+            ]),
+            "LanguagePairCollection": object(["data"], [
+                "data": array(reference("LanguagePair"), max: LanguagePair.maximumCount),
             ]),
             "LocalizedVocabularyText": object(["value"], [
                 "value": ["type": "string"], "language": ["type": ["string", "null"]],

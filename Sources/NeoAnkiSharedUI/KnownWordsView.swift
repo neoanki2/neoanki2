@@ -6,16 +6,16 @@ import NeoAnkiFeatures
 import SwiftUI
 import UniformTypeIdentifiers
 
-private func languageName(_ code: String) -> String {
+func languageName(_ code: String) -> String {
     Locale.current.localizedString(forIdentifier: code) ?? code
 }
 
-private func languagesByName(_ lhs: String, _ rhs: String) -> Bool {
+func languagesByName(_ lhs: String, _ rhs: String) -> Bool {
     let order = languageName(lhs).localizedStandardCompare(languageName(rhs))
     return order == .orderedSame ? lhs < rhs : order == .orderedAscending
 }
 
-private struct VocabularyLanguagePicker: View {
+struct VocabularyLanguagePicker: View {
     let title: LocalizedStringKey
     @Binding var selection: String
 
@@ -153,6 +153,7 @@ public struct KnownWordsView: View {
     @State private var filter = VocabularyReadingState.known
     @State private var query = ""
     @State private var isAdding = false
+    @State private var isSettingLanguages = false
     @State private var error: String?
     @State private var undo: Undo?
     @State private var isChangingWord = false
@@ -304,6 +305,11 @@ public struct KnownWordsView: View {
                 Label("Word List", systemImage: "list.bullet.rectangle")
             }
             .accessibilityIdentifier("known-words-word-list")
+            if let pairs = decks as? any LibraryLanguagePairs {
+                Button("Languages", systemImage: "globe") { isSettingLanguages = true }
+                    .accessibilityIdentifier("known-words-languages")
+                    .sheet(isPresented: $isSettingLanguages) { LanguagePairsSheet(library: pairs) }
+            }
         }
         .sheet(isPresented: $isAdding, onDismiss: { Task { await refresh() } }) {
             VocabularyComposerView(vocabulary: vocabulary, decks: decks, language: authoringLanguage, onSaved: onCreated)
@@ -749,6 +755,7 @@ public struct VocabularyComposerView: View {
     @FocusState private var focusedField: FocusedField?
     @AppStorage("vocabularyLearningLanguage") private var activeLanguage = ""
     @AppStorage("vocabularyMeaningLanguage") private var preferredMeaningLanguage = ""
+    @State private var languagePairs: [LanguagePair] = []
     @State private var draft: VocabularySetDraft
     @State private var word: String
     @State private var language: String
@@ -909,10 +916,13 @@ public struct VocabularyComposerView: View {
             }
             .task {
                 if language.isEmpty { language = activeLanguage }
+                // Known Words → Languages decides first; then the last meaning language used here.
+                languagePairs = (try? await (deckManager as? any LibraryLanguagePairs)?.languagePairs()) ?? []
                 if draft.meaningLanguage.isEmpty {
-                    draft.meaningLanguage = preferredMeaningLanguage.isEmpty
-                        ? (language.isEmpty ? Locale.current.language.languageCode?.identifier ?? "en" : language)
-                        : preferredMeaningLanguage
+                    draft.meaningLanguage = LanguagePair.meaningLanguage(for: language, in: languagePairs)
+                        ?? (preferredMeaningLanguage.isEmpty
+                            ? (language.isEmpty ? Locale.current.language.languageCode?.identifier ?? "en" : language)
+                            : preferredMeaningLanguage)
                 }
             }
             .task(id: makingCards) {
@@ -943,7 +953,9 @@ public struct VocabularyComposerView: View {
             .onChange(of: language) { previous, next in
                 saveID = UUID()
                 resetLookup()
-                if draft.meaning.isEmpty, preferredMeaningLanguage.isEmpty, !next.isEmpty,
+                if draft.meaning.isEmpty, let paired = LanguagePair.meaningLanguage(for: next, in: languagePairs) {
+                    draft.meaningLanguage = paired
+                } else if draft.meaning.isEmpty, preferredMeaningLanguage.isEmpty, !next.isEmpty,
                    previous.isEmpty || draft.meaningLanguage == previous {
                     draft.meaningLanguage = next
                 }

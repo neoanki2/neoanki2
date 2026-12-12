@@ -1,15 +1,14 @@
-import { makeAPI } from './core.js';
+import { choosePair, hasCapabilities, languageTag, makeAPI } from './core.js';
 import { readState } from './storage.js';
 
-// The toolbar popup: Reading Mode on or off for the active tab. Everything else happens on the
-// page (the word panel and sentence mining) or in Settings (connection and dictionary).
+// The toolbar popup: Reading Mode on or off for the active tab. The languages come from the
+// learner's pairs in NeoAnki2 (Known Words → Languages) and the page's own language; the popup asks
+// only when the page has no pair. Everything else happens on the page or in Settings.
 const $ = id => document.getElementById(id);
-// Offered in both menus, together with the languages of the installed vocabulary packs.
-const COMMON = ['ar', 'de', 'en', 'es', 'fr', 'hi', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh'];
-const primary = value => String(value || '').trim().toLowerCase().replaceAll('_', '-').split('-')[0];
+const PAIRS = 'vocabulary.language-pairs';
 const names = new Intl.DisplayNames([navigator.language], { type: 'language' });
 const nameOf = code => { try { return names.of(code) || code; } catch { return code; } };
-let tab, mode, busy = false, ready = false;
+let tab, mode, pair, busy = false;
 
 function status(message, kind = '') {
   $('status').textContent = message;
@@ -17,22 +16,21 @@ function status(message, kind = '') {
 }
 
 function render() {
-  const on = Boolean(mode);
-  $('reading-toggle').textContent = on ? 'Stop reading' : 'Start reading';
-  $('reading-toggle').classList.toggle('primary', !on);
-  $('reading-toggle').classList.toggle('secondary', on);
-  $('reading-toggle').disabled = busy || !ready;
-  for (const id of ['reading-language', 'meaning-language']) $(id).disabled = busy || !ready || on;
-  document.body.classList.toggle('on', on);
-  if (on) status(`On in this tab · ${nameOf(mode.language)} → ${nameOf(mode.meaningLanguage)}`, 'on');
-}
-
-function fill(select, codes, chosen) {
-  const options = [...new Set([...codes, chosen].filter(Boolean))]
-    .map(code => ({ code, name: nameOf(code) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  select.replaceChildren(...options.map(({ code, name }) => new Option(name, code)));
-  select.value = chosen && options.some(option => option.code === chosen) ? chosen : options[0]?.code || '';
+  const shown = mode || pair;
+  $('pair').hidden = !shown;
+  if (shown) {
+    $('pair-learning').textContent = nameOf(shown.language);
+    $('pair-meaning').textContent = nameOf(shown.meaningLanguage);
+    $('pair').title = `Reading ${nameOf(shown.language)}, meanings in ${nameOf(shown.meaningLanguage)}`;
+  }
+  $('reading-form').hidden = !shown;
+  $('reading-toggle').textContent = mode ? 'Stop reading' : 'Start reading';
+  $('reading-toggle').classList.toggle('primary', !mode);
+  $('reading-toggle').classList.toggle('secondary', Boolean(mode));
+  $('reading-toggle').disabled = busy || !shown;
+  for (const button of $('choice-buttons').children) button.disabled = busy;
+  document.body.classList.toggle('on', Boolean(mode));
+  if (mode) status('On in this tab', 'on');
 }
 
 async function send(type, attributes = {}) {
@@ -43,16 +41,56 @@ async function send(type, attributes = {}) {
   return result?.value;
 }
 
-// The page's declared language, as a first guess for a page you haven't read before.
-async function pageLanguage() {
+// The page's language as Chrome reads its text, and as the page declares it. Chrome answers
+// `und` when it can't tell.
+async function pageLanguages() {
+  const [detected, declared] = await Promise.all([
+    chrome.tabs.detectLanguage(tab.id).catch(() => ''),
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.documentElement.lang })
+      .then(([result]) => result?.result || '', () => ''),
+  ]);
+  return { detected: languageTag(detected), declared: languageTag(declared) };
+}
+
+async function toggle(next) {
+  if (busy) return;
+  busy = true;
+  render();
+  if (!mode) status('Starting…');
   try {
-    const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.documentElement.lang });
-    return primary(result?.result);
-  } catch { return ''; }
+    mode = await send(mode ? 'neoankiReadingStop' : 'neoankiReadingStart', next || {});
+    if (!mode) status('Reading Mode is off.');
+    $('choices').hidden = Boolean(mode) || $('choices').hidden;
+  } catch (error) {
+    status(error.message, 'error');
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+// The page has no pair: offer each pair, one tap to read the page as that language.
+function offer(choices, detected) {
+  $('choices').hidden = false;
+  $('choices-label').textContent = detected
+    ? `This page looks like ${nameOf(detected)}, which isn't one of your languages. Read it as:`
+    : 'NeoAnki2 couldn\'t tell this page\'s language. Read it as:';
+  $('choice-buttons').replaceChildren(...choices.map(choice => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = `${nameOf(choice.language)} → ${nameOf(choice.meaningLanguage)}`;
+    button.addEventListener('click', () => {
+      pair = choice;
+      $('choices').hidden = true;
+      void toggle(choice);
+    });
+    return button;
+  }));
 }
 
 async function init() {
-  const { config, readingLanguages = {} } = await readState();
+  const { config } = await readState();
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!config.token) {
     status('Connect the companion to NeoAnki2 to start reading.');
@@ -72,39 +110,33 @@ async function init() {
     status('Open a web page to read it with NeoAnki2.');
     return;
   }
-  const [current, packs, declared] = await Promise.all([
+  // An app without language pairs reads the page's language with meanings in the browser's.
+  const [current, pairs, languages] = await Promise.all([
     send('neoankiReadingStatus'),
-    api('/v1/vocabulary-packs').then(value => value.data, () => []),
-    readingLanguages.language ? '' : pageLanguage(),
+    hasCapabilities(config, [PAIRS]).then(supported => supported ? api('/v1/language-pairs').then(value => value.data) : [])
+      .catch(() => []),
+    pageLanguages(),
   ]);
   mode = current;
-  const installed = packs.flatMap(pack => pack.languages || []).map(primary);
-  const codes = [...COMMON, ...installed];
-  fill($('reading-language'), codes, mode?.language || readingLanguages.language || declared || installed[0]);
-  fill($('meaning-language'), codes, mode?.meaningLanguage || readingLanguages.meaningLanguage || primary(navigator.language));
-  ready = true;
-  if (!mode) status('');
+  $('setup').hidden = Boolean(pairs.length);
+  if (mode) return;
+  const choice = choosePair(pairs, languages, navigator.language);
+  if (choice.pair) {
+    pair = choice.pair;
+    status('');
+  } else if (choice.choices.length) {
+    status('');
+    offer(choice.choices, choice.detected);
+  } else {
+    status('NeoAnki2 couldn\'t tell this page\'s language.');
+  }
 }
 
 $('settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('connect').addEventListener('click', () => chrome.runtime.openOptionsPage());
-$('reading-form').addEventListener('submit', async event => {
+$('reading-form').addEventListener('submit', event => {
   event.preventDefault();
-  if (busy || !ready) return;
-  busy = true;
-  render();
-  if (!mode) status('Starting…');
-  try {
-    mode = await send(mode ? 'neoankiReadingStop' : 'neoankiReadingStart', {
-      language: $('reading-language').value, meaningLanguage: $('meaning-language').value,
-    });
-    if (!mode) status('Reading Mode is off.');
-  } catch (error) {
-    status(error.message, 'error');
-  } finally {
-    busy = false;
-    render();
-  }
+  void toggle(mode ? null : pair);
 });
 
 init().catch(error => status(error.message, 'error')).finally(render);

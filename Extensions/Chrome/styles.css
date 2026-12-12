@@ -55,9 +55,15 @@ body.popup { width: 320px; }
 .popup main { display: grid; gap: 14px; padding: 8px 16px 16px; }
 .popup h1 { font-size: 20px; line-height: 1.25; font-weight: 700; letter-spacing: -.015em; }
 .popup .lede { font-size: 13px; margin-top: -8px; }
-.popup form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.popup form .wide { grid-column: 1 / -1; margin-top: 4px; }
-.popup #status.on { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }
+.popup .pair { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--raised); font-size: 15px; font-weight: 600; }
+.popup .pair .arrow { color: var(--muted); font-weight: 400; }
+.popup .choices { display: grid; gap: 8px; }
+.popup .choices p { font-size: 13px; }
+.popup .choice-buttons { display: grid; gap: 6px; }
+.popup .choice-buttons button { width: 100%; }
+.popup #setup { margin-top: -6px; }
+.popup #status.on { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }
 .popup #status.on::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .popup .tip { padding: 10px 16px 12px; border-top: 1px solid var(--line); background: var(--raised); color: var(--muted); font-size: 12px; }
 

@@ -101,7 +101,6 @@ async function handle(message, sender) {
     await chrome.storage.session.set({ [keyFor(tabId)]: next });
     try {
       await inject(tabId, next);
-      await writeState({ readingLanguages: { language: next.language, meaningLanguage: next.meaningLanguage } });
     } catch (error) {
       await stop(tabId);
       throw error;
@@ -160,8 +159,9 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 chrome.tabs.onRemoved.addListener(tabId => { void chrome.storage.session.remove(keyFor(tabId)); });
 // Earlier versions kept a copy of the known words per language (the app now analyzes the page),
-// and stored popup drafts and Card Creator state (both retired; Reading Mode is the companion).
-const OBSOLETE_KEYS = ['draft', 'lastDeck', 'creatorDefaults', 'creatorPinned', 'creatorMappings'];
+// stored popup drafts and Card Creator state (both retired; Reading Mode is the companion), and
+// the last languages chosen in the popup (NeoAnki2's language pairs decide them now).
+const OBSOLETE_KEYS = ['draft', 'lastDeck', 'creatorDefaults', 'creatorPinned', 'creatorMappings', 'readingLanguages'];
 const OBSOLETE_PREFIXES = ['known-words-snapshot:', 'creator-pending:'];
 chrome.runtime.onInstalled.addListener(() => void chrome.storage.local.get(null).then(values => {
   const stale = Object.keys(values).filter(key => OBSOLETE_KEYS.includes(key) || OBSOLETE_PREFIXES.some(prefix => key.startsWith(prefix)));
