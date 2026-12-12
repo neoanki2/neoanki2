@@ -33,9 +33,6 @@ struct ChromeCompanionFixture {
         try await store.bootstrap()
         try await store.createDeck(Deck(name: "Browser vocabulary"))
         try await store.createDeck(Deck(name: "Ukrainian vocabulary"))
-        // Card Creator decks sort after the decks the popup scenarios pick by position.
-        try await store.createDeck(Deck(name: "Vida en español"))
-        try await store.createDeck(Deck(name: "Wonders of science"))
         let vocabularyRoot = root.appendingPathComponent("vocabulary", isDirectory: true)
         let entries = [
             entry("serendipity", "Finding something good by chance.", pronunciation: "ˌserənˈdɪpəti"),
@@ -49,10 +46,6 @@ struct ChromeCompanionFixture {
             // Inflected, stress-marked Ukrainian with frequencies, for dictionary forms and frequency bands.
             entry("кни́жка", "A small book.", language: "uk", forms: ["кни́жку", "кни́жки"], frequency: 50),
             entry("ха́та", "A house.", language: "uk", forms: ["ха́ту"], frequency: 80),
-            // Card Creator: an English science term and a Spanish word with an English meaning.
-            entry("chlorophyll", "The green pigment that lets plants absorb light."),
-            entry("thylakoid", "A membrane sac inside a chloroplast where light is captured."),
-            entry("luz", "light", language: "es", meaningLanguage: "en"),
             // Japanese Reading Mode: the segmenter splits 下人 and 云った (下|人, 云|っ|た); the pack's
             // part-of-speech labels let dictionary forms map the conjugation to 云う.
             entry("下人", "A servant.", language: "ja", meaningLanguage: "en", labels: ["noun (common) (futsuumeishi)"]),
@@ -63,7 +56,7 @@ struct ChromeCompanionFixture {
         let packs = InstalledVocabularyPackStore(rootURL: vocabularyRoot)
         try await install(entries, descriptor: .init(
             id: "companion-fixture", title: "Companion Test Dictionary",
-            languages: ["en", "es", "ja", "uk"], capabilities: [.lexicon, .pronunciation, .morphology, .frequency]
+            languages: ["en", "ja", "uk"], capabilities: [.lexicon, .pronunciation, .morphology, .frequency]
         ), root: root, packs: packs)
         try await install([
             entry("поруччя", "Те саме, що по́ручні.", language: "uk", meaningLanguage: "uk", forms: ["поруччям"],

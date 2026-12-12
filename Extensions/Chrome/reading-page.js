@@ -403,6 +403,14 @@
     return control;
   }
 
+  function closeButton(parent) {
+    const control = button(parent, '×', () => close(true));
+    control.className = 'close';
+    control.title = 'Close';
+    control.setAttribute('aria-label', 'Close');
+    return control;
+  }
+
   function errorText(error) {
     clearTimeout(statusTimer);
     if (live) live.textContent = error.message;
@@ -503,8 +511,8 @@
     if (!picked.controls?.mark.isConnected) {
       panel.replaceChildren();
       const termLine = node('div', '', panel, { class: 'top' });
-      node('strong', picked.expression, termLine, { id: 'word', lang: mode.language });
-      button(termLine, 'Close', () => close(true));
+      node('strong', picked.expression, termLine, { id: 'word', class: 'word', lang: mode.language });
+      closeButton(termLine);
       const label = node('label', 'Meaning', panel);
       const choices = node('select', '', label);
       choices.addEventListener('change', () => {
@@ -514,19 +522,19 @@
       const definition = node('p', '', panel, { class: 'definition' });
       const note = node('p', '', panel, { class: 'hint' });
       const status = node('div', '', panel, { class: 'status' });
-      const cloze = node('div', 'Cloze recall', panel);
+      const cloze = node('div', 'Cloze recall', panel, { class: 'hint' });
+      // Sentence mining leads; judgments apply to the word as a whole, so only mining needs a meaning.
+      const create = button(node('div', '', panel, { class: 'actions' }), 'Mine sentence', () => { void showComposer(); });
+      create.classList.add('primary');
+      const hint = node('p', 'Choose a meaning to mine this sentence.', panel, { class: 'hint' });
       const actions = node('div', '', panel, { class: 'actions' });
-      // Reading judgments apply to the word as a whole; only a card set needs a meaning.
       const mark = button(actions, '', () => {
         void judge(picked.controls.known ? 'unfamiliar' : 'known');
       });
       const ignore = button(actions, 'Ignore', () => { void judge('ignored'); });
       const undo = button(actions, 'Undo', () => { void judge(); });
       const history = button(actions, 'Use review history', () => { void judge('reviewHistory'); });
-      const card = button(actions, 'Create card', () => { void openCreator(); });
-      const create = button(actions, 'Create card set', () => { void showComposer(); });
-      const hint = node('p', 'Choose a meaning to create a card set.', panel, { class: 'hint' });
-      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, undo, history, card, create, hint };
+      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, undo, history, create, hint };
     }
     const controls = picked.controls;
     const meanings = picked.options?.meanings || [];
@@ -542,7 +550,7 @@
     const gloss = chosenGloss(picked);
     const note = picked.options?.note;
     controls.definition.hidden = !picked.options;
-    controls.definition.textContent = gloss?.meaning || note || 'No definition found. You can enter one in the card set.';
+    controls.definition.textContent = gloss?.meaning || note || 'No definition found. You can enter one when you mine the sentence.';
     controls.definition.lang = gloss?.meaning ? gloss.language || '' : '';
     controls.note.hidden = !(gloss?.meaning && note);
     controls.note.textContent = gloss?.meaning && note ? note : '';
@@ -560,7 +568,6 @@
     controls.history.hidden = !info.explicit;
     controls.history.disabled = picked.pending;
     const unresolved = automatic && meanings.length > 1 && picked.choice === undefined;
-    controls.card.disabled = picked.pending;
     controls.create.disabled = picked.pending || !picked.options || unresolved;
     controls.hint.hidden = !unresolved;
     positionPanel();
@@ -672,7 +679,7 @@
     panel.replaceChildren();
     const top = node('div', '', panel, { class: 'top' });
     node('strong', 'Mark the rest as known', top);
-    button(top, 'Close', () => close(true));
+    closeButton(top);
     let primary;
     const actions = () => node('div', '', panel, { class: 'actions' });
     if (!picked.entries) {
@@ -774,24 +781,6 @@
     }
   }
 
-  // Opens the Card Creator with this word, its sentence, and the meaning chosen here. Without a
-  // chosen meaning, the creator looks one up itself.
-  async function openCreator() {
-    const picked = selection;
-    if (!picked || picked.pending) return;
-    // The sentence comes with the panel's lookup.
-    await picked.optionsRequest?.catch(() => {});
-    if (selection !== picked) return;
-    const meanings = picked.options?.meanings || [];
-    const unresolved = picked.options?.automatic !== false && meanings.length > 1 && picked.choice === undefined;
-    const meaning = unresolved ? '' : chosenGloss(picked)?.meaning || '';
-    close();
-    try {
-      await send('OpenCreator', { text: picked.expression, sentence: picked.sentence, prefix: picked.prefix,
-        suffix: picked.suffix, meaning });
-    } catch (error) { errorText(error); }
-  }
-
   // The same sentence, ignoring case and spacing: a dictionary example equal to the page's is
   // not offered again.
   const sameSentence = (left, right) => {
@@ -805,34 +794,19 @@
     picked.composing = true;
     panel.replaceChildren();
     const top = node('div', '', panel, { class: 'top' });
-    node('strong', 'Create card set', top);
+    node('strong', 'Mine sentence', top);
     const back = button(top, 'Back', () => { picked.composing = false; renderPanel(); });
     const form = node('form', '', panel);
     const gloss = chosenGloss(picked);
-    const meaning = node('input', '', node('label', 'Meaning', form), { required: '', maxlength: '1000' });
-    const meaningLanguage = node('input', '', node('label', 'Meaning language', form), { required: '' });
-    const sentence = node('textarea', '', node('label', 'Example sentence', form), { rows: '3', required: '', maxlength: '2000' });
-    const deck = node('select', '', node('label', 'Deck', form));
-    const decks = picked.options?.decks || [];
-    deck.add(new Option('Unassigned', ''));
-    for (const value of decks) deck.add(new Option(value.name, value.id));
-    if (decks.some(value => value.id === picked.options.lastDeck)) deck.value = picked.options.lastDeck;
-    deck.addEventListener('change', () => {
-      picked.options.lastDeck = deck.value;
-      void send('RememberDeck', { deckID: deck.value }).catch(errorText);
-    });
-    meaning.value = gloss?.meaning || '';
-    meaningLanguage.value = gloss?.language || mode.meaningLanguage;
     const examples = (gloss?.examples || []).filter(example =>
       example.sentence.toLocaleLowerCase(mode.language).split(example.form.toLocaleLowerCase(mode.language)).length === 2 &&
       /\p{L}/u.test(example.sentence.replace(example.form, '')) &&
       !sameSentence(example.sentence, picked.sentence));
     const pageSentence = /\p{L}/u.test(picked.sentence.replace(picked.expression, '')) ? picked.sentence : '';
     let readingExample = pageSentence ? null : examples[0];
+    // The sentence leads: it is what is mined. The Cloze preview sits right under it.
+    const sentence = node('textarea', '', node('label', 'Example sentence', form), { rows: '3', required: '', maxlength: '2000', lang: mode.language });
     sentence.value = pageSentence || readingExample?.sentence || picked.sentence || '';
-    const preview = node('p', '', form, { class: 'status', 'aria-live': 'polite' });
-    const hint = node('p', '', form, { class: 'hint' });
-    node('button', 'Create card set', form, { type: 'submit', class: 'primary' });
     let dictionaryChoice;
     if (examples.length) {
       const label = pageSentence ? 'Dictionary example for Cloze' : 'Dictionary example';
@@ -851,6 +825,23 @@
         previewText();
       });
     }
+    const preview = node('p', '', form, { class: 'preview', 'aria-live': 'polite' });
+    const meaning = node('input', '', node('label', 'Meaning', form), { required: '', maxlength: '1000' });
+    meaning.value = gloss?.meaning || '';
+    const hint = node('p', '', form, { class: 'hint' });
+    const row = node('div', '', form, { class: 'row' });
+    const deck = node('select', '', node('label', 'Deck', row));
+    const decks = picked.options?.decks || [];
+    deck.add(new Option('Unassigned', ''));
+    for (const value of decks) deck.add(new Option(value.name, value.id));
+    if (decks.some(value => value.id === picked.options.lastDeck)) deck.value = picked.options.lastDeck;
+    deck.addEventListener('change', () => {
+      picked.options.lastDeck = deck.value;
+      void send('RememberDeck', { deckID: deck.value }).catch(errorText);
+    });
+    const meaningLanguage = node('input', '', node('label', 'Meaning in', row, { class: 'narrow' }), { required: '' });
+    meaningLanguage.value = gloss?.language || mode.meaningLanguage;
+    node('button', 'Save cards', node('div', '', form, { class: 'actions end' }), { type: 'submit', class: 'primary' });
     const chosenExample = () => dictionaryChoice?.value ? examples[Number(dictionaryChoice.value)] : null;
     const secondExample = () => pageSentence ? chosenExample() : null;
     const previewText = () => {
@@ -894,7 +885,7 @@
       try {
         await send('Create', { draft, key: picked.key });
         if (current(picked)) judged(picked.match);
-        announce('Vocabulary card set added.');
+        announce('Sentence mined: its cards are in NeoAnki2.');
         picked.pending = false;
         if (selection === picked) close(true);
       } catch (error) { errorText(error); }
@@ -915,35 +906,62 @@
     const shadow = host.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
-      :host { all: initial; color-scheme: light dark; }
-      div, section, p, label, button, input, select, textarea { box-sizing: border-box; }
-      #badge, section, output { position: fixed; z-index: 2147483647; font: 14px system-ui; color: CanvasText; background: Canvas; }
-      #badge { right: 12px; top: 12px; max-width: min(460px, calc(100vw - 24px)); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 7px 9px; border: 1px solid GrayText; border-radius: 7px; }
-      section { width: min(340px, calc(100vw - 16px)); max-height: min(72vh, 460px); overflow: auto; padding: 14px; border: 1px solid GrayText; border-radius: 10px; box-shadow: 0 6px 24px #0003; }
+      :host { all: initial; color-scheme: light dark;
+        --text: light-dark(#1f2328, #ecedef); --muted: light-dark(#5f6670, #a4a9b2);
+        --surface: light-dark(#ffffff, #23252a); --raised: light-dark(#f3f4f6, #2e3137);
+        --line: light-dark(#dfe1e5, #3b3f46); --accent: light-dark(#2f6fe4, #8ab4ff);
+        --on-accent: light-dark(#ffffff, #0d1b33); --danger: light-dark(#b42318, #ff9e94); }
+      * { box-sizing: border-box; }
+      #badge, section, output { position: fixed; z-index: 2147483647; color: var(--text); background: var(--surface);
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        border: 1px solid var(--line); box-shadow: 0 8px 28px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .08); }
+      #badge { right: 14px; top: 14px; max-width: min(620px, calc(100vw - 28px)); display: flex; flex-wrap: wrap;
+        gap: 4px 6px; align-items: center; padding: 4px 4px 4px 12px; border-radius: 18px; }
+      #badge > span { font-weight: 550; margin-right: 4px; }
+      #badge button { border-radius: 999px; }
+      section { width: min(340px, calc(100vw - 16px)); max-height: min(72vh, 480px); overflow: auto; padding: 14px 16px 16px; border-radius: 12px; }
       section.bulk-panel { width: min(640px, calc(100vw - 16px)); max-height: min(84vh, 620px); }
       section.bulk-panel:not([hidden]) { display: flex; flex-direction: column; }
       .bulk-panel > :not(.word-preview) { flex: none; }
-      [hidden], output:empty { display: none; }
-      .top, .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-      .top { justify-content: space-between; overflow-wrap: anywhere; }
-      .status { margin-block: 8px; line-height: 1.4; white-space: pre-wrap; }
-      .definition { margin-block: 8px; line-height: 1.4; overflow-wrap: anywhere; }
+      [hidden], output:empty { display: none !important; }
+      .top, .actions, .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+      .top { justify-content: space-between; flex-wrap: nowrap; gap: 12px; overflow-wrap: anywhere; margin-bottom: 4px; }
+      .top strong { font-size: 15px; font-weight: 650; }
+      .top .word { font-size: 20px; line-height: 1.3; }
+      .actions { margin-top: 10px; }
+      .actions.end { justify-content: flex-end; }
+      .row { flex-wrap: nowrap; align-items: flex-end; gap: 8px; }
+      .row > label { flex: 1; min-width: 0; }
+      .row > label.narrow { flex: 0 0 30%; }
+      .status { margin: 6px 0; color: var(--muted); white-space: pre-wrap; }
+      .definition { margin: 6px 0 8px; font-size: 14px; overflow-wrap: anywhere; }
+      .preview { margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--raised); overflow-wrap: anywhere; }
+      .hint { margin: 6px 0; color: var(--muted); font-size: 12px; }
       .word-preview { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 8px;
         min-height: 0; max-height: min(52vh, 26rem); overflow: auto; overflow-wrap: anywhere;
-        margin-block: 8px; padding: 8px; border: 1px solid GrayText; border-radius: 6px; }
+        margin-block: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
       .word-entry { display: inline-flex; align-items: center; gap: 2px; max-inline-size: 100%; }
       .word-entry > span { min-inline-size: 0; }
       .word-entry button { display: grid; place-items: center; flex: none; inline-size: 1.5rem; min-height: 1.5rem;
         padding: 0; border: 0; border-radius: 4px; background: transparent; font-size: 1.2em; line-height: 1; }
-      .word-entry button:not(:disabled):hover { background: color-mix(in srgb, currentColor 12%, transparent); }
-      .word-ignored > span { text-decoration: line-through; }
-      .hint { color: GrayText; font-size: 12px; line-height: 1.4; }
+      .word-entry button:not(:disabled):hover { background: var(--raised); }
+      .word-ignored > span { text-decoration: line-through; color: var(--muted); }
       button, input, select, textarea { font: inherit; color: inherit; }
-      button { padding: 4px 8px; min-height: 30px; cursor: pointer; }
-      button:disabled { cursor: default; }
-      label { display: block; margin-block: 9px; }
-      input, select, textarea { display: block; width: 100%; margin-top: 3px; }
-      output { right: 12px; bottom: 12px; padding: 8px 12px; border: 1px solid GrayText; border-radius: 7px; max-width: min(360px, calc(100vw - 24px)); }
+      button { padding: 5px 11px; min-height: 30px; cursor: pointer; border-radius: 7px; border: 1px solid var(--line);
+        background: var(--surface); font-weight: 500; }
+      button:not(:disabled):hover { background: var(--raised); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+      button.primary:not(:disabled):hover { background: var(--accent); filter: brightness(1.08); }
+      .actions > button.primary:only-child { flex: 1; min-height: 34px; }
+      button.close { flex: none; inline-size: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 50%;
+        background: transparent; color: var(--muted); font-size: 18px; line-height: 1; }
+      button:disabled { cursor: default; opacity: .55; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      label { display: block; margin-block: 8px; color: var(--muted); font-size: 12px; font-weight: 550; }
+      input, select, textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line);
+        border-radius: 7px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400; }
+      textarea { resize: vertical; }
+      output { right: 14px; bottom: 14px; padding: 9px 14px; border-radius: 10px; max-width: min(360px, calc(100vw - 28px)); }
     `);
     shadow.adoptedStyleSheets = [sheet];
     languageName = new Intl.DisplayNames([navigator.language], { type: 'language' }).of(mode.language);

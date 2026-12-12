@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless Chromium release checks for the Chrome companion and Card Creator,
+# Headless Chromium release checks for the Chrome companion (Reading Mode and sentence mining),
 # run against the local neoanki-chrome-fixture API. No desktop interaction:
 # Playwright launches a headless browser with the unpacked extension.
 set -euo pipefail

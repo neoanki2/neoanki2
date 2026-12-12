@@ -1,44 +1,38 @@
 <!doctype html>
-<!-- Operate: a quiet, single-column capture form; selected text leads, Save anchors the footer.
-     Inherits NeoAnki2's system typography, semantic surfaces, and one primary accent. -->
+<!-- One job: turn Reading Mode on or off for this tab. Languages, one primary action, a status line.
+     Sentence mining happens on the page, from the word panel. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Add to NeoAnki2</title>
+  <title>NeoAnki2 Reading Mode</title>
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="popup.js"></script>
 </head>
 <body class="popup">
-  <header><h1>Add to NeoAnki2</h1><button id="settings" class="quiet" type="button">Settings</button></header>
-  <details id="reading-mode">
-    <summary>Reading Mode</summary>
+  <header class="bar">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>NeoAnki2</span>
+    <button id="settings" class="icon" type="button" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></g></svg>
+    </button>
+  </header>
+  <main>
+    <h1>Reading Mode</h1>
+    <p class="lede">Underline the words you don't know yet on this page, then mine their sentences into cards.</p>
     <form id="reading-form">
-      <label for="reading-language">Learning language</label>
-      <input id="reading-language" list="reading-languages" placeholder="e.g. es for Spanish" required>
-      <label for="meaning-language">Meaning language</label>
-      <input id="meaning-language" list="reading-languages" placeholder="e.g. en for English" required>
-      <datalist id="reading-languages"></datalist>
-      <p id="reading-status" class="hint" role="status"></p>
-      <button id="reading-toggle" type="submit">Start Reading Mode</button>
+      <div class="field">
+        <label for="reading-language">I'm learning</label>
+        <select id="reading-language" required disabled></select>
+      </div>
+      <div class="field">
+        <label for="meaning-language">Meanings in</label>
+        <select id="meaning-language" required disabled></select>
+      </div>
+      <button id="reading-toggle" class="primary wide" type="submit" disabled>Start reading</button>
     </form>
-  </details>
-  <button id="open-creator" type="button">Create card from selection</button>
-  <p class="hint">Shortcuts: <kbd>Alt+Shift+A</kbd> opens the Card Creator on the page; <kbd>Alt+Shift+S</kbd> creates the card in one step.</p>
-  <p id="status" role="status" aria-live="polite">Connecting…</p>
-  <form id="card-form">
-    <fieldset id="fields" disabled>
-      <label for="front">Front</label>
-      <textarea id="front" rows="2" maxlength="10000" placeholder="Select text on a page, or type here" required></textarea>
-      <div class="answer-label"><label for="back">Back</label><span id="dictionary-name" class="muted"></span></div>
-      <textarea id="back" rows="6" maxlength="30000" placeholder="Meaning, translation, or answer" required></textarea>
-      <p id="lookup-status" class="hint" role="status" aria-live="polite"></p>
-      <div id="suggestions" aria-label="Dictionary suggestions"></div>
-      <label for="deck">Deck</label>
-      <select id="deck"><option value="">Unassigned</option></select>
-      <p id="source" class="hint source"></p>
-    </fieldset>
-    <footer><button id="discard" class="quiet" type="button">Use selection</button><button id="save" type="submit" disabled>Save card</button></footer>
-  </form>
+    <p id="status" role="status" aria-live="polite">Connecting…</p>
+    <button id="connect" class="secondary wide" type="button" hidden>Open Settings</button>
+  </main>
+  <footer class="tip" id="tip">Click an underlined word to look it up, mark it known, or <strong>Mine sentence</strong>.</footer>
 </body>
 </html>

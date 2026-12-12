@@ -49,7 +49,7 @@ core() {
 
 chrome() {
   cd Extensions/Chrome
-  node --test tests/unit.test.js tests/creator.test.js tests/reader.test.js
+  node --test tests/unit.test.js tests/reader.test.js
 }
 
 python_suites() {

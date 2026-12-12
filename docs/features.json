@@ -299,29 +299,24 @@
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemSourceTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift", "Tests/NeoAnkiApplicationTests/ItemSourcePresentationTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceRemovalTests.swift", "Tests/NeoAnki2Tests/MacItemSourceTests.swift", "Tests/NeoAnkiAPITests/APIItemSourceTests.swift"]
     },
     {
-      "id": "chrome-card-creator",
-      "name": "Create sourced cards in context from Chrome with One-Click or edit first",
+      "id": "chrome-sentence-mining",
+      "name": "Mine sentences from web pages in Chrome Reading Mode",
       "article": "user/chrome-companion.md",
       "sources": [
-        "Extensions/Chrome/creator-model.js",
-        "Extensions/Chrome/creator-worker.js",
-        "Extensions/Chrome/creator-page.js",
         "Extensions/Chrome/core.js",
         "Extensions/Chrome/popup.js",
+        "Extensions/Chrome/settings.js",
         "Extensions/Chrome/manifest.json",
         "Sources/NeoAnkiReading/Lookup/ReadingLookup.swift",
         "Sources/NeoAnkiReading/Lookup/ReadingMeanings.swift",
         "Tools/ChromeCompanionFixture/main.swift"
       ],
       "tests": [
-        "Extensions/Chrome/tests/creator.test.js",
         "Extensions/Chrome/tests/unit.test.js",
         "Extensions/Chrome/tests/reader.test.js",
         "Extensions/Chrome/tests/integration.mjs",
         "Tests/NeoAnkiReadingTests/Lookup/LookupBehaviourTests.swift",
-        "Tests/NeoAnkiAPITests/APIItemSourceTests.swift",
-        "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
-        "Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift"
+        "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift"
       ]
     },
     {

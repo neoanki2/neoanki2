@@ -1,4 +1,3 @@
-export const BASIC_ID = 'a2000001-0000-4000-8000-000000000001';
 export const SCOPES = ['library.read', 'items.write', 'vocabulary.read'];
 export const READING_SCOPES = ['known-words.read', 'known-words.write'];
 
@@ -55,11 +54,10 @@ export function makeAPI(config, fetcher = fetch) {
 
 // What the running app supports, from `GET /v1/meta`, cached per port for the life of this
 // worker or page. A failed or insufficient check is not kept, so updating the app takes effect.
-// Reading Mode, One-Click meanings, and "Estimate my level" need the app's Reading analysis
-// (`reading.analysis`); there is no fallback in the companion.
+// Reading Mode needs the app's Reading analysis (`reading.analysis`); there is no fallback in
+// the companion.
 export const READING_ANALYSIS = 'reading.analysis';
 export const READING_CAPABILITIES = [READING_ANALYSIS, 'vocabulary.known-words.batches'];
-export const PLACEMENT_CAPABILITIES = [...READING_CAPABILITIES, 'vocabulary.frequency-bands'];
 export const READING_UPDATE = 'Update NeoAnki2 to use Reading Mode.';
 // Page text may hold a lone UTF-16 surrogate (a split emoji), which the app's JSON parser rejects.
 // U+FFFD replaces it; the length, and so every offset, stays the same.
@@ -107,8 +105,6 @@ export async function allPages(api, path) {
 // Bulk judgments go out in batches of at most 20,000 entries, one Idempotency-Key each.
 // Keep the keys with the entries so a retry replays the same batches instead of adding new ones.
 export const BATCH_LIMIT = 20000;
-export const batchKeys = (count, uuid = () => crypto.randomUUID()) =>
-  Array.from({ length: Math.ceil(count / BATCH_LIMIT) }, () => uuid());
 
 export async function postJudgmentBatches(api, entries, keys) {
   const receipts = [];
@@ -133,19 +129,6 @@ export async function undoJudgmentBatches(api, batchIds, keys) {
   return { recorded };
 }
 
-export function basicFields(types) {
-  const basic = types.find(type => type.id === BASIC_ID) || types.find(type => type.name === 'Basic');
-  const front = basic?.fields.find(field => field.name === 'Front' && field.type === 'text');
-  const back = basic?.fields.find(field => field.name === 'Back' && field.type === 'text');
-  const slotUses = (slots, id) => slots?.some(slot => slot.source.kind === 'field' && slot.source.fieldId === id);
-  const hasCard = basic?.templates.some(template => template.interaction === 'reveal'
-    && !template.generateWhen && slotUses(template.prompt, front?.id) && slotUses(template.answer, back?.id));
-  if (!front || !back || !hasCard || basic.fields.some(field => field.isRequired && ![front.id, back.id].includes(field.id))) {
-    throw new Error('The Basic item type needs text fields named Front and Back and an unconditional reveal card. Restore this setup in NeoAnki2 before saving.');
-  }
-  return { itemTypeId: basic.id, frontId: front.id, backId: back.id };
-}
-
 export function safeSource(source) {
   try {
     const url = new URL(source.url);
@@ -154,163 +137,19 @@ export function safeSource(source) {
   } catch { return null; }
 }
 
-export function emptyDraft(deckId = '') {
-  return { front: '', back: '', lastAuto: null, source: null, deckId, pending: null };
-}
-
-// The page is kept as the item's source (ADR 0011), not appended to a field.
-export function createPending(draft, fields, config, uuid = () => crypto.randomUUID(), now = new Date()) {
-  if (!draft.front.trim() || !draft.back.trim()) throw new Error('Add both a front and an answer before saving.');
-  const source = safeSource(draft.source || {});
+// The `POST /v1/vocabulary-sets` body for a sentence mined in Reading Mode: one meaning-recall
+// card and one Cloze card. The term's language comes from the tab's Reading Mode, and the page
+// (`{ url, title }`, from the tab, never from the page) is a source only while its own sentence
+// is used. Dictionary examples name their sources.
+export function vocabularySetBody(draft, mode, page) {
+  const pageSource = draft.usePageSource !== false ? safeSource(page || {}) : null;
+  const source = [pageSource?.title, pageSource?.url, ...(draft.dictionarySources || [])].filter(Boolean).join('\n');
   return {
-    port: Number(config.port || 8766), clientId: config.clientId, key: uuid(),
-    body: {
-      id: uuid(), itemTypeId: fields.itemTypeId, deckId: draft.deckId || null, tags: [],
-      fields: [
-        { fieldId: fields.frontId, value: { type: 'text', text: draft.front.trim() } },
-        { fieldId: fields.backId, value: { type: 'text', text: draft.back.trim() } },
-      ],
-      ...(source ? { source: { title: source.title.slice(0, 1000), url: source.url, capturedAt: now.toISOString() } } : {}),
-    },
+    term: { ...draft.term, language: mode.language }, meaning: draft.meaning,
+    meaningLanguage: draft.meaningLanguage || mode.meaningLanguage, sentence: draft.sentence,
+    occurrence: draft.occurrence ?? 0,
+    ...(draft.productionSentence && draft.productionForm ? { productionSentence: draft.productionSentence, productionForm: draft.productionForm } : {}),
+    ...(draft.deckID ? { deckID: draft.deckID } : {}),
+    ...(source ? { source } : {}),
   };
-}
-
-// Persist before POST. An uncertain response keeps this exact body/key across popup lifetimes.
-export async function saveDraft(draft, fields, config, persist, api) {
-  draft.pending ||= createPending(draft, fields, config);
-  if (draft.pending.port !== Number(config.port || 8766) || draft.pending.clientId !== config.clientId) {
-    throw new Error('This draft has an unresolved save from another connection. Check NeoAnki2 for the card before discarding the draft.');
-  }
-  await persist();
-  const pending = draft.pending;
-  try {
-    return await api('/v1/items', { method: 'POST', body: pending.body, key: pending.key });
-  } catch (error) {
-    // Definite validation/resource rejections can be edited once a read confirms
-    // that the known item UUID does not exist. Network/5xx failures stay immutable.
-    if (error instanceof APIError && [400, 404, 413, 422].includes(error.status)) {
-      let existing;
-      try { existing = await api(`/v1/items/${pending.body.id}`); }
-      catch (probeError) {
-        if (probeError instanceof APIError && probeError.status === 404) {
-          draft.pending = null;
-          await persist();
-        }
-      }
-      if (existing && existing.itemTypeId === pending.body.itemTypeId && existing.deckId === pending.body.deckId
-        && pending.body.fields.every(field => existing.fields.some(value => value.fieldId === field.fieldId
-          && value.value.type === field.value.type && value.value.text === field.value.text))) return existing;
-    }
-    throw error;
-  }
-}
-
-export function renderEntry(entry) {
-  const seen = new Set();
-  const unique = values => values.filter(value => {
-    if (!value?.trim() || seen.has(value)) return false;
-    seen.add(value);
-    return true;
-  });
-  const spellings = unique([entry.canonicalForm.text.value, ...entry.forms.map(form => form.text.value)]);
-  const annotations = unique(entry.pronunciations.flatMap(pronunciation => pronunciation.representations
-    .map(representation => representation.text?._0?.value).filter(Boolean)));
-  const definitions = unique(entry.senses.flatMap(sense => sense.definitions.map(definition => definition.text.value)));
-  return [spellings.join('\n'), annotations.join('\n'), ...definitions].filter(Boolean).join('\n\n');
-}
-
-export function applyAutofill(draft, value) {
-  if (draft.back.trim() && draft.back !== draft.lastAuto) return false;
-  draft.back = value;
-  draft.lastAuto = value;
-  return true;
-}
-
-export class DictionaryLookup {
-  constructor(api, publish, delay = 300) {
-    this.api = api;
-    this.publish = publish;
-    this.delay = delay;
-    this.generation = 0;
-  }
-
-  cancel() {
-    clearTimeout(this.timer);
-    this.controller?.abort();
-    this.generation++;
-  }
-
-  search(query, packId) {
-    this.cancel();
-    const generation = this.generation;
-    query = query.trim();
-    if (!query || !packId) {
-      this.publish({ entries: [], message: packId ? '' : 'No dictionary selected. You can type an answer.' });
-      return;
-    }
-    this.controller = new AbortController();
-    const signal = this.controller.signal;
-    this.publish({ entries: [], message: 'Looking up…' });
-    this.timer = setTimeout(async () => {
-      const path = `/v1/vocabulary-packs/${encodeURIComponent(packId)}/entries?query=${encodeURIComponent(query)}&limit=20`;
-      try {
-        const exact = await this.api(path + '&mode=exact', { signal });
-        if (generation !== this.generation) return;
-        const entries = exact.data.length ? exact.data : (await this.api(path + '&mode=prefix', { signal })).data;
-        if (generation !== this.generation) return;
-        this.publish({ entries, automaticText: exact.data.length === 1 ? renderEntry(exact.data[0]) : null,
-          message: entries.length ? '' : 'No match. You can type an answer.' });
-      } catch (error) {
-        if (generation === this.generation) this.publish({ entries: [], message: `Dictionary unavailable. ${error.message} You can type an answer.` });
-      }
-    }, this.delay);
-  }
-}
-
-// Runs in an isolated world on the active page; no credential or API access.
-export function readSelection() {
-  const element = document.activeElement;
-  let text = window.getSelection()?.toString() || '';
-  if (element && (element.tagName === 'TEXTAREA' || (element.tagName === 'INPUT'
-    && ['text', 'search', 'url', 'tel'].includes(element.type))) && element.selectionStart != null) {
-    text = element.value.slice(element.selectionStart, element.selectionEnd);
-  }
-  return { text: text.trim(), title: document.title, url: location.href };
-}
-
-// Runs in an isolated world on the active page; no credential or API access.
-// Returns the selection with what the Card Creator needs around it: up to 32
-// characters of quote context on each side, the nearest declared language, and
-// its block's text with the selection's UTF-16 offsets, from which NeoAnki2
-// finds the sentence (POST /v1/reading/lookups). Self-contained for executeScript.
-export function readCapture() {
-  const collapse = value => value.replace(/\s+/g, ' ');
-  // The lookup endpoint takes at most 100,000 UTF-16 code units of block context.
-  const margin = 40000;
-  const base = { title: document.title, url: location.href, text: '', sentence: '', prefix: '', suffix: '',
-    language: document.documentElement.lang || '' };
-  const element = document.activeElement;
-  if (element && (element.tagName === 'TEXTAREA' || (element.tagName === 'INPUT'
-    && ['text', 'search', 'url', 'tel'].includes(element.type))) && element.selectionStart != null) {
-    return { ...base, text: element.value.slice(element.selectionStart, element.selectionEnd).trim() };
-  }
-  const selection = window.getSelection();
-  if (!selection || !selection.rangeCount || selection.isCollapsed) return base;
-  const range = selection.getRangeAt(0);
-  const selected = range.toString();
-  const text = collapse(selected).trim();
-  let block = range.commonAncestorContainer;
-  if (block.nodeType !== Node.ELEMENT_NODE) block = block.parentElement;
-  while (block && block !== document.body && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
-  block ||= document.body;
-  const before = document.createRange();
-  before.setStart(block, 0);
-  before.setEnd(range.startContainer, range.startOffset);
-  const after = document.createRange();
-  after.setStart(range.endContainer, range.endOffset);
-  after.setEnd(block, block.childNodes.length);
-  const preText = before.toString().slice(-margin), postText = after.toString().slice(0, margin);
-  const language = (block.closest('[lang]')?.getAttribute('lang')) || base.language;
-  return { ...base, text, prefix: collapse(preText).trimStart().slice(-32), suffix: collapse(postText).trimEnd().slice(0, 32), language,
-    ...(selected.length <= margin ? { block: { text: preText + selected + postText, start: preText.length, end: preText.length + selected.length } } : {}) };
 }

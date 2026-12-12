@@ -1,17 +1,13 @@
-// Reader scenarios over the committed public-domain corpus (tests/corpus): a reader makes cards
-// from corpus sentences, and the Card Creator remembers decks and unfinished saves. The language
-// work (segmentation, dictionary forms, Known Words states, meanings) runs in NeoAnki2 and is
-// tested with the same corpus in Tests/NeoAnkiReadingTests and Tests/NeoAnkiAPITests. No browser:
-// the extension's pure modules run in Node.
+// Reader scenarios over the committed public-domain corpus (tests/corpus): a reader mines a corpus
+// sentence in Reading Mode. The language work (segmentation, dictionary forms, Known Words states,
+// meanings, and the sentence around a word) runs in NeoAnki2 and is tested with the same corpus in
+// Tests/NeoAnkiReadingTests and Tests/NeoAnkiAPITests. No browser: the extension's pure modules run
+// in Node.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  initialDraft, itemBody, oldestPending, pendingKey, pendingMessage, readingCapture, rememberDefaults,
-  rememberedDefaults, resolveChoice, sourceFor, suggestRoles,
-} from '../creator-model.js';
+import { vocabularySetBody } from '../core.js';
 import { manifest, packManifest, paragraphs, text, texts } from './corpus.mjs';
 
-const plain = value => JSON.parse(JSON.stringify(value));
 const packs = packManifest().packs;
 const entry = (language, slug) => texts(language).find(value => value.slug === slug);
 // The sentence around a word and 32 characters on each side, as Reading Mode's panel receives them.
@@ -38,73 +34,32 @@ test('the corpus is large, varied, and public domain in each language', () => {
     'JMdict CC BY-SA 4.0; Tatoeba sentences CC BY 2.0 FR or CC0 per sentence', 'CC BY-SA 4.0 and GFDL']);
 });
 
-test('English Card Creator: a sentence from Pride and Prejudice becomes a sourced Basic card', () => {
+test('English mining: a Pride and Prejudice sentence becomes a card set sourced from its page', () => {
   const novel = entry('en', 'pride-and-prejudice-chapters-1-2');
   const block = paragraphs(novel)[0];
-  const around = sentenceAround('en', block, 'fortune');
-  const request = readingCapture({ text: 'fortune', ...around, meaning: '' },
-    { title: novel.title, url: novel.sourceURL, language: 'en' });
-  assert.equal(request.capture.sentence, block);
-  // One-Click's meaning for "fortune", from NeoAnki2 (POST /v1/reading/lookups).
-  const meaning = 'an unknown and unpredictable phenomenon that causes an event to result one way rather than another; '
-    + 'a large amount of wealth or prosperity; an unknown and unpredictable phenomenon that leads to a favorable outcome';
-  const draft = initialDraft(request.capture, { meaning });
-  const basic = { id: 'basic', name: 'Basic', fields: [{ id: 'front', name: 'Front', type: 'text', isRequired: true },
-    { id: 'back', name: 'Back', type: 'text', isRequired: true }] };
-  const mapping = { ...suggestRoles(basic), sentence: 'back' };
-  const source = sourceFor(request.capture, new Date('2026-12-10T08:00:00Z'));
-  const body = itemBody({ id: 'id', type: basic, mapping, values: draft.values, deckId: '', tags: ['austen'], source, language: 'en' });
-  assert.deepEqual(body.fields[0], { fieldId: 'front', value: { type: 'text', text: 'fortune', lang: 'en' } });
-  assert.equal(body.fields[1].value.text, `${block}\n\n${meaning}`);
-  assert.deepEqual(source.locator, { kind: 'textQuote', prefix: 'gle man in possession of a good ', exact: 'fortune',
-    suffix: ' must be in want of a wife.' });
-  assert.equal(source.title, novel.title);
-  assert.equal(source.url, novel.sourceURL);
+  const { sentence } = sentenceAround('en', block, 'fortune');
+  assert.equal(sentence, block);
+  // The panel's meaning for "fortune", from NeoAnki2 (POST /v1/reading/lookups).
+  const meaning = 'a large amount of wealth or prosperity';
+  const body = vocabularySetBody({ term: { expression: 'fortune' }, meaning, meaningLanguage: 'en', sentence,
+    occurrence: 0, deckID: 'austen', usePageSource: true }, { language: 'en', meaningLanguage: 'en' },
+  { title: novel.title, url: novel.sourceURL });
+  assert.deepEqual(body.term, { expression: 'fortune', language: 'en' });
+  assert.equal(body.sentence, 'It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.');
+  assert.equal(body.source, `${novel.title}\n${novel.sourceURL}`);
+  assert.equal(body.deckID, 'austen');
 });
 
-test('Ukrainian Card Creator: a fable sentence becomes a card with the page language and a clean meaning', () => {
+test('Ukrainian mining: a fable sentence keeps its case form, its dictionary form, and the reader\'s meaning language', () => {
   const fable = entry('uk', 'farbovanyi-lys');
   const block = paragraphs(fable).find(value => value.includes("м'яса"));
-  const around = sentenceAround('uk', block, "м'яса");
-  const { capture } = readingCapture({ text: "м'яса", ...around }, { title: fable.title, url: fable.sourceURL, language: 'uk' });
-  assert.ok(capture.sentence.includes('затроєного') && capture.sentence.length < block.length);
-  // One-Click's meaning for м'яса, from NeoAnki2 (POST /v1/reading/lookups).
-  const draft = initialDraft(capture, { meaning: 'meat; flesh (especially muscle); cannon fodder' });
-  const basic = { id: 'basic', fields: [{ id: 'front', name: 'Front', type: 'text' }, { id: 'back', name: 'Back', type: 'text' }] };
-  const body = itemBody({ id: 'id', type: basic, mapping: suggestRoles(basic), values: draft.values, deckId: 'deck', tags: [],
-    source: sourceFor(capture), language: 'uk' });
-  assert.deepEqual(body.fields.map(field => [field.value.text, field.value.lang]), [["м'яса", 'uk'], ['meat; flesh (especially muscle); cannon fodder', undefined]]);
-  assert.equal(body.source.locator.exact, "м'яса");
-  assert.ok(body.source.locator.prefix.endsWith('підкидали йому затроєного '));
-});
-
-test('Card Creator defaults: each reading language remembers its deck; pins override until reset', () => {
-  let state = {};
-  for (const [language, deckId] of [['en', 'english'], ['ja', 'japanese'], ['uk-UA', 'ukrainian']]) {
-    state = { ...state, creatorDefaults: rememberDefaults(state, language, { deckId, itemTypeId: 'basic' }) };
-  }
-  const decks = ['english', 'japanese', 'ukrainian', 'pinned'].map(id => ({ id }));
-  const types = [{ id: 'basic', fields: [{ id: 'front', type: 'text' }] }];
-  assert.equal(resolveChoice(rememberedDefaults(state, 'ja'), decks, types, 'basic').deckId, 'japanese');
-  assert.equal(resolveChoice(rememberedDefaults(state, 'uk'), decks, types, 'basic').deckId, 'ukrainian');
-  assert.equal(resolveChoice(rememberedDefaults(state, 'es'), decks, types, 'basic').deckId, 'ukrainian', 'A new language starts from the last deck.');
-  const pinned = { ...state, creatorPinned: { deckId: 'pinned', tags: ['reading'] } };
-  assert.deepEqual(plain(rememberedDefaults(pinned, 'en')).tags, ['reading']);
-  assert.equal(resolveChoice(rememberedDefaults(pinned, 'en'), decks, types, 'basic').deckId, 'pinned');
-  assert.equal(resolveChoice(rememberedDefaults(pinned, 'en'), decks.filter(deck => deck.id !== 'pinned'), types, 'basic').deckId,
-    'english', 'A deleted pin falls back to the remembered deck.');
-});
-
-test('Card Creator retry: the oldest unfinished save is offered first, naming its page', () => {
-  const rashomon = entry('ja', 'rashomon');
-  const stored = {
-    [pendingKey('00000000-0000-4000-8000-000000000002')]: { method: 'POST', body: { id: 'b' }, createdAt: '2026-12-10T09:00:00Z',
-      title: rashomon.title, origin: 'https://www.aozora.gr.jp' },
-    [pendingKey('00000000-0000-4000-8000-000000000001')]: { method: 'POST', body: { id: 'a' }, createdAt: '2026-12-10T08:00:00Z',
-      title: entry('uk', 'zapovit').title, origin: 'https://uk.wikisource.org' },
-  };
-  const oldest = oldestPending(stored);
-  assert.equal(oldest.body.id, 'a');
-  assert.equal(pendingMessage(oldest), 'A card from “Заповіт (Кобзарь, 1876)” on uk.wikisource.org may not have finished saving. '
-    + 'Retry to finish it, or discard it after checking NeoAnki2.');
+  const { sentence } = sentenceAround('uk', block, "м'яса");
+  assert.ok(sentence.includes('затроєного') && sentence.length < block.length);
+  const body = vocabularySetBody({ term: { expression: "м'яса", lemma: "м'ясо" }, meaning: 'meat', meaningLanguage: '',
+    sentence, occurrence: 0, deckID: '', usePageSource: true }, { language: 'uk', meaningLanguage: 'en' },
+  { title: fable.title, url: fable.sourceURL });
+  assert.deepEqual(body.term, { expression: "м'яса", lemma: "м'ясо", language: 'uk' });
+  assert.equal(body.meaningLanguage, 'en', 'An empty meaning language is the one Reading Mode was started with.');
+  assert.ok(body.sentence.includes("м'яса"));
+  assert.equal(body.deckID, undefined);
 });

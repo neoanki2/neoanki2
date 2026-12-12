@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/unit.test.js tests/creator.test.js tests/reader.test.js",
+    "test": "node --test tests/unit.test.js tests/reader.test.js",
     "test:integration": "node tests/integration.mjs"
   },
   "devDependencies": {

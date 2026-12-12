@@ -9,55 +9,45 @@
 </head>
 <body class="settings">
   <main>
-    <h1>NeoAnki2 Companion</h1>
-    <p>Select text. Add an answer. Keep it.</p>
-    <h2>Connect to NeoAnki2</h2>
-    <p>Keep NeoAnki2 running on this Mac. In its Settings → Local API, turn on <strong>Enable local automation API</strong>.</p>
-    <form id="connection-form">
-      <label for="port">Local API port</label>
-      <input id="port" type="number" min="1024" max="65535" value="8766" required disabled>
-      <p class="hint">Use the port shown in NeoAnki2. The default is 8766.</p>
-      <div class="actions"><button id="connect" type="submit" disabled>Loading…</button><button id="disconnect" class="secondary" type="button" hidden>Disconnect</button></div>
-    </form>
-    <p id="status" role="status" aria-live="polite"></p>
-    <section aria-labelledby="dictionary-heading">
-      <h2 id="dictionary-heading">Dictionary suggestions</h2>
-      <label for="pack">Installed vocabulary pack</label>
-      <select id="pack" disabled><option value="">None — type answers manually</option></select>
-      <p class="hint">Suggestions come from your local NeoAnki2 vocabulary packs. You can always edit the answer.</p>
+    <header>
+      <span class="brand"><span class="mark" aria-hidden="true"></span>NeoAnki2 Companion</span>
+      <h1>Read the web in the language you're learning</h1>
+      <p class="lede">Reading Mode underlines the words you don't know yet. Click one to see its meaning, mark it known, or mine its sentence into NeoAnki2 cards.</p>
+    </header>
+
+    <section class="card" aria-labelledby="connection-heading">
+      <h2 id="connection-heading">Connection</h2>
+      <p class="muted">Keep NeoAnki2 running on this Mac with <strong>Settings → Local API → Enable local automation API</strong> turned on.</p>
+      <form id="connection-form">
+        <label for="port">Local API port</label>
+        <div class="inline">
+          <input id="port" type="number" min="1024" max="65535" value="8766" required disabled>
+          <button id="connect" class="primary" type="submit" disabled>Loading…</button>
+          <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
+        </div>
+        <p class="hint">Use the port shown in NeoAnki2. The default is 8766.</p>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-labelledby="dictionary-heading">
+      <h2 id="dictionary-heading">Dictionary</h2>
+      <label for="pack">Preferred vocabulary pack</label>
+      <select id="pack" disabled><option value="">Let NeoAnki2 choose</option></select>
+      <p class="hint">Meanings and dictionary forms come from the packs installed in NeoAnki2. This one is asked first.</p>
       <p id="dictionary-status" class="hint" role="status"></p>
     </section>
-    <section id="placement" aria-labelledby="placement-heading" hidden>
-      <h2 id="placement-heading">Estimate my level</h2>
-      <p>See 20 words from each frequency band of your vocabulary pack and tick the ones you know. If you know most of a band, mark its common words as known in one step.</p>
-      <label for="placement-language">Language</label>
-      <select id="placement-language"></select>
-      <div class="actions"><button id="placement-start" type="button">Show sample words</button></div>
-      <div id="placement-bands"></div>
-      <div class="actions"><button id="placement-mark" type="button" hidden></button><button id="placement-undo" class="secondary" type="button" hidden>Undo</button></div>
-      <p id="placement-status" class="hint" role="status" aria-live="polite"></p>
+
+    <section class="card" aria-labelledby="how-heading">
+      <h2 id="how-heading">How it works</h2>
+      <ol class="steps">
+        <li>Open a page in the language you're learning, click the <strong>NeoAnki2</strong> toolbar icon, and choose <strong>Start reading</strong>.</li>
+        <li>Click an underlined word. <strong>I know this</strong> and <strong>Ignore</strong> clear it; <strong>Mark the rest as known</strong> clears the whole page.</li>
+        <li><strong>Mine sentence</strong> turns the word and its sentence into a meaning card and a Cloze card, with the page as the source.</li>
+      </ol>
     </section>
-    <section aria-labelledby="creator-heading">
-      <h2 id="creator-heading">Card Creator defaults</h2>
-      <p>The Card Creator remembers the deck and card setup you last used on pages in each language. Pin a choice to use it on every page instead.</p>
-      <form id="creator-form">
-        <label for="creator-deck">Deck</label>
-        <select id="creator-deck" disabled><option value="remember">Remember the last one used</option></select>
-        <label for="creator-type">Card setup</label>
-        <select id="creator-type" disabled><option value="remember">Remember the last one used</option></select>
-        <label for="creator-tags">Default tags</label>
-        <input id="creator-tags" type="text" aria-describedby="creator-tags-hint" disabled>
-        <p id="creator-tags-hint" class="hint">Separate tags with commas. New cards start with these tags; you can still edit them.</p>
-        <div class="actions"><button id="creator-save" type="submit" disabled>Save defaults</button></div>
-      </form>
-      <p id="creator-status" class="hint" role="status" aria-live="polite"></p>
-    </section>
-    <section aria-labelledby="capture-heading">
-      <h2 id="capture-heading">Add your first card</h2>
-      <p>Pin this extension in Chrome. Highlight a word or phrase, then click its toolbar icon. Review the answer, choose a deck, and save.</p>
-      <p class="hint">Selectable YouTube transcript text works too. Captions playing over a video are not captured automatically.</p>
-    </section>
-    <p class="hint privacy">Card text and source links go to NeoAnki2 on this Mac. By default, dictionary lookups use its local API. Cards follow your NeoAnki2 sync settings.</p>
+
+    <p class="hint privacy">Page text goes only to NeoAnki2 on this Mac, through its local API. Cards follow your NeoAnki2 sync settings.</p>
   </main>
 </body>
 </html>

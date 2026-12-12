@@ -1,6 +1,6 @@
 ---
 title: Dictionary quirks in Reading Mode
-description: What real English, Japanese, and Ukrainian dictionary data does to Reading Mode and the Card Creator, with counts, examples, and the regression test for each quirk.
+description: What real English, Japanese, and Ukrainian dictionary data does to Reading Mode, with counts, examples, and the regression test for each quirk.
 audience: developer
 parent: Developer Guide
 permalink: /testing/dictionary-quirks/
@@ -13,7 +13,8 @@ book in the Chrome companion. It covers the companion's own code paths:
 
 - Reading Mode's known-word underlines and coverage;
 - meanings in the word panel;
-- the Card Creator's One-Click meaning.
+- the meaning a mined sentence starts with. (Entries below that mention the Card Creator
+  predate its retirement from the companion; the app's lookup behaves the same.)
 
 Each entry gives real examples and names the test that pins the behavior. Entries
 marked **Fixed** changed with this catalogue; entries marked **Open** are current behavior,

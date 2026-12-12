@@ -1,7 +1,5 @@
-import { openCreator } from './creator-worker.js';
-import { readingCapture } from './creator-model.js';
-import { allPages, makeAPI, wellFormed, postJudgmentBatches, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, safeSource,
-  undoJudgmentBatches } from './core.js';
+import { allPages, makeAPI, wellFormed, postJudgmentBatches, READING_CAPABILITIES, READING_UPDATE, requireCapabilities,
+  undoJudgmentBatches, vocabularySetBody } from './core.js';
 import { readState, writeState } from './storage.js';
 
 const recordable = ['known', 'unfamiliar', 'ignored', 'reviewHistory'];
@@ -80,18 +78,6 @@ async function captureOptions(message, mode) {
   return { decks, lastDeck, ...lookup };
 }
 
-// "Create card" from the word panel: the page sends only the word, its context, and the chosen meaning.
-// The title, link, and language come from the tab and its Reading Mode, never from the page.
-async function openCreatorFromReading(message, sender, tabId, mode) {
-  if (sender.id !== chrome.runtime.id || !sender.tab || originOf(sender.tab.url) !== mode.origin) {
-    throw new Error('Start Reading Mode from the companion.');
-  }
-  const request = readingCapture(message, { title: sender.tab.title, url: sender.tab.url, language: mode.language });
-  if (!request) throw new Error('Choose a word on the page first.');
-  await openCreator(tabId, request.capture, { origin: mode.origin, meaning: request.meaning });
-  return null;
-}
-
 async function handle(message, sender) {
   if (!message?.type?.startsWith('neoankiReading')) return null;
   const popup = sender.url === chrome.runtime.getURL('popup.html');
@@ -124,7 +110,6 @@ async function handle(message, sender) {
   }
   if (!mode || originOf(sender.url) !== mode.origin) throw new Error('Start Reading Mode from the companion.');
   if (message.type === 'neoankiReadingStop') { await stop(tabId); return null; }
-  if (message.type === 'neoankiReadingOpenCreator') return openCreatorFromReading(message, sender, tabId, mode);
   if (message.type === 'neoankiReadingAnalyze') return analysis(message, mode);
   if (message.type === 'neoankiReadingDetails') return details(message, mode);
   if (message.type === 'neoankiReadingOptions') return captureOptions(message, mode);
@@ -153,17 +138,9 @@ async function handle(message, sender) {
   }
   if (message.type === 'neoankiReadingUndoBatches') return undoJudgmentBatches(api, message.batchIds, message.keys);
   if (message.type !== 'neoankiReadingCreate') throw new Error('Unknown Reading Mode action.');
-  const { draft } = message;
-  const page = draft.usePageSource !== false ? safeSource({ url: sender.url, title: sender.tab?.title }) : null;
-  const source = [page?.title, page?.url, ...(draft.dictionarySources || [])].filter(Boolean).join('\n');
-  return api('/v1/vocabulary-sets', { method: 'POST', key: message.key, body: {
-    term: { ...draft.term, language: mode.language }, meaning: draft.meaning,
-    meaningLanguage: draft.meaningLanguage || mode.meaningLanguage, sentence: draft.sentence,
-    occurrence: draft.occurrence ?? 0,
-    ...(draft.productionSentence && draft.productionForm ? { productionSentence: draft.productionSentence, productionForm: draft.productionForm } : {}),
-    ...(draft.deckID ? { deckID: draft.deckID } : {}),
-    ...(source ? { source } : {}),
-  } });
+  // Sentence mining: one meaning-recall card and one Cloze card for the word, from its sentence.
+  return api('/v1/vocabulary-sets', { method: 'POST', key: message.key,
+    body: vocabularySetBody(message.draft, mode, { url: sender.url, title: sender.tab?.title }) });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -182,8 +159,11 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   })();
 });
 chrome.tabs.onRemoved.addListener(tabId => { void chrome.storage.session.remove(keyFor(tabId)); });
-// Earlier versions kept a copy of the known words per language; the app now analyzes the page.
+// Earlier versions kept a copy of the known words per language (the app now analyzes the page),
+// and stored popup drafts and Card Creator state (both retired; Reading Mode is the companion).
+const OBSOLETE_KEYS = ['draft', 'lastDeck', 'creatorDefaults', 'creatorPinned', 'creatorMappings'];
+const OBSOLETE_PREFIXES = ['known-words-snapshot:', 'creator-pending:'];
 chrome.runtime.onInstalled.addListener(() => void chrome.storage.local.get(null).then(values => {
-  const stale = Object.keys(values).filter(key => key.startsWith('known-words-snapshot:'));
+  const stale = Object.keys(values).filter(key => OBSOLETE_KEYS.includes(key) || OBSOLETE_PREFIXES.some(prefix => key.startsWith(prefix)));
   return stale.length ? chrome.storage.local.remove(stale) : undefined;
 }).catch(() => {}));
