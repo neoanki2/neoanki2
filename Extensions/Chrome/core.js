@@ -153,3 +153,27 @@ export function vocabularySetBody(draft, mode, page) {
     ...(source ? { source } : {}),
   };
 }
+
+// Reading Mode's languages for a page, from the learner's language pairs (NeoAnki2 Settings →
+// Languages, `GET /v1/language-pairs`) and the page's languages: `detected` as Chrome reads the
+// text, then `declared` by the page's `lang`. The first that has a pair wins, matching `pt-BR`
+// to a `pt` pair. Without pairs, the page's language is read with meanings in `fallbackMeaning`
+// (the browser's language). Returns `{ pair }`, or `{ choices, detected }` when the page has no
+// pair, so the reader picks one; `choices` is empty when nothing is known at all.
+export const languageTag = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
+export function choosePair(pairs, { detected = '', declared = '' } = {}, fallbackMeaning = 'en') {
+  const candidates = [detected, declared].map(languageTag).filter(tag => tag && tag !== 'und');
+  const usable = (Array.isArray(pairs) ? pairs : []).map(value => ({
+    language: languageTag(value?.learningLanguage), meaningLanguage: languageTag(value?.meaningLanguage),
+  })).filter(value => value.language && value.meaningLanguage);
+  if (!usable.length) {
+    return candidates.length ? { pair: { language: candidates[0], meaningLanguage: languageTag(fallbackMeaning).split('-')[0] || 'en' } }
+      : { choices: [], detected: '' };
+  }
+  for (const tag of candidates) {
+    const exact = usable.find(value => value.language === tag);
+    const primary = usable.find(value => value.language === tag.split('-')[0]);
+    if (exact || primary) return { pair: exact || primary };
+  }
+  return { choices: usable, detected: candidates[0] || '' };
+}

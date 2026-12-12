@@ -256,6 +256,7 @@ public actor NeoAnkiAPIService {
                         "vocabulary.card-sets",
                         "vocabulary.pack-lifecycle",
                         "reading.analysis",
+                        "vocabulary.language-pairs",
                     ]
                 )
             )
@@ -416,6 +417,13 @@ public actor NeoAnkiAPIService {
         case (.get, "/v1/vocabulary-packs"):
             try require(grant, scope: .vocabularyRead)
             return try await listVocabularyPacks(request)
+        case (.get, "/v1/language-pairs"):
+            try require(grant, scope: .vocabularyRead)
+            guard request.body.isEmpty else {
+                throw APIServiceError.validation("GET /v1/language-pairs does not accept a body.")
+            }
+            let pairs = try await (store as? any LibraryLanguagePairs)?.languagePairs() ?? []
+            return try .json(APILanguagePairCollection(data: pairs))
         case (.post, "/v1/reading/analysis"):
             try require(grant, scope: .knownWordsRead)
             return try await readingAnalysis(request)

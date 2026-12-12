@@ -299,6 +299,23 @@
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemSourceTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift", "Tests/NeoAnkiApplicationTests/ItemSourcePresentationTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceRemovalTests.swift", "Tests/NeoAnki2Tests/MacItemSourceTests.swift", "Tests/NeoAnkiAPITests/APIItemSourceTests.swift"]
     },
     {
+      "id": "language-pairs",
+      "name": "Set language pairs once in Known Words for Add Word and Chrome Reading Mode",
+      "article": "user/authoring-items.md",
+      "sources": [
+        "NeoAnkiCore/Sources/NeoAnkiCore/Study/LanguagePair.swift",
+        "Sources/NeoAnkiApplication/LibraryLanguagePairs.swift",
+        "Sources/NeoAnkiSharedUI/LanguagePairsSettingsView.swift",
+        "Extensions/Chrome/popup.js"
+      ],
+      "tests": [
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/LanguagePairTests.swift",
+        "Tests/NeoAnkiAPITests/APILanguagePairTests.swift",
+        "Extensions/Chrome/tests/unit.test.js",
+        "Extensions/Chrome/tests/integration.mjs"
+      ]
+    },
+    {
       "id": "chrome-sentence-mining",
       "name": "Mine sentences from web pages in Chrome Reading Mode",
       "article": "user/chrome-companion.md",

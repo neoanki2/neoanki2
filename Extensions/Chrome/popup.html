@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- One job: turn Reading Mode on or off for this tab. Languages, one primary action, a status line.
-     Sentence mining happens on the page, from the word panel. -->
+<!-- One job: turn Reading Mode on or off for this tab. The page's language picks one of the
+     learner's language pairs from NeoAnki2; sentence mining happens on the page, in the word panel. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -18,19 +18,17 @@
   </header>
   <main>
     <h1>Reading Mode</h1>
-    <p class="lede">Underline the words you don't know yet on this page, then mine their sentences into cards.</p>
+    <p class="lede">Underline the words you don't know yet, then mine their sentences into cards.</p>
+    <p id="pair" class="pair" hidden><span id="pair-learning"></span><span class="arrow" aria-hidden="true">→</span><span id="pair-meaning"></span></p>
+    <div id="choices" class="choices" hidden>
+      <p id="choices-label" class="muted"></p>
+      <div id="choice-buttons" class="choice-buttons"></div>
+    </div>
     <form id="reading-form">
-      <div class="field">
-        <label for="reading-language">I'm learning</label>
-        <select id="reading-language" required disabled></select>
-      </div>
-      <div class="field">
-        <label for="meaning-language">Meanings in</label>
-        <select id="meaning-language" required disabled></select>
-      </div>
       <button id="reading-toggle" class="primary wide" type="submit" disabled>Start reading</button>
     </form>
     <p id="status" role="status" aria-live="polite">Connecting…</p>
+    <p id="setup" class="hint" hidden>Set your languages once in NeoAnki2 → Known Words → Languages.</p>
     <button id="connect" class="secondary wide" type="button" hidden>Open Settings</button>
   </main>
   <footer class="tip" id="tip">Click an underlined word to look it up, mark it known, or <strong>Mine sentence</strong>.</footer>

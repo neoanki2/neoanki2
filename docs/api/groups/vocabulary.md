@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:4dca6942c8ea7c58a81458a89a512d7d39cc7c46f4225f39d48b92d00df8b33f
+contract_digest: sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -128,6 +128,24 @@ Get known words snapshot through the loopback-only NeoAnki API. Returns the comb
 ```bash
 curl --request GET \
   'http://127.0.0.1:8766/v1/known-words/snapshot' \
+  --header 'Authorization: Bearer <token>'
+```
+## `GET /v1/language-pairs`
+
+List language pairs through the loopback-only NeoAnki API. The learner's language pairs from Known Words → Languages, in their order: each learning language (a lowercase BCP 47 tag such as ja or pt-br) with the language its meanings are shown in. A learning language has at most one pair. Chrome Reading Mode uses the pair for the page's language; an empty list means none are set. Advertised as the vocabulary.language-pairs capability.
+
+- **Operation ID:** `listLanguagePairs`
+- **Authorization:** Bearer token with `vocabulary.read`
+- **Success:** `200` with [LanguagePairCollection]({{ '/api/schemas/#schema-languagepaircollection' | relative_url }})
+- **Request body:** None
+- **Success headers:** None
+- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
+
+### Example request
+
+```bash
+curl --request GET \
+  'http://127.0.0.1:8766/v1/language-pairs' \
   --header 'Authorization: Bearer <token>'
 ```
 ## `POST /v1/reading/analysis`
@@ -569,6 +587,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:4dca6942c8ea7c58a81458a89a512d7d39cc7c46f4225f39d48b92d00df8b33f`.
+Contract digest: `sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

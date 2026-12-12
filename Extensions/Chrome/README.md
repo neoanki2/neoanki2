@@ -25,8 +25,11 @@ directory may change its extension identity and require pairing again.
 
 ## Read and mine
 
-Open a web page, click the toolbar icon, choose the language you're learning
-and the language for meanings, and choose **Start reading**. Click an
+Set your language pairs once in NeoAnki2 (**Known Words → Languages**, read through
+`GET /v1/language-pairs`). Open a web page, click the toolbar icon, and choose
+**Start reading**: the popup picks the pair for the page's language, as
+`chrome.tabs.detectLanguage` reads the text and then as the page's `lang`
+declares it, and lists the pairs only when the page has none. Click an
 underlined word for its panel: **I know this**, **Ignore**, **Undo**, or
 **Mine sentence**. The badge shows page coverage and offers **Mark the rest as
 known** and **Stop**.

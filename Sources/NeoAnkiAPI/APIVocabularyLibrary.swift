@@ -1,6 +1,7 @@
 import Darwin
 import CryptoKit
 import Foundation
+import NeoAnkiCore
 import NeoAnkiVocabularyKit
 
 struct APIVocabularyProvenance: Codable, Sendable, Equatable {
@@ -54,6 +55,11 @@ struct APIVocabularyPack: Codable, Sendable, Equatable {
         mediaFileCount = manifest.mediaFiles.count
         self.mediaByteCount = mediaByteCount
     }
+}
+
+/// Known Words → Languages, for clients such as Chrome Reading Mode (`GET /v1/language-pairs`).
+struct APILanguagePairCollection: Codable, Sendable {
+    let data: [LanguagePair]
 }
 
 struct APIVocabularyPackCollection: Codable, Sendable {

@@ -196,30 +196,54 @@ try {
   assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-unassessed')), false, 'Nothing is underlined without the app.');
   await reading.locator('#reading-toggle:not(:disabled)').waitFor();
   assert.equal(await reading.locator('#reading-toggle').textContent(), 'Start reading');
-  assert.equal(await reading.locator('#reading-language').inputValue(), 'en', 'A first visit starts from the page language.');
-  const languageNames = await reading.locator('#reading-language option').evaluateAll(options => options.map(option => option.textContent));
-  assert.ok(languageNames.includes('English') && languageNames.includes('Japanese') && languageNames.includes('Ukrainian'),
-    'Languages are offered by name.');
+  // No language menus: the English page picks the English pair from NeoAnki2's Settings → Languages.
+  assert.equal(await reading.locator('select').count(), 0, 'The popup asks for no languages.');
+  assert.deepEqual([await reading.locator('#pair-learning').textContent(), await reading.locator('#pair-meaning').textContent()],
+    ['English', 'English']);
+  assert.equal(await reading.locator('#setup').isHidden(), true, 'With pairs set, the popup sends no one to Settings.');
   await reading.reload();
   await reading.locator('#reading-toggle:not(:disabled)').waitFor();
-  await reading.locator('#meaning-language').selectOption('en');
   await reading.screenshot({ path: path.join(results, 'popup-light.png') });
   await reading.locator('#reading-toggle').click();
-  await reading.locator('#status.on').filter({ hasText: 'On in this tab · English → English' }).waitFor();
+  await reading.locator('#status.on').filter({ hasText: 'On in this tab' }).waitFor();
   await source.waitForFunction(() => CSS.highlights.get('neoanki-unassessed')?.size > 0);
-  assert.equal(await reading.locator('#reading-language').isDisabled(), true, 'Languages are fixed while reading.');
   await reading.emulateMedia({ colorScheme: 'dark' });
   await reading.screenshot({ path: path.join(results, 'popup-dark.png') });
   await reading.emulateMedia({ colorScheme: 'light' });
   await reading.locator('#reading-toggle').filter({ hasText: 'Stop reading' }).click();
   await reading.locator('#status').filter({ hasText: 'Reading Mode is off.' }).waitFor();
   await source.waitForFunction(() => !CSS.highlights.has('neoanki-unassessed'));
+  // A page without a pair offers each pair as one tap; the pairs come from the app.
+  const onlyJapanese = route => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ data: [{ learningLanguage: 'ja', meaningLanguage: 'en' }] }) });
+  await context.route(base + '/v1/language-pairs', onlyJapanese);
+  const unpaired = await popup();
+  await unpaired.locator('#choices-label').filter({ hasText: "This page looks like English, which isn't one of your languages." }).waitFor();
+  assert.equal(await unpaired.locator('#reading-form').isHidden(), true);
+  await unpaired.screenshot({ path: path.join(results, 'popup-choices.png') });
+  await unpaired.getByRole('button', { name: 'Japanese → English' }).click();
+  await unpaired.locator('#status.on').waitFor();
+  assert.equal((await readingAction('neoankiReadingStatus')).language, 'ja', 'The chosen pair starts Reading Mode.');
+  await unpaired.locator('#reading-toggle').filter({ hasText: 'Stop reading' }).click();
+  await unpaired.locator('#status').filter({ hasText: 'Reading Mode is off.' }).waitFor();
+  await unpaired.close();
+  await context.unroute(base + '/v1/language-pairs', onlyJapanese);
+  // With no pairs, the page's language is read with meanings in the browser's, and Settings is suggested.
+  const noPairs = route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) });
+  await context.route(base + '/v1/language-pairs', noPairs);
+  const unset = await popup();
+  await unset.locator('#reading-toggle:not(:disabled)').waitFor();
+  assert.equal(await unset.locator('#pair-learning').textContent(), 'English');
+  assert.equal(await unset.locator('#setup').isVisible(), true);
+  await unset.close();
+  await context.unroute(base + '/v1/language-pairs', noPairs);
+  readingRequests.analysis.length = 0; // The Japanese pick above; the checks below are about English.
   // An extension page can't be read; the popup says so instead of offering Start.
   const ownTab = await popup(await settings.evaluate(async () => (await chrome.tabs.getCurrent()).id));
   await ownTab.locator('#status').filter({ hasText: 'Open a web page' }).waitFor();
   assert.equal(await ownTab.locator('#reading-toggle').isDisabled(), true);
   await ownTab.close();
-  console.log('PASS: toolbar popup starts and stops Reading Mode for its tab, with named languages');
+  console.log('PASS: toolbar popup picks the language pair for the page, offers pairs for an unpaired page, and starts and stops Reading Mode');
 
   // Reading Mode uses the pack for meanings and dictionary forms; "bank" has two meanings.
   const deckId = (await apiCall(settings, '/v1/decks')).data.find(value => value.name === 'Browser vocabulary').id;

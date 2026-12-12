@@ -42,11 +42,18 @@ its folder may require pairing again.
 
 ## Use Reading Mode
 
-Open a web page and click the companion's toolbar icon. Choose the language
-you're learning under **I'm learning** and the language for meanings under
-**Meanings in**, then choose **Start reading**. The first time, the learning
-language starts as the page's declared language; afterwards, the popup
-remembers your last choice. Underlines show what you still need:
+First set your languages once in NeoAnki2's
+[**Known Words → Languages**](../authoring-items/#set-your-languages-once), such as
+*Japanese → English*. Then open a web page, click the companion's toolbar icon,
+and choose **Start reading**. The popup asks no questions: it reads the page's
+language as Chrome detects it from the text (then as the page declares it) and
+shows the pair it will use, such as **Japanese → English**.
+
+If the page's language isn't one of your pairs, or Chrome can't tell, the popup
+lists your pairs instead; choose one to read the page as that language. Without
+any pairs, Reading Mode reads the page's language with meanings in Chrome's
+language and suggests setting your languages in NeoAnki2. Underlines show what
+you still need:
 
 - Dotted: words you haven't assessed yet.
 - Dashed: words you marked as not known.
