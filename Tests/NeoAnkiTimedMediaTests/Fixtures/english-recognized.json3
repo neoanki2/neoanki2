@@ -1,0 +1,8 @@
+{"wireMagic":"pb3","pens":[{}],"wsWinStyles":[{}],"wpWinPositions":[{}],"events":[
+{"tStartMs":0,"dDurationMs":120000,"id":1,"wpWinPosId":1,"wsWinStyleId":1},
+{"tStartMs":200,"dDurationMs":4000,"wWinId":1,"segs":[{"utf8":"so","acAsrConf":0},{"utf8":" today","tOffsetMs":320,"acAsrConf":0},{"utf8":" we","tOffsetMs":720,"acAsrConf":0},{"utf8":" talk","tOffsetMs":880,"acAsrConf":0},{"utf8":" about","tOffsetMs":1160,"acAsrConf":0},{"utf8":" photosynthesis","tOffsetMs":1440,"acAsrConf":0}]},
+{"tStartMs":2900,"dDurationMs":1300,"wWinId":1,"aAppend":1,"segs":[{"utf8":"\n"}]},
+{"tStartMs":2900,"dDurationMs":4000,"wWinId":1,"segs":[{"utf8":"plants","acAsrConf":0},{"utf8":" turn","tOffsetMs":400,"acAsrConf":0},{"utf8":" light","tOffsetMs":640,"acAsrConf":0},{"utf8":" into","tOffsetMs":920,"acAsrConf":0},{"utf8":" sugar","tOffsetMs":1200,"acAsrConf":0}]},
+{"tStartMs":5200,"dDurationMs":800,"wWinId":1,"segs":[{"utf8":"[Music]"}]},
+{"tStartMs":6400,"dDurationMs":4000,"wWinId":1,"segs":[{"utf8":">> and","acAsrConf":0},{"utf8":" that","tOffsetMs":240,"acAsrConf":0},{"utf8":" feeds","tOffsetMs":480,"acAsrConf":0},{"utf8":" the","tOffsetMs":800,"acAsrConf":0},{"utf8":" whole","tOffsetMs":960,"acAsrConf":0},{"utf8":" planet","tOffsetMs":1240,"acAsrConf":0}]}
+]}

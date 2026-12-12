@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "NeoAnkiDeckBuilderCore", targets: ["NeoAnkiDeckBuilderCore"]),
         .library(name: "NeoAnkiVocabularyKit", targets: ["NeoAnkiVocabularyKit"]),
         .library(name: "NeoAnkiReading", targets: ["NeoAnkiReading"]),
+        .library(name: "NeoAnkiTimedMedia", targets: ["NeoAnkiTimedMedia"]),
         .library(name: "NeoAnkiVocabularyCLI", targets: ["NeoAnkiVocabularyCLI"]),
         .executable(name: "neoanki-vocab", targets: ["neoanki-vocab"]),
         .executable(
@@ -140,6 +141,7 @@ let package = Package(
                 "NeoAnkiApplication",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 "NeoAnkiReading",
+                "NeoAnkiTimedMedia",
                 "NeoAnkiVocabularyKit",
             ],
             path: "Sources/NeoAnkiAPI",
@@ -173,6 +175,14 @@ let package = Package(
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
             ],
             path: "Sources/NeoAnkiReading"
+        ),
+        // Timed text for mining from videos and recordings: caption parsing and phrase planning.
+        .target(name: "NeoAnkiTimedMedia", path: "Sources/NeoAnkiTimedMedia"),
+        .testTarget(
+            name: "NeoAnkiTimedMediaTests",
+            dependencies: ["NeoAnkiTimedMedia"],
+            path: "Tests/NeoAnkiTimedMediaTests",
+            exclude: ["Fixtures"]
         ),
         .target(
             name: "NeoAnkiVocabularyCLI",

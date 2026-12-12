@@ -160,7 +160,8 @@
         "New Mac releases require Developer ID signing, Apple notarization, and production",
         "The Home summary is prepared while the app window opens",
         "neoanki-poem-repair",
-        "The Prose Deck builder is included in the same app targets"
+        "The Prose Deck builder is included in the same app targets",
+        "captions for sentence mining from videos (Foundation only) do not raise those"
       ]
     },
     {

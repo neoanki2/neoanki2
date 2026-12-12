@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiTimedMedia
 
 package enum APIOpenAPI {
     package static let document: Data = {
@@ -382,6 +383,7 @@ package enum APIOpenAPI {
 
         add("/v1/reading/analysis", .post, .analyzeReading, authorization: .scope(.knownWordsRead), request: "ReadingAnalysisInput", response: "ReadingAnalysis")
         add("/v1/reading/lookups", .post, .lookUpReading, authorization: .scope(.vocabularyRead), request: "ReadingLookupInput", response: "ReadingLookup")
+        add("/v1/reading/transcripts", .post, .planReadingTranscript, authorization: .authenticated, request: "ReadingTranscriptInput", response: "ReadingTranscript")
         add("/v1/reading/placements", .post, .planReadingPlacement, authorization: .scope(.knownWordsRead), request: "ReadingPlacementInput", response: "ReadingPlacement")
 
         add("/v1/vocabulary-pack-imports", .post, .createVocabularyPackImport, authorization: .scope(.vocabularyWrite), success: 201, request: "CreateVocabularyPackImportInput", response: "VocabularyPackImport", successHeaders: ["ETag": vocabularyETagHeader, "Location": vocabularyLocationHeader])
@@ -868,6 +870,35 @@ package enum APIOpenAPI {
                 "oneClickMeaning": ["type": "string", "minLength": 1],
                 "state": reference("VocabularyReadingState"), "context": reference("ReadingContext"),
                 "packIds": array(["type": "string"], max: 3),
+            ]),
+            "ReadingTranscriptCue": object(["start", "end", "text"], [
+                "start": ["type": "number", "minimum": 0], "end": ["type": "number", "minimum": 0],
+                "text": ["type": "string", "maxLength": APITranscriptLimits.maximumCueTextBytes],
+            ]),
+            "ReadingTranscriptTrackInput": object(["language"], [
+                "language": ["type": "string", "minLength": 2],
+                "kind": ["type": "string", "enum": ["captions", "recognized"]],
+                "name": ["type": "string", "maxLength": APITranscriptLimits.maximumNameBytes],
+                "format": ["type": "string", "enum": TimedTextFormat.allCases.map(\.rawValue)],
+                "body": ["type": "string"],
+                "cues": array(reference("ReadingTranscriptCue"), max: APITranscriptLimits.maximumCues),
+            ]),
+            "ReadingTranscriptInput": object(["language", "tracks"], [
+                "language": ["type": "string", "minLength": 2],
+                "tracks": array(reference("ReadingTranscriptTrackInput"), min: 1, max: APITranscriptLimits.maximumTracks),
+            ]),
+            "ReadingTranscriptPhrase": object(["id", "text", "start", "end", "playbackStart", "playbackEnd", "speakerChange", "recognized"], [
+                "id": ["type": "string"], "text": ["type": "string"],
+                "start": ["type": "number", "minimum": 0], "end": ["type": "number", "minimum": 0],
+                "playbackStart": ["type": "number", "minimum": 0], "playbackEnd": ["type": "number", "minimum": 0],
+                "speakerChange": ["type": "boolean"], "recognized": ["type": "boolean"],
+            ]),
+            "ReadingTranscript": object(["track", "phrases"], [
+                "track": object(["index", "language", "kind"], [
+                    "index": nonnegative, "language": ["type": "string"],
+                    "kind": ["type": "string", "enum": ["captions", "recognized"]],
+                ]),
+                "phrases": array(reference("ReadingTranscriptPhrase"), min: 1),
             ]),
             "ReadingPlacementInput": object(["language", "packId", "bands"], [
                 "language": ["type": "string", "minLength": 2],

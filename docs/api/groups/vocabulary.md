@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8
+contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -204,6 +204,26 @@ Plan reading placement through the loopback-only NeoAnki API. Plans Estimate my 
 ```bash
 curl --request POST \
   'http://127.0.0.1:8766/v1/reading/placements' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '<request-json>'
+```
+## `POST /v1/reading/transcripts`
+
+Plan reading transcript through the loopback-only NeoAnki API. Video sentence mining's subtitles, planned in the app: send the caption tracks a page offers in its own formats (YouTube json3 or srv1/srv3 XML, WebVTT, SRT, each as body with an optional format, otherwise sniffed; or cues a browser already parsed, in seconds) with their languages and kinds (captions or recognized). The app uses the best track in the learning language: human captions before recognized ones, a track's own language before a machine translation, then the order sent; a track that cannot be read or has no speech yields to the next. Its cues are grouped into phrases at silences, speaker changes, and sentence and clause ends, near 5.5 seconds and 12 words and at most 7 seconds and 16 words unless one human caption is longer; recognized words split where needed, and human captions are never split. start and end bound each phrase's text; playbackStart and playbackEnd are the wider window to play or record it without cutting a word. Sound descriptions such as [Music] are dropped, and >> marks a new speaker. Send 1 to 8 tracks and at most 16,000,000 bytes (413 otherwise). no_captions_in_language (422) means no track is in the learning language; unreadable_captions (422) means none could be read. Advertised as the video.mining capability.
+
+- **Operation ID:** `planReadingTranscript`
+- **Authorization:** Bearer token with `any`
+- **Success:** `200` with [ReadingTranscript]({{ '/api/schemas/#schema-readingtranscript' | relative_url }})
+- **Request body:** [ReadingTranscriptInput]({{ '/api/schemas/#schema-readingtranscriptinput' | relative_url }})
+- **Success headers:** None
+- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
+
+### Example request
+
+```bash
+curl --request POST \
+  'http://127.0.0.1:8766/v1/reading/transcripts' \
   --header 'Authorization: Bearer <token>' \
   --header 'Content-Type: application/json' \
   --data '<request-json>'
@@ -587,6 +607,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8`.
+Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

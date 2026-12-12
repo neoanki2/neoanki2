@@ -2,7 +2,7 @@
 title: Local API reference
 description: Generated endpoint and schema reference for the NeoAnki loopback automation API.
 audience: api
-contract_digest: sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8
+contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
 nav_order: 3
 permalink: /api/
 ---
@@ -35,7 +35,7 @@ prompt at a time, and otherwise answers `429` with `Retry-After: 60`.
 - [Cards and study]({{ '/api/cards-and-study/' | relative_url }}) — 14 operations
 - [Scheduling]({{ '/api/scheduling/' | relative_url }}) — 3 operations
 - [Responses and media]({{ '/api/responses-and-media/' | relative_url }}) — 9 operations
-- [Vocabulary]({{ '/api/vocabulary/' | relative_url }}) — 25 operations
+- [Vocabulary]({{ '/api/vocabulary/' | relative_url }}) — 26 operations
 - [Import and export]({{ '/api/import-and-export/' | relative_url }}) — 10 operations
 - [Changes and events]({{ '/api/changes-and-events/' | relative_url }}) — 3 operations
 

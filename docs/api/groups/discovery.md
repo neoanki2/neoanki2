@@ -2,7 +2,7 @@
 title: Discovery
 description: Generated NeoAnki local API operations for discovery.
 audience: api
-contract_digest: sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8
+contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
 parent: Local API reference
 permalink: /api/discovery/
 ---
@@ -63,6 +63,6 @@ curl --request GET \
   'http://127.0.0.1:8766/v1/openapi.json' \
 ```
 
-Contract digest: `sha256:25fe2c228a080dc072eff71a0e4ece1c68fc002b9cf4caf0225142bd1e8d4ba8`.
+Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

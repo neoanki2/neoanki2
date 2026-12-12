@@ -197,7 +197,8 @@ public actor NeoAnkiAPIService {
             )
         }
         let pathComponents = request.path.split(separator: "/")
-        let usesLargeByteBody = request.method == .post && request.path == "/v1/media"
+        // Transcripts check their own, larger limit: a long video's caption tracks.
+        let usesLargeByteBody = request.method == .post && ["/v1/media", "/v1/reading/transcripts"].contains(request.path)
             || request.method == .put
                 && pathComponents.count == 5
                 && pathComponents[0] == "v1"
@@ -263,6 +264,7 @@ public actor NeoAnkiAPIService {
                         "vocabulary.pack-lifecycle",
                         "reading.analysis",
                         "vocabulary.language-pairs",
+                        "video.mining",
                     ]
                 )
             )
@@ -436,6 +438,8 @@ public actor NeoAnkiAPIService {
         case (.post, "/v1/reading/lookups"):
             try require(grant, scope: .vocabularyRead)
             return try await readingLookup(request, grant: grant)
+        case (.post, "/v1/reading/transcripts"):
+            return try await readingTranscript(request)
         case (.post, "/v1/reading/placements"):
             try require(grant, scope: .knownWordsRead)
             return try await readingPlacement(request)
