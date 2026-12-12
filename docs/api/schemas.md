@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
+contract_digest: sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -1726,16 +1726,31 @@ Type: **object**.
 ### Properties
 
 - `acceptedVariants` — array of string; optional
+- `audio` — VocabularySetMedia; optional
 - `deckID` — string; optional
+- `itemSource` — ItemSource; optional
 - `meaning` — string; required
 - `meaningLanguage` — string; required
 - `occurrence` — integer; required
 - `productionForm` — string or null; optional
 - `productionOccurrence` — integer; optional
 - `productionSentence` — string or null; optional
+- `screenshot` — VocabularySetMedia; optional
 - `sentence` — string; required
 - `source` — string or null; optional
 - `term` — VocabularyTerm; required
+
+## VocabularySetMedia {#schema-vocabularysetmedia}
+
+Type: **object**.
+
+### Properties
+
+- `altText` — string or null; optional
+- `durationMs` — integer or null; optional
+- `fileExtension` — string; required
+- `reservationId` — string; required
+- `sha256` — string; required
 
 ## VocabularySetReceipt {#schema-vocabularysetreceipt}
 
@@ -1757,6 +1772,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
+Contract digest: `sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

@@ -2,7 +2,7 @@
 title: Import and export
 description: Generated NeoAnki local API operations for import and export.
 audience: api
-contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
+contract_digest: sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0
 parent: Local API reference
 permalink: /api/import-and-export/
 ---
@@ -250,6 +250,6 @@ curl --request POST \
   --header 'Authorization: Bearer <token>'
 ```
 
-Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
+Contract digest: `sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

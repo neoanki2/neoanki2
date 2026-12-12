@@ -137,13 +137,29 @@ export function safeSource(source) {
   } catch { return null; }
 }
 
+// The item source NeoAnki2 keeps with a sentence from a page (ADR 0011): the page, the sentence,
+// and the text around it, so the quote can be found again. Limits are the app's; a link longer
+// than the app keeps is left out rather than refused.
+const SOURCE_LIMITS = { title: 1_000, url: 2_048, excerpt: 10_000, context: 256 };
+export function itemSourceOf(page, sentence, { prefix = '', suffix = '' } = {}) {
+  if (!page || page.url.length > SOURCE_LIMITS.url || !sentence) return null;
+  const exact = String(sentence).slice(0, SOURCE_LIMITS.excerpt);
+  return {
+    title: String(page.title || '').slice(0, SOURCE_LIMITS.title) || undefined, url: page.url, excerpt: exact,
+    locator: { kind: 'textQuote', prefix: String(prefix).slice(-SOURCE_LIMITS.context), exact,
+      suffix: String(suffix).slice(0, SOURCE_LIMITS.context) },
+  };
+}
+
 // The `POST /v1/vocabulary-sets` body for a sentence mined in Reading Mode: one meaning-recall
 // card and one Cloze card. The term's language comes from the tab's Reading Mode, and the page
 // (`{ url, title }`, from the tab, never from the page) is a source only while its own sentence
-// is used. Dictionary examples name their sources.
+// is used: as text on the card and as the item's source, with the text around the sentence
+// (`draft.quote`). Dictionary examples name their sources.
 export function vocabularySetBody(draft, mode, page) {
   const pageSource = draft.usePageSource !== false ? safeSource(page || {}) : null;
   const source = [pageSource?.title, pageSource?.url, ...(draft.dictionarySources || [])].filter(Boolean).join('\n');
+  const itemSource = draft.itemSource || itemSourceOf(pageSource, draft.sentence, draft.quote);
   return {
     term: { ...draft.term, language: mode.language }, meaning: draft.meaning,
     meaningLanguage: draft.meaningLanguage || mode.meaningLanguage, sentence: draft.sentence,
@@ -151,6 +167,7 @@ export function vocabularySetBody(draft, mode, page) {
     ...(draft.productionSentence && draft.productionForm ? { productionSentence: draft.productionSentence, productionForm: draft.productionForm } : {}),
     ...(draft.deckID ? { deckID: draft.deckID } : {}),
     ...(source ? { source } : {}),
+    ...(itemSource ? { itemSource } : {}),
   };
 }
 

@@ -126,8 +126,12 @@ it, the **Meaning** (the panel's definition, which you can edit), the
 When the dictionary has an example of its own, you can choose it for the
 Cloze card, or for both cards when the page has no usable sentence. The saved
 set names its sources: the page's title and link when its sentence is used,
-and the dictionary for its examples. The Deck field remembers your last choice
-for each learning language, including **Unassigned**.
+and the dictionary for its examples. When the page's sentence is used, the
+item also keeps the page as its
+[source](../authoring-items/#keep-an-items-source), with the sentence and the
+text around it, so item detail shows where you read it. The Deck field
+remembers your last choice for each learning language, including
+**Unassigned**.
 
 When the dictionary offers several meanings, choose one in the panel before
 mining the sentence.

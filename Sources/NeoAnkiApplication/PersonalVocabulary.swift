@@ -14,6 +14,8 @@ public protocol PersonalVocabulary: Sendable {
     /// Undo a bulk change for every term nothing has changed since.
     func undoVocabularyBatch(_ batchID: UUID, undoID: UUID) async throws -> VocabularyBatchReceipt
     func createVocabularySet(_ draft: VocabularySetDraft, id: UUID) async throws -> UUID
+    /// A set with its source and the media of the sentence it was mined from, adopting the reservations.
+    func createVocabularySet(_ draft: VocabularySetDraft, id: UUID, attachments: VocabularySetAttachments) async throws -> UUID
     func matchingVocabularySets(_ draft: VocabularySetDraft) async throws -> [VocabularySetMatch]
     func createVocabularyExample(_ draft: VocabularySetDraft, id: UUID, recognition: Bool, cloze: Bool) async throws -> UUID
     func appendVocabularyExample(_ draft: VocabularySetDraft, to itemID: UUID, exampleID: UUID, recognition: Bool, cloze: Bool) async throws
@@ -65,6 +67,11 @@ extension SQLiteLibraryRepository: PersonalVocabulary {
 
     public func createVocabularySet(_ draft: VocabularySetDraft, id: UUID) async throws -> UUID {
         try await store.createVocabularySet(draft, id: id)
+    }
+
+    public func createVocabularySet(_ draft: VocabularySetDraft, id: UUID,
+                                    attachments: VocabularySetAttachments) async throws -> UUID {
+        try await store.createVocabularySet(draft, id: id, attachments: attachments)
     }
 
     public func matchingVocabularySets(_ draft: VocabularySetDraft) async throws -> [VocabularySetMatch] {

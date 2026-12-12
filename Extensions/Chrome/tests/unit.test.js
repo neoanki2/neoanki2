@@ -48,10 +48,19 @@ test('a mined sentence becomes one card set in the Reading Mode language, source
   assert.deepEqual(vocabularySetBody(draft, mode, page), {
     term: { expression: 'subtlety', lemma: 'subtlety', language: 'en' }, meaning: 'a fine distinction', meaningLanguage: 'uk',
     sentence: 'The novel revealed a subtlety she had missed.', occurrence: 0, deckID: 'deck', source: 'A novel\nhttps://example.org/novel',
+    itemSource: { title: 'A novel', url: 'https://example.org/novel', excerpt: 'The novel revealed a subtlety she had missed.',
+      locator: { kind: 'textQuote', prefix: '', exact: 'The novel revealed a subtlety she had missed.', suffix: '' } },
   }, 'The term takes the tab\'s language, and the page is the source of its own sentence.');
+  const quoted = vocabularySetBody({ ...draft, quote: { prefix: 'x'.repeat(300) + 'Chapter one. ', suffix: ' Then she left.' } }, mode, page);
+  assert.equal(quoted.itemSource.locator.prefix.length, 256, 'The text around a quote is kept to what the app stores.');
+  assert.ok(quoted.itemSource.locator.prefix.endsWith('Chapter one. '));
+  assert.equal(quoted.itemSource.locator.suffix, ' Then she left.');
+  assert.equal(vocabularySetBody(draft, mode, { url: `https://example.org/${'a'.repeat(2_100)}`, title: 'Long' }).itemSource, undefined,
+    'A link longer than the app keeps leaves the source out instead of failing the set.');
   const fromDictionary = vocabularySetBody({ ...draft, deckID: '', usePageSource: false, productionSentence: 'Another subtlety.',
     productionForm: 'subtlety', dictionarySources: ['СУМ-11 · (Автор, 12)'] }, mode, page);
   assert.equal(fromDictionary.source, 'СУМ-11 · (Автор, 12)', 'A dictionary example cites only the dictionary.');
+  assert.equal(fromDictionary.itemSource, undefined, 'A dictionary example did not come from the page.');
   assert.equal(fromDictionary.deckID, undefined, 'Unassigned sends no deck.');
   assert.deepEqual([fromDictionary.productionSentence, fromDictionary.productionForm], ['Another subtlety.', 'subtlety']);
   assert.equal(vocabularySetBody(draft, mode, { url: 'chrome://settings', title: 'Private' }).source, undefined);

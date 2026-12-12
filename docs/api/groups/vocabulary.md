@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d
+contract_digest: sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -584,7 +584,7 @@ curl --request HEAD \
 ```
 ## `POST /v1/vocabulary-sets`
 
-Create vocabulary set through the loopback-only NeoAnki API.
+Create vocabulary set through the loopback-only NeoAnki API. Creates a Vocabulary Set with a recognition card and a cloze card. itemSource records where the sentence came from (title, http or https url, excerpt, and a textQuote locator for a page or a timestamp in seconds for a video), shown with the item and opened at that moment. screenshot (an image) and audio (the sentence spoken) attach uploads from POST /v1/media by reservationId, sha256, and fileExtension, as the upload returned them, and require media.write. The recognition card shows the screenshot and plays the audio on tap; the cloze card plays the audio only with the answer, which it would say. A set with media keeps its one example. Retrying the same Idempotency-Key and body returns the same set.
 
 - **Operation ID:** `createVocabularySet`
 - **Authorization:** Bearer token with `items.write`
@@ -607,6 +607,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:7f7239c0ea14d4a9b225d91ac242c708b2a9cecdd0311cbd305620bc9988f51d`.
+Contract digest: `sha256:a24ef55394560db370d8f926c4f87608a29f303cc6cdda4feb91f8022189eee0`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

@@ -402,6 +402,23 @@ public struct VocabularySetDraft: Codable, Equatable, Sendable {
     }
 }
 
+/// What a mined set brings besides its text: where it came from, and the video's frame and the
+/// sentence's audio. Media are references to reserved assets the set adopts when it is saved.
+public struct VocabularySetAttachments: Equatable, Sendable {
+    public var source: ItemSource?
+    public var screenshot: MediaRef?
+    public var audio: MediaRef?
+
+    public init(source: ItemSource? = nil, screenshot: MediaRef? = nil, audio: MediaRef? = nil) {
+        self.source = source
+        self.screenshot = screenshot
+        self.audio = audio
+    }
+
+    public static let none = Self()
+    public var hasMedia: Bool { screenshot != nil || audio != nil }
+}
+
 public struct VocabularySetMatch: Equatable, Sendable, Identifiable {
     public let id: UUID
     public let exampleCount: Int
@@ -409,7 +426,7 @@ public struct VocabularySetMatch: Equatable, Sendable, Identifiable {
 }
 
 public enum VocabularySetError: LocalizedError {
-    case invalidTerm, missingMeaning, invalidOccurrence, exposedAnswer, changedPreset, idConflict
+    case invalidTerm, missingMeaning, invalidOccurrence, exposedAnswer, changedPreset, idConflict, invalidMedia
     case invalidJudgment, batchTooLarge, batchNotFound
     public var errorDescription: String? {
         switch self {
@@ -419,6 +436,7 @@ public enum VocabularySetError: LocalizedError {
         case .exposedAnswer: "Choose a sentence that shows the missing form only once."
         case .changedPreset: "The Vocabulary Set card setup was edited. Restore it before adding another set."
         case .idConflict: "This request already created a different vocabulary set."
+        case .invalidMedia: "Attach an image as the screenshot and audio as the sentence audio."
         case .invalidJudgment: "Choose Known, Not known, Ignored, or Use review history."
         case .batchTooLarge: "Import at most 20,000 words at a time."
         case .batchNotFound: "That bulk change is no longer available to undo."
@@ -507,6 +525,57 @@ public enum VocabularySet {
             )
         }, lists: [examples])
 
+    // Sets mined from a video add the frame and the sentence's audio. List columns hold text only,
+    // so these are fields of the set: a set that has them keeps its one example (see
+    // `acceptsExamples`). The Vocabulary Set gains them, and the media layouts, when the first
+    // such set is saved; libraries that never mine a video keep the original definition.
+    public static let screenshotField = FieldDef(id: uuid("1122"), name: "Screenshot", type: .image)
+    public static let audioField = FieldDef(id: uuid("1123"), name: "Sentence audio", type: .audio)
+
+    /// The two setups with the frame beside the sentence and its audio to play. Sets without media
+    /// show them exactly as before: the media layout collapses when nothing fills it.
+    static let mediaTemplates: [Template] = itemType.templates.map { template in
+        let reading = template.id == readingID
+        var media = template
+        media.layout = .mediaAside
+        media.components += [
+            .init(id: uuid(reading ? "1131" : "1133"), region: .media, purpose: .supporting,
+                  source: .field(screenshotField.id)),
+            // The sentence's audio would say the missing word, so the cloze card plays it with the answer.
+            .init(id: uuid(reading ? "1132" : "1134"), region: .supporting, purpose: .supporting,
+                  source: .field(audioField.id),
+                  presentation: .init(reveal: reading ? .always : .hiddenUntilAnswer, media: .playOnTap)),
+        ]
+        return media
+    }
+
+    /// The definition with media, keeping every compatible addition of `type`.
+    static func withMedia(_ type: ItemType) -> ItemType? {
+        guard supportsDefinition(type) else { return nil }
+        if hasMedia(type) { return type }
+        var result = type
+        for field in [screenshotField, audioField] where result.fields.contains(where: { $0.id == field.id }) == false {
+            result.fields.append(field)
+        }
+        result.templates.replaceSubrange(0..<mediaTemplates.count, with: mediaTemplates)
+        guard supportsDefinition(result), (try? ItemTypeValidation.validate(result)) != nil else { return nil }
+        return result
+    }
+
+    public static func hasMedia(_ type: ItemType) -> Bool {
+        type.templates.starts(with: mediaTemplates)
+    }
+
+    /// The canonical setup for a template of either definition.
+    static func canonicalTemplate(_ id: UUID, in type: ItemType) -> Template? {
+        (hasMedia(type) ? mediaTemplates : itemType.templates).first { $0.id == id }
+    }
+
+    /// A set with a screenshot or audio belongs to one sentence; more examples would show its media.
+    static func acceptsExamples(_ item: Item) -> Bool {
+        [screenshotField.id, audioField.id].allSatisfy { item.value(for: $0)?.isEmpty ?? true }
+    }
+
     static let supportedItemTypeIDs = [legacyTypeID, typeID]
     static func isReading(_ templateID: UUID) -> Bool { templateID == readingID || templateID == legacyReadingID }
     static func isProduction(_ templateID: UUID) -> Bool { templateID == productionID || templateID == legacyProductionID }
@@ -533,10 +602,12 @@ public enum VocabularySet {
     /// The course can add optional fields and a recognition layout while normal
     /// examples continue to use the two standard setups and the same identities.
     static func supportsDefinition(_ type: ItemType) -> Bool {
+        let media = type.templates.starts(with: mediaTemplates)
         guard type.id == typeID, type.name == itemType.name,
               type.fields.starts(with: itemType.fields),
               type.fields.dropFirst(itemType.fields.count).allSatisfy({ !$0.isRequired }),
-              type.templates.starts(with: itemType.templates),
+              type.templates.starts(with: itemType.templates) || media,
+              !media || [screenshotField, audioField].allSatisfy({ type.fields.contains($0) }),
               type.lists.count == 1, let list = type.lists.first,
               list.id == examples.id, list.name == examples.name, list.sharedRows == nil,
               list.columns.starts(with: examples.columns) else { return false }
@@ -560,8 +631,13 @@ public enum VocabularySet {
 
     /// Combine compatible additions while preserving existing field and setup identities.
     static func extending(_ existing: ItemType, with incoming: ItemType) -> ItemType? {
-        guard supportsDefinition(existing), supportsDefinition(incoming),
-              var list = existing.lists.first, let incomingList = incoming.lists.first,
+        guard supportsDefinition(existing), supportsDefinition(incoming) else { return nil }
+        // Either side may already have the media setups; the result has them if either does.
+        if hasMedia(existing) != hasMedia(incoming) {
+            guard let existing = withMedia(existing), let incoming = withMedia(incoming) else { return nil }
+            return extending(existing, with: incoming)
+        }
+        guard var list = existing.lists.first, let incomingList = incoming.lists.first,
               let fields = merging(existing.fields, with: incoming.fields),
               let templates = merging(existing.templates, with: incoming.templates),
               let columns = merging(list.columns, with: incomingList.columns) else { return nil }
@@ -610,6 +686,49 @@ public enum VocabularySet {
 
     public static func makeItem(_ draft: VocabularySetDraft, id: UUID) throws -> Item {
         try makeExampleItem(draft, id: id, recognition: true, cloze: true)
+    }
+
+    /// A set with what it was mined with. The media references take identities derived from the
+    /// set's, so retrying the same request builds the same item.
+    static func makeItem(_ draft: VocabularySetDraft, id: UUID, attachments: VocabularySetAttachments) throws -> Item {
+        var item = try makeItem(draft, id: id)
+        item.source = attachments.source
+        for (field, reference, kind) in [(screenshotField, attachments.screenshot, MediaKind.image),
+                                         (audioField, attachments.audio, MediaKind.audio)] {
+            guard let reference else { continue }
+            guard reference.kind == kind else { throw VocabularySetError.invalidMedia }
+            var stored = MediaRef(id: derivedID(id, field.id), kind: kind, assetHash: reference.assetHash,
+                                  fileExtension: reference.fileExtension, durationMs: reference.durationMs,
+                                  altText: reference.altText)
+            stored.reservationID = reference.reservationID
+            item.fields.append(FieldValue(fieldID: field.id, value: .media(stored)))
+        }
+        return item
+    }
+
+    /// Whether a stored set is what `candidate` would create: a retry. Reservations exist only in
+    /// the request, and a source's capture time is the time a request was accepted.
+    static func isSameSet(_ stored: Item, as candidate: Item) -> Bool {
+        func comparable(_ item: Item) -> Item {
+            var item = item
+            item.fields = item.fields.map { field in
+                guard case let .media(reference) = field.value else { return field }
+                var copy = reference
+                copy.reservationID = nil
+                return FieldValue(fieldID: field.fieldID, value: .media(copy))
+            }
+            item.source?.capturedAt = .distantPast
+            return item
+        }
+        return comparable(stored) == comparable(candidate)
+    }
+
+    private static func derivedID(_ id: UUID, _ role: UUID) -> UUID {
+        var bytes = Array(SHA256.hash(data: Data("\(id.uuidString)|\(role.uuidString)".utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
     static func makeExampleItem(_ draft: VocabularySetDraft, id: UUID, recognition: Bool, cloze: Bool) throws -> Item {
@@ -800,7 +919,8 @@ public enum VocabularySet {
             if let anchor = promptMigration(in: bound), anchor.migrated == current { return anchor.original }
             return current
         }
-        guard actual == (legacy ? legacyItemType : itemType).templates.first(where: { $0.id == card.templateID }) else {
+        guard actual == (legacy ? legacyItemType.templates.first(where: { $0.id == card.templateID })
+                                : canonicalTemplate(card.templateID, in: type)) else {
             return nil
         }
         let readingCard = isReading(card.templateID)

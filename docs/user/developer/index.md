@@ -48,6 +48,7 @@ documentation, and releases.
 - [Apply staged sync changes without waiting for CloudKit ADR]({{ '/adr/0010-apply-staged-sync-changes-locally/' | relative_url }})
 - [Item source provenance ADR]({{ '/adr/0011-item-source-provenance/' | relative_url }})
 - [Reading analysis in the app ADR]({{ '/adr/0012-reading-analysis-in-the-app/' | relative_url }})
+- [Video sentence mining ADR]({{ '/adr/0013-video-sentence-mining/' | relative_url }})
 
 - [Whole-system architecture audit and source atlas (November 17, 2026)]({{ '/audits/architecture-2026-11-17/' | relative_url }})
 

@@ -16,11 +16,12 @@ public struct ItemSourceSection: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let link = presentation.link {
+            if let link = presentation.openLink {
                 Link(destination: link) {
                     Label(presentation.heading, systemImage: "link")
                 }
                 .accessibilityIdentifier("itemSourceLink")
+                .accessibilityHint(presentation.openTitle ?? "")
             } else {
                 Label(presentation.heading, systemImage: "text.quote")
             }
@@ -35,7 +36,9 @@ public struct ItemSourceSection: View {
                     .textSelection(.enabled)
             }
             HStack {
-                if let position = presentation.position { Text(position) }
+                if let title = presentation.openTitle, let link = presentation.openLink {
+                    Link(title, destination: link).accessibilityIdentifier("itemSourceMoment")
+                } else if let position = presentation.position { Text(position) }
                 Text("Saved \(presentation.capturedAt.formatted(date: .abbreviated, time: .omitted))")
             }
             .font(.caption)

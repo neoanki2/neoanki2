@@ -265,6 +265,7 @@ public actor NeoAnkiAPIService {
                         "reading.analysis",
                         "vocabulary.language-pairs",
                         "video.mining",
+                        "media.browser-captures",
                     ]
                 )
             )
@@ -417,9 +418,11 @@ public actor NeoAnkiAPIService {
             }
         case (.post, "/v1/vocabulary-sets"):
             let input = try decodeVocabularyInput(VocabularySetDraft.self, request: request)
+            let attachments = try decodeVocabularySetAttachments(request)
+            if attachments.hasMedia { try require(grant, scope: .mediaWrite) }
             let itemID = try vocabularyMutationID(request, grant: grant)
             return try await mapVocabularyErrors {
-                let result = try await personalVocabulary().createVocabularySet(input, id: itemID)
+                let result = try await personalVocabulary().createVocabularySet(input, id: itemID, attachments: attachments)
                 return try .json(status: 201, VocabularySetReceipt(itemId: result.uuidString.lowercased(), cardCount: 2))
             }
         case (.get, "/v1/vocabulary-packs"):
@@ -4339,7 +4342,9 @@ public actor NeoAnkiAPIService {
             )
         }
         let altText = request.header("neoanki-alt-text")
+        let capture = try APIBrowserCapture.request(request, kind: kind)
         var hashInput = Data("POST\n/v1/media\n\(kind.rawValue)\n\(altText ?? "")\n".utf8)
+        if let capture { hashInput.append(Data("\(capture.hashLine)\n".utf8)) }
         hashInput.append(request.body)
         let requestHash = APICrypto.sha256Hex(hashInput)
         let route = "POST /v1/media"
@@ -4355,8 +4360,13 @@ public actor NeoAnkiAPIService {
                 body: body
             )
         }
+        let stored = if let capture {
+            try await APIBrowserCapture.normalized(request.body, kind: kind, request: capture)
+        } else {
+            request.body
+        }
         _ = try MediaValidation.inferredExtension(
-            data: request.body,
+            data: stored,
             expectedKind: kind
         )
         let generatedReservationID = UUID()
@@ -4384,7 +4394,7 @@ public actor NeoAnkiAPIService {
             pointer: "/reservationId"
         )
         let reserved = try await store.reserveMedia(
-            data: request.body,
+            data: stored,
             kind: kind,
             altText: altText,
             reservationID: reservationID
