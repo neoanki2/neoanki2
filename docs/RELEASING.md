@@ -179,6 +179,10 @@ The controller confirms that a superseded review is no longer active using
 Apple's submissions list. Apple may stop serving an individual canceled
 submission even while the list still records it.
 
+Publication is saved locally before its checkpoint is uploaded. If that upload
+fails, resuming the locally complete release uploads the checkpoint again and
+marks the GitHub release published, without publishing anything again.
+
 An unfinished iPhone update remains pending locally even after publication's
 `complete: true` checkpoint. Connect the phone or resolve the reported signing
 blocker, then run `./Scripts/release.sh --resume VERSION` (with `--device` when
