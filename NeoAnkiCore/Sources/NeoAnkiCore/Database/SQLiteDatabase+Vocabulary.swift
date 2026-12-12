@@ -27,7 +27,8 @@ public extension ItemStore {
     }
 
     func matchingVocabularySets(_ draft: VocabularySetDraft) async throws -> [VocabularySetMatch] {
-        let item = try VocabularySet.makeItem(draft, id: UUID())
+        // Matching compares term, meaning, and deck, so a sentence fit only for recognition still matches.
+        let item = try VocabularySet.makeExampleItem(draft, id: UUID(), recognition: true, cloze: false)
         return try await database.matchingVocabularySets(item)
     }
 

@@ -30,12 +30,13 @@ public actor VocabularyExampleLookup {
         self.generator = generator
     }
 
-    public func meanings(for expression: String, language: String, meaningLanguage: String, root: URL) async throws -> [Meaning] {
+    /// The installed packs for a language, opened.
+    private func packs(language: String, root: URL) async throws -> [VocabularyPack] {
         let packs = try await InstalledVocabularyPackStore(rootURL: root).installedPacks()
         let installedURLs = Set(packs.map(\.packageURL))
         openedPacks = openedPacks.filter { installedURLs.contains($0.key) }
         let primary = Self.primaryLanguage(language)
-        var choices: [Meaning] = []
+        var opened: [VocabularyPack] = []
         for installed in packs where installed.languages.contains(where: { Self.primaryLanguage($0) == primary }) {
             try Task.checkCancellation()
             let url = installed.packageURL
@@ -43,12 +44,32 @@ public actor VocabularyExampleLookup {
             // while it remains installed, including during overlapping lookups.
             let opening = openedPacks[url] ?? Task { try await VocabularyPack.open(at: url) }
             openedPacks[url] = opening
-            let pack: VocabularyPack
-            do { pack = try await opening.value }
+            do { opened.append(try await opening.value) }
             catch {
                 openedPacks.removeValue(forKey: url)
                 throw error
             }
+        }
+        return opened
+    }
+
+    /// The dictionary forms installed packs resolve each word to ("took" → "take"), for finding
+    /// an inflected word in an example sentence. Words no pack knows are omitted.
+    public func dictionaryForms(of words: [String], language: String, root: URL) async throws -> [String: [String]] {
+        let words = Array(Set(words.filter { !$0.isEmpty }).prefix(VocabularyPack.maximumResolvedWords))
+        guard !words.isEmpty else { return [:] }
+        var forms: [String: [String]] = [:]
+        for pack in try await packs(language: language, root: root) {
+            try Task.checkCancellation()
+            forms.merge(try await pack.resolveDictionaryForms(of: words, language: language), uniquingKeysWith: +)
+        }
+        return forms
+    }
+
+    public func meanings(for expression: String, language: String, meaningLanguage: String, root: URL) async throws -> [Meaning] {
+        let primary = Self.primaryLanguage(language)
+        var choices: [Meaning] = []
+        for pack in try await packs(language: language, root: root) {
             try Task.checkCancellation()
             for entry in try await pack.search(query: expression, mode: .exact, limit: 20)
             where Self.primaryLanguage(entry.language) == primary {

@@ -568,6 +568,26 @@ private actor VocabularyPackOpenCounter {
     #expect(row["hasReviewedCards"] as? Bool == false)
 }
 
+@Test func vocabularySetsAcceptInflectedAndSeparatedSentenceForms() async throws {
+    let root = try vocabularyTestDirectory("vocabulary-sentence-forms")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (api, store, _) = try await vocabularyAPI(root: root)
+    let itemWriter = try await pair(api, scopes: ["items.write"])
+    func create(_ key: String, _ json: String) async -> APIResponse {
+        await api.handle(vocabularyRequest(.post, "/v1/vocabulary-sets", token: itemWriter,
+            headers: ["Content-Type": "application/json", "Idempotency-Key": key], body: Data(json.utf8)))
+    }
+    let separated = await create("take-off", #"{"term":{"language":"en","expression":"take off"},"meaning":"remove","meaningLanguage":"en","sentence":"She took her coat off.","occurrence":0,"sentenceForm":"took … off"}"#)
+    #expect(separated.status == 201)
+    // A phrase written apart is found without a sentence form.
+    let apart = await create("pick-up", #"{"term":{"language":"en","expression":"pick up"},"meaning":"lift","meaningLanguage":"en","sentence":"Pick the box up.","occurrence":0}"#)
+    #expect(apart.status == 201)
+    let missing = await create("take", #"{"term":{"language":"en","expression":"take"},"meaning":"grab","meaningLanguage":"en","sentence":"She took the bus.","occurrence":0}"#)
+    #expect(missing.status == 422)
+    #expect(String(decoding: missing.body, as: UTF8.self).contains("doesn’t contain “take”"))
+    #expect(try await store.countItems(itemTypeID: VocabularySet.typeID) == 2)
+}
+
 private func knownWordsBody(_ json: String) -> Data { Data(json.utf8) }
 
 private func knownWordsWrite(

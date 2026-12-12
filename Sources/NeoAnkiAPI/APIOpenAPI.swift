@@ -736,7 +736,7 @@ package enum APIOpenAPI {
             ]),
             "VocabularySetInput": object(["term", "meaning", "meaningLanguage", "sentence", "occurrence"], [
                 "term": reference("VocabularyTerm"), "meaning": ["type": "string"], "meaningLanguage": ["type": "string"],
-                "sentence": ["type": "string"], "occurrence": nonnegative,
+                "sentence": ["type": "string"], "occurrence": nonnegative, "sentenceForm": ["type": ["string", "null"]],
                 "productionSentence": ["type": ["string", "null"]], "productionForm": ["type": ["string", "null"]],
                 "productionOccurrence": nonnegative, "acceptedVariants": array(["type": "string"], max: 16),
                 "source": ["type": ["string", "null"]], "deckID": uuid,

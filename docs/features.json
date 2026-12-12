@@ -58,6 +58,7 @@
       "article": "user/authoring-items.md",
       "sources": [
         "NeoAnkiCore/Sources/NeoAnkiCore/Study/VocabularySet.swift",
+        "NeoAnkiCore/Sources/NeoAnkiCore/Study/VocabularyPlacement.swift",
         "NeoAnkiCore/Sources/NeoAnkiCore/Study/VocabularyListFormat.swift",
         "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase+Vocabulary.swift",
         "Sources/NeoAnkiVocabularyKit/VocabularyKnownWords.swift",
@@ -76,6 +77,7 @@
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/PersonalVocabularyTests.swift",
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularyPlacementTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/KnownWordsImprovementTests.swift",
         "Tests/NeoAnkiVocabularyKitTests/VocabularyKnownWordsTests.swift",
         "Tests/NeoAnkiApplicationTests/LearningTimeSyncTests.swift",
@@ -623,8 +625,8 @@
       "id": "learn-in-context",
       "name": "Find cited local examples and create vocabulary card sets",
       "article": "user/authoring-items.md",
-      "sources": ["Sources/NeoAnkiFeatures/VocabularyExampleLookup.swift", "Sources/NeoAnkiFeatures/AppleContextProviders.swift", "Sources/NeoAnkiSharedUI/KnownWordsView.swift", "Sources/NeoAnkiSharedUI/VocabularyAuthoringEntry.swift", "Tools/VocabularySources/normalize_stardict_ukrainian.py", "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/VocabularyExampleLookupTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnkiFeaturesTests/ContextProviderRegressionTests.swift", "Extensions/Chrome/tests/integration.mjs"]
+      "sources": ["Sources/NeoAnkiFeatures/VocabularyExampleLookup.swift", "Sources/NeoAnkiFeatures/AppleContextProviders.swift", "Sources/NeoAnkiSharedUI/KnownWordsView.swift", "Sources/NeoAnkiSharedUI/VocabularyAuthoringEntry.swift", "Tools/VocabularySources/normalize_stardict_ukrainian.py", "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift", "Sources/NeoAnkiFeatures/VocabularySentenceForms.swift"],
+      "tests": ["Tests/NeoAnkiFeaturesTests/VocabularyExampleLookupTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularySentenceFormsTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnkiFeaturesTests/ContextProviderRegressionTests.swift", "Extensions/Chrome/tests/integration.mjs"]
     },
     {
       "id": "saved-context-examples",

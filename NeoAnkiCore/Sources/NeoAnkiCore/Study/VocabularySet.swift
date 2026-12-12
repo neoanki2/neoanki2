@@ -377,7 +377,11 @@ public struct VocabularySetDraft: Codable, Equatable, Sendable {
     public var meaning: String
     public var meaningLanguage: String
     public var sentence: String
+    /// Which placement of the form in the sentence the set is about, counting from zero.
     public var occurrence: Int
+    /// How the sentence writes the term when that differs from its expression: an inflected form
+    /// ("took" for *take*) or a phrase's parts joined by " … " ("took … off" for *take off*).
+    public var sentenceForm: String?
     public var productionSentence: String?
     public var productionForm: String?
     public var productionOccurrence: Int?
@@ -386,13 +390,14 @@ public struct VocabularySetDraft: Codable, Equatable, Sendable {
     public var deckID: UUID?
 
     public init(term: VocabularyTerm, meaning: String, meaningLanguage: String, sentence: String, occurrence: Int = 0,
-                productionSentence: String? = nil, productionForm: String? = nil, productionOccurrence: Int? = nil,
+                sentenceForm: String? = nil, productionSentence: String? = nil, productionForm: String? = nil, productionOccurrence: Int? = nil,
                 acceptedVariants: [String]? = nil, source: String? = nil, deckID: UUID? = nil) {
         self.term = term
         self.meaning = meaning
         self.meaningLanguage = meaningLanguage
         self.sentence = sentence
         self.occurrence = occurrence
+        self.sentenceForm = sentenceForm
         self.productionSentence = productionSentence
         self.productionForm = productionForm
         self.productionOccurrence = productionOccurrence
@@ -419,21 +424,44 @@ public struct VocabularySetAttachments: Equatable, Sendable {
     public var hasMedia: Bool { screenshot != nil || audio != nil }
 }
 
+/// What a draft's cards would show.
+public struct VocabularySetPreview: Equatable, Sendable {
+    /// The reading sentence, with the term in bold.
+    public let reading: [Span]
+    /// The cloze sentence with its blanks hidden.
+    public let cloze: String
+}
+
 public struct VocabularySetMatch: Equatable, Sendable, Identifiable {
     public let id: UUID
     public let exampleCount: Int
     public let firstExample: String
 }
 
-public enum VocabularySetError: LocalizedError {
+public enum VocabularySetError: LocalizedError, Equatable {
     case invalidTerm, missingMeaning, invalidOccurrence, exposedAnswer, changedPreset, idConflict, invalidMedia
     case invalidJudgment, batchTooLarge, batchNotFound
+    /// The sentence does not contain the form, which is quoted.
+    case notInSentence(String)
+    /// The sentence has nothing but the form.
+    case missingContext
+    /// The sentence shows the quoted form somewhere besides the blank.
+    case repeatedAnswer(String)
+    /// The meaning contains the quoted form, the cloze card's answer.
+    case meaningRevealsAnswer(String)
     public var errorDescription: String? {
         switch self {
         case .invalidTerm: "Choose a language and enter a word or phrase."
         case .missingMeaning: "Enter a short meaning and choose its language."
         case .invalidOccurrence: "Choose the exact word or phrase in a complete example sentence."
         case .exposedAnswer: "Choose a sentence that shows the missing form only once."
+        case let .notInSentence(form):
+            "The sentence doesn’t contain “\(form)”. Enter the form it uses in Form in sentence, or use another sentence."
+        case .missingContext: "Use a complete sentence with other words around the word or phrase."
+        case let .repeatedAnswer(form):
+            "“\(form)” appears more than once in the sentence, so the cloze card would show its answer. Use another sentence or turn off the cloze card."
+        case let .meaningRevealsAnswer(form):
+            "The meaning contains “\(form)”, the cloze card’s answer. Reword the meaning or turn off the cloze card."
         case .changedPreset: "The Vocabulary Set card setup was edited. Restore it before adding another set."
         case .idConflict: "This request already created a different vocabulary set."
         case .invalidMedia: "Attach an image as the screenshot and audio as the sentence audio."
@@ -664,24 +692,19 @@ public enum VocabularySet {
     }
 
     /// Match complete tokens as well as selections in scripts that do not separate words with spaces.
+    /// Matching ignores case, apostrophe and space variants, and dictionary stress marks.
     public static func occurrences(of expression: String, in sentence: String, language: String) -> [Range<String.Index>] {
-        guard !expression.isEmpty else { return [] }
-        let locale = Locale(identifier: language)
-        let runTogether = ["ja", "zh", "th", "lo", "km", "my"].contains(String(language.split(separator: "-").first ?? ""))
-        func wordCharacter(_ character: Character) -> Bool {
-            character.isLetter || character.isNumber
-        }
-        var matches: [Range<String.Index>] = []
-        var start = sentence.startIndex
-        while start < sentence.endIndex,
-              let hit = sentence.range(of: expression, options: [.caseInsensitive],
-                                       range: start..<sentence.endIndex, locale: locale) {
-            let left = hit.lowerBound == sentence.startIndex || !wordCharacter(sentence[sentence.index(before: hit.lowerBound)])
-            let right = hit.upperBound == sentence.endIndex || !wordCharacter(sentence[hit.upperBound])
-            if runTogether || (left && right) { matches.append(hit) }
-            start = hit.upperBound
-        }
-        return matches
+        FoldedText(sentence, language: language).occurrences(of: expression.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// What a draft's cards would show: the reading sentence with the term in bold, and the cloze
+    /// sentence with its blanks. Throws the reason the draft cannot become a set.
+    public static func preview(_ draft: VocabularySetDraft, cloze: Bool = true) throws -> VocabularySetPreview {
+        let item = try makeLegacyItem(draft, id: UUID(), hidesAnswer: cloze)
+        guard case let .rich(reading)? = item.value(for: Self.reading.id),
+              case let .cloze(text, blanks)? = item.value(for: Self.cloze.id) else { throw VocabularySetError.invalidOccurrence }
+        return VocabularySetPreview(reading: reading,
+                                    cloze: ClozeValidation.displayText(from: text, blanks: blanks, revealed: false))
     }
 
     public static func makeItem(_ draft: VocabularySetDraft, id: UUID) throws -> Item {
@@ -733,35 +756,75 @@ public enum VocabularySet {
 
     static func makeExampleItem(_ draft: VocabularySetDraft, id: UUID, recognition: Bool, cloze: Bool) throws -> Item {
         guard recognition || cloze else { throw VocabularySetError.invalidOccurrence }
-        let legacy = try makeLegacyItem(draft, id: id)
+        let legacy = try makeLegacyItem(draft, id: id, hidesAnswer: cloze)
         return try modernItem(from: legacy, recognition: recognition, production: cloze)
     }
 
-    static func makeLegacyItem(_ draft: VocabularySetDraft, id: UUID) throws -> Item {
+    /// `hidesAnswer` requires a cloze that does not give its answer away elsewhere in the sentence
+    /// or in the meaning. A set without a cloze card keeps its cloze text but need not hide it.
+    static func makeLegacyItem(_ draft: VocabularySetDraft, id: UUID, hidesAnswer: Bool = true) throws -> Item {
         let term = try draft.term.validated()
         let gloss = draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !gloss.isEmpty, gloss.count <= 1_000,
               VocabularyTerm.isLanguageCode(draft.meaningLanguage)
         else { throw VocabularySetError.missingMeaning }
         let sentence = draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = occurrences(of: term.expression, in: sentence, language: term.language)
-        guard sentence.count <= 2_000, matches.indices.contains(draft.occurrence),
-              sentence.count > term.expression.count else { throw VocabularySetError.invalidOccurrence }
-        let match = matches[draft.occurrence]
-        guard containsContext(in: sentence, outside: match) else { throw VocabularySetError.invalidOccurrence }
-        let production = draft.productionSentence?.trimmingCharacters(in: .whitespacesAndNewlines) ?? sentence
-        let form = draft.productionForm?.trimmingCharacters(in: .whitespacesAndNewlines) ?? String(sentence[match])
-        let productionMatches = occurrences(of: form, in: production, language: term.language)
-        let ordinal = draft.productionOccurrence ?? (draft.productionSentence == nil ? draft.occurrence : 0)
-        guard production.count <= 2_000, production.count > form.count, productionMatches.indices.contains(ordinal)
-        else { throw VocabularySetError.invalidOccurrence }
-        guard productionMatches.count == 1, occurrences(of: form, in: gloss, language: term.language).isEmpty
-        else { throw VocabularySetError.exposedAnswer }
-        let blank = productionMatches[ordinal]
-        guard containsContext(in: production, outside: blank) else { throw VocabularySetError.invalidOccurrence }
-        let span = ClozeSpan(group: 1, start: production.distance(from: production.startIndex, to: blank.lowerBound),
-                             length: production.distance(from: blank.lowerBound, to: blank.upperBound))
-        try ClozeValidation.validate(text: production, blanks: [span])
+        let sentenceForm = draft.sentenceForm?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let written = sentenceForm.flatMap { $0.isEmpty ? nil : $0 } ?? term.expression
+        guard sentence.count <= 2_000, !sentence.isEmpty, draft.occurrence >= 0 else { throw VocabularySetError.invalidOccurrence }
+        let placements = placements(of: written, in: sentence, language: term.language)
+        guard placements.indices.contains(draft.occurrence) else {
+            throw placements.isEmpty ? VocabularySetError.notInSentence(written) : VocabularySetError.invalidOccurrence
+        }
+        let match = placements[draft.occurrence]
+        guard containsContext(in: sentence, outside: match) else { throw VocabularySetError.missingContext }
+        let production: String
+        let blanks: [Range<String.Index>]
+        if let productionSentence = draft.productionSentence?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            // A separate production sentence names its one blank explicitly.
+            let form = draft.productionForm?.trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? match.map { String(sentence[$0]) }.joined(separator: " ")
+            let productionMatches = occurrences(of: form, in: productionSentence, language: term.language)
+            let ordinal = draft.productionOccurrence ?? 0
+            guard productionSentence.count <= 2_000, productionSentence.count > form.count,
+                  productionMatches.indices.contains(ordinal) else { throw VocabularySetError.invalidOccurrence }
+            production = productionSentence
+            blanks = [productionMatches[ordinal]]
+        } else if let form = draft.productionForm?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            let productionMatches = occurrences(of: form, in: sentence, language: term.language)
+            let ordinal = draft.productionOccurrence ?? draft.occurrence
+            guard productionMatches.indices.contains(ordinal) else { throw VocabularySetError.invalidOccurrence }
+            production = sentence
+            blanks = [productionMatches[ordinal]]
+        } else {
+            production = sentence
+            blanks = match
+        }
+        guard containsContext(in: production, outside: blanks) else { throw VocabularySetError.missingContext }
+        if hidesAnswer {
+            for blank in blanks {
+                let answer = String(production[blank])
+                if occurrences(of: answer, in: production, language: term.language).contains(where: { !blanks.contains($0) }) {
+                    throw VocabularySetError.repeatedAnswer(answer)
+                }
+                if !occurrences(of: answer, in: gloss, language: term.language).isEmpty {
+                    throw VocabularySetError.meaningRevealsAnswer(answer)
+                }
+            }
+        }
+        let spans = blanks.map { blank in
+            ClozeSpan(group: 1, start: production.distance(from: production.startIndex, to: blank.lowerBound),
+                      length: production.distance(from: blank.lowerBound, to: blank.upperBound))
+        }
+        try ClozeValidation.validate(text: production, blanks: spans)
+        var readingSpans: [Span] = []
+        var cursor = sentence.startIndex
+        for part in match {
+            readingSpans.append(Span(String(sentence[cursor..<part.lowerBound])))
+            readingSpans.append(Span(String(sentence[part]), styles: [.bold]))
+            cursor = part.upperBound
+        }
+        readingSpans.append(Span(String(sentence[cursor...])))
         let variants = (draft.acceptedVariants ?? []).prefix(16)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty && $0.count <= 250 }
         let encoder = JSONEncoder()
@@ -769,13 +832,9 @@ public enum VocabularySet {
         let identity = String(decoding: try encoder.encode(Identity(version: 1, term: term, acceptedVariants: variants)), as: UTF8.self)
         return Item(id: id, itemTypeID: legacyTypeID, fields: [
             .init(fieldID: target.id, value: .text(term.expression, lang: term.language)),
-            .init(fieldID: reading.id, value: .rich([
-                Span(String(sentence[..<match.lowerBound])),
-                Span(String(sentence[match]), styles: [.bold]),
-                Span(String(sentence[match.upperBound...])),
-            ].filter { !$0.text.isEmpty })),
+            .init(fieldID: reading.id, value: .rich(readingSpans.filter { !$0.text.isEmpty })),
             .init(fieldID: meaning.id, value: .text(gloss, lang: VocabularyTerm.languageCode(draft.meaningLanguage))),
-            .init(fieldID: cloze.id, value: .cloze(production, blanks: [span])),
+            .init(fieldID: cloze.id, value: .cloze(production, blanks: spans)),
             .init(fieldID: metadata.id, value: .text(identity)),
             .init(fieldID: source.id, value: draft.source.map { .text(String($0.prefix(2_000))) } ?? .empty),
         ], deckID: draft.deckID)
@@ -834,9 +893,13 @@ public enum VocabularySet {
         return ItemDisplay.plainText(from: value).components(separatedBy: .newlines).filter { !$0.isEmpty }
     }
 
-    private static func containsContext(in sentence: String, outside span: Range<String.Index>) -> Bool {
-        sentence[..<span.lowerBound].contains(where: \.isLetter)
-            || sentence[span.upperBound...].contains(where: \.isLetter)
+    private static func containsContext(in sentence: String, outside parts: [Range<String.Index>]) -> Bool {
+        var cursor = sentence.startIndex
+        for part in parts {
+            if sentence[cursor..<part.lowerBound].contains(where: \.isLetter) { return true }
+            cursor = part.upperBound
+        }
+        return sentence[cursor...].contains(where: \.isLetter)
     }
 
     public static func authoringFields(in itemType: ItemType) -> [FieldDef] {
@@ -886,9 +949,12 @@ public enum VocabularySet {
     }
 
     private static func productionAnswer(in item: Item, group: Int?) -> String? {
-        guard let group, case let .cloze(sentence, blanks)? = item.value(for: item.itemTypeID == legacyTypeID ? cloze.id : clozeColumn.id),
-              let blank = ClozeValidation.sanitize(text: sentence, blanks: blanks).first(where: { $0.group == group }) else { return nil }
-        return String(sentence.dropFirst(blank.start).prefix(blank.length))
+        guard let group, case let .cloze(sentence, blanks)? = item.value(for: item.itemTypeID == legacyTypeID ? cloze.id : clozeColumn.id)
+        else { return nil }
+        // A phrase the sentence writes apart has one blank per part: "took … off".
+        let parts = ClozeValidation.sanitize(text: sentence, blanks: blanks).filter { $0.group == group }
+            .sorted { $0.start < $1.start }.map { String(sentence.dropFirst($0.start).prefix($0.length)) }
+        return parts.isEmpty ? nil : parts.joined(separator: partSeparator)
     }
 
     public static func studyComponents(for template: Template, from item: Item, clozeGroup: Int?) -> [ResolvedTemplateComponent] {
@@ -902,10 +968,27 @@ public enum VocabularySet {
 
     public static func check(_ response: String, for card: DueCard) -> AnswerEvaluation {
         guard let answer = productionAnswer(for: card) else { return .unavailable }
+        let language = term(in: card.studyItem)?.language ?? ""
+        let startsSentence = productionAnswerStartsSentence(in: card.studyItem, group: card.card.clozeGroup)
+        // The parts of a separated answer may be typed with or without the "…" between them, with
+        // either apostrophe, and without the stress marks dictionaries print. An answer that starts
+        // the sentence is capitalized only because of where it is.
         func compare(_ value: String) -> String {
-            value.precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            var folded = value.split(whereSeparator: { $0.isWhitespace || $0 == "…" }).filter { $0 != "..." }
+                .joined(separator: " ").map { FoldedText.caseKeepingKey($0, language: language) }.joined()
+            if startsSentence, let first = folded.first {
+                folded = first.lowercased() + folded.dropFirst()
+            }
+            return folded
         }
         return ([answer] + acceptedAnswers(in: card.studyItem)).contains { compare($0) == compare(response) } ? .correct : .incorrect
+    }
+
+    private static func productionAnswerStartsSentence(in item: Item, group: Int?) -> Bool {
+        guard let group, case let .cloze(sentence, blanks)? = item.value(for: item.itemTypeID == legacyTypeID ? cloze.id : clozeColumn.id),
+              let first = ClozeValidation.sanitize(text: sentence, blanks: blanks).filter({ $0.group == group })
+                .min(by: { $0.start < $1.start }) else { return false }
+        return !sentence.prefix(first.start).contains { $0.isLetter || $0.isNumber }
     }
 
     static func prompt(for card: Card, item: Item, type: ItemType) -> String? {

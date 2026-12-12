@@ -398,6 +398,9 @@ the target word in its example sentence and asks you to recall its meaning
 before revealing it. The production card hides the exact form in the sentence
 with a native Cloze blank and uses the saved meaning as a cue. Type the
 missing word to compare your answer with the original form before grading.
+For a phrase the sentence writes apart, type its parts in order, such as
+*took off*. A capital that only starts the sentence, the apostrophe style, and
+dictionary stress marks do not count against you.
 
 Successful meaning reviews count toward [Known Words](../authoring-items/#known-words-and-vocabulary-card-sets).
 Suspending a vocabulary card keeps the evidence it has earned. A word that is
