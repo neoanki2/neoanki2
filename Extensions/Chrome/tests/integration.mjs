@@ -565,8 +565,10 @@ try {
     tStartMs: start * 1000, dDurationMs: (end - start) * 1000, segs: [{ utf8: text }] })) });
   const youtubeVideos = {
     fixture: { title: 'A lecture on luck', captions: json3([[0.5, 3, 'Then she left the bank.'], [3.5, 6.5, 'Serendipity changed her plans.']]) },
-    // Its captions come only with the player's own request, as when YouTube asks for a proof token.
-    second: { title: 'A second lecture', captions: json3([[0.5, 4, 'The novel revealed a subtlety she had missed.']]), proof: true },
+    // Its captions come only with the player's own request, as when YouTube asks for a proof token;
+    // its recognized track is a separate request with kind=asr.
+    second: { title: 'A second lecture', captions: json3([[0.5, 4, 'The novel revealed a subtlety she had missed.']]), proof: true,
+      asr: json3([[0.5, 4, 'the novel revealed a subtlety she had missed']]) },
     silent: { title: 'No captions here', captions: null },
   };
   const watchPage = `<!doctype html><html lang="en"><title>Lecture - YouTube</title><body><main>
@@ -575,19 +577,32 @@ try {
       <div class="ytp-caption-window-container">YouTube's own captions</div></div>
     <p id="description">A description in English that video mode leaves alone.</p></main>
     <script>
-      const videos = ${JSON.stringify(Object.fromEntries(Object.entries(youtubeVideos).map(([id, value]) => [id, { title: value.title, captions: Boolean(value.captions) }])))};
+      // YouTube clears its resource timings: the player's caption request is gone from the list by
+      // the time anyone looks, while the companion's own earlier requests may still be in it.
+      new PerformanceObserver(list => {
+        if (list.getEntries().some(entry => entry.name.includes('pot='))) performance.clearResourceTimings();
+      }).observe({ type: 'resource' });
+      const videos = ${JSON.stringify(Object.fromEntries(Object.entries(youtubeVideos).map(([id, value]) => [id, { title: value.title, captions: Boolean(value.captions), asr: Boolean(value.asr) }])))};
       const player = document.getElementById('movie_player');
       const current = () => new URLSearchParams(location.search).get('v');
       player.getPlayerResponse = () => ({ videoDetails: { videoId: current(), title: videos[current()].title, isLive: false },
         ...(videos[current()].captions ? { captions: { playerCaptionsTracklistRenderer: { captionTracks: [
-          { baseUrl: '/api/timedtext?v=' + current() + '&lang=en', languageCode: 'en', name: { simpleText: 'English' } }] } } } : {}) });
+          { baseUrl: '/api/timedtext?v=' + current() + '&lang=en', languageCode: 'en', name: { simpleText: 'English' } },
+          ...(videos[current()].asr ? [{ baseUrl: '/api/timedtext?v=' + current() + '&lang=en&kind=asr', languageCode: 'en', kind: 'asr',
+            name: { simpleText: 'English (auto-generated)' } }] : [])] } } } : {}) });
       player.setOption = (module, option, value) => {
-        if (module === 'captions' && option === 'track' && value.languageCode) fetch('/api/timedtext?v=' + current() + '&lang=' + value.languageCode + '&pot=proof');
+        if (module === 'captions' && option === 'track' && value.languageCode) fetch('/api/timedtext?v=' + current() + '&lang=' + value.languageCode + (value.kind === 'asr' ? '&kind=asr' : '') + '&pot=proof');
       };
+      // YouTube's shortcuts, which listen on the document: space and k play or pause, m mutes.
+      document.addEventListener('keydown', event => {
+        const video = document.querySelector('video');
+        if (event.key === ' ' || event.key === 'k') { event.preventDefault(); if (video.paused) video.play(); else video.pause(); }
+        if (event.key === 'm') video.muted = !video.muted;
+      });
       window.navigateTo = id => { history.pushState({}, '', '/watch?v=' + id); document.title = videos[id].title + ' - YouTube';
         document.dispatchEvent(new Event('yt-navigate-finish')); };
     </script></body></html>`;
-  await context.route('https://www.youtube.com/**', route => {
+  await context.route('https://www.youtube.com/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/watch') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: watchPage });
     if (url.pathname === '/fixture/lecture.webm') {
@@ -601,7 +616,10 @@ try {
     if (url.pathname === '/api/timedtext') {
       const video = youtubeVideos[url.searchParams.get('v')];
       const shared = video?.captions && (!video.proof || url.searchParams.get('pot'));
-      return route.fulfill({ contentType: 'application/json', body: shared ? video.captions : '' });
+      const body = url.searchParams.get('kind') === 'asr' ? video?.asr : video?.captions;
+      // The player's request crosses the network as YouTube's does; the companion waits for it.
+      if (url.searchParams.get('pot')) await new Promise(resolve => setTimeout(resolve, 400));
+      return route.fulfill({ contentType: 'application/json', body: shared && body ? body : '' });
     }
     return route.fulfill({ status: 404, body: '' });
   });
@@ -691,7 +709,7 @@ try {
   await watchElement('checkbox', 'Screenshot and audio');
   await watchCDP.send('DOM.focus', { backendNodeId: await watchElement('textbox', 'Meaning') });
   await watch.keyboard.press('ControlOrMeta+A');
-  await watch.keyboard.type('a happy accident');
+  await watch.keyboard.type('a happy moment');
   const pausedAt = await watch.locator('video').evaluate(video => video.currentTime);
   await watchTap('button', 'Save cards');
   await watchElement('StaticText', 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.');
@@ -702,6 +720,9 @@ try {
     `Recording the phrase puts the player back as it was: ${JSON.stringify({ pausedAt, ...restored })}`);
   const mined = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.source?.url === watchURL);
   assert.ok(mined, 'The set\'s source is the video\'s canonical link.');
+  // Typing in the panel reaches the panel alone: the page's shortcuts neither took the spaces nor muted the video.
+  assert.ok(JSON.stringify(mined.fields).includes('a happy moment'), 'The typed meaning keeps its spaces.');
+  assert.equal(await watch.locator('video').evaluate(video => video.muted), false, 'Typing m in the panel does not mute the video.');
   assert.deepEqual(mined.source.locator, { kind: 'timestamp', seconds: 3 });
   assert.equal(mined.source.excerpt, 'Serendipity changed her plans.');
   const media = mined.fields.map(field => field.value).filter(value => value.type === 'media');
@@ -714,6 +735,9 @@ try {
   await watch.evaluate(() => window.navigateTo('second'));
   await seekTo(1);
   await subtitle.filter({ hasText: 'The novel revealed a subtlety she had missed.' }).waitFor({ timeout: 15000 });
+  // Each track's body comes from the player's request for that track, not another's.
+  assert.deepEqual(readingRequests.transcripts.at(-1).tracks.map(track => [track.kind, JSON.parse(track.body).events[0].segs[0].utf8]),
+    [['captions', 'The novel revealed a subtlety she had missed.'], ['recognized', 'the novel revealed a subtlety she had missed']]);
   await watch.evaluate(() => window.navigateTo('silent'));
   await watch.locator('[data-neoanki-ui] [role="status"]').filter({ hasText: 'This video has no captions in English.' }).waitFor({ timeout: 15000 });
   assert.equal(await subtitle.isVisible(), false);

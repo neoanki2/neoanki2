@@ -51,7 +51,7 @@
     control('Replay phrase', '↺', () => go(0));
     control('Next phrase', '›', () => go(1));
     const status = element('span', controls, { role: 'status' });
-    for (const type of ['click', 'dblclick', 'mousedown', 'pointerdown', 'keydown']) {
+    for (const type of ['click', 'dblclick', 'mousedown', 'pointerdown', 'keydown', 'keypress', 'keyup']) {
       overlay.addEventListener(type, event => event.stopPropagation());
     }
     return { overlay, line, status };
@@ -73,6 +73,7 @@
     state.videoId = videoId;
     state.phrases = [];
     state.index = -1;
+    state.chosen = -1;
     show(null);
     say('Loading subtitles…');
     const requested = ++state.request;
@@ -98,11 +99,17 @@
     const player = playerOf();
     if (!videoId || !player) { show(null); return; }
     if (state.overlay.parentElement !== player) player.append(state.overlay);
+    // During an ad the player's captions are the ad's: the video's are loaded once it ends.
+    if (player.classList.contains('ad-showing')) { show(null); return; }
     if (videoId !== state.videoId) { void load(videoId); return; }
     const video = videoOf();
-    if (!video || player.classList.contains('ad-showing')) { show(null); return; }
+    if (!video) { show(null); return; }
     if (state.held) return;
-    const index = model.phraseAt(state.phrases, video.currentTime);
+    let index = model.phraseAt(state.phrases, video.currentTime);
+    // The phrase ‹ ↺ › went to shows through its lead-in, which overlaps the phrase before.
+    const chosen = state.phrases[state.chosen];
+    if (chosen && video.currentTime >= chosen.playbackStart - 0.25 && video.currentTime < chosen.end) index = state.chosen;
+    else state.chosen = -1;
     state.index = index;
     show(index >= 0 ? state.phrases[index] : null);
   }
@@ -115,6 +122,7 @@
     const next = Math.max(0, Math.min(state.phrases.length - 1, index + step));
     state.held = false;
     state.resume = false;
+    state.chosen = next;
     video.currentTime = state.phrases[next].playbackStart;
     void video.play().catch(() => {});
   }
@@ -122,7 +130,7 @@
   function start({ mode, send }) {
     if (state || !youtubeHost()) return false;
     const { overlay, line, status } = build(mode);
-    state = { mode, send, overlay, line, status, videoId: null, phrases: [], index: -1, request: 0, shown: undefined,
+    state = { mode, send, overlay, line, status, videoId: null, phrases: [], index: -1, chosen: -1, request: 0, shown: undefined,
       held: false, resume: false, capturing: false };
     document.documentElement.dataset.neoankiVideoPage = '';
     line.hidden = true;

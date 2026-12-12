@@ -94,10 +94,14 @@ function playerCaptions() {
 
 // Runs in the page (world MAIN): each track's captions as YouTube's json3. An empty answer means
 // YouTube wants the proof its player adds, so the track is turned on in the player and the
-// player's own caption request is read again.
-async function captionBodies(tracks) {
+// player's own caption request for this video, language, and kind is read again. YouTube
+// clears its resource timings, so the requests are observed as they happen.
+async function captionBodies(videoId, tracks) {
   const json3 = value => { const url = new URL(value, location.origin); url.searchParams.set('fmt', 'json3'); return url.href; };
+  // This function's own requests are in the timings too; only the player's carry its proof.
+  const own = new Set();
   const read = async url => {
+    own.add(json3(url));
     try { const response = await fetch(json3(url), { credentials: 'include' }); return response.ok ? await response.text() : ''; }
     catch { return ''; }
   };
@@ -105,19 +109,32 @@ async function captionBodies(tracks) {
   for (const track of tracks) bodies.push(await read(track.baseUrl));
   const player = document.getElementById('movie_player');
   if (bodies.some(body => body.trim()) || typeof player?.setOption !== 'function') return bodies;
-  const requested = () => performance.getEntriesByType('resource').map(entry => entry.name).filter(name => name.includes('/api/timedtext'));
-  for (const [index, track] of tracks.entries()) {
-    const before = new Set(requested());
-    try {
-      player.loadModule?.('captions');
-      player.setOption('captions', 'track', { languageCode: track.languageCode, ...(track.kind === 'recognized' ? { kind: 'asr' } : {}) });
-    } catch { continue; }
-    let url;
-    for (let waited = 0; !url && waited < 4000; waited += 100) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      url = requested().find(name => !before.has(name) && new URL(name).searchParams.get('lang') === track.languageCode);
+  const requested = [];
+  const observer = new PerformanceObserver(list => {
+    for (const entry of list.getEntries()) if (entry.name.includes('/api/timedtext')) requested.push(entry.name);
+  });
+  observer.observe({ type: 'resource', buffered: true });
+  const matches = (name, track) => {
+    const params = new URL(name).searchParams;
+    return !own.has(json3(name)) && params.get('v') === videoId && params.get('lang') === track.languageCode
+      && (params.get('kind') === 'asr') === (track.kind === 'recognized');
+  };
+  try {
+    for (const [index, track] of tracks.entries()) {
+      try {
+        player.loadModule?.('captions');
+        player.setOption('captions', 'track', { languageCode: track.languageCode, ...(track.kind === 'recognized' ? { kind: 'asr' } : {}) });
+      } catch { continue; }
+      // A track the player never asks for (YouTube hides recognized captions beside human ones) stays empty.
+      let url;
+      for (let waited = 0; !url && waited < 4000; waited += 100) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        url = requested.findLast(name => matches(name, track));
+      }
+      if (url) bodies[index] = await read(url);
     }
-    if (url) bodies[index] = await read(url);
+  } finally {
+    observer.disconnect();
   }
   try { player.setOption('captions', 'track', {}); } catch {}
   return bodies;
@@ -138,7 +155,7 @@ async function captions(tabId, mode) {
   const chosen = captionTracksFor(player.tracks, mode.language);
   if (!chosen.length) throw new Error(`This video has no captions in ${languageName(mode.language)}.`);
   const [{ result: bodies = [] } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: captionBodies,
-    args: [chosen.map(({ baseUrl, languageCode, kind }) => ({ baseUrl, languageCode, kind }))] });
+    args: [player.videoId, chosen.map(({ baseUrl, languageCode, kind }) => ({ baseUrl, languageCode, kind }))] });
   const tracks = chosen.map((track, index) => ({ language: track.languageCode, kind: track.kind,
     ...(track.name ? { name: wellFormed(track.name) } : {}), body: wellFormed(bodies[index] || '') })).filter(track => track.body.trim());
   if (!tracks.length) throw notReady('YouTube hasn\'t shared the captions yet. Play the video for a moment.');

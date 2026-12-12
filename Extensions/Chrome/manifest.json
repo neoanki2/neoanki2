@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NeoAnki2 Companion",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Read web pages in the language you're learning and mine their sentences into NeoAnki2.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://127.0.0.1/*"],

@@ -144,11 +144,14 @@ Start Reading Mode on a YouTube video page (`youtube.com/watch` or
 `/shorts`). Reading Mode replaces YouTube's captions with its own subtitle
 line over the video, built by NeoAnki2 from the video's captions in your
 learning language. Human captions are used before automatic ones. Each line is
-one phrase, grouped at pauses, speaker changes, and sentence ends. Words on the
+one phrase, grouped at pauses, speaker changes, and sentence ends, and it stays
+until the phrase has been said. During an ad the line waits for the video. Words on the
 line are underlined like words on a page. **‹** and **›** move to the
 previous and next phrase, and **↺** replays the current one.
 
 Click a word to open its panel; the video pauses until you close the panel.
+While you type in the panel, YouTube's keyboard shortcuts stay off, so a space
+or a letter goes into the text instead of controlling the video.
 **Mine sentence** uses the phrase as the sentence. **Screenshot and audio** is
 on by default. When you save, the companion plays the phrase once to record its
 audio and takes the frame halfway through it, then returns the video to where it
