@@ -102,6 +102,26 @@ import Testing
         #expect(VocabularySet.check("книга", for: stressed) == .incorrect)
     }
 
+    @Test func aPhraseCanBeItsOwnSentence() throws {
+        let draft = VocabularySetDraft(term: .init(language: "ja", expression: "ごちそうさまでした"),
+                                       meaning: "thank you for the meal", meaningLanguage: "en", sentence: "ごちそうさまでした。")
+        let preview = try VocabularySet.preview(draft)
+        #expect(preview.reading.filter { $0.styles.contains(.bold) }.map(\.text) == ["ごちそうさまでした"])
+        #expect(preview.cloze == "[…]。")
+        let card = try productionCard(draft)
+        #expect(VocabularySet.productionAnswer(for: card) == "ごちそうさまでした")
+        #expect(VocabularySet.check("ごちそうさまでした", for: card) == .correct)
+
+        let bare = try productionCard(.init(term: .init(language: "en", expression: "thank you"), meaning: "gratitude",
+                                            meaningLanguage: "en", sentence: "Thank you!"))
+        #expect(VocabularySet.check("thank you", for: bare) == .correct)
+        // A sentence of nothing but the phrase needs no punctuation either.
+        #expect(throws: Never.self) {
+            try VocabularySet.preview(.init(term: .init(language: "en", expression: "cheers"), meaning: "goodbye",
+                                            meaningLanguage: "en", sentence: "cheers"))
+        }
+    }
+
     @Test func explainsWhyADraftCannotBecomeASet() {
         func error(_ draft: VocabularySetDraft, cloze: Bool = true) -> VocabularySetError? {
             do { _ = try VocabularySet.preview(draft, cloze: cloze); return nil }
@@ -112,8 +132,8 @@ import Testing
         #expect(error(draft) == .notInSentence("take"))
         draft.sentenceForm = "took"
         #expect(error(draft) == nil)
-        draft.sentence = "Took."
-        #expect(error(draft) == .missingContext)
+        draft.sentence = "Took?"
+        #expect(error(draft) == nil)
 
         draft = VocabularySetDraft(term: .init(language: "en", expression: "take"), meaning: "to grab",
                                    meaningLanguage: "en", sentence: "Take it or take nothing.")

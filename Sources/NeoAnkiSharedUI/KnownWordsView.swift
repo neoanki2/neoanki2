@@ -864,6 +864,14 @@ public struct VocabularyComposerView: View {
                         TextField("Example sentence", text: $draft.sentence, axis: .vertical)
                             .focused($focusedField, equals: .sentence)
                             .accessibilityIdentifier("vocabulary-set-sentence")
+                        // Set phrases are often whole sentences by themselves: ごちそうさまでした, Thank you.
+                        let entered = word.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !entered.isEmpty {
+                            Button("Use “\(entered)” as the Sentence", systemImage: "text.quote") {
+                                draft.sentence = entered
+                            }
+                            .accessibilityIdentifier("vocabulary-set-use-phrase")
+                        }
                         TextField("Meaning", text: $draft.meaning, axis: .vertical)
                             .focused($focusedField, equals: .meaning)
                             .accessibilityIdentifier("vocabulary-set-meaning")
@@ -900,6 +908,13 @@ public struct VocabularyComposerView: View {
                         switch previewResult {
                         case let .success(preview)?:
                             if addCloze { LabeledContent("Cloze", value: preview.cloze) }
+                            if Self.isWholeSentence(preview) {
+                                Text(addCloze
+                                     ? "The phrase is the whole sentence. The recognition card shows it alone, and the cloze card asks for all of it from its meaning."
+                                     : "The phrase is the whole sentence. The recognition card shows it alone.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("vocabulary-set-whole-sentence")
+                            }
                         case let .failure(problem)?:
                             Text(problem.localizedDescription).font(.caption).foregroundStyle(.secondary)
                                 .accessibilityIdentifier("vocabulary-set-sentence-problem")
@@ -1089,6 +1104,11 @@ public struct VocabularyComposerView: View {
         if checked.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { checked.meaning = "…" }
         if !VocabularyTerm.isLanguageCode(checked.meaningLanguage) { checked.meaningLanguage = language }
         return Result { try VocabularySet.preview(checked, cloze: addCloze) }
+    }
+
+    /// Whether the term is all the sentence says, apart from punctuation.
+    nonisolated static func isWholeSentence(_ preview: VocabularySetPreview) -> Bool {
+        preview.reading.allSatisfy { $0.styles.contains(.bold) || !$0.text.contains { $0.isLetter || $0.isNumber } }
     }
 
     private var previewIsValid: Bool {

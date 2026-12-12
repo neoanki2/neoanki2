@@ -50,4 +50,14 @@ struct KnownWordsLanguageTests {
         #expect(KnownWordsView.WordList(statuses: [ignored], rows: ignoredRows) == nil)
         #expect(KnownWordsView.WordList(statuses: [], rows: []) == nil)
     }
+
+    @Test func composerRecognizesAPhraseThatIsItsWholeSentence() throws {
+        func preview(_ expression: String, _ sentence: String, language: String = "en") throws -> VocabularySetPreview {
+            try VocabularySet.preview(.init(term: .init(language: language, expression: expression), meaning: "—",
+                                            meaningLanguage: "en", sentence: sentence))
+        }
+        #expect(VocabularyComposerView.isWholeSentence(try preview("ごちそうさまでした", "ごちそうさまでした。", language: "ja")))
+        #expect(VocabularyComposerView.isWholeSentence(try preview("thank you", "“Thank you!”")))
+        #expect(!VocabularyComposerView.isWholeSentence(try preview("thank you", "Thank you, Anna.")))
+    }
 }

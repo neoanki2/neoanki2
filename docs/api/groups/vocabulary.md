@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:8e8f9f6e91c7c446bc723696ce5cb752d9f8cfc7a14763d75bfce90aa267defa
+contract_digest: sha256:671640811e0f9ce951e265adcb31834c39e44d403666cbec20cf1ecb6c9f01e2
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -584,7 +584,7 @@ curl --request HEAD \
 ```
 ## `POST /v1/vocabulary-sets`
 
-Create vocabulary set through the loopback-only NeoAnki API. Creates a Vocabulary Set with a recognition card and a cloze card. The sentence must contain the term's expression, matched ignoring case, apostrophe and space variants, and Ukrainian, Russian, and Belarusian stress marks; a phrase's words may be separated by up to five words within one clause (take off in "take it off"). sentenceForm names how the sentence writes the term when it differs: an inflected form ("took") or separated parts joined by " … " ("took … off"). The recognition card bolds and the cloze card blanks each part, and the cloze answer accepts the parts typed with or without the "…"; occurrence chooses among the sentence's uses, counting from zero. The cloze answer must not appear elsewhere in the sentence or in the meaning. itemSource records where the sentence came from (title, http or https url, excerpt, and a textQuote locator for a page or a timestamp in seconds for a video), shown with the item and opened at that moment. screenshot (an image) and audio (the sentence spoken) attach uploads from POST /v1/media by reservationId, sha256, and fileExtension, as the upload returned them, and require media.write. The recognition card shows the screenshot and plays the audio on tap; the cloze card plays the audio only with the answer, which it would say. A set with media keeps its one example. Retrying the same Idempotency-Key and body returns the same set.
+Create vocabulary set through the loopback-only NeoAnki API. Creates a Vocabulary Set with a recognition card and a cloze card. The sentence must contain the term's expression, matched ignoring case, apostrophe and space variants, and Ukrainian, Russian, and Belarusian stress marks; a phrase's words may be separated by up to five words within one clause (take off in "take it off"). sentenceForm names how the sentence writes the term when it differs: an inflected form ("took") or separated parts joined by " … " ("took … off"). The recognition card bolds and the cloze card blanks each part, and the cloze answer accepts the parts typed with or without the "…"; occurrence chooses among the sentence's uses, counting from zero. The term may be the whole sentence ("ごちそうさまでした。"); its cloze card then asks for all of it from the meaning. The cloze answer must not appear elsewhere in the sentence or in the meaning. itemSource records where the sentence came from (title, http or https url, excerpt, and a textQuote locator for a page or a timestamp in seconds for a video), shown with the item and opened at that moment. screenshot (an image) and audio (the sentence spoken) attach uploads from POST /v1/media by reservationId, sha256, and fileExtension, as the upload returned them, and require media.write. The recognition card shows the screenshot and plays the audio on tap; the cloze card plays the audio only with the answer, which it would say. A set with media keeps its one example. Retrying the same Idempotency-Key and body returns the same set.
 
 - **Operation ID:** `createVocabularySet`
 - **Authorization:** Bearer token with `items.write`
@@ -607,6 +607,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:8e8f9f6e91c7c446bc723696ce5cb752d9f8cfc7a14763d75bfce90aa267defa`.
+Contract digest: `sha256:671640811e0f9ce951e265adcb31834c39e44d403666cbec20cf1ecb6c9f01e2`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._
