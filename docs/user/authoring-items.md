@@ -180,8 +180,23 @@ Words → Add Word**, choose **Create Cards**.
 2. Choose **Find Examples** to search installed packs. Choose a dictionary
    meaning and example if more than one matches. For Ukrainian, the updated
    СУМ-11 pack provides literary quotations and their citations.
-3. Check the meaning, the exact form to blank, and the Cloze preview. Choose a
-   deck or **Unassigned**, then choose **Add Cards**.
+3. Check the meaning and the Cloze preview. Choose a deck or **Unassigned**,
+   then choose **Add Cards**.
+
+The sentence may use another form of the word or separate a phrase's words:
+*took* for *take*, *took her coat off* for *take off*, *rufe … an* for
+*anrufen*. **Found in sentence** shows the words that will be bold on the
+recognition card and blank on the cloze card. Forms come from Apple's
+lemmatizer and installed dictionary packs. If the wrong words or none are
+found, type the ones the sentence uses in **Form in sentence**, with … between
+separated parts, such as *took … off*. Dictionary placeholders in a phrase,
+such as *sth*, *sb*, *one's*, or *[object]*, stand for the sentence's own
+words. The set keeps the word or phrase as you entered it.
+
+A cloze card must not show its answer elsewhere. When the sentence uses the
+word twice, or the meaning contains it, a note explains the problem. Use
+another sentence, reword the meaning, or turn off **Cloze card** to add only
+the recognition card.
 
 Definitions and example sentences vary by dictionary meaning. If your
 dictionaries have no example for the selected meaning, enter a sentence

@@ -779,6 +779,12 @@ public struct VocabularyComposerView: View {
     @State private var deckOptions: [DeckSummary] = []
     @State private var makingCards: Bool
     @State private var exactForm = ""
+    /// How the sentence writes the word or phrase, found as the learner types.
+    @State private var placement: VocabularySentenceForms.Placement?
+    /// The input `placement` was found for; saving waits until it is the current one.
+    @State private var placedInput: PlacementInput?
+    /// What installed packs resolve the sentence's words to, for inflected forms Apple's lemmatizer misses.
+    @State private var packForms: [String: [String]] = [:]
     @State private var sourcedSentence: String?
     @State private var sourcedWord: String?
     @State private var meaningChoices: [VocabularyExampleLookup.Meaning] = []
@@ -862,9 +868,15 @@ public struct VocabularyComposerView: View {
                             .focused($focusedField, equals: .meaning)
                             .accessibilityIdentifier("vocabulary-set-meaning")
                         if !draft.sentence.isEmpty {
-                            TextField(needsConfirmedForm ? "Exact form in sentence" : "Form in sentence (optional)", text: $exactForm)
+                            TextField("Form in sentence", text: $exactForm,
+                                      prompt: Text(placement?.display ?? "As the sentence writes it"))
                                 .autocorrectionDisabled()
                                 .accessibilityIdentifier("vocabulary-set-form")
+                            if exactForm.isEmpty, let placement,
+                               VocabularyTerm.normalized(placement.display) != VocabularyTerm.normalized(word) {
+                                LabeledContent("Found in sentence", value: placement.display)
+                                    .accessibilityIdentifier("vocabulary-set-found-form")
+                            }
                         }
                         if let source = draft.source, draft.sentence == sourcedSentence {
                             LabeledContent("Source", value: source)
@@ -885,10 +897,14 @@ public struct VocabularyComposerView: View {
                                 }
                             }
                         }
-                        if let preview, addCloze {
-                            LabeledContent("Cloze", value: preview)
-                        } else if preview == nil, !draft.sentence.isEmpty {
-                            Text("Use a sentence containing the target form once.").font(.caption).foregroundStyle(.secondary)
+                        switch previewResult {
+                        case let .success(preview)?:
+                            if addCloze { LabeledContent("Cloze", value: preview.cloze) }
+                        case let .failure(problem)?:
+                            Text(problem.localizedDescription).font(.caption).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("vocabulary-set-sentence-problem")
+                        case nil:
+                            EmptyView()
                         }
                     }
                 }
@@ -916,7 +932,7 @@ public struct VocabularyComposerView: View {
                     Button(makingCards ? "Add Cards" : "I Know This") { Task { await save() } }
                         .accessibilityIdentifier("vocabulary-set-save")
                         .disabled(busy || word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || language.isEmpty || (makingCards && ((!addRecognition && !addCloze) || preview == nil || draft.meaning.isEmpty || draft.sentence.isEmpty)))
+                                  || language.isEmpty || (makingCards && ((!addRecognition && !addCloze) || !previewIsValid || draft.meaning.isEmpty || draft.sentence.isEmpty)))
                 }
 #if os(iOS)
                 ToolbarItemGroup(placement: .keyboard) {
@@ -999,6 +1015,7 @@ public struct VocabularyComposerView: View {
                     matchingSets = try await vocabulary.matchingVocabularySets(candidate)
                 } catch {}
             }
+            .task(id: placementInput) { await locateInSentence(placementInput) }
             .onChange(of: draft.meaningLanguage) { _, _ in resetLookup() }
             .onChange(of: makingCards) { _, value in if !value { resetLookup() } }
             .onDisappear { lookupTask?.cancel() }
@@ -1012,9 +1029,71 @@ public struct VocabularyComposerView: View {
         meaningChoices.first { $0.id == meaningID }
     }
 
-    private var needsConfirmedForm: Bool {
-        guard let example = selectedMeaning?.examples.first(where: { $0.id == exampleID }) else { return false }
-        return example.form == nil
+    private struct PlacementInput: Equatable {
+        let word: String, sentence: String, language: String, exactForm: String, forms: [String]
+    }
+
+    private var placementInput: PlacementInput {
+        PlacementInput(word: word, sentence: draft.sentence, language: language, exactForm: exactForm,
+                       forms: selectedMeaning.map { [$0.lemma] + $0.forms } ?? [])
+    }
+
+    private static func placement(for input: PlacementInput, packForms: [String: [String]]) -> VocabularySentenceForms.Placement? {
+        let typed = input.exactForm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else {
+            return VocabularySentenceForms.locate(input.word, in: input.sentence, language: input.language,
+                                                  forms: input.forms, dictionaryForms: packForms)
+        }
+        // A typed form is what the sentence writes, even when it is also the word itself.
+        guard let found = VocabularySentenceForms.locate(typed, in: input.sentence, language: input.language,
+                                                         dictionaryForms: packForms) else { return nil }
+        return .init(sentenceForm: found.sentenceForm ?? typed, occurrence: found.occurrence,
+                     count: found.count, display: found.display)
+    }
+
+    /// Finds the word in the sentence at once, then again with what installed packs know about
+    /// the sentence's words when Apple's lemmatizer alone does not find it.
+    private func locateInSentence(_ input: PlacementInput) async {
+        placement = Self.placement(for: input, packForms: packForms)
+        placedInput = input
+        guard makingCards, placement == nil, !input.sentence.isEmpty, !input.word.isEmpty,
+              let root = explicitPackRoot ?? packRoot else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let words = VocabularySentenceForms.words(in: [input.sentence, input.word, input.exactForm])
+            let resolved = try await lookup.dictionaryForms(of: words, language: input.language, root: root)
+            try Task.checkCancellation()
+            packForms = resolved
+            placement = Self.placement(for: input, packForms: resolved)
+        } catch {}
+    }
+
+    /// The draft the cards would be made from.
+    private var candidate: VocabularySetDraft {
+        var candidate = draft
+        candidate.term = term
+        candidate.sentenceForm = placement?.sentenceForm
+        candidate.occurrence = placement?.occurrence ?? 0
+        candidate.productionSentence = nil
+        candidate.productionForm = nil
+        candidate.productionOccurrence = nil
+        return candidate
+    }
+
+    /// The cards' preview, or why the sentence cannot make them. Nothing until there is a sentence.
+    private var previewResult: Result<VocabularySetPreview, Error>? {
+        guard makingCards, !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !language.isEmpty else { return nil }
+        var checked = candidate
+        // The meaning is checked once entered; until then, check only the sentence.
+        if checked.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { checked.meaning = "…" }
+        if !VocabularyTerm.isLanguageCode(checked.meaningLanguage) { checked.meaningLanguage = language }
+        return Result { try VocabularySet.preview(checked, cloze: addCloze) }
+    }
+
+    private var previewIsValid: Bool {
+        guard placedInput == placementInput, case .success? = previewResult else { return false }
+        return true
     }
 
     private var exampleLookup: some View {
@@ -1069,10 +1148,13 @@ public struct VocabularyComposerView: View {
 
     private func firstUsableExample(for choice: VocabularyExampleLookup.Meaning) -> VocabularyExampleLookup.Example? {
         choice.examples.first { example in
-            guard let form = example.form else { return false }
-            let candidate = VocabularySetDraft(term: .init(language: language, expression: form),
-                meaning: choice.text, meaningLanguage: draft.meaningLanguage, sentence: example.sentence)
-            return (try? VocabularySet.makeItem(candidate, id: saveID)) != nil
+            let input = PlacementInput(word: word, sentence: example.sentence, language: language,
+                                       exactForm: example.form ?? "", forms: [choice.lemma] + choice.forms)
+            guard let found = Self.placement(for: input, packForms: packForms) else { return false }
+            let candidate = VocabularySetDraft(term: .init(language: language, expression: word),
+                meaning: choice.text, meaningLanguage: draft.meaningLanguage, sentence: example.sentence,
+                occurrence: found.occurrence, sentenceForm: found.sentenceForm)
+            return (try? VocabularySet.preview(candidate, cloze: addCloze)) != nil
         }
     }
 
@@ -1178,7 +1260,11 @@ public struct VocabularyComposerView: View {
             return
         }
         applyExample(sentence: example.sentence, form: example.form, source: example.citation)
-        if example.form == nil { lookupMessage = "Enter the exact form you want to blank in this sentence." }
+        let input = PlacementInput(word: word, sentence: example.sentence, language: language, exactForm: example.form ?? "",
+                                   forms: selectedMeaning.map { [$0.lemma] + $0.forms } ?? [])
+        if Self.placement(for: input, packForms: packForms) == nil {
+            lookupMessage = "Enter the form this sentence uses in Form in sentence."
+        }
     }
 
     private func applyExample(sentence: String, form: String?, source: String?) {
@@ -1199,9 +1285,9 @@ public struct VocabularyComposerView: View {
         lookupTask = Task {
             do {
                 guard let result = try await lookup.generate(target: target),
-                      let form = ([target.expression] + target.forms).first(where: {
-                          VocabularySet.occurrences(of: $0, in: result.sentence, language: target.language).count == 1
-                      }) else {
+                      let found = VocabularySentenceForms.locate(target.expression, in: result.sentence,
+                                                                 language: target.language, forms: target.forms),
+                      found.count == 1 else {
                     try Task.checkCancellation()
                     lookupMessage = "No usable example was generated. Try again or enter a sentence."
                     lookupStatus = nil
@@ -1216,7 +1302,7 @@ public struct VocabularyComposerView: View {
                     draft.meaning = meaning
                     if draft.meaningLanguage != language { draft.meaningLanguage = language }
                 }
-                applyExample(sentence: result.sentence, form: form, source: "Generated by Apple Intelligence")
+                applyExample(sentence: result.sentence, form: found.sentenceForm, source: "Generated by Apple Intelligence")
                 lookupStatus = nil
             } catch {
                 guard !Task.isCancelled else { return }
@@ -1249,9 +1335,8 @@ public struct VocabularyComposerView: View {
         language = saved.target.language
         if let deckID = saved.deckID, deckOptions.contains(where: { $0.id == deckID }) { draft.deckID = deckID }
         if let example = saved.examples.first(where: { $0.isSelected && !$0.needsMeaningCheck }) {
-            let form = ([word] + saved.target.forms).first {
-                VocabularySet.occurrences(of: $0, in: example.sentence, language: language).count == 1
-            }
+            let form = VocabularySentenceForms.locate(word, in: example.sentence, language: language,
+                                                      forms: saved.target.forms)?.sentenceForm
             let source = [example.provenance.sourceName, example.provenance.attribution, example.provenance.sourceURL]
                 .compactMap { $0 }.joined(separator: " · ")
             applyExample(sentence: example.sentence, form: form, source: source)
@@ -1272,37 +1357,18 @@ public struct VocabularyComposerView: View {
         .accessibilityIdentifier("vocabulary-set-mode")
     }
 
+    /// The word or phrase as entered: the set is about *take off*, even when its sentence says "took … off".
     private var term: VocabularyTerm {
         let sameTerm = language == draft.term.language
             && VocabularyTerm.normalized(word) == VocabularyTerm.normalized(draft.term.expression)
-        let form = exactForm.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .init(language: language, expression: makingCards && !form.isEmpty ? form : word,
+        return .init(language: language, expression: word,
                      sense: selectedMeaning.flatMap { meaningChoices.count > 1 ? $0.text : nil }
                         ?? (sameTerm ? draft.term.sense : nil),
-                     lemma: selectedMeaning?.lemma ?? (sameTerm ? draft.term.lemma : nil)
-                        ?? (makingCards && !form.isEmpty ? word : nil))
-    }
-
-    private var preview: String? {
-        if needsConfirmedForm && exactForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return nil
-        }
-        let sentence = draft.sentence
-        let form = term.expression.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = VocabularySet.occurrences(of: form, in: sentence, language: language)
-        guard matches.count == 1, let span = matches.first else { return nil }
-        return ClozeValidation.displayText(from: sentence, blanks: [.init(group: 1,
-            start: sentence.distance(from: sentence.startIndex, to: span.lowerBound),
-            length: sentence.distance(from: span.lowerBound, to: span.upperBound))], revealed: false)
+                     lemma: selectedMeaning?.lemma ?? (sameTerm ? draft.term.lemma : nil))
     }
 
     private var matchingInput: VocabularySetDraft? {
-        guard makingCards, preview != nil, !draft.meaning.isEmpty else { return nil }
-        var candidate = draft
-        candidate.term = term
-        candidate.productionSentence = nil
-        candidate.productionForm = nil
-        candidate.productionOccurrence = nil
+        guard makingCards, previewIsValid, !draft.meaning.isEmpty else { return nil }
         return candidate
     }
 
@@ -1311,11 +1377,8 @@ public struct VocabularyComposerView: View {
         defer { busy = false }
         do {
             if makingCards {
-                var submitted = draft
-                submitted.term = term
-                submitted.productionSentence = nil
-                submitted.productionForm = nil
-                submitted.productionOccurrence = nil
+                guard previewIsValid else { return }
+                let submitted = candidate
                 if let matchingSetID {
                     try await vocabulary.appendVocabularyExample(submitted, to: matchingSetID, exampleID: saveID,
                                                                  recognition: addRecognition, cloze: addCloze)
