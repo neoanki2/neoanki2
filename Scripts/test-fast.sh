@@ -57,7 +57,7 @@ python3 "$ROOT/Scripts/test-ios-background-refresh.py"
 echo "==> Mac and iOS app icon badge permission and refresh ordering"
 python3 "$ROOT/Scripts/test-ios-app-icon-badge.py"
 
-echo "==> Chrome companion and Card Creator in headless Chromium"
+echo "==> Chrome companion Reading Mode in headless Chromium"
 bash "$ROOT/Scripts/test-chrome-integration.sh"
 
 echo "==> Documentation coverage and links"

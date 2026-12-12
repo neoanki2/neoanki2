@@ -1,6 +1,6 @@
 ---
 title: Chrome companion
-description: Read with vocabulary highlights, mark known words, and turn web-page text into NeoAnki2 study cards.
+description: Read web pages in the language you're learning with vocabulary highlights, mark known words, and mine sentences into NeoAnki2 cards.
 audience: user
 nav_order: 11
 parent: User Guide
@@ -9,12 +9,13 @@ permalink: /user/chrome-companion/
 
 # Chrome companion
 
-The optional NeoAnki2 Companion extension saves selected text as a card
-through the [local automation API](../local-api/): a Basic card from the
-popup, or a card from any card setup with text fields in the
-[Card Creator](#create-cards-in-context). Suggestions come from an
-offline vocabulary pack already installed in NeoAnki2. You can edit or supply
-the answer yourself.
+The optional NeoAnki2 Companion extension adds **Reading Mode** to Chrome.
+It underlines the words on a page that you don't know yet. Click one to see
+its meaning, mark it known, or **mine its sentence**: the word and the
+sentence it appears in become a meaning card and a Cloze card in NeoAnki2,
+with the page as their source. The extension talks only to NeoAnki2 on this
+Mac, through the [local automation API](../local-api/), and uses the offline
+vocabulary packs installed there.
 
 ## Install from a checkout
 
@@ -27,140 +28,38 @@ the answer yourself.
 5. In the extension's **Settings**, check the port (default `8766`) and choose
    **Connect**. Approve **NeoAnki2 Chrome Companion** in NeoAnki2. Keep the
    extension settings tab open until it says it is connected.
-6. Choose a local vocabulary pack, or **None** for manual answers.
+6. Optionally, choose a **Preferred vocabulary pack**. Reading Mode asks it
+   first, and asks other installed packs when it needs to. **Let NeoAnki2
+   choose** leaves the choice to the app.
 
-Reading Mode, One-Click meanings, and **Estimate my level** need a NeoAnki2
-version with Reading analysis: the app segments the page, looks up words, and
-places your level, and the extension only shows the results. With an older
-app the companion says "Update NeoAnki2 to use Reading Mode"; saving cards
-from the popup still works.
-
-One-Click and the Card Creator look a word up in the page's language. When a
-page declares none, they use the Reading Mode language you last chose, then
-the language of the selected vocabulary pack, or the only language your
-installed packs cover. If none of these settles a language, the card is
-created without an automatic meaning.
+Reading Mode needs a NeoAnki2 version with Reading analysis: the app segments
+the page and looks up words, and the extension only shows the results. With an
+older app the companion says "Update NeoAnki2 to use Reading Mode".
 
 This is a local unpacked extension, not a Store download. After updating the
 checkout, choose **Reload** for the extension on `chrome://extensions`. Moving
 its folder may require pairing again.
 
-## Save selected text
-
-Highlight a word or phrase and click the extension's toolbar icon. Review Front
-and Back, choose an existing deck or Unassigned, and choose **Save card**. The
-extension remembers the last deck and keeps the page's title and link as the
-item's source rather than adding them to Back.
-
-A single exact dictionary match fills Back automatically. Multiple matches or
-prefix matches appear as choices. Suggestions never overwrite your edited
-answer; clear Back first to use another suggestion. Missing dictionaries or
-unmatched phrases still allow manual answers.
-
-Selectable YouTube transcript text works with this same flow. Automatic caption
-capture, AI generation, audio, and bulk imports are outside this version.
-
-## Create cards in context
-
-The Card Creator opens on the page you're reading, so you don't have to leave
-it. Select a word, phrase, or passage, then use one of these:
-
-- **Alt+Shift+A** or **Create card from selection** in the companion popup
-  opens the creator, filled in and ready to edit.
-- **Alt+Shift+S** creates the card right away with your remembered choices
-  (One-Click).
-
-Change either shortcut on `chrome://extensions/shortcuts`.
-
-The creator fills four parts:
-
-- **Selection**: the text you selected.
-- **Sentence**: the sentence around the selection, when it differs from it.
-  It stays empty for text selected inside a text box.
-- **Meaning**: a dictionary meaning from your selected pack, for selections
-  of up to four words.
-- **Notes**: empty, for anything you want to add.
-
-Choose a **Deck**, a **Card setup**, and comma-separated **Tags**, then choose
-**Create card** or press Command-Return (Ctrl+Enter). Escape closes the
-creator without saving.
-
-**Fields** chooses which field of the card setup each part fills. For Basic,
-Selection fills Front and Meaning fills Back. Choose a field for Sentence or
-Notes to include them; parts that share a field are separated by a blank line.
-The extension remembers these choices for each card setup. It also remembers
-the deck and card setup for each page language, so Spanish and English pages
-keep their own decks. A page language you haven't used yet starts with the
-last deck and card setup you chose.
-
-To use the same choices on every page, open the companion's Settings and go to
-**Card Creator defaults**. There you can pin a **Deck** (including
-Unassigned), a **Card setup**, and **Default tags**, then choose **Save
-defaults**. Pinned choices override what the creator remembers for each page
-language, and new cards start with the default tags. You can still change
-them for a single card. To go back to remembering, choose **Remember the last
-one used**, clear the tags, and save. If a pinned deck or card setup is
-deleted in NeoAnki2, the creator goes back to your remembered choice if it
-still exists, otherwise to Unassigned and Basic, and Settings tells you.
-
-Each card keeps its page as its source: the title, link, the text you
-selected, and about 32 characters on either side so the passage can be found
-again. See [Keep an item's source](../authoring-items/#keep-an-items-source).
-
-After a card is created, a confirmation names its deck:
-
-- **Edit** reopens it in the creator and saves your changes to the same
-  item. Its cards, review history, and source are kept. Edit can't change the
-  card setup. If the item changes in NeoAnki2 while you're editing it, saving
-  stops and asks you to edit it again, so neither change is lost silently.
-- **Undo** deletes the new item.
-
-The confirmation disappears after about 12 seconds. Edit and Undo work only
-for cards created in this Chrome session; use the item editor in NeoAnki2 for
-anything else. Editing a card doesn't change the deck or fields the creator
-remembers.
-
-If a similar item already exists, the creator says "Possible duplicate" when
-it opens and whenever you change Selection, and One-Click says it in the
-confirmation. You can
-still create the card. Later fixes use the normal item editor in NeoAnki2.
-
-One-Click opens the creator instead when nothing is selected or a required
-field would be empty.
-
-### If a card doesn't finish saving
-
-If NeoAnki2 stops responding or the response is lost, the creator keeps the
-card in Chrome and offers **Retry**. Retry sends the same request again, so
-it never creates a second item. The unfinished card survives closing the tab
-and restarting Chrome: the next time you open the creator on any page, it
-offers Retry for that card first, naming the page it came from, before you
-start another. Retry is refused if you have since reconnected with a
-different port or pairing. Choose **Discard** only after checking NeoAnki2,
-because the card may already be saved.
-
-If NeoAnki2 isn't running when you open the creator, it says it can't reach
-NeoAnki2 and saves nothing.
-
 ## Use Reading Mode
 
-Open the companion on a web page, expand **Reading Mode**, and choose your
-learning language and the language you want to use for meanings. Select
-**Start Reading Mode**. Underlines show what you still need:
+Open a web page and click the companion's toolbar icon. Choose the language
+you're learning under **I'm learning** and the language for meanings under
+**Meanings in**, then choose **Start reading**. The first time, the learning
+language starts as the page's declared language; afterwards, the popup
+remembers your last choice. Underlines show what you still need:
 
 - Dotted: words you haven't assessed yet.
 - Dashed: words you marked as not known.
 - Solid: words you're studying, after the first review of one of their cards.
 
-A new card set leaves its word dashed until you review one of its cards. A
-card made with **Create card** doesn't change a word's underline or status;
-use **Create card set** for that.
+A mined sentence leaves its word dashed until you review one of its cards.
 
 Known words, ignored words, and numbers appear as ordinary text. The badge in
 the corner shows how much of the page you know, such as
 "Reading · Ukrainian · 82% known · 14 new". Ignored words and numbers don't
 count. Reading Mode stays on as you follow links on the same site in this tab.
-Use **Stop** to remove the highlights.
+Use **Stop** in the badge, or **Stop reading** in the popup, to remove the
+highlights.
 
 Click an underlined word or select a phrase to open its panel. It shows the
 word's status (Known, Learning, Not known, Unassessed, or Ignored), why a word
@@ -175,10 +74,10 @@ such as *looked* or *лісу*, shows the meaning of its dictionary form, and a
 word written without stress marks still finds an entry stored with them. Notes
 such as "genitive of …" are hidden when the pack has a real meaning, and so are
 letters of the alphabet ("the 1st letter of the Roman alphabet"). The
-selected definition fills
-**Meaning** in the card set and serves as the Cloze hint.
+selected definition fills **Meaning** when you mine the sentence and serves
+as the Cloze hint.
 
-In English, the panel and One-Click start with the meaning people use most. For
+In English, the panel starts with the meaning people use most. For
 *come*, *see*, *have*, and *do* that is the verb, not a rarer noun. A common
 form of another word starts with that word: *am* and *are* show *be*, *fell*
 shows *fall*, and *said* shows *say*. A capital letter at the start of a
@@ -189,8 +88,7 @@ is treated as having no entry: *windows* shows the meaning of *window*, and
 written so, such as *Mr* or *Christmas*, keeps its meaning at the start of a
 sentence too. Function words such as *a*, *he*, *it*, *will*, and *cannot* show
 a short note instead, because an English WordNet pack covers little of their
-use. You can still choose one of those
-meanings, and One-Click leaves Meaning empty for them. For words such as *as*,
+use. You can still choose one of those meanings. For words such as *as*,
 *up*, and *like*, the panel shows the meaning with a note that the dictionary
 covers only some of the word's uses. Capitals keep their meaning: *IT* is
 information technology, and *May* inside a sentence is the month. For
@@ -208,19 +106,24 @@ dictionary has no result, enter a meaning yourself.
   coverage count.
 - **Use review history** clears your choice and lets your reviews decide.
 - **Undo** reverses your last change in the panel.
-- **Create card** opens the [Card Creator](#create-cards-in-context) on the
-  page, filled with the word as Selection, its sentence, and the chosen
-  meaning. The card keeps the page as its source.
-- **Create card set** uses the selected word and its sentence to make one
-  meaning-recall card and one Cloze card for producing the word. Review the
-  meaning and Cloze preview before saving. You can choose a dictionary example
-  for Cloze, or use one for both cards when the page has no usable sentence.
-  The saved set includes the sources used. The Deck field remembers your last
-  choice for each learning language, including **Unassigned**.
+These choices apply to the word as a whole.
 
-These choices apply to the word as a whole. When the dictionary offers several
-meanings, choose one only for **Create card** or **Create card set**. If you
-don't choose one, **Create card** looks up Meaning in your selected pack.
+### Mine a sentence
+
+**Mine sentence** in the word panel turns the word and its sentence into one
+meaning-recall card and one Cloze card for producing the word. The composer
+shows the **Example sentence** from the page with a **Cloze preview** under
+it, the **Meaning** (the panel's definition, which you can edit), the
+**Deck**, and the language of the meaning. Choose **Save cards** to add them.
+
+When the dictionary has an example of its own, you can choose it for the
+Cloze card, or for both cards when the page has no usable sentence. The saved
+set names its sources: the page's title and link when its sentence is used,
+and the dictionary for its examples. The Deck field remembers your last choice
+for each learning language, including **Unassigned**.
+
+When the dictionary offers several meanings, choose one in the panel before
+mining the sentence.
 
 ### Mark the rest of a page as known
 
@@ -300,15 +203,6 @@ as a Ukrainian case form that a pack lists only under its dictionary form, shows
 the meanings of the dictionary forms the packs list for it. It is saved with a
 dictionary form only when there is exactly one.
 
-### Estimate your level
-
-In extension **Settings**, **Estimate my level** shows 20 sample words from
-each frequency band of your pack: the most common 1,000 words, then 1,001–3,000,
-3,001–5,000, and 5,001–10,000. Tick the words you know. If you know at least
-80% of the samples in the first bands, choose **Mark the top N words as known**.
-Words that already have a status and sample words you left unticked are skipped.
-**Undo** reverses the step.
-
 ### When NeoAnki2 isn't running
 
 Reading Mode asks NeoAnki2 about each part of the page as you scroll to it. If
@@ -318,42 +212,27 @@ and any changes wait until NeoAnki2 is running again.
 
 If you paired the companion before Reading Mode was added, reconnect in
 **Settings** and approve Known Words access in NeoAnki2. If the companion says
-"Update NeoAnki2 to use Reading Mode", the app is older than the extension; update NeoAnki2, then start Reading Mode or open **Settings**
-again.
+"Update NeoAnki2 to use Reading Mode", the app is older than the extension;
+update NeoAnki2, then start Reading Mode or open **Settings** again.
 
-## Recover an unfinished card
-
-Closing the popup preserves your draft. **Use selection** starts over with the
-current selection after confirming that the draft can be discarded.
-
-If a save loses its connection, **Retry save** repeats the same request safely.
-The fields remain locked until it is resolved or you discard the draft. A card
-may already have been saved even if its response was lost; check NeoAnki2 before
-discarding an unresolved draft or changing the connection.
-
-If access was revoked, open extension Settings and connect again. If NeoAnki2
-is unreachable, keep it running, enable Local API, and check that both port
-settings agree. If Basic is missing or incompatible, create or repair a Basic item type with Front and Back
-text fields and unconditional reveal card in NeoAnki2; the extension does not
-change your card setups.
+If access was revoked, the popup says so and offers **Open Settings**; connect
+again there. If NeoAnki2 is unreachable, keep it running, enable Local API,
+and check that both port settings agree.
 
 ## Permissions and data
 
-The extension reads selected text, the sentence around it, and the page's
-title, link, and language only when you invoke it, and uses IPv4 loopback
-(`127.0.0.1`) for the NeoAnki2 API. All dictionary lookups use installed packs
-through this local connection.
-It requests `library.read`, `items.write`, and
-`vocabulary.read`. Reading Mode and **Estimate my level** also use
-`known-words.read` and `known-words.write`. Reading Mode sends the text of the
-page parts it underlines to NeoAnki2 on this Mac, never elsewhere, and keeps no
-copy of your known words in Chrome. The token and unfinished draft are stored
-locally in Chrome, with access
-restricted to trusted extension contexts, rather than Chrome sync. The Card
-Creator stores its unfinished cards and remembered choices the same way. The
-panel on the page never receives the token. The creator uses the existing
-`activeTab`, `scripting`, and `storage` permissions; its keyboard shortcuts add
-none.
+The extension uses `activeTab`, `scripting`, and `storage`, plus IPv4 loopback
+(`127.0.0.1`) for the NeoAnki2 API. It reads a page only after you start
+Reading Mode in that tab. Reading Mode sends the text of the page parts it
+underlines to NeoAnki2 on this Mac, never elsewhere, and keeps no copy of your
+known words in Chrome. All dictionary lookups use installed packs through this
+local connection.
+
+Pairing requests `library.read` (for the deck list), `items.write` (to save
+mined cards), `vocabulary.read` (for meanings), and `known-words.read` and
+`known-words.write` (for underlines and your choices). The token is stored
+locally in Chrome, with access restricted to trusted extension contexts,
+rather than Chrome sync. The panel on the page never receives the token.
 Cards saved into NeoAnki2 follow the app's sync settings.
 
 Use **Disconnect** in extension Settings while NeoAnki2 is reachable to revoke

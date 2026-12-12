@@ -1,7 +1,10 @@
 # NeoAnki2 Companion
 
-A small, local Chrome extension: highlight text, review an editable dictionary
-suggestion, and save a Basic card to NeoAnki2. No build step or runtime packages.
+A small, local Chrome extension for reading in the language you're learning:
+Reading Mode underlines the words you don't know yet, and **Mine sentence** in
+the word panel turns a word and its sentence into a meaning card and a Cloze
+card in NeoAnki2, with the page as the source. No build step or runtime
+packages. Sentence mining from videos comes next.
 
 ## Install locally
 
@@ -14,48 +17,29 @@ suggestion, and save a Basic card to NeoAnki2. No build step or runtime packages
 5. Open the extension's **Settings**, choose **Connect**, and approve
    **NeoAnki2 Chrome Companion** in NeoAnki2. Leave the settings tab open until
    it reports that it is connected.
-6. Choose an installed vocabulary pack for suggestions, or choose **None** to
-   enter answers yourself.
+6. Optionally choose a preferred vocabulary pack.
 
 This is an unpacked local extension, not a Chrome Web Store installation. After
 updating these files, reload the extension on `chrome://extensions`. Moving the
 directory may change its extension identity and require pairing again.
 
-## Add a card
+## Read and mine
 
-Select a word or phrase on a page and click the toolbar icon. Front contains the
-selection; Back receives a suggestion only when your dictionary has one exact
-match. Otherwise, choose a suggestion or type an answer. Choose an existing deck
-(or Unassigned), then **Save card**. The page title and link are appended to Back.
-
-Your last deck and unfinished draft are remembered. **Use selection** discards
-the current draft and captures the current selection again. An interrupted or uncertain
-save preserves the exact request: **Retry save** checks the same save rather than
-creating another card. A definite rejection keeps your text editable once the
-extension confirms that no item was created. After reconnecting or switching ports, inspect NeoAnki2
-before discarding any unresolved save.
-
-Text in YouTube's selectable transcript works like other page text. This version
-does not fetch subtitles, capture video overlays, generate answers with AI, or
-download media. Restricted Chrome pages allow manual card entry instead.
-
-Cards use the existing Basic item type. It must have text fields named Front and
-Back and an unconditional reveal card using those fields. Repair this setup in
-NeoAnki2 if the extension reports that Basic is incompatible; create a type named
-Basic with that setup if it was deleted. No item types,
-decks, or dictionaries are created by the extension.
+Open a web page, click the toolbar icon, choose the language you're learning
+and the language for meanings, and choose **Start reading**. Click an
+underlined word for its panel: **I know this**, **Ignore**, **Undo**, or
+**Mine sentence**. The badge shows page coverage and offers **Mark the rest as
+known** and **Stop**.
 
 ## Reading Mode and the app
 
-Reading Mode, One-Click meanings, and **Estimate my level** need a NeoAnki2 with
-the `reading.analysis` capability. The app does the language work through its
+Reading Mode needs a NeoAnki2 with the `reading.analysis` capability. The app does the language work through its
 local API: `/v1/reading/analysis` segments page text and gives each word's
-dictionary forms and known-word state, `/v1/reading/lookups` gives a word's
-meanings, sentence, and One-Click meaning, and `/v1/reading/placements` turns the
-level-estimate answers into words to mark. The extension keeps only the page:
-DOM text blocks and highlights, batching (the visible screen first, several
-requests at once, each answer drawn as it arrives), the panel, drafts, and
-retries. An older app gets "Update NeoAnki2 to use Reading Mode." There is no
+dictionary forms and known-word state, and `/v1/reading/lookups` gives a word's
+meanings and its sentence. A mined sentence is saved with `/v1/vocabulary-sets`.
+The extension keeps only the page: DOM text blocks and highlights, batching (the
+visible screen first, several requests at once, each answer drawn as it
+arrives), the panel, and retries. An older app gets "Update NeoAnki2 to use Reading Mode." There is no
 JavaScript fallback.
 
 `node tests/reading-speed.mjs` times Reading Mode on a 150,000-character
@@ -65,16 +49,17 @@ extract (`swift build -c release --product neoanki-chrome-fixture` first).
 ## Privacy and access
 
 The companion uses `activeTab`, `scripting`, `storage`, and HTTP access to
-`127.0.0.1`. The extension reads the active page's selection after you invoke
-it; it does not scan browsing history or run continuously on every page. Pairing
-requests only `library.read`, `items.write`, and `vocabulary.read`.
+`127.0.0.1`. It reads a page only after you start Reading Mode in that tab; it
+does not scan browsing history or run on other pages. Pairing requests
+`library.read`, `items.write`, `vocabulary.read`, `known-words.read`, and
+`known-words.write`.
 
-Drafts and the API token are saved locally in Chrome, outside Chrome sync, with
-storage restricted to trusted extension contexts. Card saves and local dictionary
-queries use NeoAnki2's loopback API. Select the СУМ-11 examples pack in Settings
-to use its quotations in Ukrainian Reading Mode. Saved cards follow NeoAnki2's sync settings.
-Disconnect in extension Settings or revoke the client in NeoAnki2's Local API
-settings. Disconnect needs NeoAnki2 to be reachable so access can be revoked.
+The API token is saved locally in Chrome, outside Chrome sync, with storage
+restricted to trusted extension contexts; the page panel never receives it.
+Page text and lookups go only to NeoAnki2's loopback API. Saved cards follow
+NeoAnki2's sync settings. Disconnect in extension Settings or revoke the client
+in NeoAnki2's Local API settings. Disconnect needs NeoAnki2 to be reachable so
+access can be revoked.
 
 ## Headless development checks
 
@@ -88,21 +73,22 @@ npm run test:integration
 ```
 
 Only tests need npm packages. Integration tests build `neoanki-chrome-fixture`,
-load the unmodified extension in headless Chrome for Testing, and exercise the
-toolbar action through the browser's Extensions DevTools protocol. Capture is
-observed in the actual action popup's persisted draft. Since Playwright does not
-expose that popup as a controllable page, form interactions use the same production
-popup document in a constrained 380 × 600 headless tab. The tests use a
+load the unmodified extension in headless Chrome for Testing, and open the real
+toolbar popup through the browser's Extensions DevTools protocol. Since
+Playwright does not expose that popup as a controllable page, the same
+production popup document is driven in a 320-wide headless tab whose
+`chrome.tabs.query` answers with the page under test. The tests use a
 temporary profile, SQLite library, vocabulary pack, and loopback ports. They
 never open the installed NeoAnki2 app or the user's Chrome profile.
 
-The integration check covers local citations, dictionary-only contexts, and
-reading sentences paired with a separate dictionary Cloze. It also drives Reading
-Mode, lookups, Mark the rest, One-Click, and Estimate my level through the
-fixture's real reading endpoints, and the update message for an older app.
+The integration check starts and stops Reading Mode from the popup, then drives
+underlines, lookups, judgments, Mark the rest, and sentence mining (local
+citations, dictionary-only contexts, and reading sentences paired with a
+separate dictionary Cloze) through the fixture's real reading endpoints, plus
+the update message for an older app and revoked and offline recovery.
 
 The fixture's automatic approval is test-only and requires `--test-fixture` and
 an empty `neoanki-chrome-*` directory. It exits when its parent's stdin closes.
-Tests clean up the fixture and profile even on failure; popup screenshots remain
-in the ignored `test-results/` directory. Actual Chrome loading, pinning, and
+Tests clean up the fixture and profile even on failure; popup and word-panel
+screenshots remain in the ignored `test-results/` directory. Actual Chrome loading, pinning, and
 human approval in the installed NeoAnki2 app remain manual acceptance steps.

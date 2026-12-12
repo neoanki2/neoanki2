@@ -200,12 +200,11 @@ npm run test:integration
 
 The integration test loads the production extension into headless Chrome for
 Testing with a disposable profile and a real, isolated NeoAnki2 API server. It
-checks pairing, selection capture, dictionary suggestions, study-card creation,
-replay after a lost save response, Reading Mode, and the Card Creator's
-Milestone 1 release conditions: a One-Click science card with Undo, a Spanish
-card edited before creation with per-language defaults, retry after a lost
-response and while NeoAnki2 is unreachable, and the duplicate warning. The
-fixture accepts a test-only `review <card UUID>` line on standard input to record
+checks pairing, the toolbar popup starting and stopping Reading Mode for its tab,
+the update message for an older app, Reading Mode's underlines, word panel,
+judgments, Undo, and Mark the rest, sentence mining into meaning and Cloze cards
+with remembered decks, and revoked and offline recovery. The popup and the word
+panel are captured as screenshots in `test-results/`. The fixture accepts a test-only `review <card UUID>` line on standard input to record
 a review deterministically. See the extension README for fixture
 cleanup and the [user guide]({{ '/user/chrome-companion/' | relative_url }}) for local installation.
 
@@ -218,17 +217,14 @@ the API suite, and cover Milestone 1:
 - which words a page shows as known or unassessed;
 - meanings in the word panel;
 - known, not known, ignore, Mark the rest, and undo;
-- One-Click and edited cards with sources;
-- duplicate warnings, Edit and Undo;
-- remembered and pinned defaults;
-- a retry after a lost response that creates one item.
+- sentences mined into card sets with their sources.
 
 Each test defines its own known words.
 
 ```bash
 swift test --filter NeoAnkiReadingTests                 # analysis, lookup, and quirk scenarios
 swift test --filter readerScenario                      # Tests/NeoAnkiAPITests/ReaderScenarioTests.swift
-cd Extensions/Chrome && npm test                        # tests/reader.test.js: the Card Creator
+cd Extensions/Chrome && npm test                        # tests/reader.test.js: sentence mining
 ```
 
 The committed inputs are in `Extensions/Chrome/tests/corpus/`:

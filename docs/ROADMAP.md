@@ -19,7 +19,7 @@ NeoAnki2 already has native authoring, spaced repetition, and cross-device study
 | Milestone | Learner outcome |
 | --- | --- |
 | 0. Study and library reliability | Keep reviews syncing during large imports (ASAP), and make daily study easy to resume and recover across Apple devices. |
-| 1. In-context card creation | Select something in Chrome and get a card with its source attached in one step. |
+| 1. In-context card creation | Read a page in Chrome and mine a sentence into cards with its source attached in one step. |
 | 2. Timed media | Create a card from a subtitle line or a precise moment in a recording, with the clip and its source attached. |
 | 3. Mobile capture and reading | Tap a word or select a passage, photo, or shared link on iPhone or iPad and create the card on the spot. |
 | 4. Courses and discovery | Follow a guided path or find the next piece of material at the right level, then create cards from it as you read or watch. |
@@ -27,7 +27,7 @@ NeoAnki2 already has native authoring, spaced repetition, and cross-device study
 
 ## First release target
 
-A learner selects a passage in Chrome. The in-page Card Creator either creates the card with One-Click or lets them edit it first. Either way the card keeps its source. The learner then reviews it offline and sees the result sync to an iPhone or iPad. Demonstrate the same journey with a general subject and with language study.
+A learner reads a page in Chrome with Reading Mode and mines a sentence from the word panel into a meaning card and a Cloze card that keep the page as their source. The learner then reviews them offline and sees the result sync to an iPhone or iPad.
 
 The order is a recommendation. Each milestone has a release condition, verified by headless automated tests. Scope and calendar estimates will be set after implementation sizing.
 
@@ -97,13 +97,15 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 **Release condition.** Create a science card from a passage with One-Click and a Spanish card from a sentence with Edit and dictionary fill. Each item keeps its source, through review and sync to a second device. A retry after a lost response, or after the app was unavailable, creates exactly one item. The headless Chromium integration suite against the companion fixture, plus deterministic sync simulations, proves each step.
 
-**Status.** Implemented in Chrome. The Card Creator opens from a shortcut, the popup, or Reading Mode's **Create card**, with field roles, per-language deck and setup defaults, deck, setup, and tag pins in Settings, item sources on Mac, iPhone, and iPad, and safe retry. Evidence: the Card Creator scenarios in `Extensions/Chrome/tests/integration.mjs` (Reading Mode **Create card**, pinned defaults from Settings, a One-Click science card kept and reviewed with its source intact, Undo of a duplicate, a Spanish card edited before creation with dictionary fill and reviewed after Edit, retries after a lost response and after the fixture server was stopped and the extension worker restarted, each creating one item), `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). CI Gate runs all three.
+**Status.** Narrowed on 2026-12-12. The Chrome companion now does one thing: Reading Mode, with sentence mining from the word panel (**Mine sentence**), where each mined set keeps the page as its source. The in-page Card Creator, One-Click, its shortcuts, field roles, and pinned defaults were retired from the companion, together with the popup's manual Basic-card form and Settings' **Estimate my level**. Item sources on Mac, iPhone, and iPad and their sync remain. Evidence: the Reading Mode and sentence-mining scenarios in `Extensions/Chrome/tests/integration.mjs`, `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). The companion's next capability is sentence mining from videos (Milestone 2).
 
 The competitor's Card Creator remembers the last deck and card type and keeps both One-Click and manual creation available; NeoAnki2 adopts that interaction. [Migaku release history](https://migaku.com/blog/changelog).
 
 ## Milestone 2 — Timed media and source-rich cards
 
 Make the current moment in a video or recording available for study while keeping playback and review tied to the original source.
+
+In Chrome, this is the companion's next capability: sentence mining from videos, alongside Reading Mode, with the same word panel and **Mine sentence** flow applied to subtitle lines.
 
 ### Foundation for video and audio
 

@@ -1,16 +1,12 @@
 {
   "manifest_version": 3,
   "name": "NeoAnki2 Companion",
-  "version": "0.1.0",
-  "description": "Turn selected text into a NeoAnki2 card, with suggestions from your offline dictionaries.",
+  "version": "0.2.0",
+  "description": "Read web pages in the language you're learning and mine their sentences into NeoAnki2.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://127.0.0.1/*"],
   "background": { "service_worker": "reading-worker.js", "type": "module" },
-  "action": { "default_title": "Add to NeoAnki2", "default_popup": "popup.html" },
+  "action": { "default_title": "NeoAnki2 Reading Mode", "default_popup": "popup.html" },
   "options_ui": { "page": "settings.html", "open_in_tab": true },
-  "commands": {
-    "open-card-creator": { "suggested_key": { "default": "Alt+Shift+A" }, "description": "Open the Card Creator for the selected text" },
-    "one-click-card": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Create a card from the selected text in one step" }
-  },
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:*" }
 }
