@@ -125,5 +125,20 @@ private func compileUkrainianFixturePack(in root: URL) throws -> URL {
     #expect(VocabularyLanguagePicker.options(choices: ["ja", "uk"], selection: "") == ["ja", "uk"])
     #expect(VocabularyLanguagePicker.options(choices: ["ja", "uk"], selection: "de") == ["ja", "uk", "de"],
             "A word captured in an unpaired language keeps its language.")
-    #expect(VocabularyLanguagePicker.options(choices: [], selection: "").count > 100, "Without pairs, every language is offered.")
+    #expect(VocabularyLanguagePicker.options(choices: [], selection: "").count > 100,
+            "Without pairs or Known Words, every language is offered.")
+}
+
+@Test func addWordWithoutPairsOffersTheLanguagesInKnownWords() {
+    let pairs = [LanguagePair(learningLanguage: "ja", meaningLanguage: "en")]
+    #expect(VocabularyComposerView.learningLanguageChoices(pairs: pairs, knownWordLanguages: ["en", "uk"]) == ["ja"],
+            "Pairs decide when they are set.")
+    #expect(VocabularyComposerView.learningLanguageChoices(pairs: [], knownWordLanguages: ["en", "uk"]) == ["en", "uk"])
+    func status(_ language: String, _ judgment: VocabularyJudgment?) -> VocabularyStatus {
+        .init(term: .init(language: language, expression: "w\(language)"), judgment: judgment)
+    }
+    let languages = VocabularyComposerView.knownWordLanguages([
+        status("uk", .known), status("en", .unfamiliar), status("uk", .unfamiliar), status("de", .ignored), status("fr", nil),
+    ])
+    #expect(languages == ["en", "uk"], "Languages with only ignored or unassessed words are left out.")
 }

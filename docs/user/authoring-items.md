@@ -81,9 +81,11 @@ pick **I'm learning** and **Meanings in**, and remove a pair with its **−**
 button. A language has at most
 one pair; changes save as you make them. Once you have pairs, **Add Word**
 offers only the languages you're learning and starts with the meaning language
-of the word's pair, and
+of the word's pair. Before you set pairs, it offers the languages that already
+have words in Known Words. Choose **Edit Language Pairs…** at the end of its
+**Learning language** menu to add another language.
 [Chrome Reading Mode](../chrome-companion/#use-reading-mode) picks the pair for
-the page's language, so neither asks again. With iCloud sync on, your pairs
+the page's language, so it doesn't ask either. With iCloud sync on, your pairs
 reach your other devices with your known words: set them once on any device.
 If two devices change them before syncing, the later change wins.
 

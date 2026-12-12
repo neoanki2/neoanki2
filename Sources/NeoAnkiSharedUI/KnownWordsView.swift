@@ -20,12 +20,23 @@ struct VocabularyLanguagePicker: View {
     @Binding var selection: String
     /// Languages to offer, in order. Empty offers every language.
     var choices: [String] = []
+    /// When set, the menu ends with Edit Language Pairs…, which calls this instead of selecting.
+    var editLanguages: (() -> Void)?
+
+    /// The tag of Edit Language Pairs…; never a language code.
+    private static let editTag = "\u{0}edit-language-pairs"
 
     var body: some View {
-        Picker(title, selection: $selection) {
+        Picker(title, selection: Binding(get: { selection }, set: { selected in
+            if selected == Self.editTag { editLanguages?() } else { selection = selected }
+        })) {
             if selection.isEmpty { Text("Choose Language").tag("") }
             ForEach(Self.options(choices: choices, selection: selection), id: \.self) { code in
                 Text(languageName(code)).tag(code)
+            }
+            if editLanguages != nil {
+                Divider()
+                Text("Edit Language Pairs…").tag(Self.editTag)
             }
         }
     }
@@ -117,15 +128,7 @@ public struct KnownWordsView: View {
         init(statuses: [VocabularyStatus]) {
             let byLanguage = Dictionary(grouping: statuses, by: \.term.language)
             statusesByLanguage = byLanguage
-            languages = byLanguage.compactMap { code, entries in
-                let hasVisibleWord = entries.contains {
-                    switch $0.state {
-                    case .known, .learning, .unfamiliar: true
-                    case .ignored, .unassessed: false
-                    }
-                }
-                return hasVisibleWord ? code : nil
-            }.sorted(by: languagesByName)
+            languages = VocabularyComposerView.knownWordLanguages(statuses)
         }
 
         func language(preferred: String) -> String {
@@ -767,6 +770,9 @@ public struct VocabularyComposerView: View {
     @AppStorage("vocabularyLearningLanguage") private var activeLanguage = ""
     @AppStorage("vocabularyMeaningLanguage") private var preferredMeaningLanguage = ""
     @State private var languagePairs: [LanguagePair] = []
+    /// Languages with words in Known Words, offered when no pairs are set.
+    @State private var knownWordLanguages: [String] = []
+    @State private var isSettingLanguages = false
     @State private var draft: VocabularySetDraft
     @State private var word: String
     @State private var language: String
@@ -816,9 +822,9 @@ public struct VocabularyComposerView: View {
         NavigationStack {
             Form {
                 Section {
-                    // With pairs set in Known Words → Languages, only their learning languages are offered.
                     VocabularyLanguagePicker(title: "Learning language", selection: $language,
-                                             choices: languagePairs.map(\.learningLanguage))
+                                             choices: learningLanguageChoices,
+                                             editLanguages: pairsLibrary == nil ? nil : { isSettingLanguages = true })
                         .accessibilityIdentifier("vocabulary-set-language")
                     TextField("Word or phrase", text: $word).autocorrectionDisabled()
                         .focused($focusedField, equals: .word)
@@ -927,11 +933,19 @@ public struct VocabularyComposerView: View {
 #endif
                 }
             }
+            .sheet(isPresented: $isSettingLanguages, onDismiss: { Task { await loadLanguageChoices() } }) {
+                if let pairsLibrary { LanguagePairsSheet(library: pairsLibrary) }
+            }
             .task {
-                languagePairs = (try? await (deckManager as? any LibraryLanguagePairs)?.languagePairs()) ?? []
+                await loadLanguageChoices()
                 if language.isEmpty {
                     let paired = languagePairs.map(\.learningLanguage)
-                    language = paired.isEmpty || paired.contains(activeLanguage) ? activeLanguage : paired[0]
+                    let offered = learningLanguageChoices
+                    language = if !paired.isEmpty {
+                        paired.contains(activeLanguage) ? activeLanguage : paired[0]
+                    } else {
+                        activeLanguage.isEmpty ? offered.first ?? "" : activeLanguage
+                    }
                 }
                 // Known Words → Languages decides first; then the last meaning language used here.
                 if draft.meaningLanguage.isEmpty {
@@ -1066,6 +1080,38 @@ public struct VocabularyComposerView: View {
         lookupTask?.cancel()
         lookupTask = nil
         lookupStatus = nil
+    }
+
+    private var pairsLibrary: (any LibraryLanguagePairs)? { deckManager as? any LibraryLanguagePairs }
+
+    private var learningLanguageChoices: [String] {
+        Self.learningLanguageChoices(pairs: languagePairs, knownWordLanguages: knownWordLanguages)
+    }
+
+    /// The learning languages Add Word offers: the paired ones from Known Words → Languages, or,
+    /// with no pairs, the languages that already have words in Known Words. With neither, the
+    /// picker offers every language.
+    nonisolated static func learningLanguageChoices(pairs: [LanguagePair], knownWordLanguages: [String]) -> [String] {
+        pairs.isEmpty ? knownWordLanguages : pairs.map(\.learningLanguage)
+    }
+
+    /// Languages with a known, learning, or unfamiliar word, by name.
+    nonisolated static func knownWordLanguages(_ statuses: [VocabularyStatus]) -> [String] {
+        Set(statuses.compactMap { status -> String? in
+            switch status.state {
+            case .known, .learning, .unfamiliar: status.term.language
+            case .ignored, .unassessed: nil
+            }
+        }).sorted(by: languagesByName)
+    }
+
+    private func loadLanguageChoices() async {
+        languagePairs = (try? await pairsLibrary?.languagePairs()) ?? []
+        // Statuses are cached by the library, so this is cheap after Known Words or Reading Mode used them.
+        if languagePairs.isEmpty, knownWordLanguages.isEmpty,
+           let statuses = try? await vocabulary.vocabularyStatuses(language: nil) {
+            knownWordLanguages = Self.knownWordLanguages(statuses)
+        }
     }
 
     private func resetLookup() {
