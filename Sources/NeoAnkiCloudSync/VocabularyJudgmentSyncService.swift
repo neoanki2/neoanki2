@@ -4,7 +4,10 @@ import NeoAnkiCore
 
 /// Explicit judgments are immutable events. The repository resolves conflicts and
 /// keeps clear events so stale devices cannot resurrect a removed judgment.
+/// Language-pair edits travel in the same zone as immutable events too; the latest wins.
 public actor VocabularyJudgmentSyncService {
+    static let languagePairsKind = "languagePairs"
+
     private let repository: SQLiteLibraryRepository
     private let transport: any CloudSyncTransport
     private let metadata: SyncMetadataStore
@@ -58,6 +61,14 @@ public actor VocabularyJudgmentSyncService {
                 return record.payload
             }
             try await repository.mergeVocabularyJudgmentPayloads(payloads)
+            // Language-pair edits that do not decode are skipped like other newer data.
+            let pairEdits = staged.compactMap { record -> LanguagePairsChange? in
+                guard record.resourceKind == Self.languagePairsKind, !record.isTombstone, record.revision == 1,
+                      let change = try? JSONDecoder().decode(LanguagePairsChange.self, from: record.payload),
+                      change.id.uuidString == record.id else { return nil }
+                return change
+            }
+            if !pairEdits.isEmpty { try await repository.mergeLanguagePairsChanges(pairEdits) }
             try check(generation)
             state = try await metadata.completeIncoming(staged, metadata: state)
         }
@@ -83,6 +94,21 @@ public actor VocabularyJudgmentSyncService {
             // Acceptance, the cleared queue, and the cursor commit together.
             try await metadata.finishUpload(records, through: records.last?.order)
             state = try await metadata.load()
+        }
+        // Only the latest local edit is sent; edits it replaced offline never need to leave.
+        if let change = try await repository.unsyncedLanguagePairsChange() {
+            try check(generation)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            // The current cursor as the order keeps a resumed upload from moving the judgment cursor.
+            let record = SyncRecordEnvelope(id: change.id.uuidString, resourceKind: Self.languagePairsKind,
+                revision: 1, deviceID: state.deviceID, order: state.outboundCursor, isTombstone: false,
+                payload: try encoder.encode(change))
+            try await metadata.stageUpload([record])
+            try await transport.enqueue([record])
+            try check(generation)
+            try await metadata.finishUpload([record], through: nil)
+            try await repository.markLanguagePairsChangeSynced(change.id)
         }
         return !staged.isEmpty
     }

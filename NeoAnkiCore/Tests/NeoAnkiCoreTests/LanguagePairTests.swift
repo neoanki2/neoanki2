@@ -39,3 +39,29 @@ import Testing
     await #expect(throws: LanguagePairError.self) { try await reopened.setLanguagePairs([LanguagePair(learningLanguage: "1", meaningLanguage: "en")]) }
     #expect(try await reopened.languagePairs() == pairs, "A rejected change keeps the stored pairs.")
 }
+
+@Test func theLatestLanguagePairsEditWinsAndOnlyLocalEditsNeedSyncing() async throws {
+    let url = TestTemporaryDirectory.url.appendingPathComponent("language-pairs-\(UUID().uuidString).sqlite")
+    let store = try ItemStore(databaseURL: url)
+    try await store.bootstrap()
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let local = try await store.setLanguagePairs([LanguagePair(learningLanguage: "ja", meaningLanguage: "en")], now: start)
+    #expect(try await store.unsyncedLanguagePairsChange() == local)
+
+    let older = LanguagePairsChange(pairs: [LanguagePair(learningLanguage: "uk", meaningLanguage: "en")], changedAt: start.addingTimeInterval(-60))
+    #expect(try await store.mergeLanguagePairsChanges([older]) == false, "An older edit from another device is ignored.")
+    #expect(try await store.unsyncedLanguagePairsChange() == local, "The local edit still has to be sent.")
+
+    let invalid = LanguagePairsChange(pairs: [LanguagePair(learningLanguage: "1", meaningLanguage: "en")], changedAt: start.addingTimeInterval(120))
+    let newer = LanguagePairsChange(pairs: [LanguagePair(learningLanguage: "de", meaningLanguage: "uk")], changedAt: start.addingTimeInterval(60))
+    #expect(try await store.mergeLanguagePairsChanges([invalid, newer, older]))
+    #expect(try await store.languagePairs() == newer.pairs)
+    #expect(try await store.unsyncedLanguagePairsChange() == nil, "A received edit is already in iCloud.")
+
+    // A local edit replaces the received one even when this clock is behind.
+    let edit = try await store.setLanguagePairs([LanguagePair(learningLanguage: "es", meaningLanguage: "en")], now: start)
+    #expect(edit.supersedes(newer))
+    #expect(try await store.unsyncedLanguagePairsChange() == edit)
+    try await store.markLanguagePairsChangeSynced(edit.id)
+    #expect(try await store.unsyncedLanguagePairsChange() == nil)
+}

@@ -300,16 +300,18 @@
     },
     {
       "id": "language-pairs",
-      "name": "Set language pairs once in Known Words for Add Word and Chrome Reading Mode",
+      "name": "Set language pairs once in Known Words, synced, for Add Word and Chrome Reading Mode",
       "article": "user/authoring-items.md",
       "sources": [
         "NeoAnkiCore/Sources/NeoAnkiCore/Study/LanguagePair.swift",
         "Sources/NeoAnkiApplication/LibraryLanguagePairs.swift",
+        "Sources/NeoAnkiCloudSync/VocabularyJudgmentSyncService.swift",
         "Sources/NeoAnkiSharedUI/LanguagePairsSettingsView.swift",
         "Extensions/Chrome/popup.js"
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/LanguagePairTests.swift",
+        "Tests/NeoAnkiApplicationTests/LanguagePairSyncTests.swift",
         "Tests/NeoAnkiAPITests/APILanguagePairTests.swift",
         "Extensions/Chrome/tests/unit.test.js",
         "Extensions/Chrome/tests/integration.mjs"

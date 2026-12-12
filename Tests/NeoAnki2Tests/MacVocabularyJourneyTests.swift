@@ -119,3 +119,11 @@ private func compileUkrainianFixturePack(in root: URL) throws -> URL {
     )
     return pack
 }
+
+@Test func addWordOffersOnlyLearningLanguagesFromPairs() {
+    #expect(VocabularyLanguagePicker.options(choices: ["ja", "uk"], selection: "ja") == ["ja", "uk"])
+    #expect(VocabularyLanguagePicker.options(choices: ["ja", "uk"], selection: "") == ["ja", "uk"])
+    #expect(VocabularyLanguagePicker.options(choices: ["ja", "uk"], selection: "de") == ["ja", "uk", "de"],
+            "A word captured in an unpaired language keeps its language.")
+    #expect(VocabularyLanguagePicker.options(choices: [], selection: "").count > 100, "Without pairs, every language is offered.")
+}

@@ -79,12 +79,13 @@ learning, each with the language you want its meanings in, such as
 *Japanese → English* or *Ukrainian → English*. Choose **Add Language Pair**,
 pick **I'm learning** and **Meanings in**, and remove a pair with its **−**
 button. A language has at most
-one pair; changes save as you make them. **Add Word** starts with the meaning
-language of the word's pair, and
+one pair; changes save as you make them. Once you have pairs, **Add Word**
+offers only the languages you're learning and starts with the meaning language
+of the word's pair, and
 [Chrome Reading Mode](../chrome-companion/#use-reading-mode) picks the pair for
-the page's language, so neither asks again. Pairs are kept with the library on
-each device: set them on your Mac for Reading Mode, and on iPhone or iPad for
-Add Word there.
+the page's language, so neither asks again. With iCloud sync on, your pairs
+reach your other devices with your known words: set them once on any device.
+If two devices change them before syncing, the later change wins.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
 phrase you already understand. You can also mark words while you read in

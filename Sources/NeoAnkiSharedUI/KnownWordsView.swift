@@ -18,15 +18,26 @@ func languagesByName(_ lhs: String, _ rhs: String) -> Bool {
 struct VocabularyLanguagePicker: View {
     let title: LocalizedStringKey
     @Binding var selection: String
+    /// Languages to offer, in order. Empty offers every language.
+    var choices: [String] = []
 
     var body: some View {
         Picker(title, selection: $selection) {
             if selection.isEmpty { Text("Choose Language").tag("") }
-            ForEach(Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + [selection])
-                .subtracting([""]).sorted(by: languagesByName), id: \.self) { code in
+            ForEach(Self.options(choices: choices, selection: selection), id: \.self) { code in
                 Text(languageName(code)).tag(code)
             }
         }
+    }
+
+    /// The offered languages. A selection outside `choices` stays listed so it is never lost.
+    nonisolated static func options(choices: [String], selection: String) -> [String] {
+        guard !choices.isEmpty else {
+            return Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + [selection])
+                .subtracting([""]).sorted(by: languagesByName)
+        }
+        var seen = Set<String>()
+        return (choices + [selection]).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 }
 
@@ -805,7 +816,9 @@ public struct VocabularyComposerView: View {
         NavigationStack {
             Form {
                 Section {
-                    VocabularyLanguagePicker(title: "Learning language", selection: $language)
+                    // With pairs set in Known Words → Languages, only their learning languages are offered.
+                    VocabularyLanguagePicker(title: "Learning language", selection: $language,
+                                             choices: languagePairs.map(\.learningLanguage))
                         .accessibilityIdentifier("vocabulary-set-language")
                     TextField("Word or phrase", text: $word).autocorrectionDisabled()
                         .focused($focusedField, equals: .word)
@@ -915,9 +928,12 @@ public struct VocabularyComposerView: View {
                 }
             }
             .task {
-                if language.isEmpty { language = activeLanguage }
-                // Known Words → Languages decides first; then the last meaning language used here.
                 languagePairs = (try? await (deckManager as? any LibraryLanguagePairs)?.languagePairs()) ?? []
+                if language.isEmpty {
+                    let paired = languagePairs.map(\.learningLanguage)
+                    language = paired.isEmpty || paired.contains(activeLanguage) ? activeLanguage : paired[0]
+                }
+                // Known Words → Languages decides first; then the last meaning language used here.
                 if draft.meaningLanguage.isEmpty {
                     draft.meaningLanguage = LanguagePair.meaningLanguage(for: language, in: languagePairs)
                         ?? (preferredMeaningLanguage.isEmpty

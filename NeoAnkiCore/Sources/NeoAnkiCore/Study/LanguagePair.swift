@@ -1,9 +1,10 @@
 import Foundation
 
 /// A language the learner studies and the language they want its meanings in, such as
-/// Japanese → English. Pairs are set once in Settings and used wherever a learning language
-/// needs a meaning language: Add Word in Known Words, and Chrome Reading Mode through the
-/// local API (`GET /v1/language-pairs`). Each learning language has at most one pair.
+/// Japanese → English. Pairs are set once in Known Words → Languages, sync between devices,
+/// and are used wherever a learning language needs a meaning language: Add Word in Known
+/// Words, and Chrome Reading Mode through the local API (`GET /v1/language-pairs`). Each
+/// learning language has at most one pair.
 public struct LanguagePair: Codable, Sendable, Hashable, Identifiable {
     /// The language being learned, as a lowercase BCP 47 tag such as `ja` or `pt-br`.
     public let learningLanguage: String
@@ -83,21 +84,88 @@ public enum LanguagePairError: Error, LocalizedError, Equatable {
     }
 }
 
-public extension ItemStore {
-    static let languagePairsMetadataKey = "language_pairs"
+/// One edit of the language pairs. Edits never change once made; they sync between devices
+/// with Known Words, and the latest edit wins on every device.
+public struct LanguagePairsChange: Codable, Sendable, Equatable {
+    public let id: UUID
+    public let pairs: [LanguagePair]
+    public let changedAt: Date
 
-    /// The library's language pairs, in the order the learner set them. Kept in this
-    /// library on this device; an unreadable stored value reads as no pairs.
-    func languagePairs() async throws -> [LanguagePair] {
-        guard let stored = try await database.metadataValue(forKey: Self.languagePairsMetadataKey),
-              let pairs = try? JSONDecoder().decode([LanguagePair].self, from: Data(stored.utf8)),
-              let valid = try? LanguagePair.validated(pairs) else { return [] }
-        return valid
+    public init(id: UUID = UUID(), pairs: [LanguagePair], changedAt: Date = .now) {
+        self.id = id
+        self.pairs = pairs
+        self.changedAt = changedAt
     }
 
-    func setLanguagePairs(_ pairs: [LanguagePair]) async throws {
+    /// Whether this edit replaces `other`. The later edit wins; the id breaks a tie so every
+    /// device settles on the same pairs.
+    public func supersedes(_ other: LanguagePairsChange?) -> Bool {
+        guard let other else { return true }
+        return (changedAt, id.uuidString) > (other.changedAt, other.id.uuidString)
+    }
+}
+
+public extension ItemStore {
+    static let languagePairsMetadataKey = "language_pairs"
+    /// The id of the stored edit that iCloud already has, whether this device sent it or received it.
+    static let languagePairsSyncedMetadataKey = "language_pairs_synced"
+
+    /// The library's language pairs, in the order the learner set them. An unreadable stored
+    /// value reads as no pairs.
+    func languagePairs() async throws -> [LanguagePair] {
+        try await languagePairsChange()?.pairs ?? []
+    }
+
+    /// The edit that set the current pairs, or nil if pairs were never set.
+    func languagePairsChange() async throws -> LanguagePairsChange? {
+        guard let stored = try await database.metadataValue(forKey: Self.languagePairsMetadataKey),
+              let change = try? JSONDecoder().decode(LanguagePairsChange.self, from: Data(stored.utf8)),
+              let pairs = try? LanguagePair.validated(change.pairs) else { return nil }
+        return LanguagePairsChange(id: change.id, pairs: pairs, changedAt: change.changedAt)
+    }
+
+    /// Replace the pairs with a new edit, which syncs to the learner's other devices.
+    @discardableResult
+    func setLanguagePairs(_ pairs: [LanguagePair], now: Date = .now) async throws -> LanguagePairsChange {
         let valid = try LanguagePair.validated(pairs)
-        let data = try JSONEncoder().encode(valid)
-        try await database.setMetadataValue(String(decoding: data, as: UTF8.self), forKey: Self.languagePairsMetadataKey)
+        // An edit made here must win over the one it replaces even if this clock runs behind.
+        let changedAt = max(now, (try await languagePairsChange()?.changedAt ?? .distantPast).addingTimeInterval(0.001))
+        let change = LanguagePairsChange(pairs: valid, changedAt: changedAt)
+        try await database.storeLanguagePairsChange(try Self.encodedLanguagePairs(change), synced: nil)
+        return change
+    }
+
+    /// The current edit while iCloud does not have it yet.
+    func unsyncedLanguagePairsChange() async throws -> LanguagePairsChange? {
+        guard let change = try await languagePairsChange() else { return nil }
+        let synced = try await database.metadataValue(forKey: Self.languagePairsSyncedMetadataKey)
+        return synced == change.id.uuidString ? nil : change
+    }
+
+    /// Record that iCloud has the edit `id`. A newer local edit stays unsynced.
+    func markLanguagePairsChangeSynced(_ id: UUID) async throws {
+        try await database.setMetadataValue(id.uuidString, forKey: Self.languagePairsSyncedMetadataKey)
+    }
+
+    /// Adopt the latest of `changes` received from another device if it is newer than the
+    /// stored edit. Invalid pairs are skipped. Returns whether the pairs changed.
+    @discardableResult
+    func mergeLanguagePairsChanges(_ changes: [LanguagePairsChange]) async throws -> Bool {
+        var latest = try await languagePairsChange()
+        var adopted: LanguagePairsChange?
+        for change in changes {
+            guard let pairs = try? LanguagePair.validated(change.pairs) else { continue }
+            let candidate = LanguagePairsChange(id: change.id, pairs: pairs, changedAt: change.changedAt)
+            if candidate.supersedes(latest) { latest = candidate; adopted = candidate }
+        }
+        guard let adopted else { return false }
+        try await database.storeLanguagePairsChange(try Self.encodedLanguagePairs(adopted), synced: adopted.id.uuidString)
+        return true
+    }
+
+    private static func encodedLanguagePairs(_ change: LanguagePairsChange) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return String(decoding: try encoder.encode(change), as: UTF8.self)
     }
 }
