@@ -40,6 +40,8 @@ public actor NeoAnkiAPIService {
     private let serverInstanceID = UUID()
     private let cursorSecret = try! APICrypto.randomToken()
     private var pairingAttempts: [Date] = []
+    /// The clock for the pairing rate limit; tests freeze it so a slow runner cannot age attempts out.
+    private var pairingClock: @Sendable () -> Date = { .now }
     private var pairingPromptActive = false
     private struct ImpactAuthorization {
         let resourceID: UUID
@@ -123,6 +125,10 @@ public actor NeoAnkiAPIService {
         self.pairingRequestLifetime = pairingRequestLifetime
         self.transferJobLifetime = transferJobLifetime
         self.faultInjector = faultInjector
+    }
+
+    func setPairingClock(_ clock: @escaping @Sendable () -> Date) {
+        pairingClock = clock
     }
 
     public func handle(_ request: APIRequest) async -> APIResponse {
@@ -910,7 +916,7 @@ public actor NeoAnkiAPIService {
             try validateOriginSyntax(origin)
         }
 
-        let now = Date.now
+        let now = pairingClock()
         pairingAttempts.removeAll { now.timeIntervalSince($0) >= 60 }
         guard pairingAttempts.count < 5, !pairingPromptActive else {
             throw APIServiceError.problem(

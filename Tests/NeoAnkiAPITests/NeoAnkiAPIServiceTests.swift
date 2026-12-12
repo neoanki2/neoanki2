@@ -359,6 +359,9 @@ private actor BlockingPairingApprover: APIPairingApprover {
     #expect(overlong.status == 422)
 
     let rateAPI = try await makeAPI()
+    // A frozen clock keeps all six attempts inside the 60-second window however slow the runner is.
+    let rateClock = Date.now
+    await rateAPI.setPairingClock { rateClock }
     for index in 0 ..< 5 {
         let result = await rateAPI.handle(request(
             .post,
@@ -373,6 +376,13 @@ private actor BlockingPairingApprover: APIPairingApprover {
         body: #"{"displayName":"Sixth","requestedScopes":["library.read"]}"#
     ))
     #expect(sixth.status == 429)
+    await rateAPI.setPairingClock { rateClock.addingTimeInterval(60) }
+    let afterWindow = await rateAPI.handle(request(
+        .post,
+        "/v1/pairings",
+        body: #"{"displayName":"Later","requestedScopes":["library.read"]}"#
+    ))
+    #expect(afterWindow.status == 201, "Attempts older than the 60-second window no longer count.")
 
     let expiringStore = try ItemStore(databaseURL: apiTestDatabaseURL(), starterItemTypes: [])
     try await expiringStore.bootstrap()
