@@ -534,12 +534,22 @@ class Release:
                     errors[channel] = str(error)
         self.state["pending"], self.state["errors"] = pending, errors
         self.state["complete"] = not pending and not errors
-        self.save(remote=True)
         if self.state["complete"]:
-            # iOS-only releases must not displace the latest Mac DMG download.
-            run(["gh", "release", "edit", "v" + self.state["version"], "--repo", self.github.repository,
-                 "--draft=false", "--latest=" + ("true" if "homebrew" in self.state["selected"] else "false")])
+            self.finish_publication()
+        else:
+            self.save(remote=True)
         return errors, pending
+
+    def finish_publication(self):
+        """Checkpoint completed publication and mark the GitHub release published.
+
+        The local save comes first, so a failed upload leaves publication complete here but
+        pending on GitHub; resuming a complete release calls this again to repair that.
+        """
+        self.save(remote=True)
+        # iOS-only releases must not displace the latest Mac DMG download.
+        run(["gh", "release", "edit", "v" + self.state["version"], "--repo", self.github.repository,
+             "--draft=false", "--latest=" + ("true" if "homebrew" in self.state["selected"] else "false")])
 
     def publish_until_ready(self, wait_seconds):
         deadline = time.monotonic() + wait_seconds
@@ -841,6 +851,8 @@ def main(argv=None):
                     preparing = pool.submit(prepare_release_iphone, release)
                     errors, waiting = release.publish_until_ready(args.wait_seconds)
                     preparing.result()
+        else:
+            release.finish_publication()
         if state.get("complete") and not defer_iphone:
             try:
                 install_release_iphone(release, args.device)

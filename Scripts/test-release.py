@@ -174,6 +174,9 @@ class PlanningTests(unittest.TestCase):
             def save(inner,remote=False):
                 controller.write_json(inner.path,inner.state)
                 if remote:inner.github.checkpoint(inner.path,inner.state)
+            def finish_publication(inner):
+                calls.append(('finish-publication',inner.state['version']))
+                inner.save(remote=True)
             def publish_until_ready(inner,seconds):
                 calls.append(('publish',inner.state['selected']))
                 inner.state['channels']['ios']={'version':inner.state['version'],'build':inner.state['build'],
@@ -217,6 +220,9 @@ class PlanningTests(unittest.TestCase):
         self.assertIn(('verify',{'':['MobileTests']}),calls)
         self.assertEqual([c for c in calls if c[0]=='publish'],[('publish',['ios'])])
         self.assertEqual([c for c in calls if c[0]=='iphone'],[('iphone','1.0.320')] * (2 if block_phone else 1))
+        # Resuming complete publication re-sends its checkpoint, which a failed upload may have missed.
+        resumes = (1 if block_phone else 0) + (1 if defer_phone else 0)
+        self.assertEqual([c for c in calls if c[0]=='finish-publication'],[('finish-publication','1.0.320')] * resumes)
         # The phone update is prepared once, after exports and before publication completes.
         preparations = [c for c in calls if c[0]=='prepare-iphone']
         self.assertEqual(preparations, [] if defer_phone else [('prepare-iphone',False)])
@@ -790,6 +796,19 @@ class RecoveryTests(unittest.TestCase):
         calls.clear()
         self.assertEqual(r.publish(), ({}, {'ios':'processing'}))
         self.assertEqual(calls, ['ios'])
+    def test_finishing_publication_resends_the_checkpoint_a_failed_upload_missed(self):
+        r=self.release(['ios','mac','homebrew']);saves=[]
+        r.save=lambda remote=False:saves.append(remote)
+        r.github.repository='owner/repo'
+        r.publish_store=lambda c:None;r.publish_homebrew=lambda:None
+        with patch.object(controller,'run') as invoke:
+            self.assertEqual(r.publish(),({},{}))
+            self.assertTrue(r.state['complete'])
+            # A resume of the locally complete release repeats only the checkpoint and release edit.
+            r.finish_publication()
+        self.assertEqual(saves,[True,True])
+        edit=['gh','release','edit','v1.0.320','--repo','owner/repo','--draft=false','--latest=true']
+        self.assertEqual([c.args[0] for c in invoke.call_args_list],[edit,edit])
     def test_ios_only_never_calls_mac_or_homebrew(self):
         r=self.release(['ios']);r.publish_store=lambda c:(_ for _ in ()).throw(Pending('processing'))
         r.publish_homebrew=lambda:(_ for _ in ()).throw(AssertionError('Homebrew called'))
