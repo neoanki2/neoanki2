@@ -73,11 +73,12 @@ When a word has no form as written, Ukrainian also tries the modern spelling of
 older texts, so *осїннї* counts with *осінній*.
 
 Use **Add Word** to choose a language and **Mark Known** to record a word or
-phrase you already understand. You can also mark words from
-[Chrome Reading Mode](../chrome-companion/#use-reading-mode). A card set
-created there shows its word as **Not known** until you review one of its
-cards, just as it does here. A single card made there with **Create card** doesn't count toward
-a word's status. With iCloud sync on, a word you mark is sent to your other
+phrase you already understand. You can also mark words while you read in
+[Chrome Reading Mode](../chrome-companion/#use-reading-mode), and
+[mine a sentence](../chrome-companion/#mine-a-sentence) there to create the same
+meaning and Cloze card set as **Create Cards** below, with the page as its
+source. Its word shows as **Not known** until you review one of its cards, just
+as it does here. With iCloud sync on, a word you mark is sent to your other
 devices right away.
 
 Choose **Create Cards** in **Add Word** to practice a term in context. Give it a short
