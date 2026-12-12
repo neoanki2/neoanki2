@@ -3,8 +3,9 @@
 A small, local Chrome extension for reading in the language you're learning:
 Reading Mode underlines the words you don't know yet, and **Mine sentence** in
 the word panel turns a word and its sentence into a meaning card and a Cloze
-card in NeoAnki2, with the page as the source. No build step or runtime
-packages. Sentence mining from videos comes next.
+card in NeoAnki2, with the page as the source. On YouTube, Reading Mode reads
+the video's subtitles, and mined sentences keep the frame, the phrase's audio,
+and the moment. No build step or runtime packages.
 
 ## Install locally
 
@@ -49,13 +50,38 @@ JavaScript fallback.
 Japanese page against a release build of the fixture with the corpus's JMdict
 extract (`swift build -c release --product neoanki-chrome-fixture` first).
 
+## Videos
+
+On a YouTube watch or Shorts page, `video-page.js` draws a subtitle line over
+the player, and Reading Mode reads it instead of the page. The worker reads the
+player's caption tracks in the page's own context (`playerCaptions`,
+`captionBodies`). The tracks are matched to the learning language by primary
+subtag, then sent raw to `/v1/reading/transcripts`. NeoAnki2 parses them, picks
+the track, and plans the phrases (`video.mining`).
+
+When YouTube answers a caption request with nothing (its proof-token check),
+the worker turns the track on in the player and reads the player's own caption
+request again. It never imitates another client.
+
+Saving a mined phrase plays it once. `MediaRecorder` records the audio of
+`video.captureStream()` as WebM with Opus, and a canvas takes the frame. When
+the canvas may not read the video, the visible tab is captured instead, with
+the video's rectangle as a crop. Both go to `/v1/media` as browser captures
+(`media.browser-captures`). The app converts them to `.m4a` and JPEG, and
+`/v1/vocabulary-sets` attaches them with a `timestamp` source. The extension
+parses, transcodes, and resizes nothing.
+
+`tests/integration.mjs` routes `https://www.youtube.com/` to a fixture page
+with a player stub, captions, and `tests/fixtures/lecture.webm`.
+
 ## Privacy and access
 
 The companion uses `activeTab`, `scripting`, `storage`, and HTTP access to
 `127.0.0.1`. It reads a page only after you start Reading Mode in that tab; it
 does not scan browsing history or run on other pages. Pairing requests
-`library.read`, `items.write`, `vocabulary.read`, `known-words.read`, and
-`known-words.write`.
+`library.read`, `items.write`, `vocabulary.read`, `media.write`,
+`known-words.read`, and `known-words.write`. On a video it records audio and a
+frame only when you save a sentence, and only for that phrase.
 
 The API token is saved locally in Chrome, outside Chrome sync, with storage
 restricted to trusted extension contexts; the page panel never receives it.

@@ -319,13 +319,18 @@
     },
     {
       "id": "chrome-sentence-mining",
-      "name": "Mine sentences from web pages in Chrome Reading Mode",
+      "name": "Mine sentences from web pages and YouTube videos in Chrome Reading Mode",
       "article": "user/chrome-companion.md",
       "sources": [
         "Extensions/Chrome/core.js",
         "Extensions/Chrome/popup.js",
         "Extensions/Chrome/settings.js",
         "Extensions/Chrome/manifest.json",
+        "Extensions/Chrome/video-page.js",
+        "Extensions/Chrome/reading-worker.js",
+        "Sources/NeoAnkiTimedMedia/PhrasePlanner.swift",
+        "Sources/NeoAnkiTimedMedia/BrowserAudio.swift",
+        "Sources/NeoAnkiTimedMedia/BrowserImage.swift",
         "Sources/NeoAnkiReading/Lookup/ReadingLookup.swift",
         "Sources/NeoAnkiReading/Lookup/ReadingMeanings.swift",
         "Tools/ChromeCompanionFixture/main.swift"
@@ -335,7 +340,9 @@
         "Extensions/Chrome/tests/reader.test.js",
         "Extensions/Chrome/tests/integration.mjs",
         "Tests/NeoAnkiReadingTests/Lookup/LookupBehaviourTests.swift",
-        "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift"
+        "Tests/NeoAnkiAPITests/ReaderScenarioTests.swift",
+        "Tests/NeoAnkiAPITests/APIVideoMiningTests.swift",
+        "Tests/NeoAnkiTimedMediaTests/PhrasePlannerTests.swift"
       ]
     },
     {

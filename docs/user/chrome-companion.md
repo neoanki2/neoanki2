@@ -13,7 +13,9 @@ The optional NeoAnki2 Companion extension adds **Reading Mode** to Chrome.
 It underlines the words on a page that you don't know yet. Click one to see
 its meaning, mark it known, or **mine its sentence**: the word and the
 sentence it appears in become a meaning card and a Cloze card in NeoAnki2,
-with the page as their source. The extension talks only to NeoAnki2 on this
+with the page as their source. On a YouTube video, Reading Mode reads the
+video's subtitles the same way, and a sentence mined there also keeps the
+video's frame, the sentence's audio, and the moment it was said. The extension talks only to NeoAnki2 on this
 Mac, through the [local automation API](../local-api/), and uses the offline
 vocabulary packs installed there.
 
@@ -136,6 +138,34 @@ remembers your last choice for each learning language, including
 When the dictionary offers several meanings, choose one in the panel before
 mining the sentence.
 
+### Mine sentences from YouTube videos
+
+Start Reading Mode on a YouTube video page (`youtube.com/watch` or
+`/shorts`). Reading Mode replaces YouTube's captions with its own subtitle
+line over the video, built by NeoAnki2 from the video's captions in your
+learning language. Human captions are used before automatic ones. Each line is
+one phrase, grouped at pauses, speaker changes, and sentence ends. Words on the
+line are underlined like words on a page. **‹** and **›** move to the
+previous and next phrase, and **↺** replays the current one.
+
+Click a word to open its panel; the video pauses until you close the panel.
+**Mine sentence** uses the phrase as the sentence. **Screenshot and audio** is
+on by default. When you save, the companion plays the phrase once to record its
+audio and takes the frame halfway through it, then returns the video to where it
+was. NeoAnki2 stores the audio as an `.m4a` file and the frame as a JPEG. The
+set's source is the video's link with the moment the phrase starts, so item
+detail offers **Open at 1:23**. The recognition card shows the screenshot and
+plays the audio when you tap it. The Cloze card plays the audio only with the
+answer, because the audio would say the missing word.
+
+If the video doesn't allow its audio or frame to be captured, the set is saved
+without them, with a notice. A companion paired before video mining asks you to
+reconnect in **Settings** to approve media uploads. If a video has no captions
+in your learning language, the subtitle line says so. Live streams aren't
+supported yet. The panel isn't shown in full-screen video; leave full screen to
+mine a sentence. On a YouTube video, Reading Mode reads only the subtitle line,
+not the rest of the page.
+
 ### Mark the rest of a page as known
 
 After you've opened the words you don't know, choose **Mark the rest as known**
@@ -221,6 +251,9 @@ NeoAnki2 is closed, the badge says "NeoAnki2 is not running — showing words
 already read": underlines already on the page stay, and the rest of the page
 and any changes wait until NeoAnki2 is running again.
 
+If the companion says "Update NeoAnki2 to mine sentences from videos", update
+NeoAnki2 to use the subtitle line.
+
 If you paired the companion before Reading Mode was added, reconnect in
 **Settings** and approve Known Words access in NeoAnki2. If the companion says
 "Update NeoAnki2 to use Reading Mode", the app is older than the extension;
@@ -237,10 +270,14 @@ The extension uses `activeTab`, `scripting`, and `storage`, plus IPv4 loopback
 Reading Mode in that tab. Reading Mode sends the text of the page parts it
 underlines to NeoAnki2 on this Mac, never elsewhere, and keeps no copy of your
 known words in Chrome. All dictionary lookups use installed packs through this
-local connection.
+local connection. On a YouTube video, it reads the caption tracks the player
+already offers and sends them only to NeoAnki2. It records audio and takes a
+frame only when you save a sentence with **Screenshot and audio**, and only
+for that phrase. The recording goes only to NeoAnki2.
 
 Pairing requests `library.read` (for the deck list), `items.write` (to save
-mined cards), `vocabulary.read` (for meanings), and `known-words.read` and
+mined cards), `vocabulary.read` (for meanings), `media.write` (for a video's
+screenshot and audio), and `known-words.read` and
 `known-words.write` (for underlines and your choices). The token is stored
 locally in Chrome, with access restricted to trusted extension contexts,
 rather than Chrome sync. The panel on the page never receives the token.

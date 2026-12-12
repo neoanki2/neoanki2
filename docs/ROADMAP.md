@@ -107,6 +107,27 @@ Make the current moment in a video or recording available for study while keepin
 
 In Chrome, this is the companion's next capability: sentence mining from videos, alongside Reading Mode, with the same word panel and **Mine sentence** flow applied to subtitle lines.
 
+**Status.** The Chrome provider for YouTube shipped on 2026-12-12 ([ADR 0013](../adr/0013-video-sentence-mining/)).
+- NeoAnki2 parses YouTube json3 and XML, WebVTT, and SRT captions, picks the track for the learning language, and plans phrases (`POST /v1/reading/transcripts`).
+- Reading Mode reads them as a subtitle line over the player, with previous, replay, and next.
+- **Mine sentence** on a phrase saves the video's frame and the phrase's audio. The app converts them from browser captures.
+- Each mined set keeps a timestamp source that item detail opens at the moment.
+
+Evidence:
+- the YouTube scenario in `Extensions/Chrome/tests/integration.mjs`;
+- `Tests/NeoAnkiTimedMediaTests`;
+- `Tests/NeoAnkiAPITests/APIVideoMiningTests.swift` and `APIBrowserCaptureTests.swift`;
+- `Tests/NeoAnkiFeaturesTests/VideoMinedSetSyncTests.swift`.
+
+Remaining:
+- the local-file player with SRT/WebVTT import and a searchable transcript;
+- other providers and generic HTML5 video;
+- aligning human captions with recognized word times;
+- adjustable clip boundaries and crops;
+- a second caption track;
+- mining in full-screen video;
+- filtering to phrases with one unfamiliar word.
+
 ### Foundation for video and audio
 
 - **Timed sources.** Represent a local recording or supported video link, its duration, and optional timed cue tracks. Import SRT and WebVTT for a local file and allow manual time ranges when captions are unavailable. Handle overlapping cues, missing tracks, and broken links.

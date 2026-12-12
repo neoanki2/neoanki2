@@ -99,5 +99,18 @@ globalThis.NeoAnkiReadingModel = (() => {
     return result;
   }
 
-  return { describe, drawable, nearestFirst, nextBatch, replyOrder, requestLimits, requests };
+  // Video mining's subtitle line: the index of the phrase to show at `time` (seconds) among
+  // `phrases` sorted by start, as NeoAnki2 planned them. A phrase appears at its playback start
+  // and stays until the next one appears, or for `linger` seconds after its text ends; -1 when
+  // none is being said.
+  function phraseAt(phrases, time, linger = 1.5) {
+    let low = 0, high = phrases.length - 1, found = -1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (phrases[middle].playbackStart <= time) { found = middle; low = middle + 1; } else high = middle - 1;
+    }
+    return found >= 0 && time < phrases[found].end + linger ? found : -1;
+  }
+
+  return { describe, drawable, nearestFirst, nextBatch, phraseAt, replyOrder, requestLimits, requests };
 })();

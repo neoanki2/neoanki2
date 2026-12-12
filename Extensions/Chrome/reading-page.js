@@ -6,7 +6,9 @@
   // (POST /v1/reading/analysis, through the worker), and underlines the units it returns by
   // their UTF-16 offsets. Segmentation, dictionary forms, and Known Words states are the app's.
   const model = globalThis.NeoAnkiReadingModel;
-  const excluded = 'a,button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),nav,script,style,noscript,svg,code,pre,[aria-hidden="true"],[hidden]';
+  // On a video page, Reading Mode reads the subtitle line video-page.js draws (video mining).
+  const video = globalThis.NeoAnkiVideo;
+  const excluded = 'a,button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),nav,script,style,noscript,svg,code,pre,[aria-hidden="true"],[hidden],[data-neoanki-ui]';
   const blocks = 'p,li,td,dd,dt,blockquote,h1,h2,h3,h4,h5,h6,article,section,div,main,body';
   // Underlined states. Known and ignored words appear as ordinary text.
   const underlined = ['unassessed', 'unfamiliar', 'learning'];
@@ -42,7 +44,7 @@
   // Expressions opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
 
-  const mainRoot = () => document.querySelector('main, [role="main"]') || document.querySelector('article') || document.body;
+  const mainRoot = () => video?.root() || document.querySelector('main, [role="main"]') || document.querySelector('article') || document.body;
   // Single-page apps can replace <main>; the next pass then collects the new root.
   const rootMoved = () => Boolean(root) && (!root.isConnected || mainRoot() !== root);
   // A panel's reply still belongs to this page's Reading Mode.
@@ -446,6 +448,7 @@
     panel.hidden = true;
     selection = undefined;
     shown = false;
+    video?.release();
     updateBadge();
     if (restoreFocus) before?.focus?.({ preventScroll: true });
   }
@@ -454,7 +457,10 @@
     if (selection?.pending) return;
     live.textContent = '';
     touched.add(capture.expression);
-    const picked = { ...capture, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
+    // A word on the subtitle line pauses the video while the panel is open.
+    video?.hold();
+    const phrase = video?.phrase() ?? null;
+    const picked = { ...capture, phrase, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
       prefix: '', suffix: '', focus: document.activeElement, session,
       undo: undefined, options: null, rows: null, pending: false, key: crypto.randomUUID() };
     selection = picked;
@@ -841,6 +847,14 @@
     });
     const meaningLanguage = node('input', '', node('label', 'Meaning in', row, { class: 'narrow' }), { required: '' });
     meaningLanguage.value = gloss?.language || mode.meaningLanguage;
+    // A phrase from a video can bring the video's frame and its audio.
+    let withMedia;
+    if (picked.phrase) {
+      const label = node('label', '', form, { class: 'check' });
+      withMedia = node('input', '', label, { type: 'checkbox' });
+      withMedia.checked = true;
+      label.append(' Screenshot and audio');
+    }
     node('button', 'Save cards', node('div', '', form, { class: 'actions end' }), { type: 'submit', class: 'primary' });
     const chosenExample = () => dictionaryChoice?.value ? examples[Number(dictionaryChoice.value)] : null;
     const secondExample = () => pageSentence ? chosenExample() : null;
@@ -880,13 +894,21 @@
         deckID: deck.value, productionSentence: second?.sentence, productionForm: second?.form,
         usePageSource: Boolean(pageSentence && sentence.value === pageSentence),
         quote: { prefix: picked.prefix || '', suffix: picked.suffix || '' },
+        ...(picked.phrase && pageSentence && sentence.value === pageSentence ? { itemSource: video.source(picked.phrase) } : {}),
         dictionarySources: [...new Set([readingExample?.source, second?.source].filter(Boolean))] };
       back.disabled = true;
       for (const field of form.elements) field.disabled = true;
       try {
-        await send('Create', { draft, key: picked.key });
+        // The phrase is played once to record it; a retry sends the same recording.
+        if (withMedia?.checked && draft.itemSource) {
+          announce('Recording the phrase…');
+          picked.media ??= await video.capture(picked.phrase);
+        }
+        const media = withMedia?.checked && draft.itemSource && (picked.media.screenshot || picked.media.audio) ? picked.media : undefined;
+        const saved = await send('Create', { draft, key: picked.key, ...(media ? { media } : {}) });
         if (current(picked)) judged(picked.match);
-        announce('Sentence mined: its cards are in NeoAnki2.');
+        announce(saved?.notice || (withMedia?.checked && picked.media?.problem)
+          || (media ? 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.' : 'Sentence mined: its cards are in NeoAnki2.'));
         picked.pending = false;
         if (selection === picked) close(true);
       } catch (error) { errorText(error); }
@@ -904,6 +926,7 @@
     if (mode) { refresh(); return; }
     mode = next;
     host = document.createElement('div');
+    host.setAttribute('data-neoanki-host', '');
     const shadow = host.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
@@ -959,6 +982,8 @@
       button:disabled { cursor: default; opacity: .55; }
       :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       label { display: block; margin-block: 8px; color: var(--muted); font-size: 12px; font-weight: 550; }
+      label.check { display: flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; font-weight: 400; }
+      label.check input { display: inline; width: auto; margin: 0; }
       input, select, textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line);
         border-radius: 7px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400; }
       textarea { resize: vertical; }
@@ -983,6 +1008,7 @@
     window.addEventListener('focus', refresh);
     window.addEventListener('resize', positionPanel);
     window.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    video?.start({ mode, send });
     observer = new MutationObserver(changed);
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
       attributeOldValue: true, attributeFilter: ['hidden', 'class', 'style', 'open', 'aria-hidden'] });
@@ -998,6 +1024,7 @@
   // fresh, and no Range keeps the page's nodes alive.
   function stop() {
     close();
+    video?.stop();
     mode = undefined;
     root = undefined;
     session++;
