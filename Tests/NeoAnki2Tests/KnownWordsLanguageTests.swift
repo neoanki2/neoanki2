@@ -51,13 +51,13 @@ struct KnownWordsLanguageTests {
         #expect(KnownWordsView.WordList(statuses: [], rows: []) == nil)
     }
 
-    @Test func composerRecognizesAPhraseThatIsItsWholeSentence() throws {
-        func preview(_ expression: String, _ sentence: String, language: String = "en") throws -> VocabularySetPreview {
-            try VocabularySet.preview(.init(term: .init(language: language, expression: expression), meaning: "—",
-                                            meaningLanguage: "en", sentence: sentence))
-        }
-        #expect(VocabularyComposerView.isWholeSentence(try preview("ごちそうさまでした", "ごちそうさまでした。", language: "ja")))
-        #expect(VocabularyComposerView.isWholeSentence(try preview("thank you", "“Thank you!”")))
-        #expect(!VocabularyComposerView.isWholeSentence(try preview("thank you", "Thank you, Anna.")))
+    @Test func composerPreviewBoldsTheWordsTheSentenceUses() throws {
+        let preview = try VocabularySet.preview(.init(term: .init(language: "en", expression: "take off"), meaning: "—",
+                                                      meaningLanguage: "en", sentence: "She took her coat off.",
+                                                      sentenceForm: "took … off"))
+        let text = VocabularyComposerView.attributed(preview.reading)
+        #expect(String(text.characters) == "She took her coat off.")
+        let bold = text.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.map { String(text[$0.range].characters) }
+        #expect(bold == ["took", "off"])
     }
 }

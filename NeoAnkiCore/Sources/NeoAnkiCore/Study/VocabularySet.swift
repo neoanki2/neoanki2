@@ -453,12 +453,9 @@ public enum VocabularySetError: LocalizedError, Equatable {
         case .missingMeaning: "Enter a short meaning and choose its language."
         case .invalidOccurrence: "Choose the exact word or phrase in a complete example sentence."
         case .exposedAnswer: "Choose a sentence that shows the missing form only once."
-        case let .notInSentence(form):
-            "The sentence doesn’t contain “\(form)”. Enter the form it uses in Form in sentence, or use another sentence."
-        case let .repeatedAnswer(form):
-            "“\(form)” appears more than once in the sentence, so the cloze card would show its answer. Use another sentence or turn off the cloze card."
-        case let .meaningRevealsAnswer(form):
-            "The meaning contains “\(form)”, the cloze card’s answer. Reword the meaning or turn off the cloze card."
+        case let .notInSentence(form): "“\(form)” isn’t in the sentence."
+        case let .repeatedAnswer(form): "“\(form)” appears more than once, so the cloze would give it away."
+        case let .meaningRevealsAnswer(form): "The meaning gives away “\(form)”."
         case .changedPreset: "The Vocabulary Set card setup was edited. Restore it before adding another set."
         case .idConflict: "This request already created a different vocabulary set."
         case .invalidMedia: "Attach an image as the screenshot and audio as the sentence audio."

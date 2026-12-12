@@ -584,7 +584,7 @@ private actor VocabularyPackOpenCounter {
     #expect(apart.status == 201)
     let missing = await create("take", #"{"term":{"language":"en","expression":"take"},"meaning":"grab","meaningLanguage":"en","sentence":"She took the bus.","occurrence":0}"#)
     #expect(missing.status == 422)
-    #expect(String(decoding: missing.body, as: UTF8.self).contains("doesn’t contain “take”"))
+    #expect(String(decoding: missing.body, as: UTF8.self).contains("“take” isn’t in the sentence."))
     #expect(try await store.countItems(itemTypeID: VocabularySet.typeID) == 2)
 }
 

@@ -834,6 +834,7 @@ public struct VocabularyComposerView: View {
                         .accessibilityIdentifier("vocabulary-set-language")
                     TextField("Word or phrase", text: $word).autocorrectionDisabled()
                         .focused($focusedField, equals: .word)
+                        .onSubmit { if canFindExamples { findExamples() } }
                         .accessibilityIdentifier("vocabulary-set-word")
                     if !selectingCard {
 #if os(macOS)
@@ -849,9 +850,7 @@ public struct VocabularyComposerView: View {
                     if makingCards {
                         Button("Find Examples", systemImage: "text.magnifyingglass", action: findExamples)
                             .accessibilityIdentifier("vocabulary-find-examples")
-                            .disabled(!VocabularyExampleLookupPresentation.canFindExamples(
-                                word: word, language: language, meaningLanguage: draft.meaningLanguage,
-                                isSearching: lookupStatus != nil))
+                            .disabled(!canFindExamples)
                     }
                 }
                 if makingCards {
@@ -860,66 +859,55 @@ public struct VocabularyComposerView: View {
                         choiceCount: meaningChoices.count, capability: generationCapability) {
                         exampleLookup
                     }
-                    Section("Context") {
-                        TextField("Example sentence", text: $draft.sentence, axis: .vertical)
+                    Section {
+                        TextField("Example sentence (optional)", text: $draft.sentence, axis: .vertical)
                             .focused($focusedField, equals: .sentence)
                             .accessibilityIdentifier("vocabulary-set-sentence")
-                        // Set phrases are often whole sentences by themselves: ごちそうさまでした, Thank you.
-                        let entered = word.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !entered.isEmpty {
-                            Button("Use “\(entered)” as the Sentence", systemImage: "text.quote") {
-                                draft.sentence = entered
-                            }
-                            .accessibilityIdentifier("vocabulary-set-use-phrase")
-                        }
                         TextField("Meaning", text: $draft.meaning, axis: .vertical)
                             .focused($focusedField, equals: .meaning)
                             .accessibilityIdentifier("vocabulary-set-meaning")
-                        if !draft.sentence.isEmpty {
+                        if showsFormField {
                             TextField("Form in sentence", text: $exactForm,
-                                      prompt: Text(placement?.display ?? "As the sentence writes it"))
+                                      prompt: Text(placement?.display ?? "As written in the sentence"))
                                 .autocorrectionDisabled()
                                 .accessibilityIdentifier("vocabulary-set-form")
-                            if exactForm.isEmpty, let placement,
-                               VocabularyTerm.normalized(placement.display) != VocabularyTerm.normalized(word) {
-                                LabeledContent("Found in sentence", value: placement.display)
-                                    .accessibilityIdentifier("vocabulary-set-found-form")
+                        }
+                        switch previewResult {
+                        case let .success(preview)?:
+                            if hasSentence {
+                                LabeledContent("Preview") { Text(Self.attributed(preview.reading)) }
+                                    .accessibilityIdentifier("vocabulary-set-preview")
                             }
+                        case let .failure(problem)?:
+                            Text(problem.localizedDescription).font(.caption).foregroundStyle(.orange)
+                                .accessibilityIdentifier("vocabulary-set-sentence-problem")
+                        case nil:
+                            EmptyView()
                         }
-                        if let source = draft.source, draft.sentence == sourcedSentence {
-                            LabeledContent("Source", value: source)
+                    }
+                    Section {
+                        Picker("Cards", selection: cardsSelection) {
+                            Text("Both").tag(CardsChoice.both)
+                            Text("Recognition").tag(CardsChoice.recognition)
+                            Text("Cloze").tag(CardsChoice.cloze)
                         }
-                        VocabularyLanguagePicker(title: "Meaning language", selection: $draft.meaningLanguage)
+                        .accessibilityIdentifier("vocabulary-set-cards")
                         Picker("Deck", selection: $draft.deckID) {
                             Text("Unassigned").tag(UUID?.none)
                             ForEach(deckOptions) { deck in Text(deck.name).tag(Optional(deck.id)) }
                         }
-                        Toggle("Recognition card", isOn: $addRecognition)
-                        Toggle("Cloze card", isOn: $addCloze)
                         if !matchingSets.isEmpty {
-                            Picker("Vocabulary set", selection: $matchingSetID) {
-                                Text("Create a new set").tag(UUID?.none)
+                            Picker("Add to", selection: $matchingSetID) {
+                                Text("New set").tag(UUID?.none)
                                 ForEach(matchingSets) { set in
                                     Text(set.firstExample.isEmpty ? "\(set.exampleCount) examples" : set.firstExample)
                                         .tag(Optional(set.id))
                                 }
                             }
                         }
-                        switch previewResult {
-                        case let .success(preview)?:
-                            if addCloze { LabeledContent("Cloze", value: preview.cloze) }
-                            if Self.isWholeSentence(preview) {
-                                Text(addCloze
-                                     ? "The phrase is the whole sentence. The recognition card shows it alone, and the cloze card asks for all of it from its meaning."
-                                     : "The phrase is the whole sentence. The recognition card shows it alone.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .accessibilityIdentifier("vocabulary-set-whole-sentence")
-                            }
-                        case let .failure(problem)?:
-                            Text(problem.localizedDescription).font(.caption).foregroundStyle(.secondary)
-                                .accessibilityIdentifier("vocabulary-set-sentence-problem")
-                        case nil:
-                            EmptyView()
+                        VocabularyLanguagePicker(title: "Meaning language", selection: $draft.meaningLanguage)
+                        if let source = draft.source, draft.sentence == sourcedSentence {
+                            LabeledContent("Source", value: source)
                         }
                     }
                 }
@@ -947,7 +935,7 @@ public struct VocabularyComposerView: View {
                     Button(makingCards ? "Add Cards" : "I Know This") { Task { await save() } }
                         .accessibilityIdentifier("vocabulary-set-save")
                         .disabled(busy || word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || language.isEmpty || (makingCards && ((!addRecognition && !addCloze) || !previewIsValid || draft.meaning.isEmpty || draft.sentence.isEmpty)))
+                                  || language.isEmpty || (makingCards && (!previewIsValid || draft.meaning.isEmpty)))
                 }
 #if os(iOS)
                 ToolbarItemGroup(placement: .keyboard) {
@@ -1048,8 +1036,45 @@ public struct VocabularyComposerView: View {
         let word: String, sentence: String, language: String, exactForm: String, forms: [String]
     }
 
+    private var canFindExamples: Bool {
+        makingCards && VocabularyExampleLookupPresentation.canFindExamples(
+            word: word, language: language, meaningLanguage: draft.meaningLanguage, isSearching: lookupStatus != nil)
+    }
+
+    private var hasSentence: Bool { !draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// The sentence the cards use. Without one, the word or phrase stands alone, which suits set
+    /// phrases that are sentences by themselves (ごちそうさまでした, Thank you).
+    private var sentence: String { hasSentence ? draft.sentence : word }
+
+    /// The form field appears only when it matters: the sentence uses another form, or none was found.
+    private var showsFormField: Bool {
+        guard hasSentence else { return false }
+        guard exactForm.isEmpty, let placement else { return true }
+        return VocabularyTerm.normalized(placement.display) != VocabularyTerm.normalized(word)
+    }
+
+    private enum CardsChoice: Hashable { case both, recognition, cloze }
+
+    private var cardsSelection: Binding<CardsChoice> {
+        Binding(get: { addRecognition && addCloze ? .both : addCloze ? .cloze : .recognition },
+                set: { choice in
+                    addRecognition = choice != .cloze
+                    addCloze = choice != .recognition
+                })
+    }
+
+    /// The reading sentence with the word or phrase in bold.
+    nonisolated static func attributed(_ spans: [Span]) -> AttributedString {
+        spans.reduce(into: AttributedString()) { result, span in
+            var part = AttributedString(span.text)
+            if span.styles.contains(.bold) { part.inlinePresentationIntent = .stronglyEmphasized }
+            result += part
+        }
+    }
+
     private var placementInput: PlacementInput {
-        PlacementInput(word: word, sentence: draft.sentence, language: language, exactForm: exactForm,
+        PlacementInput(word: word, sentence: sentence, language: language, exactForm: exactForm,
                        forms: selectedMeaning.map { [$0.lemma] + $0.forms } ?? [])
     }
 
@@ -1087,6 +1112,7 @@ public struct VocabularyComposerView: View {
     private var candidate: VocabularySetDraft {
         var candidate = draft
         candidate.term = term
+        candidate.sentence = sentence
         candidate.sentenceForm = placement?.sentenceForm
         candidate.occurrence = placement?.occurrence ?? 0
         candidate.productionSentence = nil
@@ -1097,18 +1123,12 @@ public struct VocabularyComposerView: View {
 
     /// The cards' preview, or why the sentence cannot make them. Nothing until there is a sentence.
     private var previewResult: Result<VocabularySetPreview, Error>? {
-        guard makingCards, !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !language.isEmpty else { return nil }
+        guard makingCards, !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !language.isEmpty else { return nil }
         var checked = candidate
         // The meaning is checked once entered; until then, check only the sentence.
         if checked.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { checked.meaning = "…" }
         if !VocabularyTerm.isLanguageCode(checked.meaningLanguage) { checked.meaningLanguage = language }
         return Result { try VocabularySet.preview(checked, cloze: addCloze) }
-    }
-
-    /// Whether the term is all the sentence says, apart from punctuation.
-    nonisolated static func isWholeSentence(_ preview: VocabularySetPreview) -> Bool {
-        preview.reading.allSatisfy { $0.styles.contains(.bold) || !$0.text.contains { $0.isLetter || $0.isNumber } }
     }
 
     private var previewIsValid: Bool {
@@ -1280,11 +1300,6 @@ public struct VocabularyComposerView: View {
             return
         }
         applyExample(sentence: example.sentence, form: example.form, source: example.citation)
-        let input = PlacementInput(word: word, sentence: example.sentence, language: language, exactForm: example.form ?? "",
-                                   forms: selectedMeaning.map { [$0.lemma] + $0.forms } ?? [])
-        if Self.placement(for: input, packForms: packForms) == nil {
-            lookupMessage = "Enter the form this sentence uses in Form in sentence."
-        }
     }
 
     private func applyExample(sentence: String, form: String?, source: String?) {
