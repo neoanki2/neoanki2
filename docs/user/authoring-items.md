@@ -96,7 +96,9 @@ phrase you already understand. You can also mark words while you read in
 meaning and Cloze card set as **Create Cards** below, with the page as its
 source. On YouTube, Reading Mode reads the video's subtitles, and a
 [sentence mined from a video](../chrome-companion/#mine-sentences-from-youtube-videos)
-also keeps its screenshot, its audio, and the moment it was said. Its word shows as **Not known** until you review one of its cards, just
+also keeps its screenshot, its audio, and the moment it was said. Its audio is
+the phrase itself, with a moment of lead-in, not the laughter or music around
+it. Its word shows as **Not known** until you review one of its cards, just
 as it does here. With iCloud sync on, a word you mark is sent to your other
 devices right away.
 

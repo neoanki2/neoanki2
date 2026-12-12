@@ -37,6 +37,12 @@ the Mac could share it. Video mining follows the same rule.
      ends. The targets are 5.5 seconds and 12 words, and the limits are
      7 seconds and 16 words.
    - Human captions are never split.
+   - A captioned sound (`(Laughter)`, `[Music]`) is not speech. The phrase
+     after it gets its usual lead and never starts back at the last word
+     before the sound. A recognized phrase keeps at most a second of a long
+     pause or instrumental on each side, because recognized word starts are
+     reliable. Both came from the live canary: a TED sentence after laughter
+     began 5 seconds early, and one sung line made a 16-second clip.
 2. **Captures are converted in the app.** `POST /v1/media` with
    `NeoAnki-Media-Capture: browser` (capability `media.browser-captures`)
    converts what a page captured:
@@ -91,6 +97,10 @@ the Mac could share it. Video mining follows the same rule.
   another device's upgrade, its original definition can win the sync. The media
   stays in the sets, and the next set saved with media upgrades the definition
   again.
+- **YouTube's live behavior.** Plain caption requests come back empty without
+  the player's proof token, so the player's own request is the usual path, not a
+  fallback. An opt-in canary (`Extensions/Chrome/tests/live-youtube.mjs`) runs
+  the whole flow on the live site. It is not a gate.
 - **Opus decoding.** It relies on CoreAudio's decoder being driven from
   demuxed packets with per-packet frame counts. A committed Chrome recording
   (`Tests/NeoAnkiTimedMediaTests/Fixtures/chrome-tone.webm`) tests this.

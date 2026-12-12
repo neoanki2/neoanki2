@@ -234,6 +234,9 @@ test('the subtitle line shows the phrase being said, and nothing in long silence
     [-1, 0, 0, 0, 1, 1, -1, -1, 2, -1]);
   assert.equal(model.phraseAt([], 4), -1);
   assert.equal(model.phraseAt(phrases, 12, Infinity), 1, 'Moving between phrases finds the last one said.');
+  // Human captions' long leads overlap the phrase before: it stays until it has been said.
+  const human = [{ playbackStart: 75, start: 76.35, end: 77.67 }, { playbackStart: 76.31, start: 77.69, end: 79.1 }];
+  assert.deepEqual([76.4, 77.6, 77.68, 78].map(time => model.phraseAt(human, time)), [0, 0, 1, 1]);
 });
 
 test('a video sends the app its caption tracks in the learning language, human captions first', () => {

@@ -17,7 +17,8 @@ public enum TimedTextError: Error, Equatable, Sendable {
 }
 
 /// Reads caption bodies into cues sorted by start time, with non-speech cues (`[Music]`,
-/// `(Applause)`) and empty cues removed.
+/// `(Applause)`) and empty cues removed. `read` also returns the non-speech cues as sounds,
+/// which tell the planner where no one is speaking.
 public enum TimedTextParser {
     /// The longest recording a caption time may point into: 48 hours.
     static let maximumSeconds = 172_800.0
@@ -34,6 +35,12 @@ public enum TimedTextParser {
     }
 
     public static func parse(_ body: String, format: TimedTextFormat? = nil, language: String) throws -> [TimedTextCue] {
+        try read(body, format: format, language: language).cues
+    }
+
+    /// The speech cues, and the captioned sounds (`(Laughter)`, `[Music]`) between them.
+    public static func read(_ body: String, format: TimedTextFormat? = nil,
+                            language: String) throws -> (cues: [TimedTextCue], sounds: [TimedTextCue]) {
         guard let format = format ?? sniff(body) else { throw TimedTextError.unrecognizedFormat }
         let cues: [TimedTextCue]
         switch format {
@@ -42,16 +49,25 @@ public enum TimedTextParser {
         case .webvtt: cues = try webVTT(body)
         case .srt: cues = try srt(body)
         }
-        return normalized(cues)
+        return split(normalized(cues))
     }
 
     /// Cues a browser already parsed (`TextTrack.cues`), cleaned like any other track.
     public static func cues(_ cues: [TimedTextCue]) -> [TimedTextCue] {
-        normalized(cues.map { cue in
+        read(cues: cues).cues
+    }
+
+    /// Browser cues, cleaned and split into speech and captioned sounds.
+    public static func read(cues: [TimedTextCue]) -> (cues: [TimedTextCue], sounds: [TimedTextCue]) {
+        split(normalized(cues.map { cue in
             var cleaned = cue
             cleaned.text = plainText(cue.text)
             return cleaned
-        })
+        }))
+    }
+
+    private static func split(_ cues: [TimedTextCue]) -> (cues: [TimedTextCue], sounds: [TimedTextCue]) {
+        (cues.filter { !isNonSpeech($0.text) }, cues.filter { isNonSpeech($0.text) })
     }
 
     // MARK: - json3
@@ -112,7 +128,14 @@ public enum TimedTextParser {
                     speakerPending = true
                     text = String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
                 }
-                guard !text.isEmpty, !isNonSpeech(text) else {
+                guard !text.isEmpty else {
+                    speakerPending = false
+                    continue
+                }
+                if isNonSpeech(text) {
+                    // Kept as a sound with its own times; it opens no speaker turn.
+                    let end = groupIndex + 1 < groups.count ? groups[groupIndex + 1].start : eventEnd
+                    cues.append(TimedTextCue(start: group.start / 1_000, end: max(group.start + 1, end) / 1_000, text: text))
                     speakerPending = false
                     continue
                 }
@@ -382,6 +405,7 @@ public enum TimedTextParser {
     }
 
     /// Sorted, cleaned, finite cues inside the longest supported recording, speakers kept.
+    /// Sound cues stay, for `split` to set apart.
     private static func normalized(_ cues: [TimedTextCue]) -> [TimedTextCue] {
         cues.compactMap { cue -> TimedTextCue? in
             var cleaned = cue
@@ -391,7 +415,7 @@ public enum TimedTextParser {
                 cleaned.speakerChange = true
             }
             guard cue.start.isFinite, cue.end.isFinite, cue.start >= 0, cue.start <= maximumSeconds,
-                  !cleaned.text.isEmpty, !isNonSpeech(cleaned.text) else { return nil }
+                  !cleaned.text.isEmpty else { return nil }
             cleaned.end = min(max(cue.end, cue.start + 0.001), maximumSeconds)
             return cleaned
         }

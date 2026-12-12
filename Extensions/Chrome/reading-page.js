@@ -927,6 +927,15 @@
     mode = next;
     host = document.createElement('div');
     host.setAttribute('data-neoanki-host', '');
+    // Keys typed in the panel are the companion's alone: a page's shortcuts (YouTube's space, k,
+    // m, f, and digits) would swallow the text and pause, mute, or seek the video. Escape still
+    // closes the panel.
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      host.addEventListener(type, event => {
+        if (type === 'keyup') keyboard(event);
+        event.stopPropagation();
+      });
+    }
     const shadow = host.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`

@@ -59,9 +59,16 @@ player's caption tracks in the page's own context (`playerCaptions`,
 subtag, then sent raw to `/v1/reading/transcripts`. NeoAnki2 parses them, picks
 the track, and plans the phrases (`video.mining`).
 
-When YouTube answers a caption request with nothing (its proof-token check),
-the worker turns the track on in the player and reads the player's own caption
-request again. It never imitates another client.
+YouTube answers a plain caption request with nothing: it wants the proof token
+its player adds. The worker then turns the track on in the player and reads the
+player's own caption request again. It never imitates another client. YouTube
+clears its resource timings, so that request is observed as it happens
+(`PerformanceObserver`), matched by video, language, and kind, and never
+confused with the worker's own requests. YouTube offers no recognized track
+beside a human one, so such a track simply stays out of the request. During an
+ad the player's captions are the ad's, so the subtitle line waits until it ends.
+Keys typed in the panel stay in the panel: YouTube's shortcuts (space, `k`, `m`,
+`f`, digits) would otherwise take the text and pause, mute, or seek the video.
 
 Saving a mined phrase plays it once. `MediaRecorder` records the audio of
 `video.captureStream()` as WebM with Opus, and a canvas takes the frame. When
@@ -72,7 +79,38 @@ the video's rectangle as a crop. Both go to `/v1/media` as browser captures
 parses, transcodes, and resizes nothing.
 
 `tests/integration.mjs` routes `https://www.youtube.com/` to a fixture page
-with a player stub, captions, and `tests/fixtures/lecture.webm`.
+with a player stub, captions, and `tests/fixtures/lecture.webm`. The stub
+behaves as YouTube does where the live site showed it matters: proof-token
+captions that arrive over the network, cleared resource timings, separate
+recognized-track requests, and document-level keyboard shortcuts.
+
+### Live YouTube canary
+
+```sh
+LIVE_PROVIDER_TESTS=1 node tests/live-youtube.mjs [WATCH_URL] [--at SECONDS]
+```
+
+`tests/live-youtube.mjs` mines a sentence from a real YouTube video into a
+temporary NeoAnki2 library (`neoanki-chrome-fixture` with the corpus
+dictionaries). It checks the whole flow on the live site:
+- pairing, and the popup starting Reading Mode;
+- the app's phrases following playback on the subtitle line;
+- a word's panel pausing the video, and typing that leaves the player alone;
+- the saved set's timestamp source, which opens the video at that moment;
+- the stored JPEG frame and `.m4a` audio, measured, and both cards rendering
+  them;
+- a click to a related video loading that video's captions.
+
+The default is a TED talk with human captions, opened at 75 seconds; a music
+video with only recognized captions (`60ItHLz5WEA`) covers the other path.
+Artifacts go to `test-results/live-youtube/`.
+
+It needs the network and YouTube's goodwill, so it is never a CI or release
+gate. YouTube serves an automated browser empty captions, even to its own
+player, so the canary launches headless Chromium without the automation
+markers, as a person's Chrome is served. Headless YouTube streams only what its
+player asked for: a jump far outside the buffer never finishes, so each video
+is opened at its start time.
 
 ## Privacy and access
 

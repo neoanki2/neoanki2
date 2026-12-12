@@ -30,6 +30,9 @@ public struct PhrasePlanner: Sendable {
         public var alignedLeadSafety = 0.12
         public var coarseLeadSafety = 1.2
         public var endSafety = 0.08
+        /// Recognized words start reliably, so a recognized phrase keeps at most this much of a
+        /// long pause or instrumental around it (live: 13 s of music after one sung line).
+        public var recognizedMarginLimit = 1.0
 
         public init() {}
     }
@@ -63,7 +66,9 @@ public struct PhrasePlanner: Sendable {
         var reward = 0.0
     }
 
-    public func plan(_ cues: [TimedTextCue]) -> [TimedPhrase] {
+    /// `sounds` are captioned non-speech (`(Laughter)`, `[Music]`): a phrase after one is not
+    /// played from the last word before it.
+    public func plan(_ cues: [TimedTextCue], sounds: [TimedTextCue] = []) -> [TimedPhrase] {
         let atoms = Self.atoms(cues)
         guard !atoms.isEmpty else { return [] }
         let english = TimedTextLanguage.primary(language) == "en"
@@ -104,15 +109,26 @@ public struct PhrasePlanner: Sendable {
             let first = atoms[start]
             let last = atoms[end - 1]
             let coarse = owned.allSatisfy { !$0.recognized }
-            let baseStart = playbackStart(first.start, boundary: boundaries[start], previous: start > 0 ? atoms[start - 1] : nil)
+            let before = start > 0 ? atoms[start - 1] : nil
+            // A captioned sound fills the gap: no word there to protect, so the phrase gets its
+            // usual lead and never reaches back past the sound into the speech before it.
+            let afterSound = before.map { previous in sounds.contains { $0.end > previous.end && $0.start < first.start } } ?? false
+            let baseStart = playbackStart(first.start, boundary: boundaries[start], previous: before, afterSound: afterSound)
             let baseEnd = playbackEnd(last, boundary: boundaries[end], next: end < atoms.count ? atoms[end] : nil)
-            let playbackStart = max(0, baseStart - (coarse ? options.coarseLeadSafety : options.alignedLeadSafety))
+            let lead = baseStart - (coarse ? options.coarseLeadSafety : options.alignedLeadSafety)
+            let recognized = owned.allSatisfy(\.recognized)
+            var playbackStart = max(0, afterSound ? max(before?.end ?? 0, lead) : lead)
+            var playbackEnd = baseEnd + options.endSafety
+            if recognized {
+                playbackStart = max(playbackStart, first.start - options.recognizedMarginLimit)
+                playbackEnd = min(playbackEnd, last.end + options.recognizedMarginLimit)
+            }
             return TimedPhrase(
                 id: "\(Int((first.start * 1_000).rounded()))-\(Int((last.end * 1_000).rounded()))",
                 text: join(owned.map(\.text)),
                 start: Self.rounded(first.start), end: Self.rounded(last.end),
-                playbackStart: Self.rounded(playbackStart), playbackEnd: Self.rounded(baseEnd + options.endSafety),
-                speakerChange: first.speakerChange, recognized: owned.allSatisfy(\.recognized)
+                playbackStart: Self.rounded(playbackStart), playbackEnd: Self.rounded(playbackEnd),
+                speakerChange: first.speakerChange, recognized: recognized
             )
         }
     }
@@ -244,8 +260,9 @@ public struct PhrasePlanner: Sendable {
         return cost
     }
 
-    func playbackStart(_ start: Double, boundary: Boundary, previous: Atom?) -> Double {
+    func playbackStart(_ start: Double, boundary: Boundary, previous: Atom?, afterSound: Bool = false) -> Double {
         guard let previous else { return max(0, start - options.leadPadding) }
+        if afterSound { return max(previous.end, start - options.leadPadding) }
         if boundary.gap > 0 {
             // Starting from the previous word's end may add silence but never skips a word
             // that began before its caption appeared.

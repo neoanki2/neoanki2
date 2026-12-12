@@ -54,16 +54,17 @@ public struct TimedTranscript: Sendable, Equatable {
         guard !candidates.isEmpty else { throw .noTrackInLanguage }
         var firstError: TimedTextError?
         for (index, track) in candidates {
-            let cues: [TimedTextCue]
+            let read: (cues: [TimedTextCue], sounds: [TimedTextCue])
             switch track.content {
             case let .cues(raw):
-                cues = TimedTextParser.cues(raw)
+                read = TimedTextParser.read(cues: raw)
             case let .body(body, format):
-                do { cues = try TimedTextParser.parse(body, format: format, language: track.language) }
+                do { read = try TimedTextParser.read(body, format: format, language: track.language) }
                 catch let error as TimedTextError { firstError = firstError ?? error; continue }
                 catch { continue }
             }
-            let phrases = PhrasePlanner(language: track.language, options: options).plan(cues)
+            let cues = read.cues
+            let phrases = PhrasePlanner(language: track.language, options: options).plan(cues, sounds: read.sounds)
             guard !phrases.isEmpty else { continue }
             let kind = track.kind ?? (cues.allSatisfy(\.recognized) ? .recognized : .captions)
             return TimedTranscript(trackIndex: index, language: track.language, kind: kind, phrases: phrases)
