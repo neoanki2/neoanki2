@@ -193,6 +193,11 @@ separated parts, such as *took … off*. Dictionary placeholders in a phrase,
 such as *sth*, *sb*, *one's*, or *[object]*, stand for the sentence's own
 words. The set keeps the word or phrase as you entered it.
 
+Some phrases are whole sentences by themselves, such as *ごちそうさまでした* or
+*Thank you!* Enter the phrase as its own sentence, or, with the sentence empty,
+choose **Use “…” as the Sentence**. The recognition card then shows the phrase
+alone, and the cloze card asks for all of it from its meaning.
+
 A cloze card must not show its answer elsewhere. When the sentence uses the
 word twice, or the meaning contains it, a note explains the problem. Use
 another sentence, reword the meaning, or turn off **Cloze card** to add only

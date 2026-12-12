@@ -443,8 +443,6 @@ public enum VocabularySetError: LocalizedError, Equatable {
     case invalidJudgment, batchTooLarge, batchNotFound
     /// The sentence does not contain the form, which is quoted.
     case notInSentence(String)
-    /// The sentence has nothing but the form.
-    case missingContext
     /// The sentence shows the quoted form somewhere besides the blank.
     case repeatedAnswer(String)
     /// The meaning contains the quoted form, the cloze card's answer.
@@ -457,7 +455,6 @@ public enum VocabularySetError: LocalizedError, Equatable {
         case .exposedAnswer: "Choose a sentence that shows the missing form only once."
         case let .notInSentence(form):
             "The sentence doesn’t contain “\(form)”. Enter the form it uses in Form in sentence, or use another sentence."
-        case .missingContext: "Use a complete sentence with other words around the word or phrase."
         case let .repeatedAnswer(form):
             "“\(form)” appears more than once in the sentence, so the cloze card would show its answer. Use another sentence or turn off the cloze card."
         case let .meaningRevealsAnswer(form):
@@ -776,8 +773,9 @@ public enum VocabularySet {
         guard placements.indices.contains(draft.occurrence) else {
             throw placements.isEmpty ? VocabularySetError.notInSentence(written) : VocabularySetError.invalidOccurrence
         }
+        // A phrase may be its own sentence ("ごちそうさまでした。", "Thank you!"): the recognition card
+        // shows it alone, and the cloze card asks for all of it from its meaning.
         let match = placements[draft.occurrence]
-        guard containsContext(in: sentence, outside: match) else { throw VocabularySetError.missingContext }
         let production: String
         let blanks: [Range<String.Index>]
         if let productionSentence = draft.productionSentence?.trimmingCharacters(in: .whitespacesAndNewlines) {
@@ -786,7 +784,7 @@ public enum VocabularySet {
                 ?? match.map { String(sentence[$0]) }.joined(separator: " ")
             let productionMatches = occurrences(of: form, in: productionSentence, language: term.language)
             let ordinal = draft.productionOccurrence ?? 0
-            guard productionSentence.count <= 2_000, productionSentence.count > form.count,
+            guard productionSentence.count <= 2_000, !productionSentence.isEmpty,
                   productionMatches.indices.contains(ordinal) else { throw VocabularySetError.invalidOccurrence }
             production = productionSentence
             blanks = [productionMatches[ordinal]]
@@ -800,7 +798,6 @@ public enum VocabularySet {
             production = sentence
             blanks = match
         }
-        guard containsContext(in: production, outside: blanks) else { throw VocabularySetError.missingContext }
         if hidesAnswer {
             for blank in blanks {
                 let answer = String(production[blank])
@@ -891,15 +888,6 @@ public enum VocabularySet {
             if !originalAnswers.isEmpty { return originalAnswers }
         }
         return ItemDisplay.plainText(from: value).components(separatedBy: .newlines).filter { !$0.isEmpty }
-    }
-
-    private static func containsContext(in sentence: String, outside parts: [Range<String.Index>]) -> Bool {
-        var cursor = sentence.startIndex
-        for part in parts {
-            if sentence[cursor..<part.lowerBound].contains(where: \.isLetter) { return true }
-            cursor = part.upperBound
-        }
-        return sentence[cursor...].contains(where: \.isLetter)
     }
 
     public static func authoringFields(in itemType: ItemType) -> [FieldDef] {
