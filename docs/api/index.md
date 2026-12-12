@@ -21,7 +21,9 @@ in the [API design requirements]({{ '/LOCAL_API/' | relative_url }}).
 
 Behavior that a schema cannot express, such as how
 `POST /v1/items/{id}/duplicate-checks` normalizes content before comparing
-indexed fingerprints, is specified in those requirements.
+indexed fingerprints, is specified in those requirements. So is pacing:
+`POST /v1/pairings` accepts at most five requests a minute and one approval
+prompt at a time, and otherwise answers `429` with `Retry-After: 60`.
 
 ## Operations
 

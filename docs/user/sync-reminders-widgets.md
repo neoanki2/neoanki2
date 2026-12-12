@@ -236,7 +236,10 @@ checks read an index each device rebuilds from its own items, so a synced edit
 becomes searchable as soon as it is applied, with nothing extra to download.
 
 Explicit Known Words marks and removals sync through your private iCloud
-library. Words retain their learning-language scope across devices. Vocabulary
+library. Words retain their learning-language scope across devices. Your
+[language pairs](../authoring-items/#set-your-languages-once) sync with them;
+when two devices change the pairs before syncing, the later change wins, and
+older versions of NeoAnki2 skip them. Vocabulary
 sets sync as library items, and review-based entries are derived from the
 saved review history.
 

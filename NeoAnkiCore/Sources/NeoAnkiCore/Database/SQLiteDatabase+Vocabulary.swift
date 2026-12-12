@@ -100,6 +100,16 @@ extension SQLiteDatabase {
         for observer in vocabularyObservers.values { observer.yield() }
     }
 
+    /// Store a language-pairs edit and, when it came from iCloud, mark it synced, in one
+    /// transaction. Observers hear about it so Known Words sync can send a local edit.
+    func storeLanguagePairsChange(_ value: String, synced: String?) throws {
+        try inTransaction {
+            try setMetadataValue(value, forKey: ItemStore.languagePairsMetadataKey)
+            if let synced { try setMetadataValue(synced, forKey: ItemStore.languagePairsSyncedMetadataKey) }
+        }
+        publishVocabularyChange()
+    }
+
     func insertVocabularySet(_ item: Item, legacy: Item?, now: Date) throws {
         try inTransaction(recordNativeCommand: true, affectedCount: 1) {
             if let existing = try fetchItem(id: item.id) {
