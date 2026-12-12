@@ -176,32 +176,32 @@ Choose **Create → Add Word** on iPhone or iPad, or **File → Add Word…** on
 Mac. Inside a deck, **Add Word** uses that deck as the destination. From **Known
 Words → Add Word**, choose **Create Cards**.
 
-1. Enter a word or phrase and choose its learning and meaning languages.
-2. Choose **Find Examples** to search installed packs. Choose a dictionary
-   meaning and example if more than one matches. For Ukrainian, the updated
-   СУМ-11 pack provides literary quotations and their citations.
-3. Check the meaning and the Cloze preview. Choose a deck or **Unassigned**,
-   then choose **Add Cards**.
+1. Enter a word or phrase. Press Return or choose **Find Examples** to search
+   installed packs, and pick a dictionary meaning and example if more than one
+   matches. For Ukrainian, the updated СУМ-11 pack provides literary
+   quotations and their citations.
+2. Check the sentence and meaning. **Preview** shows the sentence with the
+   word in bold; that is what the cloze card blanks.
+3. Choose **Cards** (both, recognition only, or cloze only) and a deck, then
+   choose **Add Cards**.
 
 The sentence may use another form of the word or separate a phrase's words:
 *took* for *take*, *took her coat off* for *take off*, *rufe … an* for
-*anrufen*. **Found in sentence** shows the words that will be bold on the
-recognition card and blank on the cloze card. Forms come from Apple's
-lemmatizer and installed dictionary packs. If the wrong words or none are
-found, type the ones the sentence uses in **Form in sentence**, with … between
-separated parts, such as *took … off*. Dictionary placeholders in a phrase,
-such as *sth*, *sb*, *one's*, or *[object]*, stand for the sentence's own
-words. The set keeps the word or phrase as you entered it.
+*anrufen*. Forms come from Apple's lemmatizer and installed dictionary packs,
+and placeholders such as *sth*, *one's*, or *[object]* stand for the
+sentence's own words. When the sentence uses another form, or the word is not
+found, **Form in sentence** appears: type the words the sentence uses, with …
+between separated parts, such as *took … off*. The set keeps the word or
+phrase as you entered it.
 
-Some phrases are whole sentences by themselves, such as *ごちそうさまでした* or
-*Thank you!* Enter the phrase as its own sentence, or, with the sentence empty,
-choose **Use “…” as the Sentence**. The recognition card then shows the phrase
-alone, and the cloze card asks for all of it from its meaning.
+The sentence is optional. Without one, the phrase stands alone, which suits
+phrases that are sentences by themselves, such as *ごちそうさまでした*. The
+recognition card then shows the phrase, and the cloze card asks for it from
+its meaning.
 
 A cloze card must not show its answer elsewhere. When the sentence uses the
-word twice, or the meaning contains it, a note explains the problem. Use
-another sentence, reword the meaning, or turn off **Cloze card** to add only
-the recognition card.
+word twice or the meaning contains it, a short note says so; choose
+**Recognition** to keep the sentence anyway.
 
 Definitions and example sentences vary by dictionary meaning. If your
 dictionaries have no example for the selected meaning, enter a sentence
