@@ -133,6 +133,8 @@ deck:
 - Drop on the **Decks** row above the deck list to move it to the top level.
 
 The insertion line or highlighted folder previews the result before you drop.
+A deck can't move into one of its own subdecks. On iPhone and iPad, a deck's
+**Parent** menu lists only the decks it can move under, in deck-list order.
 NeoAnki2 prevents moves that would put a deck inside itself or one of its own
 subdecks. The order and hierarchy persist after relaunching the app.
 
