@@ -23,6 +23,15 @@ public enum MediaIngestPolicy {
         }
     }
 
+    /// Placeholder of a media field's optional description on every platform.
+    public static func descriptionPrompt(for kind: MediaKind) -> String {
+        kind == .audio ? "Audio description (optional)" : "Visual description (optional)"
+    }
+
+    public static func descriptionPrompt(for fieldType: FieldType) -> String {
+        descriptionPrompt(for: mediaKind(for: fieldType))
+    }
+
     /// A dismissed picker or camera is not reported as an error.
     public static func isUserCancellation(_ error: any Error) -> Bool {
         (error as NSError).code == CocoaError.userCancelled.rawValue

@@ -94,7 +94,8 @@ import Testing
         #expect(model.loadState == .ready)
         #expect(model.itemTypes == itemTypes)
         #expect(model.section == .library)
-        #expect(model.recoveryMessage?.contains("Obsolete held home read failed") == true)
+        #expect(model.recoveryMessage?.hasSuffix(UserFacingErrorMessages.message(from: DatabaseError.executeFailed(""))) == true)
+        #expect(model.recoveryMessage?.contains("Obsolete held home read failed") == false)
         #expect(await reads.readCount == gate)
         await model.refresh()
         #expect(model.recoveryMessage == nil)
@@ -148,7 +149,7 @@ import Testing
             Issue.record("An actual initial-open failure must remain visible")
             return
         }
-        #expect(error.message.contains("Obsolete held home read failed"))
+        #expect(error.message == UserFacingErrorMessages.message(from: DatabaseError.executeFailed("")))
         #expect(await reads.readCount == 1)
         await model.bootstrap()
         #expect(model.loadState == .ready)

@@ -233,7 +233,7 @@ final class ImportModel {
             mediaDirectoryURL = nil
             requiresMediaDirectory = false
             format = nil
-            errorMessage = UserFacingError.importMessage(from: error)
+            errorMessage = UserFacingErrorMessages.importMessage(from: error)
             return false
         }
     }
@@ -327,7 +327,7 @@ final class ImportModel {
             return true
         } catch {
             rowFailure = error as? ImportValidationFailure
-            errorMessage = UserFacingError.importMessage(from: error)
+            errorMessage = UserFacingErrorMessages.importMessage(from: error)
             return false
         }
     }

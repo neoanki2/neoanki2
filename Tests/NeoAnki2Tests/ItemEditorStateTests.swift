@@ -1,6 +1,8 @@
 import Foundation
+import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
+import UniformTypeIdentifiers
 
 @testable import NeoAnki2
 
@@ -89,10 +91,10 @@ import Testing
 }
 
 @Test func mediaFieldPolicyLabelsDescriptionsAsOptional() {
-    #expect(MediaFieldPolicy.descriptionLabel(for: .image) == "Image description (optional)")
-    #expect(MediaFieldPolicy.descriptionLabel(for: .gif) == "Image description (optional)")
-    #expect(MediaFieldPolicy.descriptionLabel(for: .audio) == "Description (optional)")
-    #expect(MediaFieldPolicy.descriptionLabel(for: .video) == "Description (optional)")
+    #expect(MediaIngestPolicy.descriptionPrompt(for: MediaKind.image) == "Visual description (optional)")
+    #expect(MediaIngestPolicy.descriptionPrompt(for: MediaKind.gif) == "Visual description (optional)")
+    #expect(MediaIngestPolicy.descriptionPrompt(for: MediaKind.audio) == "Audio description (optional)")
+    #expect(MediaIngestPolicy.descriptionPrompt(for: MediaKind.video) == "Visual description (optional)")
 }
 
 @Test func mediaPickerOffersImagesForPreparationAndOtherStorageFormats() throws {
@@ -102,15 +104,13 @@ import Testing
             continue
         }
         let acceptedExtensions = MediaValidation.allowedExtensions(for: kind)
-        let offeredExtensions = MediaFieldPolicy.allowedFilenameExtensions(for: kind)
-        #expect(
-            MediaFieldPolicy.allowedContentTypes(for: kind).count == offeredExtensions.count,
-            "Every offered extension must resolve to a system content type"
-        )
-        for fileExtension in offeredExtensions {
+        let offered = MediaFieldPolicy.allowedContentTypes(for: kind)
+        #expect(offered.count == acceptedExtensions.count,
+                "Every stored extension must resolve to a system content type")
+        for type in offered {
             #expect(
-                acceptedExtensions.contains(fileExtension),
-                "Picker offers \(fileExtension) for \(kind.rawValue), but core rejects it"
+                type.tags[.filenameExtension]?.contains(where: acceptedExtensions.contains) == true,
+                "Picker offers \(type.identifier) for \(kind.rawValue), but core rejects it"
             )
         }
     }

@@ -126,7 +126,7 @@ import Testing
     let snapshot = try await library.coldHomeSnapshot(scope: .deck(deck.id), asOf: now)
     model.applyColdHomeSnapshot(snapshot)
     #expect(labels == ["1"])
-    #expect(model.scopeDueCount == 0)
+    #expect((model.summaries.first { $0.id == deck.id }?.dueCount ?? 0) == 0)
 
     badge.reapply()
     await model.refreshCounts(asOf: now)

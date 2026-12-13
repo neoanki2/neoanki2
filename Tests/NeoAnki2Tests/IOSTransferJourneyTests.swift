@@ -1,7 +1,6 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
 import NeoAnkiFeatures
 import Testing
 @testable import NeoAnkiMobile
@@ -100,7 +99,7 @@ struct IOSTransferJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         // Create › New Deck "Poems", then Build Deck › Poem Deck.
-        #expect(MobileDeckBuilder.allCases.map(\.title).contains("Poem Deck"))
+        #expect(DeckBuilderRegistry.bundled.features.map(\.descriptor.title).contains("Poem Deck"))
         try await library.model.createDeck(name: "Poems", parentID: nil, newCardsPerDay: nil)
         await library.model.refresh()
         let poems = try library.deck(named: "Poems")
@@ -150,7 +149,7 @@ struct IOSTransferJourneyTests {
     @Test func prosePreviewImportAndEditing() async throws {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
-        #expect(MobileDeckBuilder.allCases.map(\.title).contains("Prose Deck"))
+        #expect(DeckBuilderRegistry.bundled.features.map(\.descriptor.title).contains("Prose Deck"))
         try await library.model.createDeck(name: "Reading", parentID: nil, newCardsPerDay: nil)
         await library.model.refresh()
         let reading = try library.deck(named: "Reading")

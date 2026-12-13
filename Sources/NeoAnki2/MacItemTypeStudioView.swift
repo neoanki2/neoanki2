@@ -10,22 +10,6 @@ private struct PendingFieldRemoval {
     let affectedSetupNames: [String]
 }
 
-/// Builds confirmation content through the same mutation that will be applied
-/// after confirmation. This includes references held in reversible editing
-/// state, such as an Audio Submission setup's stashed expected answers.
-enum MacItemTypeStudioFieldRemovalPolicy {
-    static func affectedSetupNames(
-        removing fieldID: UUID,
-        from draft: ItemTypeStudioDraft
-    ) -> [String] {
-        var preview = draft
-        let changes = preview.removeField(id: fieldID)
-        return draft.cardSetups.compactMap { setup in
-            changes.affectedCardSetupIDs.contains(setup.id) ? setup.name : nil
-        }
-    }
-}
-
 /// Prevents a lazy editor control from resurrecting a draft after Save/Cancel,
 /// or from overwriting a rebased/new draft that happens to occupy the same
 /// presentation slot while the old SwiftUI subtree is tearing down.
@@ -46,56 +30,11 @@ enum MacItemTypeStudioPolicy {
     static let addFieldShortcut = KeyboardShortcut("f", modifiers: [.command, .shift])
     static let dividerWidth: CGFloat = 1
 
-    /// A pristine creation draft is still unsaved work: dismissing it loses
-    /// the new stable identity, fields, and prefilled Card setup together.
-    static func requiresDiscardConfirmation(_ draft: ItemTypeStudioDraft?) -> Bool {
-        guard let draft else { return false }
-        return draft.originalSnapshot == nil || draft.isDirty
-    }
-
     /// The outline rail and the Card setup editor share the proposed width
     /// without overlapping: the editor starts after the outline and divider.
     static func columnWidths(totalWidth: CGFloat) -> (outline: CGFloat, editor: CGFloat) {
         let outline = min(272, max(232, totalWidth * 0.25))
         return (outline, max(0, totalWidth - outline - dividerWidth))
-    }
-
-    /// Appends an optional text field and returns its identity for focus.
-    @discardableResult
-    static func addField(to draft: inout ItemTypeStudioDraft) -> UUID {
-        let field = ItemTypeFieldDraft(
-            name: "Field \(draft.fields.count + 1)",
-            type: .text,
-            isRequired: false
-        )
-        draft.fields.append(field)
-        return field.id
-    }
-
-    static func fieldCountValue(_ count: Int) -> String {
-        count == 1 ? "1 field" : "\(count) fields"
-    }
-
-    static func canMoveField(
-        _ id: UUID,
-        _ direction: ItemTypeStudioFieldMoveDirection,
-        in fields: [ItemTypeFieldDraft]
-    ) -> Bool {
-        guard let index = fields.firstIndex(where: { $0.id == id }) else { return false }
-        switch direction {
-        case .up: return index > fields.startIndex
-        case .down: return index < fields.index(before: fields.endIndex)
-        }
-    }
-
-    /// commitSave rebases edits made while persistence was awaiting the
-    /// repository. Close only the clean saved draft; retain any newer or
-    /// different draft so a reentrant edit is never erased.
-    static func closesAfterSave(active: ItemTypeStudioDraft?, saved: ItemType) -> Bool {
-        guard let active else { return false }
-        return active.id == saved.id
-            && active.originalSnapshot == saved
-            && active.isDirty == false
     }
 }
 
@@ -213,7 +152,7 @@ struct MacItemTypeStudioView: View {
             Button("Review Changes", role: .cancel) { pendingSave = nil }
                 .accessibilityIdentifier("cancelItemTypeStudioSaveImpact")
         } message: {
-            if let impact = pendingSave?.impact { Text((impact.linkedDeckPaths.isEmpty ? "" : "Changes affect: " + impact.linkedDeckPaths.joined(separator: ", ") + ".\n") + saveImpactMessage(impact)) }
+            if let impact = pendingSave?.impact { Text(ItemTypeStudioShellRules.saveConfirmationMessage(impact)) }
         }
         .confirmationDialog(
             "Remove \(pendingFieldRemoval?.name ?? "field")?",
@@ -229,11 +168,7 @@ struct MacItemTypeStudioView: View {
                 .accessibilityIdentifier("cancelRemoveStudioField")
         } message: {
             if let removal = pendingFieldRemoval {
-                if removal.affectedSetupNames.isEmpty {
-                    Text("The field is not currently used by a Card setup.")
-                } else {
-                    Text("Mappings will be cleared in \(removal.affectedSetupNames.joined(separator: ", ")). Repair those Card setups before saving.")
-                }
+                Text(ItemTypeStudioShellRules.fieldRemovalMessage(affectedSetupNames: removal.affectedSetupNames))
             }
         }
     }
@@ -318,7 +253,7 @@ struct MacItemTypeStudioView: View {
                         .keyboardShortcut(MacItemTypeStudioPolicy.addFieldShortcut)
                         .accessibilityIdentifier("addStudioField")
                         .accessibilityValue(
-                            MacItemTypeStudioPolicy.fieldCountValue(draft.wrappedValue.fields.count)
+                            ItemTypeStudioShellRules.fieldCountValue(draft.wrappedValue.fields.count)
                         )
 
                     ForEach(draft.wrappedValue.fields) { field in
@@ -343,7 +278,7 @@ struct MacItemTypeStudioView: View {
     private func fieldEditor(_ field: ItemTypeFieldDraft) -> some View {
         VStack(alignment: .leading, spacing: DesignSystem.Spacing.xs) {
             HStack(spacing: DesignSystem.Spacing.xs) {
-                TextField("Field name", text: fieldNameBinding(field.id))
+                TextField("Field name", text: ItemTypeStudioFieldBindings.name(field.id, in: draft))
                     .textFieldStyle(.roundedBorder)
                     .focused($focusedFieldID, equals: field.id)
                     .accessibilityIdentifier("studioFieldName-\(field.id.uuidString)")
@@ -359,15 +294,15 @@ struct MacItemTypeStudioView: View {
                 )
             }
             HStack {
-                Picker("Type", selection: fieldTypeBinding(field.id)) {
+                Picker("Type", selection: ItemTypeStudioFieldBindings.type(field.id, in: draft)) {
                     ForEach(FieldType.allCases, id: \.self) { type in
-                        Text(type.studioDisplayName).tag(type)
+                        Text(type.displayName).tag(type)
                     }
                 }
                 .labelsHidden()
                 .accessibilityLabel("\(field.name) field type")
                 .accessibilityIdentifier("studioFieldType-\(field.id.uuidString)")
-                Toggle("Required", isOn: fieldRequiredBinding(field.id))
+                Toggle("Required", isOn: ItemTypeStudioFieldBindings.isRequired(field.id, in: draft))
                     .toggleStyle(.checkbox)
                     .accessibilityIdentifier("studioFieldRequired-\(field.id.uuidString)")
                 Spacer()
@@ -426,48 +361,9 @@ struct MacItemTypeStudioView: View {
         }
     }
 
-    private func fieldNameBinding(_ id: UUID) -> Binding<String> {
-        Binding(
-            get: { model.studioDraft?.fields.first(where: { $0.id == id })?.name ?? "" },
-            set: { value in
-                guard var current = model.studioDraft,
-                      let index = current.fields.firstIndex(where: { $0.id == id }) else { return }
-                current.fields[index].name = value
-                model.studioDraft = current
-            }
-        )
-    }
-
-    private func fieldTypeBinding(_ id: UUID) -> Binding<FieldType> {
-        Binding(
-            get: { model.studioDraft?.fields.first(where: { $0.id == id })?.type ?? .text },
-            set: { value in
-                guard var current = model.studioDraft else { return }
-                _ = ItemTypeStudioDraftReducer.changeFieldType(
-                    fieldID: id,
-                    to: value,
-                    in: &current
-                )
-                model.studioDraft = current
-            }
-        )
-    }
-
-    private func fieldRequiredBinding(_ id: UUID) -> Binding<Bool> {
-        Binding(
-            get: { model.studioDraft?.fields.first(where: { $0.id == id })?.isRequired ?? false },
-            set: { value in
-                guard var current = model.studioDraft,
-                      let index = current.fields.firstIndex(where: { $0.id == id }) else { return }
-                current.fields[index].isRequired = value
-                model.studioDraft = current
-            }
-        )
-    }
-
     private func addField() {
         guard var current = model.studioDraft else { return }
-        let fieldID = MacItemTypeStudioPolicy.addField(to: &current)
+        let fieldID = current.appendNewField()
         model.studioDraft = current
         focusedFieldID = fieldID
     }
@@ -476,8 +372,7 @@ struct MacItemTypeStudioView: View {
         _ id: UUID,
         _ direction: ItemTypeStudioFieldMoveDirection
     ) -> Bool {
-        guard let fields = model.studioDraft?.fields else { return false }
-        return MacItemTypeStudioPolicy.canMoveField(id, direction, in: fields)
+        model.studioDraft?.canMoveField(id, direction) ?? false
     }
 
     private func moveField(
@@ -494,10 +389,7 @@ struct MacItemTypeStudioView: View {
         pendingFieldRemoval = PendingFieldRemoval(
             id: field.id,
             name: field.name,
-            affectedSetupNames: MacItemTypeStudioFieldRemovalPolicy.affectedSetupNames(
-                removing: field.id,
-                from: current
-            )
+            affectedSetupNames: current.cardSetupNamesAffected(byRemovingField: field.id)
         )
     }
 
@@ -515,7 +407,7 @@ struct MacItemTypeStudioView: View {
         }
         repairMessage = removal.affectedSetupNames.isEmpty
             ? nil
-            : "Field mappings were cleared. Repair the affected Card setups before saving."
+            : ItemTypeStudioShellRules.fieldMappingsClearedNotice
     }
 
     private func selectFirstCardSetupIfNeeded() {
@@ -538,7 +430,7 @@ struct MacItemTypeStudioView: View {
     }
 
     private var hasUnsavedStudioChanges: Bool {
-        MacItemTypeStudioPolicy.requiresDiscardConfirmation(model.studioDraft)
+        ItemTypeStudioShellRules.requiresDiscardConfirmation(model.studioDraft)
     }
 
     private func prepareSave() async {
@@ -598,7 +490,7 @@ struct MacItemTypeStudioView: View {
         do {
             let saved = try await model.commitSave(preparation)
             errorMessage = nil
-            if MacItemTypeStudioPolicy.closesAfterSave(active: model.studioDraft, saved: saved) {
+            if ItemTypeStudioShellRules.closesAfterSave(active: model.studioDraft, saved: saved) {
                 model.discardStudioDraft()
             }
             model.requestOwnerRefresh { await onSaved() }
@@ -607,38 +499,8 @@ struct MacItemTypeStudioView: View {
         }
     }
 
-    private func saveImpactMessage(_ impact: ItemTypeStudioSaveImpact) -> String {
-        var messages: [String] = []
-        if let preview = impact.cardCreationPreview {
-            messages.append(CardCreationSummary.message(for: preview))
-        }
-        if !impact.removedFields.isEmpty {
-            messages.append("Remove \(impact.removedFields.map(\.name).joined(separator: ", ")).")
-        }
-        if !impact.changedFields.isEmpty {
-            messages.append("Change \(impact.changedFields.count) field definition\(impact.changedFields.count == 1 ? "" : "s").")
-        }
-        if impact.schemaChange.affectedItemCount > 0 {
-            messages.append("Affect \(impact.schemaChange.affectedItemCount) populated item\(impact.schemaChange.affectedItemCount == 1 ? "" : "s").")
-        }
-        if !impact.removedCardSetups.isEmpty {
-            messages.append("Remove Card setups \(impact.removedCardSetups.map(\.name).joined(separator: ", ")).")
-        }
-        if impact.cardCreationPreview == nil, impact.generatedCardRetirementCount > 0 {
-            let count = impact.generatedCardRetirementCount
-            messages.append("Retire \(count) generated card\(count == 1 ? "" : "s").")
-        }
-        if impact.persistentSpokenResponseCount > 0 {
-            let count = impact.persistentSpokenResponseCount
-            messages.append("Permanently delete \(count) saved spoken response\(count == 1 ? "" : "s").")
-        }
-        return messages.isEmpty
-            ? "Save the complete item type and its Card setups together?"
-            : messages.joined(separator: " ")
-    }
-
     private var saveImpactConfirmationLabel: String {
         guard let impact = pendingSave?.impact else { return "Save Changes" }
-        return "Save Changes. \(saveImpactMessage(impact))"
+        return "Save Changes. \(ItemTypeStudioShellRules.saveImpactMessage(impact))"
     }
 }

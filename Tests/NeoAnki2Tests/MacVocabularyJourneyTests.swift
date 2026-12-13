@@ -11,7 +11,7 @@ import Testing
 /// FastFunctionalJourneyTests.testVocabularyJourney
 /// (UITests/NeoAnki2UITests/VocabularyUITests.swift), headless.
 ///
-/// The steps run through the models behind the windows: VocabularyLibraryModel
+/// The steps run through the models behind the windows: VocabularyPackLibraryModel
 /// (Vocabulary Packs…), WordCaptureModel with the setup sheet's suggested
 /// bindings (File > Add Word… > Use Custom Item Type…), ItemsModel/DecksModel
 /// (Browse and the sidebar), and PersonalVocabulary with KnownWordsView's
@@ -28,7 +28,7 @@ import Testing
 
     // Library > Vocabulary Packs… > Import, then Done.
     #expect(journey.commands.canUseVocabularyUI)
-    let packs = VocabularyLibraryModel(rootURL: journey.root.appendingPathComponent("Vocabulary Packs", isDirectory: true))
+    let packs = VocabularyPackLibraryModel(rootURL: journey.root.appendingPathComponent("Vocabulary Packs", isDirectory: true))
     await packs.load()
     #expect(packs.installedPacks.isEmpty, "The sheet starts with its import empty state")
     #expect(await packs.importPack(from: try compileUkrainianFixturePack(in: journey.root)))

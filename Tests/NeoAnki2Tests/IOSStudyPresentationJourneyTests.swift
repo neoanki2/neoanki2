@@ -638,7 +638,7 @@ struct MobileStudyScreen {
         defer { journey.cleanup() }
         let model = journey.model
         let type = try ItemTypeStudioDraft.newImageOcclusion().candidateItemType()
-        try await model.createItemType(type)
+        _ = try await journey.repository.createItemType(type)
         let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE1wAAAAASUVORK5CYII=")!
         var image = try await model.reserveMedia(data: png, kind: .image, altText: "")
         image.altText = nil

@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
 
@@ -17,7 +18,7 @@ struct ContentValueView: View {
     var textAlignment: TextAlignment = .center
 
     var body: some View {
-        let decision = ContentRenderingPolicy.decision(
+        let decision = SharedStudyContentVisibilityPolicy.decision(
             for: value,
             revealMode: presentation.reveal,
             isAnswerRevealed: isAnswerRevealed
@@ -56,7 +57,7 @@ struct ContentValueView: View {
                         accessibilityLabel: decision.accessibilityLabel ?? "Media concealed until answer"
                     )
                 } else {
-                    Text("\(FieldTypeLabels.name(for: fieldType(for: ref.kind))) unavailable")
+                    Text("\(fieldType(for: ref.kind).displayName) unavailable")
                         .font(DesignSystem.Typography.uiSecondary)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(textAlignment)

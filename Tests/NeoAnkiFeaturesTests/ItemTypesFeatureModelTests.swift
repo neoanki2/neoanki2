@@ -1116,42 +1116,6 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
     #expect(model.isSelectedItemTypeReadOnly == false)
 }
 
-@Test @MainActor func legacyLibraryFeatureItemTypeMethodsRemainForwardingCompatible() async throws {
-    let root = TestTemporaryDirectory.url
-        .appendingPathComponent("neoanki-library-feature-item-type-compat-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
-    let model = LibraryFeatureModel(library: repository)
-    await model.bootstrap(startSync: false)
-
-    var created = ItemTypeStudioDraft.new(id: UUID())
-    created.name = "Compatibility Type"
-    let original = try created.candidateItemType()
-    try await model.createItemType(original)
-    await model.awaitReadModels()
-    #expect(model.itemTypes.contains { $0.id == original.id })
-
-    var updated = original
-    updated.name = "Compatibility Type Updated"
-    try await model.updateItemType(updated)
-    await model.awaitReadModels()
-    #expect(model.itemTypes.first { $0.id == original.id }?.name == updated.name)
-
-    try await model.duplicateItemType(id: original.id, name: "Compatibility Copy")
-    await model.awaitReadModels()
-    let duplicate = try #require(model.itemTypes.first { $0.name == "Compatibility Copy" })
-    #expect(duplicate.id != original.id)
-    try await model.deleteItemType(id: duplicate.id)
-    await model.awaitReadModels()
-    #expect(model.itemTypes.contains { $0.id == duplicate.id } == false)
-
-    try await model.repairItemType(id: original.id)
-    await model.awaitReadModels()
-    let repaired = try #require(model.itemTypes.first { $0.id == original.id })
-    #expect(repaired.name == updated.name)
-    #expect(repaired.fields.map(\.name) == ["Front", "Back"])
-}
-
 @Test @MainActor func legacyLibraryFeatureResponseCountForwardsByTemplateIdentity() async throws {
     let fixture = try await makeItemTypeStudioFeatureFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -1162,40 +1126,6 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
 
     #expect(try await model.studyResponseCount(templateIDs: [audioID]) == 1)
     #expect(try await model.studyResponseCount(templateIDs: [UUID()]) == 0)
-}
-
-@Test @MainActor func legacyLibraryFeatureSafeguardMethodsRemainForwardingCompatible() async throws {
-    let directory = TestTemporaryDirectory.url
-        .appendingPathComponent("neoanki-library-feature-safeguard-compat-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-
-    let repository = try SQLiteLibraryRepository(
-        databaseURL: directory.appendingPathComponent("library.sqlite")
-    )
-    try await repository.bootstrap()
-    _ = try await repository.importGeneratedDeck(includedStudyDeck())
-    let model = LibraryFeatureModel(library: repository)
-    await model.bootstrap(startSync: false)
-    let included = try #require(model.includedItemTypeGroups.first?.itemTypes.first)
-
-    #expect(model.includedItemTypeOwner(id: included.id) != nil)
-    #expect(try await model.itemTypeEditingImpact(id: included.id) == .init(
-        itemCount: 0,
-        deckCount: 0,
-        unassignedItemCount: 0,
-        deckPaths: ["Included"]
-    ))
-    var riskyEdit = included
-    riskyEdit.fields.removeLast()
-    let impact = try await model.itemTypeSchemaChangeImpact(from: included, to: riskyEdit)
-    #expect(impact.affectedItemCount == 0)
-    #expect(impact.requiresConfirmation == false)
-
-    try await model.unlockItemType(id: included.id)
-    await model.awaitReadModels()
-    #expect(model.includedItemTypeOwner(id: included.id) != nil)
-    #expect(model.itemTypes.contains { $0.id == included.id })
 }
 
 @Test @MainActor func libraryFeatureAcceptsLegacyAggregateWithoutOfferingPartialStudio() async throws {

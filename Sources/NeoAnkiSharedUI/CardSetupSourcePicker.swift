@@ -1,5 +1,6 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 
 struct CardSetupSourceRequest: Identifiable {
@@ -26,7 +27,7 @@ struct CardSetupSourcePicker: View {
                             onSelect(.field(field.id))
                             dismiss()
                         } label: {
-                            LabeledContent(field.name, value: field.type.editorDisplayName)
+                            LabeledContent(field.name, value: field.type.displayName)
                                 .frame(minHeight: 44)
                         }
                         .accessibilityIdentifier(ItemTypeStudioAccessibilityID.sourcePickerField(

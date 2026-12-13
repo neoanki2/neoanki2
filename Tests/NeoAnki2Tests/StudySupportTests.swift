@@ -45,32 +45,26 @@ private func supportCard(
     )
 }
 
-@Test func everyInteractionIsSupported() {
-    for interaction in [Interaction.reveal, .type, .choose, .record, .cloze, .arrange] {
-        #expect(StudySupport.isSupportedInteraction(interaction))
-    }
-}
-
 @Test func typedAnswersNormalizeCaseWhitespaceAndDiacritics() {
     let card = supportCard(interaction: .type, answer: .text("  Café au lait "))
 
-    #expect(StudySupport.evaluate("cafe   AU LAIT", for: card) == .correct)
-    #expect(StudySupport.evaluate("tea", for: card) == .incorrect)
+    #expect(StudyResponseEvaluator.evaluate("cafe   AU LAIT", for: card) == .correct)
+    #expect(StudyResponseEvaluator.evaluate("tea", for: card) == .incorrect)
 }
 
 @Test func explicitZeroArticleIsAUsableTypedAnswer() {
     let card = supportCard(interaction: .type, answer: .text("0"))
 
-    #expect(StudySupport.evaluate("0", for: card) == .correct)
-    #expect(StudySupport.evaluate("", for: card) == .incorrect)
-    #expect(StudySupport.evaluate("the", for: card) == .incorrect)
+    #expect(StudyResponseEvaluator.evaluate("0", for: card) == .correct)
+    #expect(StudyResponseEvaluator.evaluate("", for: card) == .incorrect)
+    #expect(StudyResponseEvaluator.evaluate("the", for: card) == .incorrect)
 }
 
 @Test func typedPossessivesDoNotIgnoreInternalApostrophes() {
     let card = supportCard(interaction: .type, answer: .text("its"))
 
-    #expect(StudySupport.evaluate("ITS", for: card) == .correct)
-    #expect(StudySupport.evaluate("it's", for: card) == .incorrect)
+    #expect(StudyResponseEvaluator.evaluate("ITS", for: card) == .correct)
+    #expect(StudyResponseEvaluator.evaluate("it's", for: card) == .incorrect)
 }
 
 @Test func typedVariantsAreAcceptedWithoutTreatingExplanationsAsAnswers() {
@@ -92,16 +86,16 @@ private func supportCard(
                           presentation: Presentation(reveal: .hiddenUntilAnswer)),
     ]
 
-    #expect(StudySupport.evaluate("0", for: card) == .correct)
-    #expect(StudySupport.evaluate("the", for: card) == .correct)
-    #expect(StudySupport.evaluate(explanation, for: card) == .incorrect)
+    #expect(StudyResponseEvaluator.evaluate("0", for: card) == .correct)
+    #expect(StudyResponseEvaluator.evaluate("the", for: card) == .correct)
+    #expect(StudyResponseEvaluator.evaluate(explanation, for: card) == .incorrect)
 }
 
 @Test func choicesAreDeterministicAndIncludeCorrectAnswer() {
     let card = supportCard(interaction: .choose)
 
-    let first = StudySupport.choiceOptions(for: card)
-    let second = StudySupport.choiceOptions(for: card)
+    let first = StudyResponseEvaluator.choiceOptions(for: card)
+    let second = StudyResponseEvaluator.choiceOptions(for: card)
 
     #expect(first == second)
     #expect(first.contains("Paris"))
@@ -116,7 +110,7 @@ private func supportCard(
         extraValues: []
     )
 
-    let options = StudySupport.choiceOptions(for: card)
+    let options = StudyResponseEvaluator.choiceOptions(for: card)
 
     #expect(options.count == 2)
     #expect(options.contains("Paris"))
@@ -125,20 +119,20 @@ private func supportCard(
 @Test func arrangementIsDeterministicAndCompletable() {
     let card = supportCard(interaction: .arrange, answer: .text("one two three"))
 
-    let arrangement = StudySupport.arrangement(for: card)
+    let arrangement = StudyResponseEvaluator.arrangement(for: card)
 
     #expect(arrangement?.expected == ["one", "two", "three"])
     #expect(arrangement?.initial != arrangement?.expected)
-    #expect(StudySupport.isCorrectArrangement(["one", "two", "three"], for: card) == .correct)
+    #expect(StudyResponseEvaluator.isCorrectArrangement(["one", "two", "three"], for: card) == .correct)
 }
 
 @Test func malformedAndMissingAnswersDegradeToSelfGrade() {
     let emptyCard = supportCard(interaction: .type, answer: .empty)
     let singleUnit = supportCard(interaction: .arrange, answer: .text("🧠"))
 
-    #expect(StudySupport.evaluate("anything", for: emptyCard) == .unavailable)
-    #expect(StudySupport.choiceOptions(for: emptyCard).isEmpty)
-    #expect(StudySupport.arrangement(for: singleUnit) == nil)
+    #expect(StudyResponseEvaluator.evaluate("anything", for: emptyCard) == .unavailable)
+    #expect(StudyResponseEvaluator.choiceOptions(for: emptyCard).isEmpty)
+    #expect(StudyResponseEvaluator.arrangement(for: singleUnit) == nil)
 }
 
 @Test func referenceAudioDetectionDoesNotInventAudioForTextAnswers() {
@@ -151,6 +145,6 @@ private func supportCard(
     )
     let audioCard = supportCard(interaction: .record, answer: .media(audioReference))
 
-    #expect(StudySupport.hasReferenceAudio(for: textCard) == false)
-    #expect(StudySupport.hasReferenceAudio(for: audioCard))
+    #expect(StudyResponseEvaluator.hasReferenceAudio(for: textCard) == false)
+    #expect(StudyResponseEvaluator.hasReferenceAudio(for: audioCard))
 }

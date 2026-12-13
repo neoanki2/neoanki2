@@ -19,24 +19,6 @@ extension ContentValue {
     }
 }
 
-extension FieldType {
-    var editorDisplayName: String {
-        switch self {
-        case .text: "Text"
-        case .richText: "Rich Text"
-        case .audio: "Audio"
-        case .image: "Image"
-        case .gif: "GIF"
-        case .video: "Video"
-        case .checkbox: "Checkbox"
-        case .number: "Number"
-        case .studyExercise: "Study exercise"
-        case .imageOcclusion: "Image Occlusion"
-        case .cloze: "Cloze"
-        }
-    }
-}
-
 extension CardSetupStarter {
     var editorDisplayName: String {
         switch self {
@@ -47,21 +29,6 @@ extension CardSetupStarter {
         case .imageOcclusion: "Image Occlusion"
         case .cloze: "Cloze"
         case .audioSubmission: "Audio Submission"
-        }
-    }
-}
-
-extension Interaction {
-    var editorDisplayName: String {
-        switch self {
-        case .reveal: "Reveal"
-        case .type: "Type Answer"
-        case .choose: "Choose"
-        case .record: "Record"
-        case .audioSubmission: "Audio Submission"
-        case .imageOcclusion: "Image Occlusion"
-        case .cloze: "Cloze"
-        case .arrange: "Arrange"
         }
     }
 }

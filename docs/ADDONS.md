@@ -13,11 +13,15 @@ a library database, and they never write deck files.
 
 ## Boundaries
 
-`NeoAnkiDeckBuilderKit` defines the host contract, builder metadata, and SwiftUI
-entry point. A bundled builder depends on that kit and describes its deck as a
-`GeneratedDeckDraft`: a root deck title, text-field item types with their card
-setups, and text items with tags. `NeoAnki2` explicitly registers the builders
-included in a release.
+`NeoAnkiApplication` defines the host contract: builder metadata
+(`DeckBuilderDescriptor`), the root decks offered to a builder
+(`DeckBuilderHostContext`), the prepared `GeneratedDeckCreation`, and
+`GeneratedDeckCreationController`, which prepares off the main actor and reuses
+the pending creation when the same content targets the same parent. A bundled
+builder depends on Application and describes its deck as a `GeneratedDeckDraft`:
+a root deck title, text-field item types with their card setups, and text items
+with tags. `NeoAnkiSharedUI` registers the builders included in a release in
+`DeckBuilderRegistry.bundled`, which both the Mac and iPhone/iPad shells list.
 
 The data flow is:
 
@@ -34,8 +38,8 @@ without creating a duplicate.
 This direction keeps Core domain-neutral:
 
 ```text
-NeoAnki2 -> bundled builder -> NeoAnkiDeckBuilderKit
-         -> NeoAnkiCore generated-deck creation
+app shell -> NeoAnkiSharedUI registry -> bundled builder -> NeoAnkiApplication
+          -> NeoAnkiCore generated-deck creation
 ```
 
 `NeoAnkiCore` never depends on a builder.
@@ -44,8 +48,8 @@ NeoAnki2 -> bundled builder -> NeoAnkiDeckBuilderKit
 
 ### Bundled builders
 
-Bundled builders are Swift packages compiled into NeoAnki2 and registered by the
-app. They provide an integrated experience on Apple platforms, but users cannot
+Bundled builders are package targets compiled into NeoAnki2 and registered in
+`NeoAnkiSharedUI`. They provide an integrated experience on Apple platforms, but users cannot
 install new native code after the app ships.
 
 `PoemDeckBuilder` is the first bundled builder. The user selects an existing
@@ -94,9 +98,10 @@ and App Review analysis. They are not part of the current builder contract.
 
 1. Add a package target outside `NeoAnkiCore`.
 2. Build a `GeneratedDeckDraft` and prepare it with `GeneratedDeck.prepare`.
-3. Report the resulting `GeneratedDeckCreation` through the host callback.
-4. Expose an `AnyDeckBuilderFeature` with stable metadata and a SwiftUI form.
-5. Register the feature in the app composition root.
+3. Prepare through `GeneratedDeckCreationController` and report the resulting
+   `GeneratedDeckCreation` through the host callback.
+4. Expose a stable `DeckBuilderDescriptor` and a SwiftUI form.
+5. Add an `AnyDeckBuilderFeature` for it to `DeckBuilderRegistry.bundled`.
 6. Test the prepared draft content, validation limits, creation, and schema reuse.
 
 Builders must not embed credentials, load executable code, or bypass generated

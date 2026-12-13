@@ -42,7 +42,7 @@ struct SavedResponsesMobileView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(response.sourceTitle.isEmpty ? "Untitled source" : response.sourceTitle)
                             .font(.headline)
-                        Text("\(response.submittedAt.formatted(date: .abbreviated, time: .shortened)) · \(duration(response.durationMilliseconds))")
+                        Text("\(response.submittedAt.formatted(date: .abbreviated, time: .shortened)) · \(ResponseDurationText.text(milliseconds: response.durationMilliseconds))")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text("Saved locally · Not synced")
@@ -101,11 +101,6 @@ struct SavedResponsesMobileView: View {
         } message: {
             Text(player.errorMessage ?? "The recording could not be played.")
         }
-    }
-
-    private func duration(_ milliseconds: Int) -> String {
-        let seconds = milliseconds / 1_000
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 #endif

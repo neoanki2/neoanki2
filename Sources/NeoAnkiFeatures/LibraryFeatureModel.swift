@@ -308,7 +308,7 @@ public final class LibraryFeatureModel {
                 itemTypes = catalog.allItemTypes
                 includedItemTypeGroups = catalog.includedWithDecks
             }
-            recoveryMessage = data.maturityIssue.map { "Maturity is unavailable. " + $0 }
+            recoveryMessage = data.maturityIssue.map(MaturityPresentation.unavailableMessage)
             requestDevicePublication(asOf: snapshotTime)
             return
         }
@@ -544,7 +544,7 @@ public final class LibraryFeatureModel {
 
     public func scopeSummary(for scope: DeckScope, asOf now: Date = .now) async throws -> ScopeSummary {
         let data = try await reads.load(scope: scope, demand: [.summary], asOf: now)
-        if let issue = data.maturityIssue { recoveryMessage = "Maturity is unavailable. " + issue }
+        if let issue = data.maturityIssue { recoveryMessage = MaturityPresentation.unavailableMessage(issue) }
         return data.summary ?? .empty
     }
 
@@ -795,24 +795,6 @@ public final class LibraryFeatureModel {
         return try await library.reserveMedia(data: bytes, kind: kind, altText: description, asOf: .now).reference
     }
 
-    public func importJSON(_ data: Data, itemTypeID: UUID?, deckID: UUID?) async throws -> Int {
-        let outcome = try await command("import-json", input: data) {
-            try await NativeLibraryCommands.importItems(on: library, data: data, format: .json,
-                itemTypeID: itemTypeID, deckID: deckID, context: ImportContext(), asOf: .now)
-        }
-        didMutate()
-        return outcome.value?.count ?? outcome.affectedCount ?? 0
-    }
-
-    public func importCSV(_ data: Data, itemTypeID: UUID?, itemTypeName: String, deckID: UUID?) async throws -> Int {
-        let outcome = try await command("import-csv", input: data) {
-            try await NativeLibraryCommands.importItems(on: library, data: data, format: .csv(itemTypeName: itemTypeName),
-                itemTypeID: itemTypeID, deckID: deckID, context: ImportContext(), asOf: .now)
-        }
-        didMutate()
-        return outcome.value?.count ?? outcome.affectedCount ?? 0
-    }
-
     /// Imports JSON or CSV rows and reports rows skipped as already present.
     /// The import stays one transaction; skipping never partially applies it.
     public func importItems(_ data: Data, format: NativeImportFormat, itemTypeID: UUID?, deckID: UUID?,
@@ -859,76 +841,6 @@ public final class LibraryFeatureModel {
 
     public func exportDeck(id: UUID, to url: URL) async throws {
         try await library.exportPortableDeck(id: id, to: url)
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel for atomic Item Type Studio saves.")
-    public func createItemType(_ type: ItemType) async throws {
-        _ = try await library.createItemType(type)
-        didMutate()
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel.prepareSave() and commitSave(_:asOf:).")
-    public func updateItemType(_ type: ItemType) async throws {
-        _ = try await library.updateItemType(type, asOf: .now)
-        didMutate()
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel duplicate workflows.")
-    public func duplicateItemType(id: UUID, name: String) async throws {
-        _ = try await library.duplicateItemType(id: id, name: name)
-        didMutate()
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel catalog and read-only selection state.")
-    public func includedItemTypeOwner(id: UUID) -> IncludedItemTypeGroup? {
-        includedItemTypeGroups.first { group in
-            group.itemTypes.contains { $0.id == id }
-        }
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel editing-impact workflows.")
-    public func itemTypeEditingImpact(id: UUID) async throws -> ItemTypeEditingImpact {
-        try await itemTypeEditingSafeguards.itemTypeEditingImpact(id: id)
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel unlock workflows.")
-    public func unlockItemType(id: UUID) async throws {
-        _ = try await itemTypeEditingSafeguards.unlockItemType(id: id)
-        didMutate()
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel.prepareSave() for aggregated impact.")
-    public func itemTypeSchemaChangeImpact(
-        from existing: ItemType,
-        to updated: ItemType
-    ) async throws -> ItemTypeSchemaChangeImpact {
-        try await itemTypeEditingSafeguards.itemTypeSchemaChangeImpact(
-            from: existing,
-            to: updated
-        )
-    }
-
-    private var itemTypeEditingSafeguards: any LibraryItemTypeEditingSafeguarding {
-        get throws {
-            guard let safeguards = library as? any LibraryItemTypeEditingSafeguarding else {
-                throw DatabaseError.invalidItemType(
-                    "This library does not support unlocking deck-provided item types."
-                )
-            }
-            return safeguards
-        }
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel repair workflows.")
-    public func repairItemType(id: UUID) async throws {
-        _ = try await library.repairItemTypeDefinition(id: id, asOf: .now)
-        didMutate()
-    }
-
-    @available(*, deprecated, message: "Use ItemTypesFeatureModel deletion workflows.")
-    public func deleteItemType(id: UUID) async throws {
-        _ = try await library.deleteItemType(id: id)
-        didMutate()
     }
 
     public func recalculateReminder(asOf now: Date = .now) async throws {

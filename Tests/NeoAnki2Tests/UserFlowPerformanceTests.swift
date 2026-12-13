@@ -146,7 +146,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
         #expect(model.deckTree.count >= 1)
         return [
             "root_decks": "\(model.deckTree.count)",
-            "scope_due_count": "\(model.scopeDueCount)",
+            "scope_due_count": "\(model.allDecksDueCount)",
         ]
     }
 }
@@ -246,8 +246,8 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     ) {
         var evaluations = 0
         while let card = model.currentCard, !model.isFinished, evaluations < sampleCount {
-            let accepted = StudySupport.acceptedAnswers(for: card).first ?? ""
-            _ = StudySupport.evaluate(accepted, for: card)
+            let accepted = StudyResponseEvaluator.acceptedAnswers(for: card).first ?? ""
+            _ = StudyResponseEvaluator.evaluate(accepted, for: card)
             evaluations += 1
             model.revealAnswer()
             await model.grade(.good)
@@ -494,11 +494,11 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
         var choiceCount = 0
         var arrangementCount = 0
         for card in due.prefix(sampleCount) {
-            choiceCount += StudySupport.choiceOptions(for: card).count
-            if StudySupport.arrangement(for: card) != nil {
+            choiceCount += StudyResponseEvaluator.choiceOptions(for: card).count
+            if StudyResponseEvaluator.arrangement(for: card) != nil {
                 arrangementCount += 1
             }
-            _ = StudySupport.evaluate("Answer 0", for: card)
+            _ = StudyResponseEvaluator.evaluate("Answer 0", for: card)
         }
         return [
             "choice_options": "\(choiceCount)",

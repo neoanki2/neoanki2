@@ -83,7 +83,7 @@ final class MobileImportReview {
                 try? FileManager.default.removeItem(at: folder)
                 throw error
             }
-        } catch { errorMessage = LibraryFeatureModel.message(for: error) }
+        } catch { errorMessage = UserFacingErrorMessages.importMessage(from: error) }
     }
 
     /// Replaces the reviewed file with another, such as a corrected copy.
@@ -104,7 +104,9 @@ final class MobileImportReview {
                 report = try await model.importItems(Data(contentsOf: url), format: .json, itemTypeID: nil,
                                                      deckID: deckID, skipsExistingItems: skipsExistingItems)
             case "csv":
-                guard let type = itemTypes.first(where: { $0.id == itemTypeID }) else { throw DatabaseError.invalidItemType("Choose an item type for this CSV file.") }
+                guard let type = itemTypes.first(where: { $0.id == itemTypeID }) else {
+                    throw UserFacingError(title: "Choose an Item Type", message: "Choose an item type for this CSV file.")
+                }
                 report = try await model.importItems(Data(contentsOf: url), format: .csv(itemTypeName: type.name),
                                                      itemTypeID: type.id, deckID: deckID,
                                                      skipsExistingItems: skipsExistingItems)
@@ -122,7 +124,7 @@ final class MobileImportReview {
         } catch let failure as ImportValidationFailure {
             // Keep the review open so every row-level problem stays visible.
             pending?.issues = failure
-        } catch { cancel(); errorMessage = LibraryFeatureModel.message(for: error) }
+        } catch { cancel(); errorMessage = UserFacingErrorMessages.importMessage(from: error) }
     }
 
     /// Closes a review whose skipped rows were shown.
@@ -148,7 +150,7 @@ final class MobileImportReview {
             guard requested == deckID else { return }
             itemTypes = choices.itemTypes
             if !itemTypes.contains(where: { $0.id == itemTypeID }) { itemTypeID = choices.automaticItemTypeID }
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
 }
 
@@ -168,8 +170,8 @@ extension MobileImportReview {
 }
 
 extension LibraryFeatureModel {
-    /// Text for an error alert: the localized description when one exists.
+    /// Text for an error alert, from the shared user-facing error table.
     static func message(for error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        UserFacingErrorMessages.message(from: error)
     }
 }

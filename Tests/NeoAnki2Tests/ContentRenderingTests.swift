@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import Testing
 
 @testable import NeoAnki2
@@ -49,7 +50,7 @@ import Testing
         for revealMode in RevealMode.allCases {
             for isAnswerRevealed in [false, true] {
                 combinationCount += 1
-                let decision = ContentRenderingPolicy.decision(
+                let decision = SharedStudyContentVisibilityPolicy.decision(
                     for: fixture.value,
                     revealMode: revealMode,
                     isAnswerRevealed: isAnswerRevealed
@@ -88,6 +89,16 @@ import Testing
     #expect(combinationCount == 54)
 }
 
+/// macOS and iOS read the same hidden-content labels.
+@Test func concealedContentLabelsNameTheContentKind() {
+    func label(_ value: ContentValue, _ mode: RevealMode) -> String? {
+        SharedStudyContentVisibilityPolicy.decision(for: value, revealMode: mode, isAnswerRevealed: false).accessibilityLabel
+    }
+    #expect(label(.rows([ItemListRow()]), .hiddenUntilAnswer) == "List hidden until answer")
+    #expect(label(.text("x", lang: nil), .blurred) == "Text concealed until answer")
+    #expect(label(.media(mediaRef(kind: .image, altText: "x")), .blurred) == "Blurred image")
+}
+
 @Test func clozePromptRendersMaskedSentenceInlineAndHidesAnswer() {
     let sentence = "The capital of France is Paris"
     let answer = "Paris"
@@ -98,7 +109,7 @@ import Testing
     // Regression guard: a hidden-until-answer cloze must render inline, not as a
     // generic "hidden until answer" placeholder that swallows the whole prompt.
     for revealMode in RevealMode.allCases {
-        let prompt = ContentRenderingPolicy.decision(
+        let prompt = SharedStudyContentVisibilityPolicy.decision(
             for: value,
             revealMode: revealMode,
             isAnswerRevealed: false
@@ -124,7 +135,7 @@ import Testing
     for kind in [MediaKind.audio, .video] {
         let value = ContentValue.media(mediaRef(kind: kind, altText: secret))
         for revealMode in [RevealMode.hiddenUntilAnswer, .blurred] {
-            let decision = ContentRenderingPolicy.decision(
+            let decision = SharedStudyContentVisibilityPolicy.decision(
                 for: value,
                 revealMode: revealMode,
                 isAnswerRevealed: false

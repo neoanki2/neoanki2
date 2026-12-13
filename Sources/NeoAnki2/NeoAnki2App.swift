@@ -1,10 +1,8 @@
 import NeoAnkiCore
 import NeoAnkiApplication
-import NeoAnkiDeckBuilderKit
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import NeoAnkiCloudSync
-import PoemDeckBuilder
-import ProseDeckBuilder
 import NeoAnkiTextEditing
 import OSLog
 import SwiftUI
@@ -39,7 +37,7 @@ struct NeoAnki2App: App {
     @State private var decksModel: DecksModel?
     @State private var schedulingModel: SchedulingModel?
     @State private var library: SQLiteLibraryRepository?
-    @State private var vocabularyLibraryModel: VocabularyLibraryModel?
+    @State private var vocabularyLibraryModel: VocabularyPackLibraryModel?
     @State private var apiControlModel: APIControlModel?
     @State private var bootstrapError: String?
     @State private var syncService: OfflineFirstSyncService?
@@ -109,7 +107,7 @@ struct NeoAnki2App: App {
                         schedulingModel: schedulingModel,
                         vocabularyLibraryModel: vocabularyLibraryModel,
                         library: library,
-                        deckBuilderRegistry: .production,
+                        deckBuilderRegistry: .bundled,
                         testingEnvironment: activeTestingEnvironment,
                         testingInitialRoute: testConfiguration?.initialRoute
                             ?? initialTestingRoute
@@ -122,7 +120,7 @@ struct NeoAnki2App: App {
                         schedulingModel: schedulingModel,
                         vocabularyLibraryModel: vocabularyLibraryModel,
                         library: library,
-                        deckBuilderRegistry: .production
+                        deckBuilderRegistry: .bundled
                     )
 #endif
                 } else if case let .failed(message) = AppLaunchPresentation(
@@ -317,7 +315,7 @@ struct NeoAnki2App: App {
             decksModel = newDecksModel
             library = payload.library
             schedulingModel = SchedulingModel(library: payload.library)
-            vocabularyLibraryModel = VocabularyLibraryModel(rootURL: payload.vocabularyRootURL,
+            vocabularyLibraryModel = VocabularyPackLibraryModel(rootURL: payload.vocabularyRootURL,
                 cloudTransport: !AppDatabase.isTesting && CKSyncEngineTransport.isAvailable ? CKVocabularyPackCloudTransport() : nil)
             let apiModel = APIControlModel(
                 library: payload.library,
@@ -330,7 +328,7 @@ struct NeoAnki2App: App {
             }
             AppStartupTrace.mark("models_ready")
         } catch {
-            bootstrapError = UserFacingError.message(from: error)
+            bootstrapError = UserFacingErrorMessages.message(from: error)
         }
     }
 
@@ -536,13 +534,4 @@ struct NeoAnki2App: App {
         )
     }
 #endif
-}
-
-extension DeckBuilderRegistry {
-    static var production: DeckBuilderRegistry {
-        DeckBuilderRegistry([
-            PoemDeckBuilderFeature.makeFeature(),
-            ProseDeckBuilderFeature.makeFeature(),
-        ])
-    }
 }

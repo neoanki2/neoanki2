@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiSharedUI
 import Observation
@@ -246,7 +247,7 @@ struct ResolvedMediaView: View {
     @State private var waitingForFile = false
 
     var body: some View {
-        let decision = ContentRenderingPolicy.decision(
+        let decision = SharedStudyContentVisibilityPolicy.decision(
             for: .media(ref),
             revealMode: presentation.reveal,
             isAnswerRevealed: isAnswerRevealed
@@ -288,7 +289,7 @@ struct ResolvedMediaView: View {
                 waitingForFile = false
                 resolvedURL = url
             } catch {
-                if !Task.isCancelled { resolutionError = UserFacingError.message(from: error) }
+                if !Task.isCancelled { resolutionError = UserFacingErrorMessages.message(from: error) }
             }
         }
     }

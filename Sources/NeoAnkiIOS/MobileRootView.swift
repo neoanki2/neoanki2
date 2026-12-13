@@ -28,14 +28,14 @@ public struct MobileRootView: View {
     @Environment(\.mobileUITestFixtures) private var fixtures
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("mobile-conceals-answers") private var concealsAnswers = true
-    @State private var vocabularyLibrary: MobileVocabularyLibraryModel
+    @State private var vocabularyLibrary: VocabularyPackLibraryModel
     @State private var navigation: MobileNavigationState
     private let vocabularyRootURL: URL
 
     public init(model: LibraryFeatureModel, vocabularyRootURL: URL, packCloudTransport: (any VocabularyPackCloudTransport)? = nil) {
         self.model = model
         self.vocabularyRootURL = vocabularyRootURL
-        _vocabularyLibrary = State(initialValue: MobileVocabularyLibraryModel(rootURL: vocabularyRootURL, cloudTransport: packCloudTransport))
+        _vocabularyLibrary = State(initialValue: .mobile(rootURL: vocabularyRootURL, cloudTransport: packCloudTransport))
         _navigation = State(initialValue: MobileNavigationState(library: model))
     }
 
@@ -173,7 +173,7 @@ public struct MobileRootView: View {
 private struct MobileTabView: View {
     @Bindable var model: MobileAppModel
     @Bindable var navigation: MobileNavigationState
-    @Bindable var vocabularyLibrary: MobileVocabularyLibraryModel
+    @Bindable var vocabularyLibrary: VocabularyPackLibraryModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -283,13 +283,10 @@ private struct CreateHubView: View {
                     Button { isAddingDeck = true } label: { label(.newDeck) }
                     NavigationLink {
                         List {
-                            ForEach(MobileDeckBuilder.allCases, id: \.self) { builder in
+                            ForEach(DeckBuilderRegistry.bundled.features) { feature in
                                 NavigationLink {
-                                    switch builder {
-                                    case .poem: PoemBuilderMobileHost(model: model)
-                                    case .prose: ProseBuilderMobileHost(model: model)
-                                    }
-                                } label: { Label(builder.title, systemImage: builder.symbol) }
+                                    DeckBuilderMobileHost(model: model, feature: feature)
+                                } label: { Label(feature.descriptor.title, systemImage: feature.descriptor.systemImage) }
                             }
                         }
                         .navigationTitle(MobileCreateAction.buildDeck.title)
@@ -316,7 +313,7 @@ private struct CreateHubView: View {
 
 private struct SettingsView: View {
     @Bindable var model: MobileAppModel
-    let vocabularyLibrary: MobileVocabularyLibraryModel
+    let vocabularyLibrary: VocabularyPackLibraryModel
     @Binding var path: NavigationPath
     @AppStorage(StudyPreferences.usesPassFailGrades) private var usesPassFailGrades = false
     @State private var showsSyncConsent = false
@@ -336,12 +333,12 @@ private struct SettingsView: View {
                             }
                         ))
                     } else {
-                        Button(MobileSyncConsent.enableAction) { showsSyncConsent = true }
+                        Button(SyncConsentCopy.enableAction) { showsSyncConsent = true }
                     }
                     if SyncStatusView.hasDetail(status: model.syncStatus, media: model.syncMediaProgress) {
                         SyncStatusView(status: model.syncStatus, media: model.syncMediaProgress)
                     } else {
-                        LabeledContent("Status", value: syncLabel)
+                        LabeledContent("Status", value: SyncStatusPresentation.title(model.syncStatus))
                     }
                     if !model.syncIssues.isEmpty {
                         NavigationLink("Sync Issues (\(model.syncIssues.count))") { SyncIssuesMobileView(model: model) }
@@ -349,7 +346,7 @@ private struct SettingsView: View {
                     Button("Sync Now") { Task { await model.synchronize(); await vocabularyLibrary.sync.refresh() } }
                         .disabled(!model.syncEnabled)
                     if model.syncEnabled {
-                        SyncDetailsCopyButton { await model.syncDiagnosticsReport() }
+                        SyncDetailsCopyButton(copyText: MobilePasteboard.copyText) { await model.syncDiagnosticsReport() }
                     }
                 }
                 Section("Library") {
@@ -392,11 +389,11 @@ private struct SettingsView: View {
                 do { rolloverMinutes = try await model.studyDayRolloverMinutes() }
                 catch { errorMessage = MobileAppModel.message(for: error) }
             }
-            .alert(MobileSyncConsent.title, isPresented: $showsSyncConsent) {
-                Button(MobileSyncConsent.confirm) { Task { await model.setSyncEnabled(true) } }
-                Button(MobileSyncConsent.decline, role: .cancel) {}
+            .alert(SyncConsentCopy.title, isPresented: $showsSyncConsent) {
+                Button(SyncConsentCopy.confirm) { Task { await model.setSyncEnabled(true) } }
+                Button(SyncConsentCopy.decline, role: .cancel) {}
             } message: {
-                Text(MobileSyncConsent.message)
+                Text(SyncConsentCopy.message)
             }
             .alert("Could Not Update Settings", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -406,17 +403,6 @@ private struct SettingsView: View {
 
     private func toolLabel(_ tool: MobileLibraryTool) -> some View {
         Label(tool.title, systemImage: tool.symbol)
-    }
-
-    private var syncLabel: String {
-        switch model.syncStatus {
-        case .offline: "Offline"
-        case let .waitingForCloud(date): "iCloud busy · retries at \(date.formatted(date: .omitted, time: .shortened))"
-        case .syncing: "Syncing"
-        case .current, .reconcilingCardUpdates: "Current"
-        case .accountUnavailable: "Account unavailable"
-        case .needsAttention: "Needs attention"
-        }
     }
 
     private var rolloverTime: Binding<Date> {
@@ -913,7 +899,8 @@ private struct DeckSettingsMobileView: View {
                     TextField("Name", text: $name)
                     Picker("Parent", selection: $parentID) {
                         Text("None").tag(Optional<UUID>.none)
-                        ForEach(model.decks.filter { $0.id != deckID }) { Text($0.name).tag(Optional($0.id)) }
+                        // The store rejects the deck itself and its own subdecks as a parent.
+                        ForEach(DeckHierarchy(model.decks).parentCandidates(for: deckID)) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
                 Section("Item Types") {

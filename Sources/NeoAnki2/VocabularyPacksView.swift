@@ -1,8 +1,9 @@
+import NeoAnkiFeatures
 import SwiftUI
 import NeoAnkiSharedUI
 
 struct VocabularyPacksView: View {
-    @Bindable var model: VocabularyLibraryModel
+    @Bindable var model: VocabularyPackLibraryModel
     let onImport: () -> Void
     let onDone: () -> Void
 

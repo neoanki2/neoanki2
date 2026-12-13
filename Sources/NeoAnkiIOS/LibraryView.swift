@@ -665,7 +665,7 @@ struct AddItemView: View {
             .modifier(MobileTextEditorHeight())
         case .audio, .image, .gif, .video:
             VStack(alignment: .leading, spacing: 8) {
-                TextField(mediaDescriptionPrompt(field.type), text: Binding(
+                TextField(MediaIngestPolicy.descriptionPrompt(for: field.type), text: Binding(
                     get: { draft.mediaDescriptions[field.id] ?? "" },
                     set: { draft.setMediaDescription($0, for: field.id) }
                 ), axis: .vertical)
@@ -964,7 +964,7 @@ private struct ItemDetailView: View {
                         Section("Card maturity") {
                             ForEach(cardMaturityDetails) { detail in
                                 LabeledContent(
-                                    cardMaturityName(detail, itemType: loaded.itemType),
+                                    MaturityPresentation.cardName(detail, itemType: loaded.itemType),
                                     value: detail.status.displayName
                                 )
                             }
@@ -1035,7 +1035,7 @@ private struct ItemDetailView: View {
             cardMaturityDetails = try await model.cardMaturityDetails(itemID: itemID)
             maturityIssue = nil
         } catch {
-            maturityIssue = "Maturity is unavailable. " + error.localizedDescription
+            maturityIssue = MaturityPresentation.unavailableMessage(for: error)
         }
     }
 
@@ -1051,13 +1051,6 @@ private struct ItemDetailView: View {
             loaded = nil
             errorMessage = MobileAppModel.message(for: error)
         }
-    }
-
-    private func cardMaturityName(_ detail: CardMaturityDetail, itemType: ItemType) -> String {
-        let setup = itemType.templates.first(where: { $0.id == detail.templateID })?.name ?? "Card"
-        if let group = detail.occlusionGroup { return "\(setup) · region group \(group)" }
-        if let group = detail.clozeGroup { return "\(setup) · blank \(group)" }
-        return setup
     }
 }
 
@@ -1192,7 +1185,7 @@ struct ItemEditMobileView: View {
                 Button("Save Changes", role: .destructive) { Task { await save() } }
                 Button("Keep Editing", role: .cancel) {}
             } message: {
-                if let cardPreview { Text(CardCreationSummary.message(for: cardPreview)) }
+                if let cardPreview { Text(CardCreationExplanation.message(for: cardPreview)) }
             }
             .confirmationDialog("Discard changes?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { closeEditor() }
@@ -1240,7 +1233,7 @@ struct ItemEditMobileView: View {
             ClozeSelectionEditor(text: Binding(get: { textFor(field.id) ?? text }, set: { draft.setText($0, for: field.id); saveOperation.beginEditing() }), blanks: Binding(get: { clozeFor(field.id) ?? blanks }, set: { set(.cloze(textFor(field.id) ?? text, blanks: $0), field.id) }))
         case .audio, .image, .gif, .video:
             VStack(alignment: .leading, spacing: 8) {
-                TextField(mediaDescriptionPrompt(field.type), text: Binding(
+                TextField(MediaIngestPolicy.descriptionPrompt(for: field.type), text: Binding(
                     get: { draft.snapshot.fieldMediaAltText[field.id] ?? "" },
                     set: { description in
                         draft.snapshot.fieldMediaAltText[field.id] = description

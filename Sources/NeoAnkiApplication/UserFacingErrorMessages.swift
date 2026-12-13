@@ -1,8 +1,13 @@
 import Foundation
 import NeoAnkiCore
 
-enum UserFacingError {
-    static func message(from error: Error) -> String {
+/// The one table that turns an error into text a learner can act on. Domain
+/// errors get plain-language messages without parser, SQLite, or identifier
+/// details; app errors written for learners keep their own description.
+public enum UserFacingErrorMessages {
+    public static let genericMessage = "Something went wrong. Try again."
+
+    public static func message(from error: any Error) -> String {
         if let error = error as? DatabaseError {
             return databaseMessage(error)
         }
@@ -15,10 +20,14 @@ enum UserFacingError {
         if let error = error as? ImportError {
             return safeImportMessage(error)
         }
-        return "Something went wrong. Try again."
+        return fallbackMessage(
+            for: error,
+            fileMessage: "NeoAnki2 couldn’t read or write the file. Check that it is available and that there is enough free space.",
+            genericMessage: genericMessage
+        )
     }
 
-    static func importMessage(from error: Error) -> String {
+    public static func importMessage(from error: any Error) -> String {
         if let failure = error as? ImportValidationFailure {
             return failure.summary
         }
@@ -37,10 +46,28 @@ enum UserFacingError {
         if let mediaError = error as? MediaError {
             return mediaMessage(mediaError)
         }
-        if error is CocoaError {
-            return "NeoAnki2 couldn’t read the selected file. Check that it still exists and try again."
+        return fallbackMessage(
+            for: error,
+            fileMessage: "NeoAnki2 couldn’t read the selected file. Check that it still exists and try again.",
+            genericMessage: "NeoAnki2 couldn’t import this file. Check the file and try again."
+        )
+    }
+
+    /// Errors outside the domain table: a presented error keeps its message,
+    /// file-system failures get a file message, and errors that describe
+    /// themselves for learners keep that description. Anything else, including
+    /// bridged system errors, gets the generic message, never raw text.
+    private static func fallbackMessage(for error: any Error, fileMessage: String, genericMessage: String) -> String {
+        if let presented = error as? UserFacingError {
+            return presented.message
         }
-        return "NeoAnki2 couldn’t import this file. Check the file and try again."
+        if error is CocoaError {
+            return fileMessage
+        }
+        if let description = (error as? LocalizedError)?.errorDescription, !description.isEmpty {
+            return description
+        }
+        return genericMessage
     }
 
     private static func databaseMessage(_ error: DatabaseError) -> String {

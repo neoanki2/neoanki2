@@ -29,7 +29,7 @@ final class SchedulingModel {
         do {
             rolloverMinutes = try await library.studyDayRolloverMinutes()
         } catch {
-            settingsError = UserFacingError.message(from: error)
+            settingsError = UserFacingErrorMessages.message(from: error)
         }
     }
 
@@ -43,7 +43,7 @@ final class SchedulingModel {
             rolloverMinutes = minutes
             return true
         } catch {
-            settingsError = UserFacingError.message(from: error)
+            settingsError = UserFacingErrorMessages.message(from: error)
             return false
         }
     }

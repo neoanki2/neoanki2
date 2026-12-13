@@ -2,7 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
+import NeoAnkiSharedUI
 import PoemDeckBuilder
 import ProseDeckBuilder
 import SwiftUI

@@ -1,5 +1,5 @@
+import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
 import NeoAnkiTextEditing
 import SwiftUI
 
@@ -10,14 +10,6 @@ public enum PoemDeckBuilderFeature {
         subtitle: "Practice each line from the preceding context.",
         systemImage: "text.quote"
     )
-
-    @MainActor
-    public static func makeFeature(limits: GeneratedDeckLimits = .default) -> AnyDeckBuilderFeature {
-        AnyDeckBuilderFeature(descriptor: descriptor) { context, onPrepared, onCancel in
-            PoemDeckBuilderView(rootDecks: context.rootDecks, limits: limits,
-                onPrepared: onPrepared, onCancel: onCancel)
-        }
-    }
 }
 
 public struct PoemDeckBuilderView: View {
@@ -28,9 +20,7 @@ public struct PoemDeckBuilderView: View {
     @State private var errorMessage: String?
     @State private var parsedPoem = ParsedPoem(stanzas: [])
     @State private var plannedCards: [PlannedPoemCard] = []
-    @State private var pendingCreation: GeneratedDeckCreation?
-    @State private var generationTask: Task<Void, Never>?
-    @State private var isGenerating = false
+    @State private var generation = GeneratedDeckCreationController()
     @State private var textSession = PlainTextEditorSession()
     @State private var dismissal = DraftDismissal()
     @State private var isPreviewing = false
@@ -139,7 +129,7 @@ public struct PoemDeckBuilderView: View {
                     Button("Edit Text") { isPreviewing = false }
                     Button("Add to Library", action: generate)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(isGenerating)
+                        .disabled(generation.isGenerating)
                         .accessibilityIdentifier("poemBuilderAdd")
                 } else {
                     Button("Review Cards", action: preview)
@@ -156,7 +146,7 @@ public struct PoemDeckBuilderView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if isPreviewing {
-                    Button("Import", action: generate).disabled(isGenerating).accessibilityIdentifier("poemBuilderAdd")
+                    Button("Import", action: generate).disabled(generation.isGenerating).accessibilityIdentifier("poemBuilderAdd")
                 } else {
                     Button("Preview", action: preview).accessibilityIdentifier("poemBuilderPreview")
                 }
@@ -164,8 +154,8 @@ public struct PoemDeckBuilderView: View {
             if isPreviewing { ToolbarItem(placement: .topBarLeading) { Button("Edit Text") { isPreviewing = false } } }
         }
         #endif
-        .onDisappear { generationTask?.cancel() }
-        .protectDraft(isDirty: hasDraft, isBusy: isGenerating, dismissal: dismissal)
+        .onDisappear { generation.cancel() }
+        .protectDraft(isDirty: hasDraft, isBusy: generation.isGenerating, dismissal: dismissal)
         .onChange(of: input) { _, _ in errorMessage = nil }
         .onChange(of: input.text, initial: true) { _, text in
             parsedPoem = PoemDeckGenerator.parse(text)
@@ -194,12 +184,10 @@ public struct PoemDeckBuilderView: View {
             : "Opening-line card omitted: the title already gives the first line."
     }
 
-    private var hasDraft: Bool {
-        !input.title.isEmpty || !input.author.isEmpty || !input.text.isEmpty
-    }
+    private var hasDraft: Bool { input.hasDraft }
 
     private func requestCancel() {
-        dismissal.request(isDirty: hasDraft, isBusy: isGenerating, action: onCancel)
+        dismissal.request(isDirty: hasDraft, isBusy: generation.isGenerating, action: onCancel)
     }
 
     private func preview() {
@@ -228,26 +216,15 @@ public struct PoemDeckBuilderView: View {
     }
 
     private func generate() {
-        guard !isGenerating else { return }
-        isGenerating = true
+        guard !generation.isGenerating else { return }
         errorMessage = nil
         let input = input
         let limits = limits
-        generationTask = Task {
-            defer { isGenerating = false }
-            do {
-                let creation = try await GeneratedDeckCreation.preparing {
-                    try PoemDeckGenerator.prepare(input: input, limits: limits)
-                }
-                guard input == self.input else { return }
-                let stable: GeneratedDeckCreation
-                if let pendingCreation, pendingCreation.prepared.contentHash == creation.prepared.contentHash,
-                   pendingCreation.parentDeckID == creation.parentDeckID { stable = pendingCreation }
-                else { pendingCreation = creation; stable = creation }
-                onPrepared(stable)
-            } catch is CancellationError {
-                // Dismissal cancels detached validation and discards its result.
-            } catch { errorMessage = error.localizedDescription }
-        }
+        generation.generate(
+            prepare: { try PoemDeckGenerator.prepare(input: input, limits: limits) },
+            isCurrent: { input == self.input },
+            onPrepared: onPrepared,
+            onError: { errorMessage = $0.localizedDescription }
+        )
     }
 }

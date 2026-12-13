@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 
 /// One structured exercise per mode for the grammar journey. Repository-only
@@ -67,8 +68,8 @@ public struct MobileUITestFixtures: Sendable {
     @MainActor func prepareRedesign() async throws {
         try await MobileRedesignUITestSeeder.seedIfRequested(library: library)
     }
-    @MainActor func prepareVocabulary(_ model: MobileVocabularyLibraryModel) async throws {
-        try await model.seedVisualFixtureIfRequested(library: library)
+    @MainActor func prepareVocabulary(_ model: VocabularyPackLibraryModel) async throws {
+        try await MobileVocabularyVisualFixture.seedIfRequested(into: model, library: library)
     }
     @MainActor func prepareGrammarExercise() async throws {
         guard let raw = ProcessInfo.processInfo.environment["NEOANKI_TEST_GRAMMAR_MODE"] else { return }

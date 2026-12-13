@@ -643,10 +643,7 @@ private final class MobileStudyRecorder: NSObject, AVAudioRecorderDelegate {
 
     var isRequestingPermission: Bool { permissionRequestID != nil }
 
-    var durationLabel: String {
-        let total = max(0, Int(elapsedSeconds.rounded(.down)))
-        return String(format: "%02d:%02d", total / 60, total % 60)
-    }
+    var durationLabel: String { ResponseDurationText.text(seconds: elapsedSeconds) }
 
     func start(persistentSubmission: Bool = false) async {
         guard !isRecording, !isRequestingPermission else { return }

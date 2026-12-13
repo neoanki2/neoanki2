@@ -117,7 +117,7 @@ public final class LibraryBackupFeatureModel {
             return destination
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            notice = Notice(title: "Backup Failed", message: Self.message(for: error), isError: true)
+            notice = Notice(title: "Backup Failed", message: UserFacingErrorMessages.message(from: error), isError: true)
             return nil
         }
     }
@@ -158,7 +158,7 @@ public final class LibraryBackupFeatureModel {
             notice = Notice(title: "Backup Verified", message: detail, isError: false)
             return verification
         } catch {
-            notice = Notice(title: "Backup Can’t Be Used", message: Self.message(for: error), isError: true)
+            notice = Notice(title: "Backup Can’t Be Used", message: UserFacingErrorMessages.message(from: error), isError: true)
             return nil
         }
     }
@@ -189,7 +189,7 @@ public final class LibraryBackupFeatureModel {
                                            current: current, stagedArchive: staged)
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            notice = Notice(title: "Backup Can’t Be Restored", message: Self.message(for: error), isError: true)
+            notice = Notice(title: "Backup Can’t Be Restored", message: UserFacingErrorMessages.message(from: error), isError: true)
         }
     }
 
@@ -223,7 +223,7 @@ public final class LibraryBackupFeatureModel {
             return true
         } catch {
             cancelRestore()
-            notice = Notice(title: "Restore Failed", message: Self.message(for: error) + " Your library was not replaced.", isError: true)
+            notice = Notice(title: "Restore Failed", message: UserFacingErrorMessages.message(from: error) + " Your library was not replaced.", isError: true)
             return false
         }
     }
@@ -233,12 +233,6 @@ public final class LibraryBackupFeatureModel {
             return "Turn off iCloud sync on this device before restoring. A restore replaces this device’s library; turning sync back on afterwards merges it with iCloud without deleting anything there."
         }
         return restoreBlockedReason()
-    }
-
-    nonisolated static func message(for error: any Error) -> String {
-        if let error = error as? LocalizedError, let description = error.errorDescription { return description }
-        if error is CocoaError { return "NeoAnki2 couldn’t read or write the file. Check that it is available and that there is enough free space." }
-        return "Something went wrong. Try again."
     }
 }
 

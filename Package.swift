@@ -23,8 +23,6 @@ let package = Package(
         .library(name: "NeoAnkiApplication", targets: ["NeoAnkiApplication"]),
         .library(name: "NeoAnkiSharedUI", targets: ["NeoAnkiSharedUI"]),
         .library(name: "NeoAnkiCloudSync", targets: ["NeoAnkiCloudSync"]),
-        .library(name: "NeoAnkiDeckBuilderKit", targets: ["NeoAnkiDeckBuilderKit"]),
-        .library(name: "NeoAnkiDeckBuilderCore", targets: ["NeoAnkiDeckBuilderCore"]),
         .library(name: "NeoAnkiVocabularyKit", targets: ["NeoAnkiVocabularyKit"]),
         .library(name: "NeoAnkiReading", targets: ["NeoAnkiReading"]),
         .library(name: "NeoAnkiTimedMedia", targets: ["NeoAnkiTimedMedia"]),
@@ -69,10 +67,8 @@ let package = Package(
                 "NeoAnkiApplication",
                 "NeoAnkiFeatures",
                 "NeoAnkiSharedUI",
-                "NeoAnkiDeckBuilderKit",
                 "NeoAnkiVocabularyKit",
                 "PoemDeckBuilder",
-                "ProseDeckBuilder",
             ],
             path: "Sources/NeoAnkiIOS"
         ),
@@ -86,10 +82,7 @@ let package = Package(
                 "NeoAnkiSharedUI",
                 "NeoAnkiCloudSync",
                 "NeoAnkiAPI",
-                "NeoAnkiDeckBuilderKit",
                 "NeoAnkiVocabularyKit",
-                "PoemDeckBuilder",
-                "ProseDeckBuilder",
             ],
             path: "Sources/NeoAnki2"
         ),
@@ -124,16 +117,6 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("Security", .when(platforms: [.macOS])),
             ]
-        ),
-        .target(
-            name: "NeoAnkiDeckBuilderKit",
-            dependencies: ["NeoAnkiDeckBuilderCore"],
-            path: "Sources/NeoAnkiDeckBuilderKit"
-        ),
-        .target(
-            name: "NeoAnkiDeckBuilderCore",
-            dependencies: [.product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
-            path: "Sources/NeoAnkiDeckBuilderCore"
         ),
         .target(
             name: "NeoAnkiAPI",
@@ -234,7 +217,6 @@ let package = Package(
             dependencies: [
                 "NeoAnkiTextEditing",
                 "NeoAnkiApplication",
-                "NeoAnkiDeckBuilderKit",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
             ],
             path: "Sources/PoemDeckBuilder"
@@ -244,7 +226,6 @@ let package = Package(
             dependencies: [
                 "NeoAnkiTextEditing",
                 "NeoAnkiApplication",
-                "NeoAnkiDeckBuilderKit",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
             ],
             path: "Sources/ProseDeckBuilder"
@@ -277,12 +258,13 @@ let package = Package(
             dependencies: [
                 "NeoAnki2",
                 "NeoAnkiMobile",
+                "NeoAnkiAPI",
                 "NeoAnkiApplication",
                 "NeoAnkiFeatures",
                 "NeoAnkiSharedUI",
+                "NeoAnkiTextEditing",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
-                "NeoAnkiDeckBuilderKit",
                 "NeoAnkiVocabularyKit",
                 "PoemDeckBuilder",
                 "ProseDeckBuilder",
@@ -307,6 +289,7 @@ let package = Package(
             name: "PoemDeckBuilderTests",
             dependencies: [
                 "PoemDeckBuilder",
+                "NeoAnkiApplication",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],
@@ -316,7 +299,6 @@ let package = Package(
             name: "ProseDeckBuilderTests",
             dependencies: [
                 "ProseDeckBuilder",
-                "NeoAnkiApplication",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],

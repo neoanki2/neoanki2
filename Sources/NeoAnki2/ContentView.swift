@@ -1,7 +1,6 @@
 import AppKit
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
@@ -32,7 +31,7 @@ struct ContentView: View {
     @Bindable var itemsModel: ItemsModel
     @Bindable var decksModel: DecksModel
     @Bindable var schedulingModel: SchedulingModel
-    @Bindable var vocabularyLibraryModel: VocabularyLibraryModel
+    @Bindable var vocabularyLibraryModel: VocabularyPackLibraryModel
     @State private var appSession = AppSession()
     /// Persisted per user, not per browse session: whether you want to see
     /// answers is a standing preference, not something to rediscover.
@@ -175,7 +174,7 @@ struct ContentView: View {
         itemsModel: ItemsModel,
         decksModel: DecksModel,
         schedulingModel: SchedulingModel,
-        vocabularyLibraryModel: VocabularyLibraryModel,
+        vocabularyLibraryModel: VocabularyPackLibraryModel,
         library: any LibraryRepository,
         deckBuilderRegistry: DeckBuilderRegistry,
         testingEnvironment: [String: String] = [:],
@@ -186,7 +185,7 @@ struct ContentView: View {
         self.schedulingModel = schedulingModel
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
-        self.libraryDirectory = (library as? SQLiteLibraryRepository)?.libraryDirectory
+        self.libraryDirectory = (library as? any LibraryBackupManaging)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
         self.makeStudyModel = { StudyModel(library: library) }
@@ -204,7 +203,7 @@ struct ContentView: View {
         itemsModel: ItemsModel,
         decksModel: DecksModel,
         schedulingModel: SchedulingModel,
-        vocabularyLibraryModel: VocabularyLibraryModel,
+        vocabularyLibraryModel: VocabularyPackLibraryModel,
         library: any LibraryRepository,
         deckBuilderRegistry: DeckBuilderRegistry
     ) {
@@ -213,7 +212,7 @@ struct ContentView: View {
         self.schedulingModel = schedulingModel
         self.vocabularyLibraryModel = vocabularyLibraryModel
         self.features = LibraryFeatureFactory(library: library)
-        self.libraryDirectory = (library as? SQLiteLibraryRepository)?.libraryDirectory
+        self.libraryDirectory = (library as? any LibraryBackupManaging)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
         self.makeStudyModel = { StudyModel(library: library) }
@@ -381,7 +380,7 @@ struct ContentView: View {
                 }
             } else {
                 NavigationStack {
-                    SyncIssuesView(issues: appSession.syncIssues)
+                    SyncIssuesView(issues: appSession.syncIssues, copyText: MacPasteboard.copyText)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { appSession.dismissPresentation(ifMatching: .syncIssues) }
@@ -806,7 +805,7 @@ struct ContentView: View {
                 await reloadScope()
                 startStudy()
             } catch {
-                firstStudyError = UserFacingError.message(from: error)
+                firstStudyError = UserFacingErrorMessages.message(from: error)
             }
         }
     }
@@ -818,7 +817,7 @@ struct ContentView: View {
                 decksModel.selectedScope = .allDecks
                 await refreshLibrary()
             } catch {
-                firstStudyError = UserFacingError.message(from: error)
+                firstStudyError = UserFacingErrorMessages.message(from: error)
             }
         }
     }
@@ -1074,7 +1073,7 @@ struct ContentView: View {
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         let deckName = decksModel.deckName(for: deckID) ?? "Deck"
-        panel.nameFieldStringValue = "\(safeExportFileName(deckName)).\(PortableDeck.fileExtension)"
+        panel.nameFieldStringValue = PortableDeck.suggestedFileName(forDeckNamed: deckName)
         guard panel.runModal() == .OK, var destination = panel.url else { return }
         if destination.pathExtension.lowercased() != PortableDeck.fileExtension {
             destination.appendPathExtension(PortableDeck.fileExtension)
@@ -1082,13 +1081,6 @@ struct ContentView: View {
         Task {
             await portableDeckTransfer.exportDeck(id: deckID, to: destination)
         }
-    }
-
-    private func safeExportFileName(_ name: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/:")
-        let components = name.components(separatedBy: invalid)
-        let safe = components.joined(separator: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        return safe.isEmpty ? "Deck" : safe
     }
 
     private func closeAddItem() {

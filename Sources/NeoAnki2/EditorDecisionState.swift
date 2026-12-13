@@ -1,4 +1,0 @@
-import NeoAnkiApplication
-
-typealias EditorDismissalDecision = NeoAnkiApplication.EditorDismissalDecision
-typealias EditorDecisionState = NeoAnkiApplication.EditorDecisionState

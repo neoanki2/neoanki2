@@ -132,6 +132,24 @@ private actor FailingNativeBadgePublisher: AppIconBadgePublishing {
         #expect(try await repository.dueCards(scope: .allDecks, asOf: .distantFuture, limit: 1).count == 1)
         // The HTTP/application contract keeps its existing failure semantics.
         await #expect(throws: MaturityReadError.self) { try await repository.scopeSummary(scope: .allDecks, asOf: .now) }
+        #expect(MaturityPresentation.unavailableMessage(for: MaturityReadError.invalidReview(nil))
+            == "Maturity is unavailable. Review history could not be read. Your library has been preserved.")
+        #expect(MaturityPresentation.unavailableMessage(for: DatabaseError.queryFailed("SELECT"))
+            == "Maturity is unavailable. Your library couldn't be loaded. Try again.")
+    }
+
+    /// Mac item preview and iOS item detail name each card the same way.
+    @Test func maturityNamesEachCardBySetupAndGroup() {
+        let template = BuiltInItemTypes.basic.templates[0]
+        let type = BuiltInItemTypes.basic
+        func name(cloze: Int?, occlusion: Int?, templateID: UUID? = nil) -> String {
+            MaturityPresentation.cardName(.init(id: UUID(), templateID: templateID ?? template.id, clozeGroup: cloze,
+                                                occlusionGroup: occlusion, status: .notStarted), itemType: type)
+        }
+        #expect(name(cloze: nil, occlusion: nil) == template.name)
+        #expect(name(cloze: 2, occlusion: nil) == "\(template.name) · blank 2")
+        #expect(name(cloze: 1, occlusion: 3) == "\(template.name) · region group 3")
+        #expect(name(cloze: nil, occlusion: nil, templateID: UUID()) == "Card")
     }
 
     @Test func portableImportRecoversExactResultAcrossConnections() async throws {

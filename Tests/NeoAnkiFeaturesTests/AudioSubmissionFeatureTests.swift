@@ -120,3 +120,13 @@ private func featureAudioFixture() async throws -> (
     #expect(model.completion.savedSubmissions == 1)
     #expect(model.completion.reviews == 0)
 }
+
+/// The live recording timer and saved responses show one duration format.
+@Test func responseDurationsReadAsMinutesAndSeconds() {
+    #expect(ResponseDurationText.text(seconds: 0) == "0:00")
+    #expect(ResponseDurationText.text(seconds: 5.9) == "0:05")
+    #expect(ResponseDurationText.text(seconds: 65) == "1:05")
+    #expect(ResponseDurationText.text(seconds: -3) == "0:00")
+    #expect(ResponseDurationText.text(seconds: .infinity) == "0:00")
+    #expect(ResponseDurationText.text(milliseconds: 125_400) == "2:05")
+}

@@ -1,5 +1,7 @@
 import Foundation
+import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import Testing
 import UniformTypeIdentifiers
 
@@ -7,6 +9,13 @@ import UniformTypeIdentifiers
 
 @Test func deckTransferTypeRecognizesFilenameExtension() {
     #expect(UTType.neoDeck.preferredFilenameExtension == PortableDeck.fileExtension)
+}
+
+/// Mac and iOS exports suggest the same safe file name for a deck.
+@Test func deckExportSuggestsASafeFileName() {
+    #expect(PortableDeck.suggestedFileName(forDeckNamed: "Spanish") == "Spanish.neodeck")
+    #expect(PortableDeck.suggestedFileName(forDeckNamed: "Verbs/Irregular: A1") == "Verbs-Irregular- A1.neodeck")
+    #expect(PortableDeck.suggestedFileName(forDeckNamed: "  ") == "Deck.neodeck")
 }
 
 @MainActor

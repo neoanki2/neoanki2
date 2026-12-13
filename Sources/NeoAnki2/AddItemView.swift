@@ -165,7 +165,7 @@ struct AddItemView: View {
             Button("Save Changes", role: .destructive) { Task { await save() } }
             Button("Keep Editing", role: .cancel) {}
         } message: {
-            if let cardPreview { Text(CardCreationSummary.message(for: cardPreview)) }
+            if let cardPreview { Text(CardCreationExplanation.message(for: cardPreview)) }
         }
         .confirmationDialog("Use this type in the new deck?", isPresented: $showDeckChangeConfirmation, titleVisibility: .visible) {
             if pendingDeckID != nil {

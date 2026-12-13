@@ -28,7 +28,7 @@ private func makeDecksModel() async throws -> (DecksModel, ItemStore) {
 
     #expect(model.deckTree.count == 1)
     #expect(model.deckTree.first?.children.count == 1)
-    #expect(model.scopeDueCount == 0)
+    #expect(model.allDecksDueCount == 0)
 }
 
 @Test @MainActor func decksModelScopeDueCountFollowsSelection() async throws {
@@ -50,7 +50,7 @@ private func makeDecksModel() async throws -> (DecksModel, ItemStore) {
     await model.load()
     model.selectedScope = .deck(deck.id)
 
-    #expect(model.scopeDueCount == 1)
+    #expect(model.summaries.first { $0.id == deck.id }?.dueCount == 1)
     #expect(model.studyScope.label == "Geography")
 }
 

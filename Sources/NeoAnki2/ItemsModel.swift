@@ -256,11 +256,11 @@ final class ItemsModel {
             }
             if let summary = snapshot.summary { applyScopeSummary(summary, for: scope.filter) }
             maturityUnavailable = snapshot.maturityIssue != nil
-            errorMessage = snapshot.maturityIssue.map { "Maturity is unavailable. " + $0 } ?? itemTypeWarning
+            errorMessage = snapshot.maturityIssue.map(MaturityPresentation.unavailableMessage) ?? itemTypeWarning
             hasLoaded = true
         } catch {
             guard generation == loadGeneration else { return }
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
         if generation == loadGeneration { isLoading = false }
     }
@@ -365,7 +365,7 @@ final class ItemsModel {
             applyScopeSummary(summary, for: scope.filter)
         } catch {
             guard generation == loadGeneration else { return }
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
     }
 
@@ -401,7 +401,7 @@ final class ItemsModel {
             addItemTypeID = AuthoringTypeMemory().selection(libraryID: libraryID, deckID: deckID, choices: choices)
         } catch {
             guard generation == authoringLoadGeneration else { return }
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
     }
 
@@ -455,7 +455,7 @@ final class ItemsModel {
             errorMessage = "\(field) is required."
             return false
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
@@ -499,7 +499,7 @@ final class ItemsModel {
             errorMessage = "This item no longer exists."
             return false
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
@@ -533,7 +533,7 @@ final class ItemsModel {
             scheduleCommittedRefresh()
             return deleted
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return 0
         }
     }
@@ -552,7 +552,7 @@ final class ItemsModel {
             scheduleCommittedRefresh(browse: true)
             return true
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
@@ -596,7 +596,7 @@ final class ItemsModel {
             }
             scheduleCommittedRefresh(browse: true, asOf: now)
             return moved
-        } catch { errorMessage = UserFacingError.message(from: error); return 0 }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error); return 0 }
     }
 
     // MARK: - Bulk organization and undo
@@ -623,7 +623,7 @@ final class ItemsModel {
 
     func forgetImpact(_ itemIDs: Set<UUID>) async -> ItemForgetImpact? {
         do { return try await NativeLibraryCommands.organizer(library).forgetImpact(itemIDs) }
-        catch { errorMessage = UserFacingError.message(from: error); return nil }
+        catch { errorMessage = UserFacingErrorMessages.message(from: error); return nil }
     }
 
     @discardableResult
@@ -634,7 +634,7 @@ final class ItemsModel {
     func tagUsage() async -> [TagUsage] {
         guard let organizer = library as? any LibraryItemOrganizing else { return [] }
         do { return try await organizer.tagUsage() }
-        catch { errorMessage = UserFacingError.message(from: error); return [] }
+        catch { errorMessage = UserFacingErrorMessages.message(from: error); return [] }
     }
 
     /// Renaming onto an existing tag merges the two.
@@ -660,7 +660,7 @@ final class ItemsModel {
             lastOrganizationBatch = nil
             organizationMessage = ItemBatchPresentation.message(for: result)
             scheduleCommittedRefresh(browse: true, asOf: now)
-        } catch { errorMessage = UserFacingError.message(from: error) }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
 
     func dismissOrganizationMessage() {
@@ -675,7 +675,7 @@ final class ItemsModel {
             _ = try await organize(name, ids: ids, extra: extra, operation)
             scheduleCommittedRefresh(browse: true, asOf: now)
             return true
-        } catch { errorMessage = UserFacingError.message(from: error); return false }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error); return false }
     }
 
     private func organize(_ name: String, ids: Set<UUID>, extra: String = "",
@@ -708,7 +708,7 @@ final class ItemsModel {
             await refreshSchedules(for: itemIDs, asOf: now)
             return acknowledgedCards
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return nil
         }
     }
@@ -723,14 +723,14 @@ final class ItemsModel {
             items.removeAll { ids.contains($0.id) }
             scheduleCommittedRefresh(asOf: now)
             return outcome.value ?? outcome.affectedCount ?? 0
-        } catch { errorMessage = UserFacingError.message(from: error); return 0 }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error); return 0 }
     }
 
     func studyResponseCount(itemIDs: Set<UUID>) async -> Int {
         do {
             return try await library.studyResponseCount(itemIDs: itemIDs)
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return 0
         }
     }
@@ -785,7 +785,7 @@ final class ItemsModel {
             }
             if let summary = snapshot.summary { applyScopeSummary(summary, for: request.scope) }
             maturityUnavailable = snapshot.maturityIssue != nil
-            errorMessage = snapshot.maturityIssue.map { "Maturity is unavailable. " + $0 } ?? itemTypeWarning
+            errorMessage = snapshot.maturityIssue.map(MaturityPresentation.unavailableMessage) ?? itemTypeWarning
         } catch {
             guard request.generation == loadGeneration, request.scope == currentScopeFilter() else { return }
             errorMessage = "Saved. Refresh could not finish: \(error.localizedDescription)"

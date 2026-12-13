@@ -860,7 +860,7 @@ struct StudyView: View {
         }
     }
 
-    private func gradeUndoFeedback(for undo: PendingGradeUndo) -> some View {
+    private func gradeUndoFeedback(for undo: StudyGradeUndo) -> some View {
         HStack(spacing: DesignSystem.Spacing.sm) {
             Label(
                 "Graded as \(gradingMode.title(for: undo.rating)).",
@@ -957,8 +957,7 @@ struct StudyView: View {
     }
 
     private var recordingDurationText: String {
-        let total = max(0, Int(recording.elapsedSeconds.rounded(.down)))
-        return String(format: "%02d:%02d", total / 60, total % 60)
+        ResponseDurationText.text(seconds: recording.elapsedSeconds)
     }
 
     private var recordingHasError: Bool {

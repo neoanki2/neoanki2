@@ -1,11 +1,12 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiTestSupport
 import Testing
 
 @testable import NeoAnki2
 
-private func reportStudyStartTiming(_ label: String, _ timing: StudyStartTiming) {
+private func reportStudyStartTiming(_ label: String, _ timing: StudySessionStartTiming) {
     print(
         "neoanki-study-start label=\(label)"
             + " due_count_s=\(timing.dueCountSeconds)"

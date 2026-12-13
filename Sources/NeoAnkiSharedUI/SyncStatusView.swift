@@ -1,10 +1,6 @@
 import NeoAnkiApplication
+import NeoAnkiFeatures
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 public struct SyncStatusView: View {
     private let status: SyncStatus
@@ -25,22 +21,17 @@ public struct SyncStatusView: View {
 
     public var body: some View {
         Group {
-            if case .needsAttention = status {
+            if SyncStatusPresentation.needsAttention(status) {
                 Button(action: openIssues) { label }
                     .buttonStyle(.plain)
                     .neoAnkiTouchTarget()
-            } else if case let .reconcilingCardUpdates(uploads, incoming, retryAt) = status {
+            } else if case .reconcilingCardUpdates = status {
                 VStack(alignment: .leading, spacing: 4) {
                     label
-                    if uploads > 0 {
-                        Text("\(uploads.formatted()) card updates to upload")
-                    }
-                    if incoming > 0 {
-                        Text("\(incoming.formatted()) card updates to apply")
-                    }
+                    ForEach(SyncStatusPresentation.reconciliationLines(status), id: \.self) { Text($0) }
                     mediaLines
-                    if let retryAt {
-                        Text("iCloud retries at \(retryAt.formatted(date: .omitted, time: .shortened))")
+                    if let retry = SyncStatusPresentation.retryLine(status) {
+                        Text(retry)
                     }
                 }
                 .font(.caption)
@@ -62,13 +53,11 @@ public struct SyncStatusView: View {
     @ViewBuilder
     private var mediaLines: some View {
         if media.pendingUploads > 0 {
-            Text(media.pendingUploads == 1 ? "1 attachment to upload"
-                 : "\(media.pendingUploads.formatted()) attachments to upload")
+            Text(SyncStatusPresentation.attachmentUploads(media.pendingUploads))
                 .accessibilityIdentifier("sync-media-uploads")
         }
         if media.pendingDownloads > 0 {
-            Text(media.pendingDownloads == 1 ? "1 attachment to download"
-                 : "\(media.pendingDownloads.formatted()) attachments to download")
+            Text(SyncStatusPresentation.attachmentDownloads(media.pendingDownloads))
                 .accessibilityIdentifier("sync-media-downloads")
         }
     }
@@ -79,32 +68,12 @@ public struct SyncStatusView: View {
             .foregroundStyle(foregroundStyle)
     }
 
-    private var title: String {
-        switch status {
-        case .offline: "Offline"
-        case .waitingForCloud: "Waiting for iCloud"
-        case .syncing: "Syncing"
-        case .current: "Current"
-        case .reconcilingCardUpdates: "Library and reviews up to date"
-        case .accountUnavailable: "iCloud unavailable"
-        case let .needsAttention(issueCount): "\(issueCount) sync issue\(issueCount == 1 ? "" : "s")"
-        }
-    }
+    private var title: String { SyncStatusPresentation.title(status) }
 
-    private var symbol: String {
-        switch status {
-        case .offline: "icloud.slash"
-        case .waitingForCloud: "clock"
-        case .syncing: "arrow.triangle.2.circlepath.icloud"
-        case .current, .reconcilingCardUpdates: "checkmark.icloud"
-        case .accountUnavailable: "person.crop.circle.badge.exclamationmark"
-        case .needsAttention: "exclamationmark.icloud"
-        }
-    }
+    private var symbol: String { SyncStatusPresentation.symbol(status) }
 
     private var foregroundStyle: Color {
-        if case .needsAttention = status { return .orange }
-        return .secondary
+        SyncStatusPresentation.needsAttention(status) ? .orange : .secondary
     }
 }
 
@@ -125,15 +94,21 @@ public struct SyncIssueActions {
     }
 }
 
+/// Places plain text on the system pasteboard. Each shell supplies its own,
+/// so this shared layer stays free of AppKit and UIKit.
+public typealias CopyTextAction = @MainActor (String) -> Void
+
 public struct SyncIssuesView: View {
     private let issues: [SyncIssue]
     private let actions: SyncIssueActions?
+    private let copyText: CopyTextAction
     @State private var busyIssueID: UUID?
     @State private var errorMessage: String?
 
-    public init(issues: [SyncIssue], actions: SyncIssueActions? = nil) {
+    public init(issues: [SyncIssue], actions: SyncIssueActions? = nil, copyText: @escaping CopyTextAction) {
         self.issues = issues
         self.actions = actions
+        self.copyText = copyText
     }
 
     public var body: some View {
@@ -150,7 +125,7 @@ public struct SyncIssuesView: View {
                         Section(section.group.title) {
                             ForEach(section.issues) { issue in
                                 SyncIssueRow(issue: issue, actions: actions, isBusy: busyIssueID != nil,
-                                             perform: perform)
+                                             copyText: copyText, perform: perform)
                             }
                         }
                     }
@@ -184,6 +159,7 @@ private struct SyncIssueRow: View {
     let issue: SyncIssue
     let actions: SyncIssueActions?
     let isBusy: Bool
+    let copyText: CopyTextAction
     let perform: (UUID, @escaping @MainActor () async throws -> Void) -> Void
     @State private var showsDetails = false
 
@@ -211,7 +187,7 @@ private struct SyncIssueRow: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Copy Details", systemImage: "doc.on.clipboard") {
-                        SyncIssueClipboard.copy(presentation.technicalDetail)
+                        copyText(presentation.technicalDetail)
                     }
                     .accessibilityIdentifier("sync-issue-copy-details")
                 }
@@ -265,10 +241,12 @@ private struct SyncIssueRow: View {
 /// Shared by Mac and iOS settings; the report never contains library content.
 public struct SyncDetailsCopyButton: View {
     private let report: @MainActor () async -> String?
+    private let copyText: CopyTextAction
     @State private var isCopying = false
     @State private var didCopy = false
 
-    public init(report: @escaping @MainActor () async -> String?) {
+    public init(copyText: @escaping CopyTextAction, report: @escaping @MainActor () async -> String?) {
+        self.copyText = copyText
         self.report = report
     }
 
@@ -278,22 +256,11 @@ public struct SyncDetailsCopyButton: View {
             Task { @MainActor in
                 defer { isCopying = false }
                 guard let text = await report() else { return }
-                SyncIssueClipboard.copy(text)
+                copyText(text)
                 didCopy = true
             }
         }
         .disabled(isCopying)
         .accessibilityIdentifier("sync-copy-details")
-    }
-}
-
-enum SyncIssueClipboard {
-    static func copy(_ text: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
     }
 }

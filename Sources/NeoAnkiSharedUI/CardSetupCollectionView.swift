@@ -1,5 +1,6 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 
 /// Shared Card setups section. Platform shells place it beside their shared
@@ -114,7 +115,7 @@ public struct CardSetupCollectionView: View {
                 }
             }
             .font(.body.weight(.medium))
-            Text("\(setup.layout.displayName) · \(setup.interaction.editorDisplayName)")
+            Text("\(setup.layout.displayName) · \(setup.interaction.displayName)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 #if os(macOS)
@@ -128,7 +129,7 @@ public struct CardSetupCollectionView: View {
     private func setupAccessibilityLabel(_ setup: CardSetupDraft) -> String {
         "\(setup.name.isEmpty ? "Untitled Card setup" : setup.name), "
             + "\(setup.layout.displayName) layout, "
-            + setup.interaction.editorDisplayName
+            + setup.interaction.displayName
     }
 
     private func add(_ starter: CardSetupStarter) {

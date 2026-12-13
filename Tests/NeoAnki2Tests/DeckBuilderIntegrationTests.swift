@@ -2,15 +2,15 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
+import NeoAnkiSharedUI
 import PoemDeckBuilder
 import ProseDeckBuilder
 import Testing
 
 @testable import NeoAnki2
 
-@Test @MainActor func productionStyleRegistryHasPoemAndProseBuilders() {
-    let registry = DeckBuilderRegistry.production
+@Test @MainActor func bundledRegistryHasPoemAndProseBuilders() {
+    let registry = DeckBuilderRegistry.bundled
 
     #expect(registry.features.map(\.id) == ["poem", "prose"])
     #expect(registry.feature(id: "poem")?.descriptor.title == "Poem Deck")

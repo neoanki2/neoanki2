@@ -174,7 +174,7 @@ jobs:
           failures=0
           for platform in macOS 'iOS Simulator'; do
             destination="generic/platform=$platform"
-            for scheme in NeoAnkiApplication NeoAnkiFeatures NeoAnkiSharedUI NeoAnkiCloudSync NeoAnkiDeckBuilderCore NeoAnkiMobile; do
+            for scheme in NeoAnkiApplication NeoAnkiFeatures NeoAnkiSharedUI NeoAnkiCloudSync NeoAnkiMobile; do
               xcodebuild build \
                 -scheme "$scheme" \
                 -destination "$destination" \

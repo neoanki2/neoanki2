@@ -518,7 +518,7 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     let type = opened.itemType
     let image = try field(named: "Image", in: type)
     #expect(type.fields.filter { $0.type.mediaKind != nil }.map(\.id) == [image.id])
-    #expect(MediaFieldPolicy.descriptionLabel(for: .image) == "Image description (optional)")
+    #expect(MediaIngestPolicy.descriptionPrompt(for: MediaKind.image) == "Visual description (optional)")
 
     let draft = ItemEditorState.hydrated(from: opened.item, itemType: type)
     let attached = try #require(draft.fieldMedia[image.id])

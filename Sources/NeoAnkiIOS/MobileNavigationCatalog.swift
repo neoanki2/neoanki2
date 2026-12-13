@@ -38,14 +38,6 @@ enum MobileCreateAction: CaseIterable {
     var accessibilityIdentifier: String? { self == .addWord ? "create-add-word" : nil }
 }
 
-/// The builders listed under Create › Build Deck.
-enum MobileDeckBuilder: CaseIterable {
-    case poem, prose
-
-    var title: String { self == .poem ? "Poem Deck" : "Prose Deck" }
-    var symbol: String { self == .poem ? "text.quote" : "text.book.closed" }
-}
-
 /// Settings › Library rows.
 enum MobileLibraryTool: CaseIterable {
     case importExport, missingMedia, vocabularyPacks
@@ -72,15 +64,6 @@ enum MobileLibraryTool: CaseIterable {
         case .vocabularyPacks: "Vocabulary Packs"
         }
     }
-}
-
-/// Enabling sync always asks first; declining leaves sync off.
-enum MobileSyncConsent {
-    static let enableAction = "Enable iCloud Sync…"
-    static let title = "Enable iCloud Sync?"
-    static let confirm = "Create Backup & Enable"
-    static let decline = "Not Now"
-    static let message = "NeoAnki2 will create a verified local backup, then merge this library with your private iCloud library. Imported dictionaries upload automatically; other devices download them when you choose. Existing content is never replaced wholesale."
 }
 
 /// Install affordances on the Vocabulary Packs screen. An empty list shows a

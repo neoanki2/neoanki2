@@ -6,23 +6,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum MediaFieldPolicy {
-    static func descriptionLabel(for kind: MediaKind) -> String {
-        [.image, .gif].contains(kind) ? "Image description (optional)" : "Description (optional)"
-    }
-
+    /// Images accept any picture because they are prepared before storage;
+    /// other kinds offer exactly the extensions Core stores.
     static func allowedContentTypes(for kind: MediaKind) -> [UTType] {
         if kind == .image { return [.image] }
-        return allowedFilenameExtensions(for: kind).compactMap {
+        return MediaValidation.allowedExtensions(for: kind).sorted().compactMap {
             UTType(filenameExtension: $0)
-        }
-    }
-
-    static func allowedFilenameExtensions(for kind: MediaKind) -> [String] {
-        switch kind {
-        case .audio: ["m4a", "mp3", "wav", "aac", "caf"]
-        case .image: ["png", "jpg", "jpeg", "heic", "tiff", "webp"]
-        case .gif: ["gif"]
-        case .video: ["mp4", "mov", "m4v"]
         }
     }
 }
@@ -82,7 +71,7 @@ struct MediaFieldEditor: View {
                 if kind == .image {
                     ImageAttachmentPasteButton { result in
                         do { try await attach(try result.get()) }
-                        catch { errorMessage = UserFacingError.message(from: error) }
+                        catch { errorMessage = UserFacingErrorMessages.message(from: error) }
                     }
                     .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { pasteProcessing = $0 }
                     .disabled(isImporting || mediaStore == nil)
@@ -133,7 +122,7 @@ struct MediaFieldEditor: View {
     }
 
     private var descriptionLabel: String {
-        MediaFieldPolicy.descriptionLabel(for: kind)
+        MediaIngestPolicy.descriptionPrompt(for: kind)
     }
 
     private func chooseFile() {
@@ -189,7 +178,7 @@ struct MediaFieldEditor: View {
             media = ref
             fileName = url.lastPathComponent
         } catch {
-            if isActive, !Task.isCancelled { errorMessage = UserFacingError.message(from: error) }
+            if isActive, !Task.isCancelled { errorMessage = UserFacingErrorMessages.message(from: error) }
         }
     }
     @MainActor
@@ -244,7 +233,7 @@ struct MediaPreviewView: View {
                 resolvedURL = url
             } catch {
                 guard !Task.isCancelled else { return }
-                resolutionError = UserFacingError.message(from: error)
+                resolutionError = UserFacingErrorMessages.message(from: error)
             }
         }
         .task(id: resolvedURL) {

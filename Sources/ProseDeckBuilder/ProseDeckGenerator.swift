@@ -1,25 +1,9 @@
 import Foundation
+import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
 
-public struct ProseDeckInput: Sendable, Equatable {
-    public var destinationDeckID: UUID?
-    public var author: String
-    public var title: String
-    public var text: String
-
-    public init(
-        destinationDeckID: UUID? = nil,
-        author: String = "",
-        title: String = "",
-        text: String = ""
-    ) {
-        self.destinationDeckID = destinationDeckID
-        self.author = author
-        self.title = title
-        self.text = text
-    }
-}
+/// The prose builder's form: destination root deck, author, title, and text.
+public typealias ProseDeckInput = DeckBuilderTextInput
 
 public enum ProseDeckBuilderError: Error, Sendable, Equatable, LocalizedError {
     case missingTitle
