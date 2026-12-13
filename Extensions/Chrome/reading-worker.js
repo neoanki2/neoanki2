@@ -38,12 +38,6 @@ async function stop(tabId) {
   ]);
 }
 
-async function details(message, mode) {
-  const { config } = await readState();
-  const query = new URLSearchParams({ language: mode.language, expression: String(message.expression || '') });
-  return allPages(makeAPI(config), `/v1/known-words?${query}`);
-}
-
 // Page text is made well formed here, at the boundary to the app, and nowhere on the page.
 // Units, states, and coverage for blocks of page text (POST /v1/reading/analysis). The app picks
 // the packs for dictionary forms, starting with the selected one, and keeps them cached.
@@ -65,8 +59,8 @@ async function analysis(message, mode) {
 const termFor = (term, mode) => ({ language: mode.language, expression: wellFormed(String(term?.expression || '')),
   ...(term?.lemma ? { lemma: wellFormed(String(term.lemma)) } : {}) });
 
-// The word panel: the app's meanings, note, lemma, state, and the word's sentence in its block
-// (POST /v1/reading/lookups).
+// The word panel: the app's meanings, note, lemma, state and status, and the word's sentence in
+// its block (POST /v1/reading/lookups).
 async function lookup(message, mode) {
   const { config } = await readState();
   const block = message.block;
@@ -229,7 +223,6 @@ async function handle(message, sender) {
   if (!mode || originOf(sender.url) !== mode.origin) throw new Error('Start Reading Mode from the companion.');
   if (message.type === 'neoankiReadingStop') { await stop(tabId); return null; }
   if (message.type === 'neoankiReadingAnalyze') return analysis(message, mode);
-  if (message.type === 'neoankiReadingDetails') return details(message, mode);
   if (message.type === 'neoankiReadingLookup') return lookup(message, mode);
   if (message.type === 'neoankiReadingDecks') return decks(mode);
   if (message.type === 'neoankiReadingCaptions') return captions(tabId, mode);

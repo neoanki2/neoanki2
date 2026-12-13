@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:2db3c4816b7178adab3c6ed1e3da4564b8cd351f6a4ed7cc687938d1836ad027
+contract_digest: sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -1039,6 +1039,7 @@ Type: **object**.
 ### Properties
 
 - `initial` — boolean; required
+- `minable` — boolean; optional
 - `occurrence` — integer; required
 - `prefix` — string; required
 - `sentence` — string; required
@@ -1062,6 +1063,7 @@ Type: **object**.
 ### Properties
 
 - `form` — string; required
+- `minable` — boolean; optional
 - `sentence` — string; required
 - `source` — string; required
 
@@ -1082,6 +1084,7 @@ Type: **object**.
 - `note` — string; optional
 - `packIds` — array of string; required
 - `state` — VocabularyReadingState; optional
+- `status` — ReadingLookupStatus; optional
 
 ## ReadingLookupInput {#schema-readinglookupinput}
 
@@ -1094,6 +1097,21 @@ Type: **object**.
 - `meaningLanguage` — string; optional
 - `packId` — string; optional
 - `text` — string; required
+
+## ReadingLookupStatus {#schema-readinglookupstatus}
+
+Type: **object**.
+
+### Properties
+
+- `clozeMature` — boolean; required
+- `detail` — string; optional
+- `explicit` — boolean; required
+- `hasCards` — boolean; required
+- `hasReviewedCards` — boolean; required
+- `judgmentLemma` — string; optional
+- `label` — string; required
+- `state` — VocabularyReadingState; required
 
 ## ReadingMeaning {#schema-readingmeaning}
 
@@ -1745,6 +1763,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:2db3c4816b7178adab3c6ed1e3da4564b8cd351f6a4ed7cc687938d1836ad027`.
+Contract digest: `sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

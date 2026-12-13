@@ -151,13 +151,13 @@
     if (expected.revert(entry)) restyle(entry.key);
   }
 
-  // Before a judgment: when the panel's rows show no judgment of yours and the word shows what the
+  // Before a judgment: when the app's status shows no judgment of yours and the word shows what the
   // app reported (no change of yours on top), it shows what your reviews give it, which Use review
   // history goes back to.
   function noteBaseline(picked) {
     const word = picked.match && firstOccurrence(picked.match);
     const entry = word && expected.get(word.key);
-    if (!word || !picked.rows || model.describe(picked.rows, picked.state).explicit || (entry && word.sent < entry.until)) return;
+    if (!word || !picked.status || picked.status.explicit || (entry && word.sent < entry.until)) return;
     baselines.set(word.key, { state: word.state, cards: word.cards });
   }
 
@@ -412,7 +412,8 @@
     renderPanel();
   }
 
-  // The app's lookup of the word in its block: meanings, note, dictionary form, state, and sentence.
+  // The app's lookup of the word in its block: meanings, note, dictionary form, state, the panel's
+  // status, and sentence.
   const lookup = picked => send('Lookup', { expression: picked.expression, ...(picked.block ? { block: picked.block } : {}) });
 
   async function open(capture) {
@@ -425,17 +426,20 @@
     const phrase = video?.phrase() ?? null;
     const picked = { ...capture, phrase, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
       prefix: '', suffix: '', focus: document.activeElement, session,
-      undo: undefined, options: null, rows: null, pending: false, key: crypto.randomUUID() };
+      undo: undefined, options: null, status: undefined, pending: false, key: crypto.randomUUID() };
     showPanel(picked);
-    void loadDetails(picked);
+    const request = lookup(picked);
+    picked.statusRequest = request;
     try {
-      const options = await lookup(picked);
+      const options = await request;
       picked.options = options;
       picked.match ??= options.key;
       picked.state ??= options.state;
+      // A judgment made while the lookup was on its way asks for the status again.
+      if (picked.statusRequest === request) picked.status = options.status;
       if (options.context) {
-        const { sentence, occurrence, prefix, suffix } = options.context;
-        Object.assign(picked, { sentence, occurrence, prefix, suffix });
+        const { sentence, occurrence, prefix, suffix, minable } = options.context;
+        Object.assign(picked, { sentence, occurrence, prefix, suffix, minable });
       }
     } catch (error) {
       picked.options = { meanings: [] };
@@ -444,17 +448,24 @@
     if (selection === picked && !picked.pending && !picked.composing) renderPanel();
   }
 
-  async function loadDetails(picked) {
-    const request = send('Details', { expression: picked.expression });
-    picked.detailsRequest = request;
+  // The panel's status as the app now reports it, after a judgment. After Use review history the
+  // panel can't tell the word's new state from the change alone, so it takes the app's (`adopt`).
+  async function refreshStatus(picked, { adopt = false } = {}) {
+    picked.status = undefined;
+    const before = picked.state;
+    const request = lookup(picked);
+    picked.statusRequest = request;
+    let result;
     try {
-      const rows = await request;
-      if (selection !== picked || picked.detailsRequest !== request) return;
-      picked.rows = rows;
-      if (!picked.pending && !picked.composing) renderPanel();
+      result = await request;
     } catch (error) {
-      if (selection === picked && picked.detailsRequest === request) errorText(error);
+      if (selection === picked && picked.statusRequest === request) errorText(error);
+      return;
     }
+    if (selection !== picked || picked.statusRequest !== request) return;
+    if (adopt && picked.state === before) picked.state = result?.state;
+    picked.status = result?.status;
+    if (!picked.pending && !picked.composing) renderPanel();
   }
 
   // A word panel's meanings and details arrive after it opens and are added below its buttons, so
@@ -547,18 +558,21 @@
     controls.note.hidden = !(gloss?.meaning && note);
     controls.note.textContent = gloss?.meaning && note ? note : '';
 
-    const info = model.describe(picked.rows || [], picked.state);
-    controls.status.textContent = [info.label, picked.rows && info.detail].filter(Boolean).join(' — ');
-    controls.cloze.hidden = !info.clozeMature;
-    controls.known = info.state === 'known';
+    // The word shows its state on the page (or a change made here); the app's status line names it
+    // and says why while the two agree.
+    const status = picked.status;
+    const state = picked.state || status?.state || 'unassessed';
+    controls.status.textContent = status?.state === state ? [status.label, status.detail].filter(Boolean).join(' — ') : model.label(state);
+    controls.cloze.hidden = !status?.clozeMature;
+    controls.known = state === 'known';
     controls.mark.textContent = controls.known ? 'Remove from Known' : 'I know this';
     controls.mark.disabled = picked.pending;
-    controls.ignore.hidden = info.state === 'ignored';
+    controls.ignore.hidden = state === 'ignored';
     controls.ignore.disabled = picked.pending;
-    controls.changes.hidden = !picked.undo && !info.explicit;
+    controls.changes.hidden = !picked.undo && !status?.explicit;
     controls.undo.classList.toggle('reserved', !picked.undo);
     controls.undo.disabled = picked.pending;
-    controls.history.classList.toggle('reserved', !info.explicit);
+    controls.history.classList.toggle('reserved', !status?.explicit);
     controls.history.disabled = picked.pending;
     const unresolved = automatic && meanings.length > 1 && picked.choice === undefined;
     controls.create.disabled = picked.pending || !picked.options || unresolved;
@@ -581,16 +595,17 @@
     return { expression: picked.expression, ...(sense ? { sense } : {}), ...(lemma ? { lemma } : {}) };
   }
 
-  // The term a judgment saves: as `termOf`, else the dictionary form the spelling's rows name.
+  // The term a judgment saves: as `termOf`, else the dictionary form the app's status names (the
+  // one the spelling's Known Words row records).
   function judgedTerm(picked) {
     const term = termOf(picked);
-    term.lemma ??= picked.rows?.find(row => !row.term.sense && row.term.lemma)?.term.lemma;
+    term.lemma ??= picked.status?.judgmentLemma;
     return term;
   }
 
   // The state a judgment gives the word: removed from Known, a word with reviewed cards is learning.
   function stateAfter(picked, judgment) {
-    return judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards) ? 'learning' : judgment;
+    return judgment === 'unfamiliar' && picked.status?.hasReviewedCards ? 'learning' : judgment;
   }
 
   const judgedMessage = {
@@ -607,7 +622,7 @@
 
   // The change a judgment makes to the word's underline (`model.anticipate`).
   function judgmentChange(picked, judgment) {
-    return { judgment, learning: stateAfter(picked, judgment) === 'learning', cards: picked.rows?.some(row => row.hasCards) };
+    return { judgment, learning: stateAfter(picked, judgment) === 'learning', cards: picked.status?.hasCards };
   }
 
   // I know this (or Remove from Known) closes the panel at once and changes the word's underline
@@ -660,24 +675,10 @@
     const open = selection;
     if (open && open !== picked && open.kind !== 'rest' && open.expression === picked.expression && !open.pending && !open.composing) {
       open.state = state;
-      open.rows = null;
       open.undo = undefined;
+      void refreshStatus(open);
       renderPanel();
-      void loadDetails(open);
     }
-  }
-
-  // The word's status as the app now reports it (its lookup state, which accounts for dictionary
-  // forms), when the panel can't tell it from the change alone. Without one, the rows decide.
-  async function refreshState(picked) {
-    const before = picked.state;
-    let state;
-    try {
-      state = (await lookup(picked))?.state;
-    } catch {}
-    if (selection !== picked || picked.state !== before) return;
-    picked.state = state;
-    if (!picked.pending && !picked.composing) renderPanel();
   }
 
   // Ignore, Use review history, and Undo in the panel change the word's underline on the page at
@@ -712,9 +713,8 @@
         if (selection !== picked) return;
         picked.retryJudgment = undefined;
         picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, key: crypto.randomUUID(), previousState: picked.state, prior } : undefined;
-        // The panel shows the new status; after Use review history the app reports it again.
+        // The panel shows the new status; after Use review history the app reports it.
         if (judgment !== 'reviewHistory') picked.state = stateAfter(picked, judgment);
-        else void refreshState(picked);
         announce(judgedMessage[judgment](picked.expression));
       } else {
         const { batchIds, key, previousState } = picked.undo;
@@ -728,8 +728,7 @@
         if (result.recorded) picked.state = previousState;
         announce(result.recorded ? 'Undone.' : 'The word changed after you marked it.');
       }
-      picked.rows = null;
-      void loadDetails(picked);
+      void refreshStatus(picked, { adopt: judgment === 'reviewHistory' });
     } catch (error) {
       revert(shown);
       if (selection === picked) errorText(error);

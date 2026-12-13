@@ -21,11 +21,15 @@ public struct ReadingExample: Codable, Hashable, Sendable {
     public var sentence: String
     public var form: String
     public var source: String
+    /// Whether Mine sentence offers the example beside the page's sentence
+    /// (`ReadingMeanings.offers`); nil until a lookup with the page's sentence decides.
+    public var minable: Bool?
 
-    public init(sentence: String, form: String, source: String) {
+    public init(sentence: String, form: String, source: String, minable: Bool? = nil) {
         self.sentence = sentence
         self.form = form
         self.source = source
+        self.minable = minable
     }
 }
 
@@ -74,5 +78,47 @@ public enum ReadingMeanings {
             }
         }
         return meanings
+    }
+
+    // MARK: - Mine sentence
+
+    /// Whether Mine sentence can blank `form` in `sentence` and leave a sentence: removing its first
+    /// occurrence, as written, leaves a letter. A sentence that is only the word is not one.
+    public static func leavesLetter(_ sentence: String, removing form: String) -> Bool {
+        guard let index = sentence.jsIndex(of: form, from: 0) else { return ReadingText.hasLetter(sentence) }
+        let units = Array(sentence.utf16)
+        return ReadingText.hasLetter(String(decoding: units[..<index] + units[(index + form.utf16.count)...], as: UTF16.self))
+    }
+
+    /// Whether Mine sentence offers a dictionary example for the word on the page: its form appears
+    /// in it exactly once, ignoring case in `language`, with a letter beside it, and it is not the
+    /// page's own sentence (`pageSentence`, compared ignoring case and spacing).
+    public static func offers(_ example: ReadingExample, pageSentence: String, language: String) -> Bool {
+        let locale = Locale(identifier: language)
+        let sentence = example.sentence.lowercased(with: locale), form = example.form.lowercased(with: locale)
+        guard !form.isEmpty, let first = sentence.jsIndex(of: form, from: 0),
+              sentence.jsIndex(of: form, from: first + form.utf16.count) == nil else { return false }
+        return leavesLetter(example.sentence, removing: example.form) && !sameSentence(example.sentence, pageSentence, locale: locale)
+    }
+
+    /// `meanings` with each example's `minable` set for the page's sentence (`offers`).
+    public static func markingMinable(_ meanings: [ReadingMeaning], pageSentence: String, language: String) -> [ReadingMeaning] {
+        meanings.map { meaning in
+            var meaning = meaning
+            meaning.examples = meaning.examples.map { example in
+                var example = example
+                example.minable = offers(example, pageSentence: pageSentence, language: language)
+                return example
+            }
+            return meaning
+        }
+    }
+
+    /// The same sentence, ignoring case and spacing.
+    static func sameSentence(_ left: String, _ right: String, locale: Locale) -> Bool {
+        let plain = { (value: String) in
+            ReadingSegmenter.trim(ReadingSegmenter.collapse(value.precomposedStringWithCanonicalMapping.lowercased(with: locale)))
+        }
+        return plain(left).jsEquals(plain(right))
     }
 }

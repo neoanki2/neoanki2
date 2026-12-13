@@ -88,8 +88,60 @@ struct APIReadingLookup: Encodable, Sendable {
     let state: VocabularyReadingState?
     /// Whether the vocabulary that decides `state` has cards; present with `state`.
     let cards: Bool?
-    let context: ReadingContext?
+    /// The word panel's status line and what its buttons need; present with `state`.
+    let status: APIReadingLookupStatus?
+    let context: APIReadingLookupContext?
     let packIds: [String]
+}
+
+/// The word panel's status for a looked-up word (`ReadingRules.describe`): the lookup's `state`,
+/// with its label and, for a known word, why; and the facts about the spelling that the panel's
+/// judgments need.
+struct APIReadingLookupStatus: Encodable, Sendable {
+    let state: VocabularyReadingState
+    let label: String
+    let detail: String?
+    /// A meaning of the spelling is mature in Cloze recall.
+    let clozeMature: Bool
+    /// The spelling as a whole has a judgment of yours (known, not known, or ignored), which Use
+    /// review history clears.
+    let explicit: Bool
+    let hasCards: Bool
+    let hasReviewedCards: Bool
+    /// The dictionary form a judgment from the panel saves: the lookup's `judgmentLemma`, else the
+    /// one the spelling's Known Words row already records.
+    let judgmentLemma: String?
+
+    init(_ description: ReadingDescription, judgmentLemma: String?) {
+        state = description.state
+        label = description.label
+        detail = description.detail.isEmpty ? nil : description.detail
+        clozeMature = description.clozeMature
+        explicit = description.explicit
+        hasCards = description.hasCards
+        hasReviewedCards = description.hasReviewedCards
+        self.judgmentLemma = judgmentLemma ?? description.lemma
+    }
+}
+
+/// The sentence context of a lookup's block, and whether Mine sentence can use the sentence: the
+/// expression leaves a letter in it (`ReadingMeanings.leavesLetter`).
+struct APIReadingLookupContext: Encodable, Sendable {
+    let sentence: String
+    let occurrence: Int
+    let prefix: String
+    let suffix: String
+    let initial: Bool
+    let minable: Bool
+
+    init(_ context: ReadingContext, expression: String) {
+        sentence = context.sentence
+        occurrence = context.occurrence
+        prefix = context.prefix
+        suffix = context.suffix
+        initial = context.initial
+        minable = ReadingMeanings.leavesLetter(context.sentence, removing: expression)
+    }
 }
 
 // MARK: - Caches
@@ -391,14 +443,21 @@ extension NeoAnkiAPIService {
         let judgmentLemma = result.lemma
             ?? ReadingAnalyzer.judgmentLemma(ReadingAnalyzer.lemma(of: forms, japanese: japanese), key: key, language: language)
         var status: ReadingWordStatus?
+        var panel: APIReadingLookupStatus?
         if grant.scopes.contains(.knownWordsRead) {
-            let snapshot = try await personalVocabulary().vocabularySnapshot(language: language)
-            status = ReadingKnownWords(snapshot).status(of: key, forms: forms)
+            let vocabulary = try personalVocabulary()
+            let snapshot = try await vocabulary.vocabularySnapshot(language: language)
+            let word = ReadingKnownWords(snapshot).status(of: key, forms: forms)
+            let rows = try await vocabulary.vocabularyStatuses(language: language, expression: text)
+            status = word
+            panel = APIReadingLookupStatus(ReadingRules.describe(rows, state: word.state), judgmentLemma: judgmentLemma)
         }
+        // Mine sentence offers the examples it can blank that are not the page's own sentence.
+        let meanings = ReadingMeanings.markingMinable(result.meanings, pageSentence: context?.sentence ?? "", language: language)
         return try .json(APIReadingLookup(
-            key: key, forms: forms, lemma: result.lemma, judgmentLemma: judgmentLemma, meanings: result.meanings,
-            note: result.note, automatic: result.automatic, state: status?.state, cards: status?.cards, context: context,
-            packIds: packs.formsPackIDs
+            key: key, forms: forms, lemma: result.lemma, judgmentLemma: judgmentLemma, meanings: meanings,
+            note: result.note, automatic: result.automatic, state: status?.state, cards: status?.cards, status: panel,
+            context: context.map { APIReadingLookupContext($0, expression: text) }, packIds: packs.formsPackIDs
         ))
     }
 

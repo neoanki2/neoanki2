@@ -78,8 +78,9 @@ highlights.
 Click an underlined word or select a phrase to open its panel. Its buttons
 come first, right under the word, and stay in place while the definition and
 details load below them. The panel shows the word's status (Known, Learning, Not known, Unassessed, or Ignored), why a word
-is known (marked by you, from reviews, or kept from deleted cards), and
-**Cloze recall** once you can produce the word. Known and ignored words open
+is known (marked by you, from reviews, kept from deleted cards, or through its
+dictionary form), and **Cloze recall** once you can produce the word. NeoAnki2
+decides the status, so the panel and the underline on the page always agree. Known and ignored words open
 with Option-click (Alt-click), so an ordinary click still selects text.
 
 The definition appears in the panel. Reading Mode checks the selected pack
@@ -135,7 +136,9 @@ it, the **Meaning** (the panel's definition, which you can edit), the
 **Deck**, and the language of the meaning. Choose **Save cards** to add them.
 
 When the dictionary has an example of its own, you can choose it for the
-Cloze card, or for both cards when the page has no usable sentence. The saved
+Cloze card, or for both cards when the page has no usable sentence. NeoAnki2
+offers only examples it can turn into a Cloze card (the word appears once, with
+other words beside it) and leaves out the page's own sentence. The saved
 set names its sources: the page's title and link when its sentence is used,
 and the dictionary for its examples. When the page's sentence is used, the
 item also keeps the page as its

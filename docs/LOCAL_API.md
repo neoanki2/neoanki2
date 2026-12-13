@@ -792,9 +792,35 @@ A lookup request is `{text, language, meaningLanguage?, packId?, context?:
 {before?, initial?, block?: {text, start, end}}}`; `meaningLanguage` defaults to
 `en`. The response has the expression's match `key`, `forms`, `lemma`,
 `judgmentLemma`, the panel's `meanings`, `note`, and `automatic`, the sentence
-`context` of `context.block`, and `state` and `cards` when the client may
+`context` of `context.block`, and `state`, `cards`, and `status` when the client may
 also read Known Words. `initial`, else the block's sentence, else `before` decides whether a
 capitalized expression starts its sentence.
+
+Since 2026-12-14 the lookup also carries the word panel's decisions, so a
+companion draws them instead of working them out from Known Words rows; these
+members are additive. `status` is `{state, label, detail?, clozeMature,
+explicit, hasCards, hasReviewedCards, judgmentLemma?}`: `state` is the
+lookup's `state`, the word's state in text, which accounts for its dictionary
+forms and so decides the status even when the spelling alone reads otherwise
+(spoke, mined as the noun and not yet reviewed, is known through known speak).
+`label` names it; for a known word `detail` says why: `Marked by you`, `Kept
+from deleted cards`, `From reviews`, or `Through its dictionary form` when the
+spelling itself is not known or has no Known Words rows. The other members
+describe the spelling's own rows (`GET /v1/known-words?expression=`):
+`clozeMature` when a meaning is mature in Cloze recall, `explicit` when the
+spelling as a whole has the learner's `known`, `unfamiliar`, or `ignored`
+judgment (which `reviewHistory` clears), `hasCards` and `hasReviewedCards` for
+its cards (marked not known, a word with reviewed cards reads as `learning`),
+and `judgmentLemma`, the dictionary form a judgment from the panel saves: the
+lookup's `judgmentLemma`, else the one the spelling's sense-free row records.
+Each example in `meanings` has `minable`, whether Mine sentence offers it: its
+`form` appears in it exactly once, ignoring case in the learning language, with
+a letter beside it, and it is not the sentence of `context.block` (ignoring
+case and spacing). Examples are still all listed. `context.minable` says whether
+that sentence can be mined for the expression: removing the expression's first
+occurrence leaves a letter. Clients that predate these members keep working;
+the Chrome companion treats a missing `minable` as `true` and, without
+`status`, shows only the state's name.
 
 When `/v1/meta` lists the `video.mining` capability, `POST
 /v1/reading/transcripts` turns a video's caption tracks into the phrases video
@@ -841,8 +867,8 @@ audio` fields and media setups in place, without changing any card; see
   `payload_too_large`; an empty or duplicate block ID, an invalid language, an
   offset outside the block, or an unknown member returns HTTP 422.
 - **READ-005:** A token without the operation's scope receives HTTP 403
-  `insufficient_scope`; a lookup omits `state` for a client without
-  `known-words.read`.
+  `insufficient_scope`; a lookup omits `state` and `status` for a client
+  without `known-words.read`.
 - **READ-006:** A transcript uses the best readable track in the learning
   language and returns its phrases; with no track in the language it returns
   HTTP 422 `no_captions_in_language`, and with none readable HTTP 422
@@ -853,6 +879,13 @@ audio` fields and media setups in place, without changing any card; see
   keeps all three and adopts both reservations; retrying the same key and body
   returns the same set; a screenshot that is not an image returns HTTP 422,
   and media without `media.write` return HTTP 403.
+- **READ-008:** A lookup's `status.state` equals its `state`; a word known
+  through its dictionary form while its spelling is not (spoke, mined as the
+  noun) has `detail` `Through its dictionary form` and `explicit` `false`, and
+  a spelling judged as a whole has `explicit` `true`. An example equal to the
+  sentence of `context.block`, or whose form it does not contain exactly once,
+  has `minable` `false`; a block that is only the expression has
+  `context.minable` `false`.
 
 ## 14. Bulk and transaction operations
 

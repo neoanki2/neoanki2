@@ -6,13 +6,6 @@
 globalThis.NeoAnkiReadingComposer = page => {
   const { node, button, video } = page;
 
-  // The same sentence, ignoring case and spacing: a dictionary example equal to the page's is
-  // not offered again.
-  const sameSentence = (left, right) => {
-    const plain = value => String(value || '').normalize('NFC').toLocaleLowerCase(page.mode.language).replace(/\s+/gu, ' ').trim();
-    return plain(left) === plain(right);
-  };
-
   async function showComposer() {
     const picked = page.selection;
     if (!picked || picked.pending || picked.composing) return;
@@ -29,11 +22,10 @@ globalThis.NeoAnkiReadingComposer = page => {
     const back = button(top, 'Back', () => { picked.composing = false; page.renderPanel(); });
     const form = node('form', '', panel);
     const gloss = page.chosenGloss(picked);
-    const examples = (gloss?.examples || []).filter(example =>
-      example.sentence.toLocaleLowerCase(mode.language).split(example.form.toLocaleLowerCase(mode.language)).length === 2 &&
-      /\p{L}/u.test(example.sentence.replace(example.form, '')) &&
-      !sameSentence(example.sentence, picked.sentence));
-    const pageSentence = /\p{L}/u.test(picked.sentence.replace(picked.expression, '')) ? picked.sentence : '';
+    // The app says which dictionary examples Mine sentence can use (their form once, with letters
+    // beside it, and not the page's own sentence) and whether the page's sentence can be mined.
+    const examples = (gloss?.examples || []).filter(example => example.minable !== false);
+    const pageSentence = picked.minable !== false ? picked.sentence : '';
     let readingExample = pageSentence ? null : examples[0];
     // The sentence leads: it is what is mined. The Cloze preview sits right under it.
     const sentence = node('textarea', '', node('label', 'Example sentence', form), { rows: '3', required: '', maxlength: '2000', lang: mode.language });

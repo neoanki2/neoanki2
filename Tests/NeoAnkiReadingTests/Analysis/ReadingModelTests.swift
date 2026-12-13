@@ -348,25 +348,84 @@ private func joined(_ text: String, _ forms: [String: [String]], marked: @escapi
 }
 
 @Test func panelStatusExplainsWhyAWordIsKnown() {
-    func row(_ judgment: VocabularyJudgment? = nil, sense: String? = nil, state: VocabularyReadingState, origin: VocabularyJudgmentOrigin? = nil,
-             readingMature: Bool = false, clozeMature: Bool = false) -> VocabularyStatus {
-        VocabularyStatus(term: VocabularyTerm(language: "en", expression: "bank", sense: sense), judgment: judgment, readingMature: readingMature,
-                         clozeMature: clozeMature, expressionState: state, origin: origin)
+    func row(_ judgment: VocabularyJudgment? = nil, sense: String? = nil, lemma: String? = nil, state: VocabularyReadingState,
+             origin: VocabularyJudgmentOrigin? = nil, readingMature: Bool = false, clozeMature: Bool = false, hasCards: Bool = false,
+             hasReviewedCards: Bool = false) -> VocabularyStatus {
+        VocabularyStatus(term: VocabularyTerm(language: "en", expression: "bank", sense: sense, lemma: lemma), judgment: judgment,
+                         readingMature: readingMature, clozeMature: clozeMature, hasCards: hasCards, hasReviewedCards: hasReviewedCards,
+                         expressionState: state, origin: origin)
     }
     var info = ReadingRules.describe([row(.known, state: .known)])
-    #expect([info.label, info.detail, info.previous] == ["Known", "Marked by you", "known"] && info.explicit)
+    #expect([info.label, info.detail] == ["Known", "Marked by you"] && info.explicit)
     info = ReadingRules.describe([row(.known, state: .known, origin: .archivedReviews)])
     #expect(info.detail == "Kept from deleted cards")
-    info = ReadingRules.describe([row(sense: "river", state: .known, readingMature: true, clozeMature: true)])
-    #expect(info.detail == "From reviews" && info.clozeMature && !info.explicit && info.previous == "reviewHistory")
-    info = ReadingRules.describe([row(.known, sense: "river", state: .known), row(sense: "money", state: .known)])
+    info = ReadingRules.describe([row(sense: "river", state: .known, readingMature: true, clozeMature: true, hasCards: true)])
+    #expect(info.detail == "From reviews" && info.clozeMature && !info.explicit && info.hasCards && !info.hasReviewedCards)
+    info = ReadingRules.describe([row(.known, sense: "river", state: .known), row(sense: "money", state: .known, hasCards: true)])
     #expect(info.detail == "Marked by you", "A known meaning makes the spelling known")
-    #expect(ReadingRules.describe([], fallback: .known).detail == "Through its dictionary form")
+    #expect(ReadingRules.describe([], state: .known).detail == "Through its dictionary form")
     #expect(ReadingRules.describe([row(.unfamiliar, state: .unfamiliar)]).label == "Not known")
     #expect(ReadingRules.describe([row(.ignored, state: .ignored)]).explicit)
     #expect(!ReadingRules.describe([row(.reviewHistory, state: .unassessed)]).explicit)
-    #expect(ReadingRules.describe([], fallback: .learning).label == "Learning")
+    #expect(ReadingRules.describe([], state: .learning).label == "Learning")
     #expect(ReadingRules.describe([]).label == "Unassessed")
+    #expect(ReadingRules.describe([]).detail.isEmpty && ReadingRules.describe([]).lemma == nil)
+    // A judgment saves the dictionary form the spelling's sense-free row records.
+    info = ReadingRules.describe([row(sense: "river", lemma: "banks", state: .learning, hasCards: true, hasReviewedCards: true),
+                                  row(.unfamiliar, lemma: "bank", state: .learning)])
+    #expect(info.lemma == "bank" && info.hasReviewedCards && info.label == "Learning")
+}
+
+/// The word's state in text decides the panel's status; the spelling's rows give the details
+/// (reading-page.js before the app decided it, commit 8669b611).
+@Test func theWordsStateInTextDecidesThePanelStatus() {
+    // spoke: cards for the noun not yet reviewed; the app reads it as known speak.
+    let spoke = [VocabularyStatus(term: VocabularyTerm(language: "en", expression: "spoke", sense: "a bar of a wheel"), hasCards: true,
+                                  expressionState: .unfamiliar)]
+    var info = ReadingRules.describe(spoke, state: .known)
+    #expect(info.state == .known && info.label == "Known" && info.detail == "Through its dictionary form" && !info.explicit)
+    #expect(info.hasCards && !info.hasReviewedCards)
+    // Without the word's state, the spelling's rows decide.
+    #expect(ReadingRules.describe(spoke).label == "Not known")
+    // An explicit judgment wins in text and in the panel alike.
+    let marked = [VocabularyStatus(term: VocabularyTerm(language: "en", expression: "spoke"), judgment: .unfamiliar, hasCards: true,
+                                   expressionState: .unfamiliar)]
+    info = ReadingRules.describe(marked, state: .unfamiliar)
+    #expect(info.label == "Not known" && info.explicit)
+    // Details still come from the rows.
+    info = ReadingRules.describe([VocabularyStatus(term: VocabularyTerm(language: "en", expression: "bank"), judgment: .known, clozeMature: true,
+                                                   expressionState: .known)], state: .known)
+    #expect(info.detail == "Marked by you" && info.clozeMature)
+}
+
+/// Mine sentence offers a dictionary example only when it can blank the form once with other
+/// letters beside it, and never the page's own sentence (reading-composer.js before the app
+/// decided it).
+@Test func mineSentenceOffersOnlyExamplesItCanUse() {
+    func offers(_ sentence: String, _ form: String, page: String = "", language: String = "en") -> Bool {
+        ReadingMeanings.offers(ReadingExample(sentence: sentence, form: form, source: ""), pageSentence: page, language: language)
+    }
+    #expect(offers("The bank was closed.", "bank"))
+    #expect(offers("Bank holidays are long.", "Bank"))
+    #expect(!offers("The bank by the bank.", "bank"), "The form appears twice")
+    #expect(!offers("The BANK and the bank.", "bank"), "Twice, ignoring case")
+    #expect(!offers("Nothing here.", "bank"), "The form is missing")
+    #expect(!offers("bank", "bank"), "Nothing but the word")
+    #expect(!offers("bank!", "bank"), "No letter beside it")
+    #expect(!offers("The bank was closed.", "bank", page: "  the BANK   was closed. "), "The page's own sentence, ignoring case and spacing")
+    #expect(offers("The bank was closed.", "bank", page: "The bank is closed."))
+    #expect(!offers("Мы у БАНКА и банка.", "банка", language: "uk"), "Twice, ignoring case in the learning language")
+    // The page's sentence can be mined when the expression leaves a letter in it.
+    #expect(ReadingMeanings.leavesLetter("I saw the bank.", removing: "bank"))
+    #expect(!ReadingMeanings.leavesLetter("Bank!", removing: "Bank"))
+    #expect(!ReadingMeanings.leavesLetter("", removing: "bank"))
+    #expect(ReadingMeanings.leavesLetter("Bank!", removing: "bank"), "Removed only as written")
+    let marked = ReadingMeanings.markingMinable([ReadingMeaning(meaning: "a river side", language: "en", examples: [
+        ReadingExample(sentence: "We sat on the bank.", form: "bank", source: "WordNet"),
+        ReadingExample(sentence: "The bank by the bank.", form: "bank", source: "WordNet"),
+        ReadingExample(sentence: "The bank opened.", form: "bank", source: "WordNet"),
+    ])], pageSentence: "We sat on the bank.", language: "en")
+    #expect(marked[0].examples.map(\.minable) == [false, false, true])
 }
 
 @Test func aLemmaIsSentOnlyWhenEveryExactDictionaryEntryAgreesOnOneForm() {
