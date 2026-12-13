@@ -323,6 +323,10 @@ reimporting again will add more copies.
 
 ## Item and media errors
 
+Mac, iPhone, and iPad show the same plain message for the same problem, such
+as a missing deck, an item type that's in use, or a file that can't be read.
+None of them shows internal error codes.
+
 Synced images remain owned by every item that references them, including image
 occlusion fields. Media cleanup verifies stored item and recording references
 before removing unused files and repairs stale counts left by older clients.
