@@ -4,6 +4,8 @@ import NeoAnkiCore
 /// Whole-library backup and restore. Optional so compatibility repositories
 /// and test doubles remain source compatible.
 public protocol LibraryBackupManaging: Sendable {
+    /// The folder holding the library, beside which restore keeps safety copies.
+    var libraryDirectory: URL { get }
     func libraryBackupCounts() async throws -> LibraryBackupCounts
     func createLibraryBackup(at destination: URL) async throws -> LibraryBackupManifest
     func verifyLibraryBackup(at url: URL) async throws -> LibraryBackupVerification

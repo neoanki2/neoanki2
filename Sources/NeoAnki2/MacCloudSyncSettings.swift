@@ -1,3 +1,4 @@
+import AppKit
 import NeoAnkiApplication
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
@@ -30,7 +31,7 @@ struct MacCloudSyncSettings: View {
                 if isAvailable, SyncStatusView.hasDetail(status: status, media: syncModel.mediaProgress) {
                     SyncStatusView(status: status, media: syncModel.mediaProgress)
                 } else {
-                    LabeledContent("Status", value: isAvailable ? label : "Unavailable in this build")
+                    LabeledContent("Status", value: isAvailable ? SyncStatusPresentation.title(status) : "Unavailable in this build")
                 }
                 if !syncModel.issues.isEmpty {
                     LabeledContent("Sync Issues") {
@@ -54,7 +55,7 @@ struct MacCloudSyncSettings: View {
                 }
                 if isAvailable, isEnabled {
                     LabeledContent("Sync Details") {
-                        SyncDetailsCopyButton { await syncModel.diagnosticsReport() }
+                        SyncDetailsCopyButton(copyText: MacPasteboard.copyText) { await syncModel.diagnosticsReport() }
                     }
                 }
             }
@@ -65,11 +66,11 @@ struct MacCloudSyncSettings: View {
         .padding()
         .frame(width: 480)
         .frame(minHeight: 380)
-        .confirmationDialog("Enable iCloud Sync?", isPresented: $showsConsent) {
-            Button("Create Backup & Enable") { isEnabled = true; Task { await onChange(true) } }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog(SyncConsentCopy.title, isPresented: $showsConsent) {
+            Button(SyncConsentCopy.confirm) { isEnabled = true; Task { await onChange(true) } }
+            Button(SyncConsentCopy.decline, role: .cancel) {}
         } message: {
-            Text("Your existing library is never uploaded without this confirmation. Local and iCloud libraries are merged, not replaced. Imported dictionaries upload automatically; other devices download them when you choose.")
+            Text(SyncConsentCopy.message)
         }
         .sheet(isPresented: $showsIssues) {
             MacSyncIssuesSheet(model: syncModel) { showsIssues = false }
@@ -85,17 +86,6 @@ struct MacCloudSyncSettings: View {
             }
             .frame(minWidth: 480, minHeight: 420)
             .task { await check.check() }
-        }
-    }
-
-    private var label: String {
-        switch status {
-        case .offline: "Offline"
-        case let .waitingForCloud(date): "iCloud busy · retries at \(date.formatted(date: .omitted, time: .shortened))"
-        case .syncing: "Syncing"
-        case .current, .reconcilingCardUpdates: "Current"
-        case .accountUnavailable: "Account unavailable"
-        case let .needsAttention(count): count == 1 ? "1 issue" : "\(count) issues"
         }
     }
 
@@ -118,7 +108,7 @@ struct MacSyncIssuesSheet: View {
                 retry: { await model.retryIssue(id: $0) },
                 dismiss: { await model.dismissIssue(id: $0) },
                 restore: { try await model.restoreConflict(id: $0) }
-            ))
+            ), copyText: MacPasteboard.copyText)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", action: onDone)
@@ -126,5 +116,13 @@ struct MacSyncIssuesSheet: View {
             }
         }
         .frame(minWidth: 520, minHeight: 420)
+    }
+}
+
+/// The Mac pasteboard for the shared copy actions in Sync settings and Sync Issues.
+enum MacPasteboard {
+    @MainActor static func copyText(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }

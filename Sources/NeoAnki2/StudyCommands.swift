@@ -74,12 +74,11 @@ extension StudyCommandHandlers {
 
     @MainActor
     private static func canGrade(_ studyModel: StudyModel, isEditingCard: Bool) -> Bool {
-        guard let card = studyModel.currentCard else { return false }
-        return studyModel.isAnswerRevealed
+        studyModel.currentCard != nil
+            && studyModel.isAnswerRevealed
             && !studyModel.isGrading
             && !studyModel.isPreparingQueue
             && !isEditingCard
-            && StudySupport.isSupportedInteraction(card.template.interaction)
     }
 }
 

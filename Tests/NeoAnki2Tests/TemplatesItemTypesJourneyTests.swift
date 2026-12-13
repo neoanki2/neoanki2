@@ -90,7 +90,7 @@ private struct TemplatesJourney {
         let preparation = try await model.prepareSave()
         #expect(!preparation.impact.requiresConfirmation)
         let saved = try await model.commitSave(preparation)
-        if MacItemTypeStudioPolicy.closesAfterSave(active: model.studioDraft, saved: saved) {
+        if ItemTypeStudioShellRules.closesAfterSave(active: model.studioDraft, saved: saved) {
             model.discardStudioDraft()
         }
         #expect(model.studioDraft == nil)
@@ -248,7 +248,7 @@ private struct TemplatesJourney {
 
     // A pristine new draft is unsaved work, so Escape asks before discarding.
     #expect(try !journey.draft.isDirty)
-    #expect(MacItemTypeStudioPolicy.requiresDiscardConfirmation(journey.model.studioDraft))
+    #expect(ItemTypeStudioShellRules.requiresDiscardConfirmation(journey.model.studioDraft))
     #expect(journey.model.studioDraft != nil)
 }
 
@@ -281,14 +281,14 @@ private struct TemplatesJourney {
 
     try journey.edit { $0.name = "Unsaved" }
     // Escape: confirmation, then Keep Editing leaves the draft untouched.
-    #expect(MacItemTypeStudioPolicy.requiresDiscardConfirmation(journey.model.studioDraft))
+    #expect(ItemTypeStudioShellRules.requiresDiscardConfirmation(journey.model.studioDraft))
     #expect(try journey.draft.name == "Unsaved")
     // Escape again and Discard Changes closes the Studio.
-    #expect(MacItemTypeStudioPolicy.requiresDiscardConfirmation(journey.model.studioDraft))
+    #expect(ItemTypeStudioShellRules.requiresDiscardConfirmation(journey.model.studioDraft))
     journey.model.discardStudioDraft()
     #expect(journey.model.studioDraft == nil)
     #expect(!TemplatesNavigatorPolicy.showsStudio(journey.model))
-    #expect(!MacItemTypeStudioPolicy.requiresDiscardConfirmation(journey.model.studioDraft))
+    #expect(!ItemTypeStudioShellRules.requiresDiscardConfirmation(journey.model.studioDraft))
 }
 
 @Test @MainActor func itemTypeFieldsCanBeAddedReorderedAndRemoved() async throws {
@@ -297,32 +297,30 @@ private struct TemplatesJourney {
 
     var extraID = UUID()
     try journey.edit {
-        extraID = MacItemTypeStudioPolicy.addField(to: &$0)
+        extraID = $0.appendNewField()
         $0.fields[2].name = "Extra"
     }
     #expect(try journey.draft.fields.map(\.name) == ["Front", "Back", "Extra"])
-    #expect(MacItemTypeStudioPolicy.fieldCountValue(try journey.draft.fields.count) == "3 fields")
+    #expect(ItemTypeStudioShellRules.fieldCountValue(try journey.draft.fields.count) == "3 fields")
 
-    let fields = try journey.draft.fields
-    #expect(!MacItemTypeStudioPolicy.canMoveField(fields[0].id, .up, in: fields))
-    #expect(!MacItemTypeStudioPolicy.canMoveField(fields[2].id, .down, in: fields))
-    #expect(MacItemTypeStudioPolicy.canMoveField(fields[2].id, .up, in: fields))
+    let draft = try journey.draft
+    let fields = draft.fields
+    #expect(!draft.canMoveField(fields[0].id, .up))
+    #expect(!draft.canMoveField(fields[2].id, .down))
+    #expect(draft.canMoveField(fields[2].id, .up))
     try journey.edit { let changed = $0.moveField(id: extraID, .up); #expect(changed) }
     #expect(try journey.draft.fields.map(\.name) == ["Front", "Extra", "Back"])
 
     let moved = try journey.draft.fields
-    #expect(MacItemTypeStudioPolicy.canMoveField(moved[1].id, .down, in: moved))
+    #expect(try journey.draft.canMoveField(moved[1].id, .down))
     try journey.edit { let changed = $0.moveField(id: moved[1].id, .down); #expect(changed) }
     #expect(try journey.draft.fields.map(\.name) == ["Front", "Back", "Extra"])
 
     let removed = try journey.draft.fields[2]
-    #expect(MacItemTypeStudioFieldRemovalPolicy.affectedSetupNames(
-        removing: removed.id,
-        from: try journey.draft
-    ).isEmpty)
+    #expect(try journey.draft.cardSetupNamesAffected(byRemovingField: removed.id).isEmpty)
     try journey.edit { _ = $0.removeField(id: removed.id) }
     #expect(try journey.draft.fields.map(\.name) == ["Front", "Back"])
-    #expect(MacItemTypeStudioPolicy.fieldCountValue(try journey.draft.fields.count) == "2 fields")
+    #expect(ItemTypeStudioShellRules.fieldCountValue(try journey.draft.fields.count) == "2 fields")
 }
 
 @Test @MainActor func templateValidationAndDiscardConfirmation() async throws {
@@ -332,7 +330,7 @@ private struct TemplatesJourney {
     #expect(!journey.visibleItemTypeRowIDs.contains("itemTypeRow-Basic"))
     try journey.edit { $0.name = "Unsaved" }
     #expect(try journey.draft.isDirty)
-    #expect(MacItemTypeStudioPolicy.requiresDiscardConfirmation(journey.model.studioDraft))
+    #expect(ItemTypeStudioShellRules.requiresDiscardConfirmation(journey.model.studioDraft))
 }
 
 @Test @MainActor func deleteTemplateCanBeCancelled() async throws {
@@ -457,10 +455,10 @@ private struct TemplatesJourney {
     let journey = try await TemplatesJourney.newStudio()
     defer { journey.cleanUp() }
 
-    #expect(FieldType.allCases.map(\.studioDisplayName).contains("Image"))
+    #expect(FieldType.allCases.map(\.displayName).contains("Image"))
     var pictureID = UUID()
     try journey.edit {
-        pictureID = MacItemTypeStudioPolicy.addField(to: &$0)
+        pictureID = $0.appendNewField()
         $0.fields[2].name = "Picture"
         _ = ItemTypeStudioDraftReducer.changeFieldType(fieldID: pictureID, to: .image, in: &$0)
     }
@@ -512,11 +510,11 @@ private struct TemplatesJourney {
 
     let journey = try await TemplatesJourney.newStudio()
     defer { journey.cleanUp() }
-    try journey.edit { MacItemTypeStudioPolicy.addField(to: &$0) }
+    try journey.edit { $0.appendNewField() }
 
     let draft = try journey.draft
     #expect(draft.fields.count == 3)
     #expect(draft.fields[2].name == "Field 3")
-    #expect(MacItemTypeStudioPolicy.fieldCountValue(draft.fields.count) == "3 fields")
+    #expect(ItemTypeStudioShellRules.fieldCountValue(draft.fields.count) == "3 fields")
     #expect(draft.cardSetups.map(CardSetupCollectionPolicy.removeLabel(for:)) == ["Remove Basic Card setup"])
 }

@@ -1,5 +1,6 @@
 import Testing
 import NeoAnkiApplication
+import NeoAnkiFeatures
 
 @testable import NeoAnki2
 
@@ -32,10 +33,7 @@ import NeoAnkiApplication
         $0.source.fieldID != removedFieldID
     })
 
-    #expect(MacItemTypeStudioFieldRemovalPolicy.affectedSetupNames(
-        removing: removedFieldID,
-        from: draft
-    ) == [setup.name])
+    #expect(draft.cardSetupNamesAffected(byRemovingField: removedFieldID) == [setup.name])
 }
 
 @Test func macStudioDraftBindingAcceptsOnlyItsMountedIdentityAndSnapshot() throws {

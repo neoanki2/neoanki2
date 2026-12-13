@@ -1,25 +1,6 @@
 import Foundation
 import NeoAnkiCore
 
-public protocol Clock: Sendable {
-    var now: Date { get }
-}
-
-public struct SystemClock: Clock {
-    public init() {}
-    public var now: Date { .now }
-}
-
-public struct FixedClock: Clock {
-    public let now: Date
-    public init(now: Date) { self.now = now }
-}
-
-public protocol PreferencesService: Sendable {
-    func bool(for key: String) async -> Bool?
-    func set(_ value: Bool, for key: String) async
-}
-
 /// Device-local mobile preferences. These values deliberately live outside
 /// the synchronized library database so each device can choose independently.
 public protocol MobileSettingsStoring: Sendable {
@@ -44,46 +25,6 @@ public actor VolatileMobileSettingsStore: MobileSettingsStoring {
     public func saveReminderSettings(_ settings: ReminderSettings) async { reminderSettings = settings }
 }
 
-public protocol DocumentAccessService: Sendable {
-    func openDocument(allowedContentTypes: [String]) async throws -> URL?
-    func saveDocument(suggestedName: String, contentType: String) async throws -> URL?
-    func withSecurityScopedAccess<T: Sendable>(
-        to url: URL,
-        operation: @Sendable (URL) async throws -> T
-    ) async throws -> T
-}
-
-public protocol AudioService: Sendable {
-    func play(url: URL) async throws
-    func beginRecording() async throws
-    func finishRecording() async throws -> URL
-    func cancelRecording() async
-}
-
-public struct PickedMedia: Sendable, Equatable {
-    public let url: URL
-    public let contentType: String
-    public let suggestedFilename: String?
-
-    public init(url: URL, contentType: String, suggestedFilename: String? = nil) {
-        self.url = url
-        self.contentType = contentType
-        self.suggestedFilename = suggestedFilename
-    }
-}
-
-public enum MediaCaptureKind: String, Codable, CaseIterable, Sendable {
-    case image
-    case video
-    case audio
-}
-
-public protocol MediaCaptureService: Sendable {
-    func pickMedia(kinds: Set<MediaCaptureKind>) async throws -> PickedMedia?
-    func captureMedia(kind: MediaCaptureKind) async throws -> PickedMedia?
-    func discardTemporaryMedia(at url: URL) async
-}
-
 public protocol NotificationSchedulingService: Sendable {
     func authorizationStatus() async -> NotificationAuthorizationStatus
     func requestAuthorization() async throws -> Bool
@@ -99,15 +40,6 @@ public enum NotificationAuthorizationStatus: String, Codable, Sendable {
 
 public protocol WidgetSnapshotPublishing: Sendable {
     func publish(_ snapshot: DueWidgetSnapshot) async throws
-}
-
-public protocol BackgroundRefreshScheduling: Sendable {
-    func register() async
-    func scheduleNextRefresh(earliestBeginDate: Date) async throws
-}
-
-public protocol DocumentSharingService: Sendable {
-    func share(url: URL, subject: String?) async throws
 }
 
 public enum ReminderScope: Codable, Sendable, Equatable, Hashable {
@@ -184,22 +116,6 @@ public struct DueWidgetSnapshot: Codable, Sendable, Equatable {
     }
 }
 
-public struct RuntimeConfiguration: Sendable, Equatable {
-    public var isAutomatedTesting: Bool
-    public var enablesCloudSync: Bool
-    public var initialRoute: AppRoute
-
-    public init(
-        isAutomatedTesting: Bool = false,
-        enablesCloudSync: Bool = true,
-        initialRoute: AppRoute = .scopeHome
-    ) {
-        self.isAutomatedTesting = isAutomatedTesting
-        self.enablesCloudSync = enablesCloudSync
-        self.initialRoute = initialRoute
-    }
-}
-
 public struct UserFacingError: Error, Sendable, Equatable {
     public let title: String
     public let message: String
@@ -220,9 +136,10 @@ public struct DefaultUserFacingErrorMapper: UserFacingErrorMapping {
     public init() {}
 
     public func map(_ error: any Error) -> UserFacingError {
-        UserFacingError(
+        if let presented = error as? UserFacingError { return presented }
+        return UserFacingError(
             title: "NeoAnki couldn’t complete that action",
-            message: String(describing: error),
+            message: UserFacingErrorMessages.message(from: error),
             recoverySuggestion: "Your library has not been replaced. Try again, or review Sync Issues if this came from another device."
         )
     }

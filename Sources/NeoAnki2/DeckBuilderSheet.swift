@@ -1,4 +1,5 @@
-import NeoAnkiDeckBuilderKit
+import NeoAnkiApplication
+import NeoAnkiSharedUI
 import NeoAnkiTextEditing
 import SwiftUI
 

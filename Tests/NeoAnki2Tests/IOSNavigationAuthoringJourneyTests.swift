@@ -16,8 +16,8 @@ import Testing
 @MainActor
 struct IOSNavigationAuthoringJourneyTests {
     private func seedItemLookup(_ library: IOSJourneyLibrary) async throws {
-        let packs = MobileVocabularyLibraryModel(rootURL: library.packsURL)
-        try await packs.seedVisualFixture(.itemLookup, library: library.repository)
+        let packs = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL)
+        try await MobileVocabularyVisualFixture.itemLookup.seed(into: packs, library: library.repository)
         await library.model.refresh()
     }
 
@@ -70,12 +70,12 @@ struct IOSNavigationAuthoringJourneyTests {
         for title in ["Import or Export", "Poem Deck", "Prose Deck", "Vocabulary Packs"] {
             #expect(!create.contains(title), "Unexpected Create action \(title)")
         }
-        #expect(MobileDeckBuilder.allCases.map(\.title) == ["Poem Deck", "Prose Deck"])
+        #expect(DeckBuilderRegistry.bundled.features.map(\.descriptor.title) == ["Poem Deck", "Prose Deck"])
         #expect(MobileLibraryTool.allCases.map(\.title).contains("Import or Export"))
         #expect(MobileLibraryTool.vocabularyPacks.destinationTitle == "Vocabulary Packs")
 
         // An empty Vocabulary Packs screen offers one install action, not the toolbar one.
-        let packs = MobileVocabularyLibraryModel(rootURL: library.packsURL)
+        let packs = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL)
         await packs.load()
         let presentation = MobileVocabularyPacksPresentation(isLoading: packs.isLoading,
                                                              installedCount: packs.installedPacks.count,
@@ -86,9 +86,9 @@ struct IOSNavigationAuthoringJourneyTests {
 
         // Enable iCloud Sync… asks first; Not Now leaves sync off.
         #expect(!library.model.syncEnabled)
-        #expect(MobileSyncConsent.enableAction == "Enable iCloud Sync…")
-        #expect(MobileSyncConsent.confirm == "Create Backup & Enable")
-        #expect(MobileSyncConsent.decline == "Not Now")
+        #expect(SyncConsentCopy.enableAction == "Enable iCloud Sync…")
+        #expect(SyncConsentCopy.confirm == "Create Backup & Enable")
+        #expect(SyncConsentCopy.decline == "Not Now")
         #expect(!library.model.syncEnabled)
     }
 
@@ -129,9 +129,9 @@ struct IOSNavigationAuthoringJourneyTests {
         await library.model.refresh()
         let deck = try library.deck(named: "Audit Reading")
         #expect(MobileLibraryTool.importExport.destinationTitle == "Transfer")
-        #expect(MobileDeckBuilder.allCases.map(\.title) == ["Poem Deck", "Prose Deck"])
+        #expect(DeckBuilderRegistry.bundled.features.map(\.descriptor.title) == ["Poem Deck", "Prose Deck"])
         #expect(MobileLibraryTool.vocabularyPacks.destinationTitle == "Vocabulary Packs")
-        #expect(MobileSyncConsent.decline == "Not Now")
+        #expect(SyncConsentCopy.decline == "Not Now")
         // The deck overview and its settings load for the new deck.
         #expect(try await library.model.scopeSummary(for: .deck(deck.id)).cardCount == 0)
         #expect(library.model.features.makeDeckWorkloadPreview(deckID: deck.id) != nil)
@@ -212,7 +212,7 @@ struct IOSNavigationAuthoringJourneyTests {
         draft.setValue(.empty, for: image.id)
         #expect(draft.snapshot.fieldMedia[image.id] == nil)
         #expect(!ClozeSelectionPresentation.showsClearBlanks(draft.snapshot.fieldClozeBlanks[cloze.id] ?? []))
-        #expect(mediaDescriptionPrompt(audio.type) == "Audio description (optional)")
+        #expect(MediaIngestPolicy.descriptionPrompt(for: audio.type) == "Audio description (optional)")
 
         // Save refuses cloze text left without a blank, so nothing is written.
         // The UI journey taps Save and then only checks that the editor shows
@@ -301,7 +301,7 @@ struct IOSNavigationAuthoringJourneyTests {
         var edit = ItemEditorDraft(item: loaded.item, itemType: loaded.itemType)
         edit.setValue(.media(try await library.model.reserveMedia(data: oversized, kind: .image, altText: "")), for: photo.id)
         #expect(edit.canSave)
-        #expect(mediaDescriptionPrompt(photo.type) == "Visual description (optional)")
+        #expect(MediaIngestPolicy.descriptionPrompt(for: photo.type) == "Visual description (optional)")
         let saved = try await library.model.commitItemEdit(try edit.item())
         guard case let .media(reference) = saved.value(for: photo.id) else {
             Issue.record("The replaced image was not saved")

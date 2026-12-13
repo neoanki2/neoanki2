@@ -19,38 +19,65 @@ boundaries, and each application target is a thin composition root.
 
 ```mermaid
 flowchart LR
-    Mac["macOS shell<br/>commands, panels, local API"] --> Features[NeoAnkiFeatures]
-    iOS["iPhone/iPad shell<br/>native navigation and pickers"] --> Mobile[NeoAnkiMobile]
-    Mobile --> Features
-    Mobile --> SharedUI[NeoAnkiSharedUI]
-    Mac --> SharedUI
-    SharedUI --> Features
-    Features --> Application[NeoAnkiApplication]
-    Application --> Repository[LibraryRepository]
-    Repository --> Core[NeoAnkiCore / ItemStore]
+    Mac["NeoAnki2<br/>macOS shell"] --> SharedUI[NeoAnkiSharedUI]
     Mac --> CloudSync[NeoAnkiCloudSync]
-    iOS --> CloudSync
-    CloudSync --> Repository
+    Mac --> API[NeoAnkiAPI]
+    iOSApp["NeoAnkiiOS app<br/>Platforms/iOS"] --> Mobile["NeoAnkiMobile<br/>iPhone/iPad screens"]
+    iOSApp --> CloudSync
+    Mobile --> SharedUI
+    SharedUI --> Builders["PoemDeckBuilder<br/>ProseDeckBuilder"]
+    SharedUI --> Features[NeoAnkiFeatures]
+    SharedUI --> TextEditing[NeoAnkiTextEditing]
+    Builders --> TextEditing
+    Builders --> Application[NeoAnkiApplication]
+    Features --> Application
+    CloudSync --> Application
+    API --> Application
+    API --> Reading[NeoAnkiReading]
+    API --> TimedMedia[NeoAnkiTimedMedia]
+    Features --> VocabularyKit[NeoAnkiVocabularyKit]
+    Reading --> VocabularyKit
+    Application --> Core["NeoAnkiCore<br/>domain, SQLite, scheduling"]
+    Reading --> Core
     CloudSync --> CloudKit["CKSyncEngine<br/>private custom zone"]
 ```
 
-The dependency rule is inward-only. `NeoAnkiApplication` cannot import SwiftUI,
-AppKit, UIKit, or CloudKit. `NeoAnkiSharedUI` cannot import AppKit, UIKit, or
-CloudKit. `NeoAnkiCloudSync` cannot import UI frameworks. The executable target
-is the composition root and the only place where Mac commands, AppKit adapters,
-and the local HTTP server are assembled.
+Arrows point at dependencies; shells may also import any lower layer directly.
+Only the Xcode `NeoAnkiiOS` app and the Mac executable link `NeoAnkiCloudSync`;
+`NeoAnkiMobile` never sees CloudKit. `Scripts/validate-architecture.sh` enforces
+the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 
-| Target | Owns now | Must not own |
+- `NeoAnkiApplication` and `NeoAnkiFeatures` cannot import SwiftUI, AppKit,
+  UIKit, or CloudKit. `NeoAnkiCore`, `NeoAnkiReading`, `NeoAnkiAPI`,
+  `NeoAnkiTimedMedia`, and `NeoAnkiVocabularyKit` are UI-free too, and
+  `NeoAnkiCloudSync` owns no presentation code.
+- `NeoAnkiSharedUI` cannot import AppKit, UIKit, or CloudKit, or name platform
+  views and services (`NSViewRepresentable`, pasteboards, `NSApplication`, …).
+  Shells inject such actions, for example the pasteboard copy for Sync Issues.
+  `RubyText` is its one explicit adapter: Core Text ruby drawing resolves the
+  native colors in the attributed strings each shell builds.
+- Shell UI and bundled deck builders never mention `ItemStore` or
+  `SQLiteLibraryRepository`; they receive Application capabilities (for
+  example, `LibraryBackupManaging.libraryDirectory`). Only the Mac composition
+  root, `NeoAnki2App.swift`, constructs the repository.
+
+| Module | Responsibility | Must not own |
 | --- | --- | --- |
-| `NeoAnkiCore` | Domain values, schema validation, persistence, scheduling, study-response and content-visibility semantics | UI copy, navigation, pickers, CloudKit |
-| `NeoAnkiApplication` | Repository capabilities, native command outcomes and read coordination, `AppSession`, routes, editor/draft state, service protocols, sync-facing types | SwiftUI/AppKit/UIKit/CloudKit |
-| `NeoAnkiFeatures` | Observable library, authoring, study, transfer, reminder, widget, and sync workflows shared by app shells | AppKit/UIKit/CloudKit and direct SQLite access |
-| `NeoAnkiMobile` | Adaptive SwiftUI screens and iOS media/playback adapters | App identity, entitlements, CloudKit credentials |
-| `NeoAnkiSharedUI` | Adaptive reading layout, semantic tokens, common status/empty/error content | File panels, Mac tables, menu commands, database access |
+| `NeoAnkiCore` | Domain values, schema validation, SQLite persistence, scheduling, generated-deck preparation | UI copy, navigation, CloudKit |
+| `NeoAnkiVocabularyKit` | Offline `.neovocab` dictionary packs: compile, install, lookup, known-word forms, pack transfer | UI, library persistence |
+| `NeoAnkiReading` | Reading Mode language analysis (vendored ICU segmentation) and dictionary lookup | UI, Application or API types |
+| `NeoAnkiTimedMedia` | Caption parsing, phrase planning, and browser audio/image decoding for mining videos | UI, persistence |
+| `NeoAnkiTextEditing` | Native plain-text editor, editing commands and policy, draft-dismissal protection | Library or domain access |
+| `NeoAnkiApplication` | Repository capabilities, `AppSession` and routes, editor drafts, sync-facing types, deck-builder contracts and `GeneratedDeckCreationController` | SwiftUI/AppKit/UIKit/CloudKit |
+| `NeoAnkiFeatures` | Observable library, authoring, study, transfer, reminder, and sync workflows plus shared wording such as `SyncStatusPresentation` | UI frameworks and direct SQLite access |
+| `PoemDeckBuilder`, `ProseDeckBuilder` | Bundled builders: SwiftUI forms that prepare a `GeneratedDeckCreation` | Persistence; registration |
+| `NeoAnkiSharedUI` | Adaptive SwiftUI screens and components for both shells, including the bundled `DeckBuilderRegistry` and `DeckBuilderImportHost` | File panels, Mac tables, menu commands, platform views, database access |
 | `NeoAnkiCloudSync` | CKSyncEngine transport, separate engine metadata, merge/conflict policy | Domain-table ownership, blocking startup, UI |
-| `NeoAnkiDeckBuilderCore` | Generator descriptors, prepared creation/command identity, compatibility workspaces and bundles | SwiftUI type erasure |
-| `NeoAnkiDeckBuilderKit` | `AnyView` feature registry | Generator or persistence rules |
-| `NeoAnki2` | macOS composition, AppKit adapters, commands, and local API | Mobile-only services and new reusable business rules |
+| `NeoAnkiAPI` | Local HTTP API for companions over `LocalAPILibrary` | SQLite persistence, UI |
+| `NeoAnkiMobile` | iPhone/iPad navigation, screens, and iOS media/playback/pasteboard adapters | App identity, entitlements, CloudKit |
+| `NeoAnkiiOS` (Xcode, `Platforms/iOS`) | iOS lifecycle composition, capabilities, CloudKit and device services | Screens and reusable business rules |
+| `NeoAnki2` | macOS composition root, AppKit adapters, commands, media player, and local API hosting | Mobile-only services and new reusable business rules |
+| `NeoAnkiTemplateMigration`, `NeoAnkiVocabularyCLI` | Offline maintenance tools' libraries behind the `neoanki-*` executables | App UI |
 
 ### Extraction matrix
 

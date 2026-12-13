@@ -1,7 +1,7 @@
 import Foundation
 import NeoAnkiTestSupport
+import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
 import PoemDeckBuilder
 import Testing
 
@@ -674,4 +674,60 @@ private func storedPoemRecords(_ store: ItemStore, deckID: UUID) async throws ->
     #expect(throws: PoemDeckReconciliationError.invalidOpeningCard) {
         try PoemDeckReconciler.snapshot(records: [PoemDeckItemRecord(item: corrupt, itemType: fixture.itemType)] + records)
     }
+}
+
+@Test @MainActor func generatingTheSameDeckAgainReusesThePendingCommandIdentity() throws {
+    let parent = UUID()
+    let input = PoemDeckInput(destinationDeckID: parent, author: "Author", title: "Title", text: "one\ntwo\nthree")
+    let controller = GeneratedDeckCreationController()
+
+    let first = controller.stabilize(try PoemDeckGenerator.prepare(input: input))
+    let repeated = controller.stabilize(try PoemDeckGenerator.prepare(input: input))
+    #expect(repeated.command.id == first.command.id)
+
+    var edited = input
+    edited.text += "\nfour"
+    let changed = controller.stabilize(try PoemDeckGenerator.prepare(input: edited))
+    #expect(changed.command.id != first.command.id)
+
+    var moved = edited
+    moved.destinationDeckID = UUID()
+    let relocated = controller.stabilize(try PoemDeckGenerator.prepare(input: moved))
+    #expect(relocated.command.id != changed.command.id)
+    #expect(relocated.parentDeckID == moved.destinationDeckID)
+
+    // Only the latest pending creation is retained for recovery.
+    #expect(controller.stabilize(try PoemDeckGenerator.prepare(input: input)).command.id != first.command.id)
+}
+
+@Test @MainActor func generationDeliversOnlyCurrentInputAndReportsFailures() async throws {
+    let input = PoemDeckInput(destinationDeckID: UUID(), author: "Author", title: "Title", text: "one\ntwo")
+    let controller = GeneratedDeckCreationController()
+    var delivered: [GeneratedDeckCreation] = []
+    var errors: [any Error] = []
+
+    controller.generate(prepare: { try PoemDeckGenerator.prepare(input: input) }, isCurrent: { true },
+                        onPrepared: { delivered.append($0) }, onError: { errors.append($0) })
+    #expect(controller.isGenerating)
+    while controller.isGenerating { await Task.yield() }
+    #expect(delivered.count == 1 && errors.isEmpty)
+
+    controller.generate(prepare: { try PoemDeckGenerator.prepare(input: input) }, isCurrent: { false },
+                        onPrepared: { delivered.append($0) }, onError: { errors.append($0) })
+    while controller.isGenerating { await Task.yield() }
+    #expect(delivered.count == 1 && errors.isEmpty)
+
+    controller.generate(prepare: { try PoemDeckGenerator.prepare(input: PoemDeckInput(author: "Author", title: "Title", text: "one\ntwo")) },
+                        isCurrent: { true },
+                        onPrepared: { delivered.append($0) }, onError: { errors.append($0) })
+    while controller.isGenerating { await Task.yield() }
+    #expect(delivered.count == 1)
+    #expect(errors.first as? PoemDeckBuilderError == .missingDestinationDeck)
+}
+
+@Test func poemAndProseBuildersShareOneInputType() {
+    let input = DeckBuilderTextInput(author: "A", title: "T", text: "x")
+    let poem: PoemDeckInput = input
+    #expect(poem.hasDraft)
+    #expect(!DeckBuilderTextInput().hasDraft)
 }

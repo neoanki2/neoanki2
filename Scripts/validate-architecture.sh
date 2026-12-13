@@ -29,23 +29,31 @@ reject_matches() {
 }
 
 reject_imports() {
-  reject_matches "$3" "^import ($2)$" "$ROOT/$1"
+  reject_matches "$3" "^import ($2)$" "$ROOT/$1" "${@:4}"
 }
 
 reject_imports "Sources/NeoAnkiApplication" "SwiftUI|AppKit|UIKit|CloudKit" \
   "NeoAnkiApplication must remain platform and UI neutral."
 reject_imports "Sources/NeoAnkiFeatures" "SwiftUI|AppKit|UIKit|CloudKit" \
   "NeoAnkiFeatures must remain platform neutral."
+# RubyText is SharedUI's one platform adapter: Core Text ruby drawing must resolve
+# the native NSColor/UIColor attributes in the strings each shell builds.
 reject_imports "Sources/NeoAnkiSharedUI" "AppKit|UIKit|CloudKit" \
-  "NeoAnkiSharedUI must use shared SwiftUI APIs and explicit adapters."
+  "NeoAnkiSharedUI must use shared SwiftUI APIs and explicit adapters." \
+  --glob '!RubyText.swift'
+# SwiftUI re-exports AppKit/UIKit, so also reject platform services by name.
+reject_matches "NeoAnkiSharedUI cannot wrap platform views or services; shells own them and inject actions." \
+  "\\b(NS|UI)(ViewRepresentable|ViewControllerRepresentable|Pasteboard|Workspace|Application)\\b" \
+  "$ROOT/Sources/NeoAnkiSharedUI"
 reject_imports "Sources/NeoAnkiCloudSync" "SwiftUI|AppKit|UIKit" \
   "NeoAnkiCloudSync cannot own presentation code."
-reject_imports "Sources/NeoAnkiDeckBuilderCore" "SwiftUI|AppKit|UIKit" \
-  "Deck-builder contracts cannot depend on UI type erasure."
 reject_imports "Sources/NeoAnkiReading" "SwiftUI|AppKit|UIKit|CloudKit|NeoAnkiAPI|NeoAnkiApplication" \
   "NeoAnkiReading must stay a pure, UI-free language library."
 reject_imports "NeoAnkiCore/Sources/NeoAnkiCore" "SwiftUI|AppKit|UIKit|CloudKit" \
   "NeoAnkiCore cannot depend on UI or cloud transports."
+reject_matches "Headless libraries (API, timed media, vocabulary packs) cannot import UI or CloudKit." \
+  "^import (SwiftUI|AppKit|UIKit|CloudKit)$" \
+  "$ROOT/Sources/NeoAnkiAPI" "$ROOT/Sources/NeoAnkiTimedMedia" "$ROOT/Sources/NeoAnkiVocabularyKit"
 
 reject_matches "ContentView navigation must use AppSession." \
   "@State private var is(AddingItem|ManagingTemplates|Studying|Browsing|ShowingImport|ShowingDeckBuilder|ShowingVocabularyPacks|AddingFromVocabulary)" \
@@ -68,6 +76,9 @@ reject_matches "Shared features and mobile UI must use repository capabilities."
 
 reject_matches "The composition root must construct SQLiteLibraryRepository, not ItemStore." \
   "ItemStore" "$ROOT/Sources/NeoAnki2/NeoAnki2App.swift"
+
+reject_matches "Bundled deck builders prepare drafts; the host persists them." \
+  "ItemStore|SQLiteLibraryRepository" "$ROOT/Sources/PoemDeckBuilder" "$ROOT/Sources/ProseDeckBuilder"
 
 reject_matches "Feature models must not publicly vend a library capability; expose actions or child features." \
   "^[[:space:]]*(public|package)[[:space:]]+(let|var)[[:space:]]+library[[:space:]]*:" \

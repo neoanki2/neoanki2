@@ -1,3 +1,4 @@
+import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiSharedUI
 import SwiftUI
@@ -152,7 +153,7 @@ struct ItemDetailView: View {
                                     .foregroundStyle(.secondary)
                                 ForEach(cardMaturityDetails) { detail in
                                     HStack {
-                                        Text(cardMaturityName(detail, itemType: itemType))
+                                        Text(MaturityPresentation.cardName(detail, itemType: itemType))
                                         Spacer()
                                         Text(detail.status.displayName)
                                             .foregroundStyle(.secondary)
@@ -270,24 +271,17 @@ struct ItemDetailView: View {
                 do {
                     cardMaturityDetails = try await model.cardMaturityDetails(itemID: summary.id)
                     maturityIssue = nil
-                } catch { maturityIssue = "Maturity is unavailable. " + error.localizedDescription }
+                } catch { maturityIssue = MaturityPresentation.unavailableMessage(for: error) }
                 selectedDeckID = loaded.item.deckID
             } else {
                 cardMaturityDetails = []
                 errorMessage = "This item could not be found."
             }
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
 
         isLoading = false
-    }
-
-    private func cardMaturityName(_ detail: CardMaturityDetail, itemType: ItemType) -> String {
-        let setup = itemType.templates.first(where: { $0.id == detail.templateID })?.name ?? "Card"
-        if let group = detail.occlusionGroup { return "\(setup) · region group \(group)" }
-        if let group = detail.clozeGroup { return "\(setup) · blank \(group)" }
-        return setup
     }
 
     @MainActor

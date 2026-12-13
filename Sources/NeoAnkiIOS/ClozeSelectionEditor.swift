@@ -1,4 +1,5 @@
 #if os(iOS)
+import NeoAnkiApplication
 import NeoAnkiCore
 import SwiftUI
 import UIKit
@@ -27,21 +28,14 @@ struct ClozeSelectionEditor: View {
     }
 
     private func makeCloze() {
-        // UITextView reports UTF-16 offsets. Convert through String.Index so
-        // stored offsets count grapheme clusters and never split an emoji or
-        // combining sequence.
-        guard let utf16Start = text.utf16.index(text.utf16.startIndex, offsetBy: selection.location, limitedBy: text.utf16.endIndex),
-              let utf16End = text.utf16.index(utf16Start, offsetBy: selection.length, limitedBy: text.utf16.endIndex),
-              let start = String.Index(utf16Start, within: text),
-              let end = String.Index(utf16End, within: text)
-        else { return }
-        let characterStart = text.distance(from: text.startIndex, to: start)
-        let characterLength = text.distance(from: start, to: end)
-        guard characterLength > 0 else { return }
-        let nextGroup = (blanks.map(\.group).max() ?? 0) + 1
-        let candidate = ClozeSpan(group: nextGroup, start: characterStart, length: characterLength)
-        let updated = ClozeValidation.sanitize(text: text, blanks: blanks + [candidate])
-        if updated.count == blanks.count + 1 { blanks = updated }
+        // UITextView reports UTF-16 offsets; stored offsets count grapheme
+        // clusters and never split an emoji or combining sequence.
+        guard let range = ClozeBlankBuilder.characterSelection(
+            in: text, utf16Location: selection.location, utf16Length: selection.length
+        ), let marked = try? ClozeBlankBuilder.markingSelection(
+            in: text, selectionStart: range.start, selectionLength: range.length, group: nil, blanks: blanks
+        ) else { return }
+        blanks = marked
     }
 }
 

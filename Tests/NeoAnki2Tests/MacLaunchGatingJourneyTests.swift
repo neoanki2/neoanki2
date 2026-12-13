@@ -122,7 +122,6 @@ private func addBasicItem(_ journey: ImportLaunchJourneyLibrary, front: String, 
     journey.decks.selectedScope = .deck(deck.id)
     await journey.items.load(scope: journey.decks.studyScope)
     #expect(journey.items.items.map(\.title).contains("Due 1"))
-    #expect(journey.decks.scopeDueCount == 3)
     // ScopeHomeView shows its enabled studyButton exactly when the scope has due cards.
     #expect(journey.items.scopeSummary.hasDueCards)
     #expect(journey.items.scopeSummary.dueNow == 3)
@@ -223,7 +222,7 @@ private actor TransferGate {
         failure = error
     }
     let error = try #require(failure, "A damaged database must not open")
-    let failed = AppLaunchPresentation(libraryReady: false, bootstrapError: UserFacingError.message(from: error))
+    let failed = AppLaunchPresentation(libraryReady: false, bootstrapError: UserFacingErrorMessages.message(from: error))
     guard case let .failed(message) = failed else {
         Issue.record("Expected a failed start, got \(failed)")
         return

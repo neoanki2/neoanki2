@@ -1,10 +1,7 @@
 #if os(iOS)
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderCore
 import NeoAnkiFeatures
-import PoemDeckBuilder
-import ProseDeckBuilder
 import NeoAnkiSharedUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -230,7 +227,7 @@ private struct ExportDeckView: View {
             } footer: { Text("A .neodeck file includes study content, item types, and media. Review history and personal recordings stay in your library.") }
         }
         .navigationTitle("Export Deck")
-        .fileExporter(isPresented: $isExporting, document: document, contentType: .neoDeck, defaultFilename: "\(deck.name).neodeck") { result in
+        .fileExporter(isPresented: $isExporting, document: document, contentType: .neoDeck, defaultFilename: PortableDeck.suggestedFileName(forDeckNamed: deck.name)) { result in
             if case let .failure(error) = result { errorMessage = MobileAppModel.message(for: error) }
             document = nil
         }
@@ -265,7 +262,7 @@ struct SyncIssuesMobileView: View {
             retry: { await model.retrySyncIssue(id: $0) },
             dismiss: { await model.dismissSyncIssue(id: $0) },
             restore: { try await model.restoreSyncConflict(id: $0) }
-        ))
+        ), copyText: MobilePasteboard.copyText)
     }
 }
 
@@ -286,95 +283,30 @@ struct MissingMediaMobileView: View {
     }
 }
 
-struct PoemBuilderMobileHost: View {
+/// One builder from the shared registry, creating its deck in this library.
+struct DeckBuilderMobileHost: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var model: MobileAppModel
-    @State private var errorMessage: String?
-    @State private var isImporting = false
+    let feature: AnyDeckBuilderFeature
 
     var body: some View {
-        PoemDeckBuilderView(
-            rootDecks: model.decks.filter { $0.parentID == nil }.map {
+        DeckBuilderImportHost(
+            feature: feature,
+            context: DeckBuilderHostContext(rootDecks: model.decks.filter { $0.parentID == nil }.map {
                 DeckBuilderDeckOption(id: $0.id, name: $0.name)
+            }),
+            create: { creation in
+                _ = try await model.createGeneratedDeck(creation.prepared,
+                    parentDeckID: creation.parentDeckID, context: creation.command)
             },
-            onPrepared: { creation in
-                guard !isImporting else { return }
-                isImporting = true
-                Task {
-                    defer { isImporting = false }
-                    do {
-                        _ = try await model.createGeneratedDeck(creation.prepared,
-                            parentDeckID: creation.parentDeckID, context: creation.command)
-                        dismiss()
-                    } catch { errorMessage = MobileAppModel.message(for: error) }
-                }
-            },
-            onCancel: { dismiss() }
+            message: MobileAppModel.message(for:),
+            onFinish: { dismiss() }
         )
-        .disabled(isImporting)
-        .navigationBarBackButtonHidden(isImporting)
-        .interactiveDismissDisabled(isImporting)
-        .overlay {
-            if isImporting {
-                ProgressView("Importing deck…")
-                    .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .accessibilityIdentifier("builderImportProgress")
-            }
-        }
-        .alert("Could Not Add Deck", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(errorMessage ?? "Please try again.") }
-    }
-}
-
-struct ProseBuilderMobileHost: View {
-    @Environment(\.dismiss) private var dismiss
-    @Bindable var model: MobileAppModel
-    @State private var errorMessage: String?
-    @State private var isImporting = false
-
-    var body: some View {
-        ProseDeckBuilderView(
-            rootDecks: model.decks.filter { $0.parentID == nil }.map {
-                DeckBuilderDeckOption(id: $0.id, name: $0.name)
-            },
-            onPrepared: { creation in
-                guard !isImporting else { return }
-                isImporting = true
-                Task {
-                    defer { isImporting = false }
-                    do {
-                        _ = try await model.createGeneratedDeck(creation.prepared,
-                            parentDeckID: creation.parentDeckID, context: creation.command)
-                        dismiss()
-                    } catch { errorMessage = MobileAppModel.message(for: error) }
-                }
-            },
-            onCancel: { dismiss() }
-        )
-        .disabled(isImporting)
-        .navigationBarBackButtonHidden(isImporting)
-        .interactiveDismissDisabled(isImporting)
-        .overlay {
-            if isImporting {
-                ProgressView("Importing deck…")
-                    .padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .accessibilityIdentifier("builderImportProgress")
-            }
-        }
-        .alert("Could Not Add Deck", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "Please try again.")
-        }
     }
 }
 
 struct VocabularyToolsView: View {
-    @Bindable var model: MobileVocabularyLibraryModel
+    @Bindable var model: VocabularyPackLibraryModel
     @State private var isImporting = false
 
     private var presentation: MobileVocabularyPacksPresentation {
@@ -443,19 +375,19 @@ struct VocabularyToolsView: View {
             allowedContentTypes: [.neoVocabularyPack],
             allowsMultipleSelection: false
         ) { result in
-            if case let .success(urls) = result, let url = urls.first { Task { await model.install(from: url) } }
+            if case let .success(urls) = result, let url = urls.first { Task { await model.importPack(from: url) } }
         }
-        .alert("Could Not Update Vocabulary Packs", isPresented: Binding(
-            get: { model.errorMessage != nil },
-            set: { if !$0 { model.errorMessage = nil } }
+        // The new pack appearing in the list confirms success; only failures alert.
+        .alert(model.notice?.title ?? VocabularyPackLibraryModel.importFailureTitle, isPresented: Binding(
+            get: { model.notice?.isFailure == true },
+            set: { if !$0 { model.notice = nil } }
         )) {
             Button("OK", role: .cancel) {}
-        } message: { Text(model.errorMessage ?? "Please try again.") }
+        } message: { Text(model.notice?.message ?? "Please try again.") }
     }
 }
 
 private extension UTType {
-    static let neoDeck = UTType(exportedAs: "com.neoanki2.portable-deck", conformingTo: .data)
     static let neoVocabularyPack = UTType(exportedAs: "com.neoanki2.neovocab", conformingTo: .package)
 }
 #endif

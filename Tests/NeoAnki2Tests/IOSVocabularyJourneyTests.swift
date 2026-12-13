@@ -22,10 +22,10 @@ struct IOSVocabularyJourneyTests {
         func examples(for target: ContextTarget, count: Int, excluding: [String], simpler: Bool) async throws -> [ContextExample] { [] }
     }
 
-    private func seededPacks(_ fixture: MobileVocabularyLibraryModel.VisualFixture,
-                             in library: IOSJourneyLibrary) async throws -> MobileVocabularyLibraryModel {
-        let packs = MobileVocabularyLibraryModel(rootURL: library.packsURL)
-        try await packs.seedVisualFixture(fixture, library: library.repository)
+    private func seededPacks(_ fixture: MobileVocabularyVisualFixture,
+                             in library: IOSJourneyLibrary) async throws -> VocabularyPackLibraryModel {
+        let packs = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL)
+        try await fixture.seed(into: packs, library: library.repository)
         return packs
     }
 
@@ -106,7 +106,7 @@ struct IOSVocabularyJourneyTests {
         defer { library.remove() }
         // Add Word lives in Create; there is no legacy Vocabulary Deck builder.
         #expect(MobileCreateAction.allCases.contains(.addWord))
-        #expect(!MobileDeckBuilder.allCases.map(\.title).contains("Vocabulary Deck"))
+        #expect(!DeckBuilderRegistry.bundled.features.map(\.descriptor.title).contains("Vocabulary Deck"))
         #expect(MobileLibraryTool.vocabularyPacks.title == "Vocabulary Packs")
 
         let packs = try await seededPacks(.vocabulary, in: library)
@@ -115,7 +115,7 @@ struct IOSVocabularyJourneyTests {
                                                    catalogCount: 0).showsEmptyState)
 
         // A relaunch reads the installed pack again.
-        let relaunched = MobileVocabularyLibraryModel(rootURL: library.packsURL)
+        let relaunched = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL)
         await relaunched.load()
         #expect(relaunched.installedPacks.contains { $0.title.contains("Acceptance Lexicon") })
     }
@@ -124,7 +124,7 @@ struct IOSVocabularyJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         let transport = try #require(MobileVocabularyCloudUITestTransport.make())
-        let packs = MobileVocabularyLibraryModel(rootURL: library.packsURL, cloudTransport: transport)
+        let packs = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL, cloudTransport: transport)
         let sync = packs.sync
         defer { sync.setEnabled(false) }
         sync.setEnabled(true)
@@ -151,8 +151,8 @@ struct IOSVocabularyJourneyTests {
         await library.model.setSyncEnabled(false)
         sync.setEnabled(library.model.syncEnabled)
         #expect(!library.model.syncEnabled)
-        #expect(MobileSyncConsent.enableAction == "Enable iCloud Sync…")
-        let relaunched = MobileVocabularyLibraryModel(rootURL: library.packsURL, cloudTransport: transport)
+        #expect(SyncConsentCopy.enableAction == "Enable iCloud Sync…")
+        let relaunched = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL, cloudTransport: transport)
         await relaunched.load()
         #expect(relaunched.installedPacks.map(\.id) == ["acceptance.cloud"])
     }

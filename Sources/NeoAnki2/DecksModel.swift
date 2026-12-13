@@ -78,17 +78,6 @@ final class DecksModel {
         }
     }
 
-    var scopeDueCount: Int {
-        switch selectedScope {
-        case .allDecks:
-            allDecksDueCount
-        case .unassigned:
-            unassignedDueCount
-        case let .deck(id):
-            summaries.first(where: { $0.id == id })?.dueCount ?? 0
-        }
-    }
-
     var selectedDeckID: UUID? {
         if case let .deck(id) = selectedScope { return id }
         return nil
@@ -109,7 +98,7 @@ final class DecksModel {
             try await applyCounts(asOf: now)
             hasLoaded = true
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
         isLoading = false
     }
@@ -178,7 +167,7 @@ final class DecksModel {
         let loadedSummaries = home.deckSummaries
         let allDecksSummary = home.allDecksSummary
         let unassignedSummary = home.unassignedSummary
-        errorMessage = snapshot.maturityIssue.map { "Maturity is unavailable. " + $0 }
+        errorMessage = snapshot.maturityIssue.map(MaturityPresentation.unavailableMessage)
         let allDecksDue = allDecksSummary.dueNow
         let unassignedDue = unassignedSummary.dueNow
         let unassignedItems = unassignedSummary.itemCount
@@ -232,7 +221,7 @@ final class DecksModel {
             selectedScope = .deck(created.id)
             return created
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return nil
         }
     }
@@ -252,7 +241,7 @@ final class DecksModel {
             await load()
             return true
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
@@ -272,7 +261,7 @@ final class DecksModel {
             await refreshCounts()
             return true
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
@@ -286,93 +275,45 @@ final class DecksModel {
             await load()
             return true
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
+
+    /// Placement rules over the loaded summaries; see `DeckHierarchy`.
+    var hierarchy: DeckHierarchy { DeckHierarchy(summaries) }
 
     func canMoveDeck(id: UUID, to destination: DeckMoveDestination) -> Bool {
-        guard summaries.contains(where: { $0.id == id }) else { return false }
-        let destinationParentID: UUID?
-        switch destination {
-        case let .before(targetID), let .after(targetID):
-            guard targetID != id,
-                  let target = summaries.first(where: { $0.id == targetID })
-            else { return false }
-            destinationParentID = target.parentID
-        case let .inside(parentID):
-            guard parentID != id,
-                  summaries.contains(where: { $0.id == parentID })
-            else { return false }
-            destinationParentID = parentID
-        case .topLevel:
-            destinationParentID = nil
-        }
-        return !DeckTree.wouldCreateCycle(
-            deckID: id,
-            newParentID: destinationParentID,
-            in: summaries
-        )
+        hierarchy.canMove(id, to: destination)
     }
 
-    func canMoveDeckUp(id: UUID) -> Bool {
-        guard let index = siblingSummaries(containing: id).firstIndex(where: { $0.id == id })
-        else { return false }
-        return index > 0
-    }
+    func canMoveDeckUp(id: UUID) -> Bool { hierarchy.moveUpDestination(for: id) != nil }
 
-    func canMoveDeckDown(id: UUID) -> Bool {
-        let siblings = siblingSummaries(containing: id)
-        guard let index = siblings.firstIndex(where: { $0.id == id }) else { return false }
-        return index < siblings.index(before: siblings.endIndex)
-    }
+    func canMoveDeckDown(id: UUID) -> Bool { hierarchy.moveDownDestination(for: id) != nil }
+
+    func canMoveDeckOutOneLevel(id: UUID) -> Bool { hierarchy.moveOutDestination(for: id) != nil }
 
     func moveDeckUp(id: UUID) async -> Bool {
-        let siblings = siblingSummaries(containing: id)
-        guard let index = siblings.firstIndex(where: { $0.id == id }), index > 0 else {
-            return false
-        }
-        return await moveDeck(id: id, to: .before(siblings[index - 1].id))
+        guard let destination = hierarchy.moveUpDestination(for: id) else { return false }
+        return await moveDeck(id: id, to: destination)
     }
 
     func moveDeckDown(id: UUID) async -> Bool {
-        let siblings = siblingSummaries(containing: id)
-        guard let index = siblings.firstIndex(where: { $0.id == id }),
-              index < siblings.index(before: siblings.endIndex)
-        else { return false }
-        return await moveDeck(id: id, to: .after(siblings[index + 1].id))
+        guard let destination = hierarchy.moveDownDestination(for: id) else { return false }
+        return await moveDeck(id: id, to: destination)
     }
 
     func moveDeckOutOneLevel(id: UUID) async -> Bool {
-        guard let parentID = summaries.first(where: { $0.id == id })?.parentID else {
-            return false
-        }
-        return await moveDeck(id: id, to: .after(parentID))
-    }
-
-    func canMoveDeckOutOneLevel(id: UUID) -> Bool {
-        summaries.first(where: { $0.id == id })?.parentID != nil
+        guard let destination = hierarchy.moveOutDestination(for: id) else { return false }
+        return await moveDeck(id: id, to: destination)
     }
 
     func movableParentDecks(for id: UUID) -> [DeckSummary] {
-        let descendants = DeckTree.descendantIDs(of: id, in: summaries)
-        let currentParentID = summaries.first(where: { $0.id == id })?.parentID
-        return flattenedDeckTree().filter {
-            !descendants.contains($0.id) && $0.id != currentParentID
-        }
+        hierarchy.movableParentDecks(for: id)
     }
 
     func deckPath(for id: UUID) -> String {
-        var names: [String] = []
-        var cursor = summaries.first(where: { $0.id == id })
-        var visited: Set<UUID> = []
-        while let summary = cursor, visited.insert(summary.id).inserted {
-            names.append(summary.name)
-            cursor = summary.parentID.flatMap { parentID in
-                summaries.first(where: { $0.id == parentID })
-            }
-        }
-        return names.reversed().joined(separator: " › ")
+        hierarchy.path(for: id)
     }
 
     func deleteDeck(id: UUID) async -> Bool {
@@ -389,7 +330,7 @@ final class DecksModel {
             await load()
             return true
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return false
         }
     }
@@ -398,7 +339,7 @@ final class DecksModel {
         do {
             return try await library.deckDeletionImpact(id: id, policy: .deleteSubtreeAndItems)
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return nil
         }
     }
@@ -411,7 +352,7 @@ final class DecksModel {
             await refreshCounts(asOf: now)
             return resetCount
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
             return nil
         }
     }
@@ -424,20 +365,6 @@ final class DecksModel {
         _ action: () async throws -> Value) async throws -> CommandOutcome<Value> {
         try await NativeLibraryCommands.perform(on: library,
             context: NativeCommandContext(operation: name, input: Data()), operation: action)
-    }
-
-    private func siblingSummaries(containing id: UUID) -> [DeckSummary] {
-        guard let parentID = summaries.first(where: { $0.id == id })?.parentID else {
-            return summaries.filter { $0.parentID == nil }.sorted(by: DeckTree.areInDisplayOrder)
-        }
-        return summaries.filter { $0.parentID == parentID }.sorted(by: DeckTree.areInDisplayOrder)
-    }
-
-    private func flattenedDeckTree() -> [DeckSummary] {
-        func flatten(_ nodes: [DeckNode]) -> [DeckSummary] {
-            nodes.flatMap { [$0.summary] + flatten($0.children) }
-        }
-        return flatten(deckTree)
     }
 
     private func resetHiddenSelectionIfNeeded() {

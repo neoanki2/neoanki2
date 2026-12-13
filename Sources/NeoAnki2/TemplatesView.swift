@@ -195,7 +195,7 @@ struct TemplatesView: View {
             Button("Cancel", role: .cancel) { pendingUnlock = nil }
                 .accessibilityIdentifier("cancelUnlockIncludedItemType")
         } message: {
-            if let impact = pendingUnlock?.impact { Text(unlockImpactMessage(impact)) }
+            if let impact = pendingUnlock?.impact { Text(ItemTypeStudioShellRules.unlockImpactMessage(impact)) }
         }
     }
 
@@ -219,7 +219,7 @@ struct TemplatesView: View {
     /// Switching the navigator must therefore offer the same discard safeguard
     /// as an edited existing definition.
     private var hasUnsavedStudioChanges: Bool {
-        MacItemTypeStudioPolicy.requiresDiscardConfirmation(model.studioDraft)
+        ItemTypeStudioShellRules.requiresDiscardConfirmation(model.studioDraft)
     }
 
     @ViewBuilder
@@ -428,7 +428,7 @@ struct TemplatesView: View {
                             HStack {
                                 Text(field.name)
                                 Spacer()
-                                Text(field.type.studioDisplayName).foregroundStyle(.secondary)
+                                Text(field.type.displayName).foregroundStyle(.secondary)
                                 Text(field.isRequired ? "Required" : "Optional").foregroundStyle(.tertiary)
                             }
                             .accessibilityIdentifier("itemTypeFieldRow-\(field.name)")
@@ -439,7 +439,7 @@ struct TemplatesView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(setup.name)
-                                    Text(setup.interaction.studioAnswerMethodName)
+                                    Text(setup.interaction.displayName)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -543,50 +543,11 @@ struct TemplatesView: View {
         } catch { actionError = error.localizedDescription }
     }
 
-    private func unlockImpactMessage(_ impact: ItemTypeEditingImpact) -> String {
-        let itemText = impact.itemCount == 1 ? "1 existing item" : "\(impact.itemCount) existing items"
-        let deckText = impact.deckCount == 1 ? "1 deck" : "\(impact.deckCount) decks"
-        return "This definition is used by \(itemText) across \(deckText). Unlocking makes it editable without changing its stable identity."
-    }
-
     private func cardSetupCount(_ count: Int) -> String {
         count == 1 ? "1 Card setup" : "\(count) Card setups"
     }
 
     private func fieldCount(_ count: Int) -> String {
         count == 1 ? "1 field" : "\(count) fields"
-    }
-}
-
-extension FieldType {
-    var studioDisplayName: String {
-        switch self {
-        case .text: "Text"
-        case .richText: "Rich Text"
-        case .audio: "Audio"
-        case .image: "Image"
-        case .gif: "GIF"
-        case .video: "Video"
-        case .number: "Number"
-        case .checkbox: "Checkbox"
-        case .studyExercise: "Study exercise"
-        case .imageOcclusion: "Image Occlusion"
-        case .cloze: "Cloze"
-        }
-    }
-}
-
-extension Interaction {
-    var studioAnswerMethodName: String {
-        switch self {
-        case .reveal: "Show answer"
-        case .type: "Type answer"
-        case .choose: "Choose"
-        case .record: "Record"
-        case .audioSubmission: "Audio submission"
-        case .imageOcclusion: "Image Occlusion"
-        case .cloze: "Cloze"
-        case .arrange: "Arrange"
-        }
     }
 }

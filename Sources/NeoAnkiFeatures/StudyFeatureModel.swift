@@ -3,8 +3,6 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import Observation
 
-public typealias StudyGradeUndo = NeoAnkiApplication.StudyGradeUndo
-
 public struct ExtraStudyStartUnavailable: LocalizedError, Sendable {
     public var errorDescription: String? {
         "This deck’s study availability changed. Check what’s ready on the deck."

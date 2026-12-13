@@ -1,5 +1,6 @@
 import AppKit
 import NeoAnkiCore
+import NeoAnkiSharedUI
 import Observation
 import UniformTypeIdentifiers
 

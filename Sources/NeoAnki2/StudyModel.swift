@@ -4,9 +4,6 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import Observation
 
-typealias PendingGradeUndo = StudyGradeUndo
-typealias StudyStartTiming = StudySessionStartTiming
-
 /// Mac presentation names over the single native session engine. No queue or
 /// review state is mirrored here; Swift Observation follows the nested model.
 @MainActor @Observable
@@ -17,8 +14,7 @@ final class StudyModel {
         library: any LibraryBrowsing & LibraryStudying & LibraryStudyResponses,
         remainingQueueLoadGate: (@Sendable () async -> Void)? = nil
     ) {
-        session = StudyFeatureModel(library: library, scope: .allDecks, title: "All Decks",
-                                    errorMapper: MacStudyErrorMapper())
+        session = StudyFeatureModel(library: library, scope: .allDecks, title: "All Decks")
         session.remainingQueueLoadGate = remainingQueueLoadGate
     }
 
@@ -37,7 +33,7 @@ final class StudyModel {
     var isFinished: Bool { session.isFinished }
     var didFailToLoad: Bool { session.didFailToLoad }
     var dueCheckError: String? { session.dueCheckError?.message }
-    var pendingGradeUndo: PendingGradeUndo? { session.pendingGradeUndo }
+    var pendingGradeUndo: StudyGradeUndo? { session.pendingGradeUndo }
     var showsUndoBanner: Bool { session.showsUndoBanner }
     var undoableGradeCount: Int { session.undoableGradeCount }
     var canOverrideEvaluation: Bool { session.canOverrideEvaluation }
@@ -54,7 +50,7 @@ final class StudyModel {
     var completedSubmissionCount: Int { session.completedSubmissionCount }
     var reviewedCardIDs: Set<UUID> { session.reviewedCardIDs }
     var reviewedItemIDs: Set<UUID> { session.reviewedItemIDs }
-    var lastStartTiming: StudyStartTiming { session.lastStartTiming }
+    var lastStartTiming: StudySessionStartTiming { session.lastStartTiming }
     var learningTime: LearningTimeTracker { session.learningTime }
     var errorMessage: String? { session.error?.message }
     var scopeLabel: String { session.title }
@@ -72,18 +68,6 @@ final class StudyModel {
         guard !title.isEmpty else { return remainingLabel }
         guard !remainingLabel.isEmpty else { return title }
         return "\(title) · \(remainingLabel)"
-    }
-
-    var cardsReviewed: Int {
-        reviewedCount
-    }
-
-    var completionSummary: String {
-        let reviewNoun = reviewedCount == 1 ? "review" : "reviews"
-        let cardCount = reviewedCardIDs.count
-        let cardNoun = cardCount == 1 ? "card" : "cards"
-        let submissionNoun = completedSubmissionCount == 1 ? "submission" : "submissions"
-        return "Completed \(reviewedCount) \(reviewNoun) and \(completedSubmissionCount) \(submissionNoun) across \(cardCount) \(cardNoun)"
     }
 
     var canUndoLastGrade: Bool {
@@ -116,11 +100,5 @@ final class StudyModel {
     func skipCurrentCard() async { await session.skip() }
     func completeAudioSubmission(_ draft: StudyResponseDraft) async -> Bool {
         await session.completeAudioSubmission(draft)
-    }
-}
-
-private struct MacStudyErrorMapper: UserFacingErrorMapping {
-    func map(_ error: any Error) -> NeoAnkiApplication.UserFacingError {
-        .init(title: "Could Not Complete Study Action", message: UserFacingError.message(from: error))
     }
 }

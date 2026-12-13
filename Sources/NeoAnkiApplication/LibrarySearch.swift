@@ -84,18 +84,9 @@ public enum LibrarySearchExecution {
 
     /// Filter-menu choices: `::` paths for nested decks so each is unique.
     public static func deckPaths(_ decks: [DeckSummary]) -> [String] {
-        let byID = Dictionary(uniqueKeysWithValues: decks.map { ($0.id, $0) })
-        return decks.map { deck in
-            var components = [deck.name]
-            var visited: Set<UUID> = [deck.id]
-            var parentID = deck.parentID
-            while let id = parentID, let parent = byID[id], visited.insert(id).inserted {
-                components.insert(parent.name, at: 0)
-                parentID = parent.parentID
-            }
-            return components.joined(separator: LibrarySearchQuery.pathSeparator)
-        }
-        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let hierarchy = DeckHierarchy(decks)
+        return decks.map { hierarchy.path(for: $0.id, separator: LibrarySearchQuery.pathSeparator) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 }
 

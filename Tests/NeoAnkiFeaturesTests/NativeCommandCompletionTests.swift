@@ -253,7 +253,8 @@ actor HeldNativeLibraryReads: LibraryBrowsing, LibraryNativeReadSupporting, Libr
             case .move: try await model.moveItems([item.id], to: try #require(destination).id, rows: rows)
             case .deck: try await model.createDeck(name: "Created deck", parentID: nil, newCardsPerDay: nil)
             case .importItems:
-                _ = try await model.importJSON(Data(#"{"itemType":"Basic","rows":[{"Front":"Imported","Back":"Answer"}]}"#.utf8), itemTypeID: nil, deckID: first.id)
+                _ = try await model.importItems(Data(#"{"itemType":"Basic","rows":[{"Front":"Imported","Back":"Answer"}]}"#.utf8), format: .json,
+                                                itemTypeID: nil, deckID: first.id, skipsExistingItems: false)
             }
             returned = true
         }

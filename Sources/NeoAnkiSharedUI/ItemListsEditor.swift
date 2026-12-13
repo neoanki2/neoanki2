@@ -200,10 +200,6 @@ private extension ContentValue {
 }
 
 public enum CardCreationSummary {
-    public static func message(for preview: CardCreationPreview) -> String {
-        CardCreationExplanation.message(for: preview)
-    }
-
     public static func preview(_ item: Item, type: ItemType, original: Item? = nil) -> CardCreationPreview {
         CardCreationPreview(
             existing: original.map { CardGenerator.cards(for: $0, type: type) } ?? [],

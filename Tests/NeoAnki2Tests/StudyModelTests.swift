@@ -40,11 +40,13 @@ private final class StudyObservationProbe: @unchecked Sendable {
     #expect(probe.didInvalidate)
     #expect(model.isAnswerRevealed)
     await model.grade(.easy)
-    #expect(model.completionSummary == "Completed 1 review and 0 submissions across 1 card")
+    #expect(model.reviewedCount == 1)
+    #expect(model.reviewedCardIDs.count == 1)
+    #expect(model.completedSubmissionCount == 0)
     #expect(model.isFinished)
     await model.undoLastGrade()
     #expect(!model.isFinished)
-    #expect(model.cardsReviewed == 0)
+    #expect(model.reviewedCount == 0)
 }
 
 @Test @MainActor func studyModelRemainingLabelUpdates() async throws {

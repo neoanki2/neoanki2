@@ -44,14 +44,14 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_no_matches_checks_every_boundary_and_succeeds(self):
         result, scans = self.exercise(1)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(scans), 17)
+        self.assertEqual(len(scans), 19)
         self.assertIn("Architecture boundaries passed", result.stdout)
 
     def test_forbidden_matches_fail_and_preserve_all_boundary_checks(self):
         result, scans = self.exercise(0)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(len(scans), 17)
-        self.assertEqual(result.stderr.count("Architecture violation:"), 17)
+        self.assertEqual(len(scans), 19)
+        self.assertEqual(result.stderr.count("Architecture violation:"), 19)
         self.assertIn("source.swift:1:import SwiftUI", result.stderr)
         self.assertNotIn("boundaries passed", result.stdout)
 
@@ -64,8 +64,8 @@ class PresentationBoundaryTests(unittest.TestCase):
             script = root / "Scripts/validate-architecture.sh"
             script.write_text(SCRIPT.read_text())
             for name in ["NeoAnkiApplication", "NeoAnkiFeatures", "NeoAnkiSharedUI", "NeoAnkiCloudSync",
-                         "NeoAnkiDeckBuilderCore", "NeoAnkiAPI", "NeoAnki2", "NeoAnkiIOS", "NeoAnkiTextEditing",
-                         "NeoAnkiReading"]:
+                         "NeoAnkiAPI", "NeoAnki2", "NeoAnkiIOS", "NeoAnkiTextEditing", "NeoAnkiReading",
+                         "NeoAnkiTimedMedia", "NeoAnkiVocabularyKit", "PoemDeckBuilder", "ProseDeckBuilder"]:
                 folder = root / "Sources" / name
                 folder.mkdir(parents=True)
                 (folder / "Empty.swift").write_text("// fixture\n")
@@ -102,6 +102,30 @@ class PresentationBoundaryTests(unittest.TestCase):
         factory = self.exercise("Sources/NeoAnki2/Editor.swift", "let scroll = NSTextView.scrollableTextView()")
         self.assertEqual(factory.returncode, 1)
         self.assertIn("must own their text system", factory.stderr)
+
+    def test_shared_ui_platform_code_is_limited_to_the_ruby_adapter(self):
+        allowed = self.exercise("Sources/NeoAnkiSharedUI/RubyText.swift", "import AppKit\nimport UIKit\n")
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        rejected = self.exercise("Sources/NeoAnkiSharedUI/Status.swift", "import UIKit\n")
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("must use shared SwiftUI APIs", rejected.stderr)
+        # SwiftUI re-exports the platform frameworks; a missing import is not an escape hatch.
+        for source in ["struct Player: NSViewRepresentable {}", "UIPasteboard.general.string = text",
+                       "NSPasteboard.general.clearContents()"]:
+            wrapped = self.exercise("Sources/NeoAnkiSharedUI/Player.swift", "import SwiftUI\n" + source)
+            self.assertEqual(wrapped.returncode, 1, source)
+            self.assertIn("cannot wrap platform views or services", wrapped.stderr)
+
+    def test_headless_libraries_and_builders_stay_out_of_ui_and_persistence(self):
+        for path in ["Sources/NeoAnkiAPI/Route.swift", "Sources/NeoAnkiTimedMedia/Cue.swift",
+                     "Sources/NeoAnkiVocabularyKit/Pack.swift"]:
+            rejected = self.exercise(path, "import SwiftUI\n")
+            self.assertEqual(rejected.returncode, 1, path)
+            self.assertIn("Headless libraries", rejected.stderr)
+        self.assertEqual(self.exercise("Sources/PoemDeckBuilder/Draft.swift", "GeneratedDeck.prepare(draft)").returncode, 0)
+        rejected = self.exercise("Sources/ProseDeckBuilder/Draft.swift", "let store: ItemStore")
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("host persists them", rejected.stderr)
 
 
 if __name__ == "__main__": unittest.main()

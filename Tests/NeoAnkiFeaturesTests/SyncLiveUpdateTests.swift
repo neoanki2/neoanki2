@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
+import NeoAnkiCore
 import NeoAnkiFeatures
 import Testing
 
@@ -96,6 +97,7 @@ private actor StartupSyncService: SyncService {
     await reads.release(gate)
     await scene.value
     #expect(model.loadState == .ready)
-    #expect(model.recoveryMessage?.contains("Obsolete held home read failed") == true)
+    #expect(model.recoveryMessage?.hasSuffix(UserFacingErrorMessages.message(from: DatabaseError.executeFailed(""))) == true)
+    #expect(model.recoveryMessage?.contains("Obsolete held home read failed") == false)
     #expect(await reads.readCount == gate)
 }

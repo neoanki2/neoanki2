@@ -1,4 +1,0 @@
-import NeoAnkiApplication
-
-typealias ItemEditorSnapshot = NeoAnkiApplication.ItemEditorSnapshot
-typealias ItemEditorState = NeoAnkiApplication.ItemEditorState

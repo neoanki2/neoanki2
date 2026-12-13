@@ -1,5 +1,5 @@
+import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiDeckBuilderKit
 import NeoAnkiTextEditing
 import SwiftUI
 
@@ -10,14 +10,6 @@ public enum ProseDeckBuilderFeature {
         subtitle: "Recall a long passage one continuation at a time.",
         systemImage: "text.book.closed"
     )
-
-    @MainActor
-    public static func makeFeature(limits: GeneratedDeckLimits = .default) -> AnyDeckBuilderFeature {
-        AnyDeckBuilderFeature(descriptor: descriptor) { context, onPrepared, onCancel in
-            ProseDeckBuilderView(rootDecks: context.rootDecks, limits: limits,
-                onPrepared: onPrepared, onCancel: onCancel)
-        }
-    }
 }
 
 public struct ProseDeckBuilderView: View {
@@ -30,9 +22,7 @@ public struct ProseDeckBuilderView: View {
     @State private var textSession = PlainTextEditorSession()
     @State private var dismissal = DraftDismissal()
     @State private var isPreviewing = false
-    @State private var pendingCreation: GeneratedDeckCreation?
-    @State private var generationTask: Task<Void, Never>?
-    @State private var isGenerating = false
+    @State private var generation = GeneratedDeckCreationController()
     @State private var errorMessage: String?
 
     private let rootDecks: [DeckBuilderDeckOption]
@@ -119,7 +109,7 @@ public struct ProseDeckBuilderView: View {
                     }
                     Button("Add to Library", action: generate)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(isGenerating)
+                        .disabled(generation.isGenerating)
                         .accessibilityIdentifier("proseBuilderAdd")
                 } else {
                     Button("Review Cards", action: preview)
@@ -136,7 +126,7 @@ public struct ProseDeckBuilderView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if isPreviewing {
-                    Button("Import", action: generate).disabled(isGenerating).accessibilityIdentifier("proseBuilderAdd")
+                    Button("Import", action: generate).disabled(generation.isGenerating).accessibilityIdentifier("proseBuilderAdd")
                 } else {
                     Button("Preview", action: preview).accessibilityIdentifier("proseBuilderReview")
                 }
@@ -146,17 +136,15 @@ public struct ProseDeckBuilderView: View {
         #else
         .navigationTitle(isPreviewing ? "Review Prose Cards" : "Prose Deck")
         #endif
-        .onDisappear { generationTask?.cancel() }
-        .protectDraft(isDirty: hasDraft, isBusy: isGenerating, dismissal: dismissal)
+        .onDisappear { generation.cancel() }
+        .protectDraft(isDirty: hasDraft, isBusy: generation.isGenerating, dismissal: dismissal)
         .onChange(of: input) { _, _ in errorMessage = nil }
     }
 
-    private var hasDraft: Bool {
-        !input.title.isEmpty || !input.author.isEmpty || !input.text.isEmpty
-    }
+    private var hasDraft: Bool { input.hasDraft }
 
     private func requestCancel() {
-        dismissal.request(isDirty: hasDraft, isBusy: isGenerating, action: onCancel)
+        dismissal.request(isDirty: hasDraft, isBusy: generation.isGenerating, action: onCancel)
     }
 
     private func preview() {
@@ -185,27 +173,16 @@ public struct ProseDeckBuilderView: View {
     }
 
     private func generate() {
-        guard !isGenerating else { return }
-        isGenerating = true
+        guard !generation.isGenerating else { return }
         errorMessage = nil
         let input = input
         let limits = limits
         let units = units
-        generationTask = Task {
-            defer { isGenerating = false }
-            do {
-                let creation = try await GeneratedDeckCreation.preparing {
-                    try ProseDeckGenerator.prepare(input: input, reviewedUnits: units, limits: limits)
-                }
-                guard input == self.input && units == self.units else { return }
-                let stable: GeneratedDeckCreation
-                if let pendingCreation, pendingCreation.prepared.contentHash == creation.prepared.contentHash,
-                   pendingCreation.parentDeckID == creation.parentDeckID { stable = pendingCreation }
-                else { pendingCreation = creation; stable = creation }
-                onPrepared(stable)
-            } catch is CancellationError {
-                // Dismissal cancels detached validation and discards its result.
-            } catch { errorMessage = error.localizedDescription }
-        }
+        generation.generate(
+            prepare: { try ProseDeckGenerator.prepare(input: input, reviewedUnits: units, limits: limits) },
+            isCurrent: { input == self.input && units == self.units },
+            onPrepared: onPrepared,
+            onError: { errorMessage = $0.localizedDescription }
+        )
     }
 }

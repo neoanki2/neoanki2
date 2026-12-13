@@ -1,20 +1,6 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
-import UniformTypeIdentifiers
-
-extension UTType {
-    static let neoDeck: UTType = {
-        if let declared = UTType("com.neoanki2.portable-deck") {
-            return declared
-        }
-        return UTType(
-            filenameExtension: PortableDeck.fileExtension,
-            conformingTo: .database
-        )!
-    }()
-
-}
 
 struct PortableDeckTransferNotice: Identifiable, Equatable {
     let id = UUID()

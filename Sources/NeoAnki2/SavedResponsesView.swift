@@ -126,7 +126,7 @@ struct SavedResponsesView: View {
 
             Spacer()
 
-            Text(duration(response.durationMilliseconds))
+            Text(ResponseDurationText.text(milliseconds: response.durationMilliseconds))
                 .font(DesignSystem.Typography.uiSecondary)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -158,10 +158,5 @@ struct SavedResponsesView: View {
 
     private func play(_ response: StudyResponse) {
         Task { await player.toggle(id: response.id) { try await model.audioData(for: response) } }
-    }
-
-    private func duration(_ milliseconds: Int) -> String {
-        let seconds = milliseconds / 1_000
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }

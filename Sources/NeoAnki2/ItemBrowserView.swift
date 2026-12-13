@@ -805,40 +805,18 @@ struct ItemBrowserView: View {
         .accessibilityIdentifier("browseNoItemsNeedingAttention")
     }
 
-    @ViewBuilder
+    /// Browse and the scope home show the same empty state for a scope.
     private var emptyScope: some View {
-        switch scope.filter {
-        case .allDecks:
-            SidebarEmptyState(
-                title: "Nothing to Remember Yet",
-                message: nil,
-                systemImage: "rectangle.stack.badge.plus",
-                actionTitle: "Add Item",
-                action: onAddItem,
-                actionIdentifier: "addItemEmptyState",
-                contentIdentifier: "emptyLibraryState"
-            )
-        case .unassigned:
-            SidebarEmptyState(
-                title: "No Unassigned Items",
-                message: "Items you add without choosing a deck collect here.",
-                systemImage: "tray",
-                actionTitle: nil,
-                action: nil,
-                actionIdentifier: nil,
-                contentIdentifier: "emptyUnassignedState"
-            )
-        case .deck:
-            SidebarEmptyState(
-                title: "No Items in This Deck",
-                message: nil,
-                systemImage: "folder.badge.plus",
-                actionTitle: "Add Item",
-                action: onAddItem,
-                actionIdentifier: "addItemEmptyState",
-                contentIdentifier: "emptyDeckState"
-            )
-        }
+        let empty = ScopeHomeEmptyStatePresentation(scope: scope.filter)
+        return SidebarEmptyState(
+            title: empty.title,
+            message: empty.message,
+            systemImage: empty.systemImage,
+            actionTitle: empty.actionTitle,
+            action: empty.offersAddItem ? onAddItem : nil,
+            actionIdentifier: empty.actionIdentifier,
+            contentIdentifier: empty.contentIdentifier
+        )
     }
 }
 

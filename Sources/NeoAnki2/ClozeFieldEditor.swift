@@ -1,4 +1,5 @@
 import AppKit
+import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiTextEditing
 import SwiftUI
@@ -145,7 +146,7 @@ struct ClozeFieldEditor: View {
                 blanks = marked
             }
         } catch {
-            errorMessage = UserFacingError.message(from: error)
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
     }
 
@@ -156,89 +157,11 @@ struct ClozeFieldEditor: View {
         if let selectedGroup, !blanks.contains(where: { $0.group == selectedGroup }) {
             self.selectedGroup = nil
         }
-        if !result.invalidated.isEmpty {
-            let count = result.invalidated.count
-            errorMessage = count == 1
-                ? "One blank was removed because the edit crossed its boundary. Mark it again if needed."
-                : "\(count) blanks were removed because the edit crossed their boundaries. Mark them again if needed."
+        if let message = ClozeBlankBuilder.removedBlanksMessage(count: result.invalidated.count) {
+            errorMessage = message
         }
     }
 
-}
-
-enum ClozeBlankBuilder {
-    static func canMarkBlank(in text: String) -> Bool { !text.isEmpty }
-
-    /// Mark Blank: the selection becomes a blank in `group`, or in a new group
-    /// when none is chosen. With nothing selected it blanks the last word.
-    /// Returns nil when there is nothing to mark; throws when the new blank
-    /// would make the cloze invalid.
-    static func markingSelection(
-        in text: String,
-        selectionStart: Int?,
-        selectionLength: Int,
-        group: Int?,
-        blanks: [ClozeSpan]
-    ) throws -> [ClozeSpan]? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        let start: Int
-        let length: Int
-        if let selectionStart, selectionLength > 0 {
-            start = selectionStart
-            length = selectionLength
-        } else {
-            let words = trimmed.split(separator: " ", omittingEmptySubsequences: true)
-            guard let lastWord = words.last else { return nil }
-            let word = String(lastWord)
-            guard let range = text.range(of: word, options: .backwards) else { return nil }
-            start = text.distance(from: text.startIndex, to: range.lowerBound)
-            length = word.count
-        }
-        guard let blank = blank(
-            text: text,
-            selectionStart: start,
-            selectionLength: length,
-            group: group ?? nextGroup(after: blanks)
-        ) else {
-            return nil
-        }
-        let candidate = blanks + [blank]
-        try ClozeValidation.validate(text: text, blanks: candidate)
-        return candidate
-    }
-
-    static func nextGroup(after blanks: [ClozeSpan]) -> Int {
-        let maximum = blanks.map(\.group).max() ?? 0
-        let (next, overflowed) = maximum.addingReportingOverflow(1)
-        return overflowed ? 1 : max(1, next)
-    }
-
-    static func blank(
-        text: String,
-        selectionStart: Int,
-        selectionLength: Int,
-        group: Int
-    ) -> ClozeSpan? {
-        guard selectionStart >= 0, selectionLength > 0 else { return nil }
-        guard let start = text.index(
-            text.startIndex,
-            offsetBy: selectionStart,
-            limitedBy: text.endIndex
-        ), let end = text.index(
-            start,
-            offsetBy: selectionLength,
-            limitedBy: text.endIndex
-        ), start < end else {
-            return nil
-        }
-        return ClozeSpan(
-            group: group,
-            start: text.distance(from: text.startIndex, to: start),
-            length: text.distance(from: start, to: end)
-        )
-    }
 }
 
 private struct ClozeTextEditor: NSViewRepresentable {

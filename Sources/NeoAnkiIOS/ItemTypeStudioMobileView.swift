@@ -293,7 +293,7 @@ struct ItemTypeStudioMobileView: View {
             }
             Button("Keep Editing", role: .cancel) { pendingSave = nil }
         } message: {
-            if let pendingSave { Text((pendingSave.impact.linkedDeckPaths.isEmpty ? "" : "Changes affect: " + pendingSave.impact.linkedDeckPaths.joined(separator: ", ") + ".\n") + saveImpactMessage(pendingSave.impact)) }
+            if let pendingSave { Text(ItemTypeStudioShellRules.saveConfirmationMessage(pendingSave.impact)) }
         }
         .confirmationDialog(
             "Unlock this item type?",
@@ -314,7 +314,7 @@ struct ItemTypeStudioMobileView: View {
                 pendingUnlockItemTypeID = nil
             }
         } message: {
-            if let unlockImpact { Text(unlockImpactMessage(unlockImpact)) }
+            if let unlockImpact { Text(ItemTypeStudioShellRules.unlockImpactMessage(unlockImpact)) }
         }
         .confirmationDialog(
             "Duplicate this item type?",
@@ -479,7 +479,7 @@ struct ItemTypeStudioMobileView: View {
                 }
                 Button("Add Field", systemImage: "plus") {
                     var draft = draftBinding.wrappedValue
-                    draft.fields.append(ItemTypeFieldDraft(name: "New Field"))
+                    draft.appendNewField()
                     draftBinding.wrappedValue = draft
                 }
                 .neoAnkiTouchTarget()
@@ -500,7 +500,7 @@ struct ItemTypeStudioMobileView: View {
         Button { textFocus = nil; fieldRoute = .init(fieldID: field.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack { Text(field.name).font(.body); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
-                Text(fieldTypeName(field.type) + (field.isRequired ? " · Required" : " · Optional"))
+                Text(field.type.displayName + (field.isRequired ? " · Required" : " · Optional"))
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -510,28 +510,28 @@ struct ItemTypeStudioMobileView: View {
         .accessibilityAction(named: "Move Up") { moveField(field.id, .up, draft: draft) }
         .accessibilityAction(named: "Move Down") { moveField(field.id, .down, draft: draft) }
         .contextMenu {
-            Button("Move Up") { moveField(field.id, .up, draft: draft) }.disabled(!canMoveField(field.id, .up, draft: draft.wrappedValue))
-            Button("Move Down") { moveField(field.id, .down, draft: draft) }.disabled(!canMoveField(field.id, .down, draft: draft.wrappedValue))
+            Button("Move Up") { moveField(field.id, .up, draft: draft) }.disabled(!draft.wrappedValue.canMoveField(field.id, .up))
+            Button("Move Down") { moveField(field.id, .down, draft: draft) }.disabled(!draft.wrappedValue.canMoveField(field.id, .down))
         }
     }
 
     private func fieldEditor(_ field: ItemTypeFieldDraft, draft: Binding<ItemTypeStudioDraft>) -> some View {
             Form {
                 Section("Field") {
-                    TextField("Field name", text: fieldNameBinding(field.id, draft: draft))
+                    TextField("Field name", text: ItemTypeStudioFieldBindings.name(field.id, in: draft))
                         .focused($textFocus, equals: .field(field.id))
                         .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).name")
-                    Picker("Type", selection: fieldTypeBinding(field.id, draft: draft)) {
-                        ForEach(FieldType.allCases, id: \.self) { Text(fieldTypeName($0)).tag($0) }
+                    Picker("Type", selection: ItemTypeStudioFieldBindings.type(field.id, in: draft)) {
+                        ForEach(FieldType.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }.accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).type")
-                    Toggle("Required", isOn: fieldRequiredBinding(field.id, draft: draft))
+                    Toggle("Required", isOn: ItemTypeStudioFieldBindings.isRequired(field.id, in: draft))
                 }
                 Section("Order") {
                     Button("Move Up", systemImage: "arrow.up") { moveField(field.id, .up, draft: draft) }
-                        .disabled(!canMoveField(field.id, .up, draft: draft.wrappedValue))
+                        .disabled(!draft.wrappedValue.canMoveField(field.id, .up))
                         .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).move-up")
                     Button("Move Down", systemImage: "arrow.down") { moveField(field.id, .down, draft: draft) }
-                        .disabled(!canMoveField(field.id, .down, draft: draft.wrappedValue))
+                        .disabled(!draft.wrappedValue.canMoveField(field.id, .down))
                         .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).move-down")
                 }
                 Section {
@@ -556,7 +556,7 @@ struct ItemTypeStudioMobileView: View {
             Button("Keep Field", role: .cancel) { pendingFieldRemoval = nil }
         } message: {
             if let pendingFieldRemoval {
-                Text(fieldRemovalMessage(pendingFieldRemoval))
+                Text(ItemTypeStudioShellRules.fieldRemovalMessage(affectedSetupNames: pendingFieldRemoval.affectedCardSetupNames))
             }
         }
 
@@ -609,11 +609,8 @@ struct ItemTypeStudioMobileView: View {
         return model.isSelectedItemTypeReadOnly
     }
 
-    /// A pristine creation draft is still unsaved work because dismissing it
-    /// loses its new stable identity, fields, and prefilled Card setup.
     private var hasUnsavedStudioChanges: Bool {
-        guard let draft = model.studioDraft else { return false }
-        return draft.originalSnapshot == nil || draft.isDirty
+        ItemTypeStudioShellRules.requiresDiscardConfirmation(model.studioDraft)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -625,66 +622,6 @@ struct ItemTypeStudioMobileView: View {
 
     private var saveIsDestructive: Bool {
         pendingSave?.impact.isDestructive == true
-    }
-
-    private func fieldNameBinding(
-        _ id: UUID,
-        draft: Binding<ItemTypeStudioDraft>
-    ) -> Binding<String> {
-        Binding(
-            get: { draft.wrappedValue.fields.first(where: { $0.id == id })?.name ?? "" },
-            set: { value in
-                var valueDraft = draft.wrappedValue
-                guard let index = valueDraft.fields.firstIndex(where: { $0.id == id }) else { return }
-                valueDraft.fields[index].name = value
-                draft.wrappedValue = valueDraft
-            }
-        )
-    }
-
-    private func fieldTypeBinding(
-        _ id: UUID,
-        draft: Binding<ItemTypeStudioDraft>
-    ) -> Binding<FieldType> {
-        Binding(
-            get: { draft.wrappedValue.fields.first(where: { $0.id == id })?.type ?? .text },
-            set: { value in
-                var valueDraft = draft.wrappedValue
-                _ = ItemTypeStudioDraftReducer.changeFieldType(
-                    fieldID: id,
-                    to: value,
-                    in: &valueDraft
-                )
-                draft.wrappedValue = valueDraft
-            }
-        )
-    }
-
-    private func fieldRequiredBinding(
-        _ id: UUID,
-        draft: Binding<ItemTypeStudioDraft>
-    ) -> Binding<Bool> {
-        Binding(
-            get: { draft.wrappedValue.fields.first(where: { $0.id == id })?.isRequired ?? false },
-            set: { value in
-                var valueDraft = draft.wrappedValue
-                guard let index = valueDraft.fields.firstIndex(where: { $0.id == id }) else { return }
-                valueDraft.fields[index].isRequired = value
-                draft.wrappedValue = valueDraft
-            }
-        )
-    }
-
-    private func canMoveField(
-        _ id: UUID,
-        _ direction: ItemTypeStudioFieldMoveDirection,
-        draft: ItemTypeStudioDraft
-    ) -> Bool {
-        guard let index = draft.fields.firstIndex(where: { $0.id == id }) else { return false }
-        switch direction {
-        case .up: return index > draft.fields.startIndex
-        case .down: return index < draft.fields.index(before: draft.fields.endIndex)
-        }
     }
 
     private func moveField(
@@ -700,15 +637,10 @@ struct ItemTypeStudioMobileView: View {
     private func prepareFieldRemoval(_ id: UUID) {
         guard let draft = model.studioDraft,
               let field = draft.fields.first(where: { $0.id == id }) else { return }
-        var preview = draft
-        let changes = preview.removeField(id: id)
-        let names = draft.cardSetups.compactMap { setup in
-            changes.affectedCardSetupIDs.contains(setup.id) ? setup.name : nil
-        }
         pendingFieldRemoval = PendingFieldRemoval(
             id: id,
             name: field.name,
-            affectedCardSetupNames: names
+            affectedCardSetupNames: draft.cardSetupNamesAffected(byRemovingField: id)
         )
     }
 
@@ -719,13 +651,6 @@ struct ItemTypeStudioMobileView: View {
         self.pendingFieldRemoval = nil
         fieldRoute = nil
         validationFocus = draft.validationIssues.first?.target
-    }
-
-    private func fieldRemovalMessage(_ removal: PendingFieldRemoval) -> String {
-        guard !removal.affectedCardSetupNames.isEmpty else {
-            return "\(removal.name) is not used by a Card setup."
-        }
-        return "This clears mappings in \(removal.affectedCardSetupNames.joined(separator: ", ")). Repair those Card setups before Save."
     }
 
     private func prepareSave() async {
@@ -759,11 +684,7 @@ struct ItemTypeStudioMobileView: View {
             // Persistence can suspend while the user continues editing. The
             // feature model rebases those newer edits onto the saved snapshot;
             // close only the exact clean draft that was just saved.
-            guard let activeDraft = model.studioDraft,
-                  activeDraft.id == saved.id,
-                  activeDraft.originalSnapshot == saved,
-                  activeDraft.isDirty == false
-            else { return }
+            guard ItemTypeStudioShellRules.closesAfterSave(active: model.studioDraft, saved: saved) else { return }
             dismiss()
         } catch {
             present(error)
@@ -825,34 +746,6 @@ struct ItemTypeStudioMobileView: View {
             selectedCardSetupID = id
             setupRoute = .init(cardSetupID: id)
         }
-    }
-
-    private func saveImpactMessage(_ impact: ItemTypeStudioSaveImpact) -> String {
-        var parts: [String] = []
-        if let preview = impact.cardCreationPreview {
-            parts.append(CardCreationSummary.message(for: preview))
-        }
-        if !impact.removedFields.isEmpty {
-            parts.append("Removes fields: \(impact.removedFields.map(\.name).joined(separator: ", ")).")
-        }
-        if !impact.changedFields.isEmpty {
-            parts.append("Changes \(impact.changedFields.count) field \(impact.changedFields.count == 1 ? "definition" : "definitions").")
-        }
-        if !impact.removedCardSetups.isEmpty {
-            parts.append("Removes Card setups: \(impact.removedCardSetups.map(\.name).joined(separator: ", ")).")
-        }
-        if impact.cardCreationPreview == nil, impact.generatedCardRetirementCount > 0 {
-            let count = impact.generatedCardRetirementCount
-            parts.append("Retires \(count) generated card\(count == 1 ? "" : "s").")
-        }
-        if impact.persistentSpokenResponseCount > 0 {
-            let count = impact.persistentSpokenResponseCount
-            parts.append("Permanently deletes \(count) saved spoken \(count == 1 ? "response" : "responses").")
-        }
-        if impact.schemaChange.affectedItemCount > 0 {
-            parts.append("Affects stored data on \(impact.schemaChange.affectedItemCount) existing \(impact.schemaChange.affectedItemCount == 1 ? "item" : "items").")
-        }
-        return parts.isEmpty ? "Save the complete item type and its Card setups together?" : parts.joined(separator: " ")
     }
 
     private func prepareUnlock() async {
@@ -947,12 +840,6 @@ struct ItemTypeStudioMobileView: View {
         dismiss()
     }
 
-    private func unlockImpactMessage(_ impact: ItemTypeEditingImpact) -> String {
-        let items = impact.itemCount == 1 ? "1 item" : "\(impact.itemCount) items"
-        let decks = impact.deckCount == 1 ? "1 deck" : "\(impact.deckCount) decks"
-        return "This definition is used by \(items) across \(decks). Future edits affect all of them."
-    }
-
     private func present(_ error: Error, title: String = "Could Not Save Item Type") {
         errorTitle = title
         errorMessage = MobileAppModel.message(for: error)
@@ -963,22 +850,6 @@ struct ItemTypeStudioMobileView: View {
             operation()
         } else {
             withAnimation(.easeInOut(duration: 0.2), operation)
-        }
-    }
-
-    private func fieldTypeName(_ type: FieldType) -> String {
-        switch type {
-        case .text: "Text"
-        case .richText: "Rich text"
-        case .number: "Number"
-        case .checkbox: "Checkbox"
-        case .studyExercise: "Study exercise"
-        case .audio: "Audio"
-        case .image: "Image"
-        case .gif: "GIF"
-        case .video: "Video"
-        case .imageOcclusion: "Image Occlusion"
-        case .cloze: "Cloze"
         }
     }
 }
