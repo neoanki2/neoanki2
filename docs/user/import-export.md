@@ -255,7 +255,9 @@ media objects. Use JSON for structured rows or build a `.neodeck` for a complete
 ### Limits, validation, and duplicates
 
 JSON and CSV files are limited to 5 MB, 10,000 rows, 256 fields per row, and
-32,768 UTF-8 bytes per field value. Files must be regular files; CSV must be
+32,768 UTF-8 bytes per field value, on Mac, iPhone, and iPad alike. A larger
+file is refused when you choose it. For a CSV file, choose its item type before
+**Import** becomes available. Files must be regular files; CSV must be
 UTF-8. Unknown fields, missing required values, missing item types, malformed
 rows, invalid media, and empty payloads stop the import.
 
