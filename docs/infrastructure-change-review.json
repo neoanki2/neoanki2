@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "diffSHA256": "1997faca32be6d3d0b9f6904461f8360efe53f1b338df589b18c781d8e67a17d",
+  "diffSHA256": "f3aa77ed2f513b7ef137bfd1468c3205647bbddbde3b5bd8e80a669942ccbf28",
   "files": [
     "Sources/NeoAnki2/ItemBrowserView.swift",
     "Sources/NeoAnki2/ItemsModel.swift",
@@ -20,11 +20,14 @@
     "Sources/NeoAnkiSharedUI/AvailabilityRuleEditor.swift",
     "Sources/NeoAnkiSharedUI/CardLayoutChoice.swift",
     "Sources/NeoAnkiSharedUI/CardSetupCollectionView.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorAccessibilityID.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorDisplayNames.swift",
     "Sources/NeoAnkiSharedUI/CardSetupEditorPolicies.swift",
     "Sources/NeoAnkiSharedUI/CardSetupEditorReducer.swift",
     "Sources/NeoAnkiSharedUI/CardSetupEditorView.swift",
     "Sources/NeoAnkiSharedUI/CardSetupSourcePicker.swift",
-    "Sources/NeoAnkiSharedUI/KnownWordsView.swift"
+    "Sources/NeoAnkiSharedUI/KnownWordsView.swift",
+    "Sources/NeoAnkiSharedUI/SharedStudyContentVisibility.swift"
   ],
   "reason": "Behavior-preserving refactors: CardSetupEditorView is split into files with its move rules shared with the reducer; Add Word's composer rules and the Mac/iOS remembered item type, media ingest, and batch helpers move into tested shared types. The Reading API drops POST /v1/reading/placements and the oneClick lookup fields, which only the retired Estimate my level and Card Creator used; the Chrome companion never calls them, and the removal is documented in LOCAL_API.md, ADR 0012, and the regenerated API reference. Every user-visible behavior of these features is unchanged."
 }
