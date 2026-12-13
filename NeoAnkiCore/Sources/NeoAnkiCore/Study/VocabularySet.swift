@@ -312,10 +312,18 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
     public let expressionsWithCards: Set<String>
     /// The dictionary forms, by `VocabularyTerm.lemmaKey`, with cards under any of their forms.
     public let lemmasWithCards: Set<String>
+    /// The unfamiliar spellings, by `VocabularyTerm.matchKey`, that are unfamiliar only because they
+    /// have cards not yet reviewed: no judgment marks any of their meanings not known. Reading Mode
+    /// lets a known or learning dictionary form decide such a spelling (`ReadingKnownWords`).
+    public let expressionsUnfamiliarFromCards: Set<String>
+    /// The unfamiliar dictionary forms, by `VocabularyTerm.lemmaKey`, that are unfamiliar only
+    /// because they have cards not yet reviewed: no judgment marks any of their forms not known.
+    public let lemmasUnfamiliarFromCards: Set<String>
 
-    /// The version is a digest of the language, its states, and which of its words have cards, so it
-    /// changes only when something a reader would see changes, and never matches another language's
-    /// snapshot. A language without cards keeps the version earlier releases gave it.
+    /// The version is a digest of the language, its states, which of its words have cards, and which
+    /// are unfamiliar from cards alone, so it changes only when something a reader would see changes,
+    /// and never matches another language's snapshot. A language without cards keeps the version
+    /// earlier releases gave it.
     public init(language: String, statuses: [VocabularyStatus]) {
         self.language = language
         // Match keys normalize Unicode and are the dominant cost; compute
@@ -337,10 +345,23 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
         }
         expressionsWithCards = expressionCards
         lemmasWithCards = lemmaCards
-        expressions = byExpression.mapValues(VocabularyStatus.combinedState(of:))
-        lemmas = byLemma.mapValues { members in
+        let expressionStates = byExpression.mapValues(VocabularyStatus.combinedState(of:))
+        let lemmaStates = byLemma.mapValues { members in
             VocabularyStatus.lemmaState(of: members.map(\.status), own: members.filter(\.isOwn).map(\.status))
         }
+        expressions = expressionStates
+        lemmas = lemmaStates
+        // Unfamiliar without a not-known judgment: a combined state is unfamiliar only from a row's
+        // explicit not-known judgment or from cards not yet reviewed.
+        func fromCards(_ state: VocabularyReadingState, _ members: [VocabularyStatus]) -> Bool {
+            state == .unfamiliar && !members.contains { $0.explicitJudgment == .unfamiliar }
+        }
+        expressionsUnfamiliarFromCards = Set(expressionStates.compactMap { key, state in
+            fromCards(state, byExpression[key]!) ? key : nil
+        })
+        lemmasUnfamiliarFromCards = Set(lemmaStates.compactMap { key, state in
+            fromCards(state, byLemma[key]!.map(\.status)) ? key : nil
+        })
         var digest = SHA256()
         digest.update(data: Data("v1\u{1F}\(language)".utf8))
         for (name, map) in [("e", expressions), ("l", lemmas)] {
@@ -348,7 +369,8 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
                 digest.update(data: Data("\u{1E}\(name)\u{1F}\(key)\u{1F}\(map[key]!.rawValue)".utf8))
             }
         }
-        for (name, keys) in [("ce", expressionsWithCards), ("cl", lemmasWithCards)] {
+        for (name, keys) in [("ce", expressionsWithCards), ("cl", lemmasWithCards),
+                             ("ue", expressionsUnfamiliarFromCards), ("ul", lemmasUnfamiliarFromCards)] {
             for key in keys.sorted() { digest.update(data: Data("\u{1E}\(name)\u{1F}\(key)".utf8)) }
         }
         version = digest.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
@@ -356,9 +378,11 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case version, language, expressions, lemmas, expressionsWithCards, lemmasWithCards
+        case expressionsUnfamiliarFromCards, lemmasUnfamiliarFromCards
     }
 
-    /// A snapshot written before words with cards were reported reads as having none.
+    /// A snapshot written before words with cards were reported reads as having none, and one
+    /// written before words unfamiliar from cards alone were told apart reads as having none.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(String.self, forKey: .version)
@@ -367,6 +391,8 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
         lemmas = try container.decode([String: VocabularyReadingState].self, forKey: .lemmas)
         expressionsWithCards = try container.decodeIfPresent(Set<String>.self, forKey: .expressionsWithCards) ?? []
         lemmasWithCards = try container.decodeIfPresent(Set<String>.self, forKey: .lemmasWithCards) ?? []
+        expressionsUnfamiliarFromCards = try container.decodeIfPresent(Set<String>.self, forKey: .expressionsUnfamiliarFromCards) ?? []
+        lemmasUnfamiliarFromCards = try container.decodeIfPresent(Set<String>.self, forKey: .lemmasUnfamiliarFromCards) ?? []
     }
 
     /// The state of a word in text, given the dictionary forms a pack resolves it to.

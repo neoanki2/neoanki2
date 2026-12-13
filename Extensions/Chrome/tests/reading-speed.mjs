@@ -112,7 +112,7 @@ try {
     const pending = new Set(screen);
     let seen = 0, total = -1;
     const poll = () => {
-      const ranges = Array.from(CSS.highlights.get('neoanki-unassessed') || []);
+      const ranges = Array.from(CSS.highlights.get('neoanki-new') || []);
       if (ranges.length !== total) {
         total = ranges.length;
         for (; seen < ranges.length; seen++) {
@@ -132,7 +132,7 @@ try {
   assert.ok(!started.error, started.error);
   await page.waitForFunction(() => globalThis.readingSpeed.screenDone !== null, null, { timeout: 60000, polling: 100 });
   // The rest of the page: until every paragraph has underlines, or they stop changing for 30 s.
-  const underlined = () => page.evaluate(() => new Set(Array.from(CSS.highlights.get('neoanki-unassessed') || [],
+  const underlined = () => page.evaluate(() => new Set(Array.from(CSS.highlights.get('neoanki-new') || [],
     range => range.startContainer.parentElement?.closest('p'))).size);
   for (let last = -1, still = 0; still < 30;) {
     await new Promise(resolve => setTimeout(resolve, 1000));

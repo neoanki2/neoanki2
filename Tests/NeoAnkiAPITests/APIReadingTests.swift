@@ -365,6 +365,49 @@ func readingAnalysisMatchesTheLibraryWithJudgedKnownWords(language: String) asyn
     #expect((unchanged.body as? [String: Any])?["expressionsWithCards"] == nil)
 }
 
+/// A spelling with cards for one meaning, not yet reviewed (spoke, the noun), reads as its known
+/// dictionary form (speak) until it is marked not known; an inflection of a mined word (ran) has
+/// cards and stays unassessed.
+@Test func aSpellingWithOnlyUnreviewedCardsReadsAsItsKnownDictionaryForm() async throws {
+    let reader = try await Reader.start()
+    try await reader.judge([("speak", nil, "known")], language: "en")
+    for (expression, sense, sentence) in [("spoke", "a bar of a wheel", "A spoke broke."), ("run", nil, "They run.")] {
+        var term: [String: Any] = ["language": "en", "expression": expression]
+        if let sense { term["sense"] = sense }
+        let response = try await reader.call(.post, "/v1/vocabulary-sets", key: UUID().uuidString, json: [
+            "term": term, "meaning": "a meaning", "meaningLanguage": "en", "sentence": sentence, "occurrence": 0,
+        ])
+        #expect(response.status == 201, "\(String(describing: response.body))")
+    }
+    func analysis() async throws -> (version: String, units: [String: [String: Any]]) {
+        let response = try await reader.call(.post, "/v1/reading/analysis", json: [
+            "language": "en", "packId": "fixture.oewn.en", "blocks": [["id": "a", "text": "She spoke and ran."]],
+        ])
+        #expect(response.status == 200)
+        let body = try #require(response.body as? [String: Any])
+        try expectConforms(body, schema: "ReadingAnalysis")
+        let units = (body["blocks"] as? [[String: Any]])?.first?["units"] as? [[String: Any]] ?? []
+        return (try #require(body["version"] as? String),
+                Dictionary(units.map { ($0["text"] as? String ?? "", $0) }) { first, _ in first })
+    }
+    func lookup() async throws -> [String: Any] {
+        let response = try await reader.call(.post, "/v1/reading/lookups", json: ["text": "spoke", "language": "en", "packId": "fixture.oewn.en"])
+        return try #require(response.body as? [String: Any])
+    }
+    let before = try await analysis()
+    #expect(before.units["spoke"]?["state"] as? String == "known" && before.units["spoke"]?["cards"] as? Bool == true)
+    #expect(before.units["ran"]?["state"] as? String == "unassessed" && before.units["ran"]?["cards"] as? Bool == true)
+    let found = try await lookup()
+    #expect(found["state"] as? String == "known" && found["cards"] as? Bool == true)
+
+    // Marking the spelling not known decides, and changes the version.
+    try await reader.judge([("spoke", nil, "unfamiliar")], language: "en")
+    let after = try await analysis()
+    #expect(after.units["spoke"]?["state"] as? String == "unfamiliar" && after.units["spoke"]?["cards"] as? Bool == true)
+    #expect(after.version != before.version)
+    #expect(try await lookup()["state"] as? String == "unfamiliar")
+}
+
 /// The library's answer over the reader's installed packs.
 private func libraryLookup(_ reader: Reader, text: String, language: String, pack: String, initial: Bool) async throws
     -> ReadingLookupResult {

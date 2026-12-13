@@ -57,10 +57,12 @@ any pairs, Reading Mode reads the page's language with meanings in Chrome's
 language and suggests setting your languages in NeoAnki2. Underlines show what
 you still need, in one line style with two colors:
 
-- A strong color: words you haven't learned yet. These are words you haven't
+- A strong red: words you haven't learned yet. These are words you haven't
   assessed, and words you marked as not known that have no cards.
-- A lighter, subtler color: words that have cards, whether or not you've
-  reviewed them yet. A word you mine from the page changes to this color.
+- A fainter red, closer to the page's background: words that have cards,
+  whether or not you've reviewed them yet, and other forms of a word you're
+  studying, such as *ran* when you mined *run*. A word you mine from the page
+  changes to this color.
 
 The panel still names each word's status. When Chrome uses forced colors, as
 in Windows high-contrast mode, the page can't choose colors, so words with
@@ -196,6 +198,12 @@ contractions such as *you're* and *don't*. An English word a pack lists under
 several dictionary forms, such as *said*, counts as known when you know one of
 them and none is marked **Not known**. The English rules also read *women* as
 *woman*, *died* as *die*, and *cannot* as *can*.
+
+Cards you haven't reviewed yet don't make a word you know read as not known.
+If you mined *spoke* the noun but know *speak*, *spoke* on a page counts as
+known until you review those cards or mark *spoke* **Not known**. This applies
+in every language: a word you mined counts as known, or as learning, when its
+dictionary forms would make it so.
 
 A hyphenated English word is one word when the dictionary knows it, under any
 spelling: *door-nail* is *doornail*, *to-morrow* is *tomorrow*, and

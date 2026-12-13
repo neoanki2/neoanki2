@@ -9,17 +9,29 @@ globalThis.NeoAnkiReadingModel = (() => {
   // (APIReadingLimits in NeoAnkiAPI).
   const requestLimits = { blocks: 10000, characters: 1000000 };
 
+  // Reading Mode's underlines differ only by color: `cards` for a word with cards, reviewed or not;
+  // `new` for any other word still to learn, unassessed or marked not known. Known and ignored
+  // words are not underlined (null). An app from before `cards` was reported gives learning words
+  // cards.
+  function underline(unit) {
+    if (unit.state === 'known' || unit.state === 'ignored') return null;
+    return (unit.cards ?? unit.state === 'learning') ? 'cards' : 'new';
+  }
+
   // What the panel says about one spelling, from its `GET /v1/known-words?expression=` rows.
-  // `fallback` is the state the app reported for the word on the page, used when the spelling
-  // has no rows (for example, known through its dictionary form).
-  function describe(rows, fallback = 'unassessed') {
+  // `pageState` is the state the app reported for the word on the page or in its lookup, which
+  // accounts for its dictionary forms (spoke reads as known speak), so it decides the status; the
+  // rows, which describe only the spelling, decide when it is missing and give the details.
+  function describe(rows, pageState) {
     const general = rows.find(row => !row.term?.sense);
-    const state = rows.find(row => row.expressionState)?.expressionState || fallback;
+    const spelling = rows.find(row => row.expressionState)?.expressionState;
+    const state = pageState || spelling || 'unassessed';
     let detail = '';
     if (state === 'known') {
       const marked = general?.judgment === 'known' ? general : rows.find(row => row.judgment === 'known');
-      detail = marked ? (marked.origin === 'archivedReviews' ? 'Kept from deleted cards' : 'Marked by you')
-        : rows.some(row => row.readingMature) ? 'From reviews' : rows.length ? '' : 'Through its dictionary form';
+      detail = !rows.length || (spelling && spelling !== 'known') ? 'Through its dictionary form'
+        : marked ? (marked.origin === 'archivedReviews' ? 'Kept from deleted cards' : 'Marked by you')
+          : rows.some(row => row.readingMature) ? 'From reviews' : '';
     }
     return {
       state, label: labels[state] || labels.unassessed, detail,
@@ -116,5 +128,5 @@ globalThis.NeoAnkiReadingModel = (() => {
     return found >= 0 && time < phrases[found].end + linger ? found : -1;
   }
 
-  return { describe, drawable, nearestFirst, nextBatch, phraseAt, replyOrder, requestLimits, requests };
+  return { describe, drawable, nearestFirst, nextBatch, phraseAt, replyOrder, requestLimits, requests, underline };
 })();

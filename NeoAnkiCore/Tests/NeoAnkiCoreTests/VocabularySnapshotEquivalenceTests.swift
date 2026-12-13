@@ -98,3 +98,35 @@ private func syntheticStatuses(count: Int) -> [VocabularyStatus] {
     #expect(decoded.expressionsWithCards.isEmpty && decoded.lemmasWithCards.isEmpty)
     #expect(try JSONDecoder().decode(VocabularySnapshot.self, from: JSONEncoder().encode(after)) == after)
 }
+
+/// Reading Mode lets a known dictionary form decide a spelling that is unfamiliar only because it
+/// has cards not yet reviewed, so the snapshot tells those apart from words marked not known, and
+/// its version changes when only that changes.
+@Test func vocabularySnapshotTellsCardsOnlyUnfamiliarWordsFromWordsMarkedNotKnown() throws {
+    let judged = Date(timeIntervalSince1970: 1_800_000_000)
+    let spoke = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "spoke", sense: "a bar of a wheel"), hasCards: true)
+    let speak = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "speak"), judgment: .known, judgedAt: judged)
+    let cat = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "cat"), judgment: .unfamiliar, hasCards: true, judgedAt: judged)
+    let dogs = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "dogs", lemma: "dog"), hasCards: true)
+    let book = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "book"), hasCards: true, hasReviewedCards: true)
+    let snapshot = VocabularySnapshot(language: "en", statuses: [spoke, speak, cat, dogs, book])
+    #expect(snapshot.expressions["spoke"] == .unfamiliar && snapshot.expressions["cat"] == .unfamiliar)
+    #expect(snapshot.expressionsUnfamiliarFromCards == ["spoke", "dogs"])
+    #expect(snapshot.lemmasUnfamiliarFromCards == ["spoke", "dog"])
+
+    // Marking the meaning with cards not known keeps its state and cards but changes the version.
+    var judgedSpoke = spoke
+    judgedSpoke.judgment = .unfamiliar
+    judgedSpoke.judgedAt = judged
+    let after = VocabularySnapshot(language: "en", statuses: [judgedSpoke, speak, cat, dogs, book])
+    #expect(after.expressions == snapshot.expressions && after.expressionsWithCards == snapshot.expressionsWithCards)
+    #expect(after.expressionsUnfamiliarFromCards == ["dogs"] && after.lemmasUnfamiliarFromCards == ["dog"])
+    #expect(after.version != snapshot.version)
+
+    // A snapshot encoded without them decodes as having none.
+    let older = Data(#"{"version":"v","language":"en","expressions":{"spoke":"unfamiliar"},"lemmas":{},"expressionsWithCards":["spoke"]}"#.utf8)
+    let decoded = try JSONDecoder().decode(VocabularySnapshot.self, from: older)
+    #expect(decoded.expressionsWithCards == ["spoke"])
+    #expect(decoded.expressionsUnfamiliarFromCards.isEmpty && decoded.lemmasUnfamiliarFromCards.isEmpty)
+    #expect(try JSONDecoder().decode(VocabularySnapshot.self, from: JSONEncoder().encode(snapshot)) == snapshot)
+}

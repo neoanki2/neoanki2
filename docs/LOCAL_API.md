@@ -764,14 +764,20 @@ joined into one word, and Known Words spellings of several words matched as
 phrases. Each unit carries UTF-16 `start` and `end` offsets into its block, its
 `text`, match `key`, `kind` (`word`, `compound`, or `phrase`), dictionary
 `forms`, `lemma` and `judgmentLemma` when there is one, Known Words `state`,
-`cards`, and whether it is `countable` vocabulary. `cards` is `true` when the
-vocabulary that decides the unit's state has cards being studied, reviewed or
-not, by the same rules as `state`: the unit's own spelling first, otherwise
+`cards`, and whether it is `countable` vocabulary. The unit's own spelling
+decides its `state` first, unless it is `unfamiliar` only because it has cards
+not yet reviewed and no not-known judgment: then a `known` or `learning` state
+from its dictionary forms applies (spoke, mined as the noun, reads as known
+speak), and otherwise it stays `unfamiliar`. Among dictionary forms, one that
+has only cards not yet reviewed is not marked not known. `cards` is `true` when
+the vocabulary that decides the unit's state has cards being studied, reviewed
+or not, by the same rules as `state`: the unit's own spelling first, otherwise
 the dictionary forms (in English, also the bases of a regular inflection; in
 Japanese, the first ranked form) that decide it. A `learning` unit always has
-cards; an `unassessed` one never does; an `unfamiliar` one has them when it was
-mined and not when it was only marked not known. `cards` never changes `state`,
-`coverage`, or "mark the rest". `coverage` counts the request's countable
+cards; an `unfamiliar` one has them when it was mined and not when it was only
+marked not known; an `unassessed` one has them when every dictionary form that
+would decide it has them (ran, with cards for run). `cards` never changes
+`state`, `coverage`, or "mark the rest". `coverage` counts the request's countable
 units; `version` is the Known Words snapshot version the states and cards come
 from, so it also changes when only a word's cards do. `GET
 /v1/known-words/snapshot` lists the match keys with cards in
