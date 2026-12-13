@@ -151,6 +151,41 @@ test('underlines differ only by color: words with cards, and every other word st
   assert.equal(style('unassessed'), 'new');
 });
 
+test('a change shows on the page at once as the app will most likely report it', () => {
+  const anticipate = (state, cards, change) => plain(model.anticipate({ state, cards }, change));
+  assert.deepEqual(anticipate('unassessed', false, { judgment: 'known' }), { state: 'known', cards: false });
+  assert.deepEqual(anticipate('learning', true, { judgment: 'ignored' }), { state: 'ignored', cards: true });
+  // Remove from Known: not known, with the spelling's own cards when the panel knows them.
+  assert.deepEqual(anticipate('known', true, { judgment: 'unfamiliar', learning: false, cards: false }), { state: 'unfamiliar', cards: false },
+    'An inflection of a mined word marked not known has no cards of its own');
+  assert.deepEqual(anticipate('known', true, { judgment: 'unfamiliar', learning: false }), { state: 'unfamiliar', cards: true },
+    'Without the details, the cards it showed stay');
+  assert.deepEqual(anticipate('known', false, { judgment: 'unfamiliar', learning: true }), { state: 'learning', cards: true });
+  // Mining gives an underlined word cards; a word under this spelling is then not known, not new.
+  assert.deepEqual(anticipate('unassessed', false, { mined: true, spelling: true }), { state: 'unfamiliar', cards: true });
+  assert.deepEqual(anticipate('unassessed', false, { mined: true, spelling: false }), { state: 'unassessed', cards: true });
+  assert.deepEqual(anticipate('learning', true, { mined: true, spelling: true }), { state: 'learning', cards: true });
+  assert.deepEqual(anticipate('known', false, { mined: true, spelling: true }), { state: 'known', cards: false },
+    'A known word stays known');
+  assert.deepEqual(anticipate('known', false, { restore: { state: 'unassessed', cards: false } }), { state: 'unassessed', cards: false });
+  for (const [change, style] of [[{ judgment: 'known' }, null], [{ judgment: 'ignored' }, null], [{ judgment: 'unfamiliar', cards: false }, 'new'],
+    [{ mined: true, spelling: true }, 'cards']]) {
+    assert.equal(model.underline(model.anticipate({ state: 'unassessed', cards: false }, change)), style);
+  }
+});
+
+test('a change on the page shows over every report asked before the app saved it', () => {
+  const reported = { state: 'unassessed', cards: false };
+  const change = { state: 'known', cards: false, until: Infinity };
+  assert.deepEqual(plain(model.shown(reported, undefined, 3)), reported);
+  // While it is saved, every report is older than the change, even one asked after it was made.
+  assert.deepEqual(plain(model.shown(reported, change, 3)), { state: 'known', cards: false });
+  // Saved at epoch 4: older replies still show the change; the app's own analysis decides from then on.
+  const saved = { ...change, until: 4 };
+  assert.deepEqual(plain(model.shown(reported, saved, 3)), { state: 'known', cards: false });
+  assert.deepEqual(plain(model.shown({ state: 'learning', cards: true }, saved, 4)), { state: 'learning', cards: true });
+});
+
 test('bulk judgments chunk at 20,000, keep their keys, and undo in reverse', async () => {
   const entries = Array.from({ length: BATCH_LIMIT * 2 + 1 }, (_, index) => ({ term: { language: 'en', expression: `w${index}` }, judgment: 'known' }));
   const keys = ['key-0', 'key-1', 'key-2'];
