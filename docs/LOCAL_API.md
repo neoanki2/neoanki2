@@ -86,7 +86,9 @@ free, so a busy port at launch never turns the API off.
 
 All versioned routes begin with `/v1`. A breaking contract change requires a
 new URL major version. Additive response members and capabilities do not require
-a new major version. Clients MUST ignore unknown response members. Servers MUST
+a new major version. The one recorded exception is the removal of
+companion-only reading members that no other client had adopted; see
+[Reading Mode operations](#13a-reading-mode-operations). Clients MUST ignore unknown response members. Servers MUST
 reject unknown request members with `validation_failed` so misspelled commands
 cannot appear to succeed.
 
