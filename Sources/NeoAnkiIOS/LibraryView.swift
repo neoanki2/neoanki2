@@ -327,7 +327,7 @@ struct LibraryView: View {
             if let subtitle = libraryPresentation.subtitle(for: item) {
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
-            Text(item.itemTypeName + (isSuspended(item) ? " · Suspended" : "")
+            Text(item.itemTypeName + (ItemBatchPresentation.isFullySuspended(item) ? " · Suspended" : "")
                  + (item.schedule?.needsAttention == true ? " · Needs attention" : ""))
                 .font(.caption).foregroundStyle(.secondary)
             ItemTagsLine(tags: item.tags).font(.caption).foregroundStyle(.secondary)
@@ -336,16 +336,11 @@ struct LibraryView: View {
     private var libraryPresentation: MobileLibraryPresentation {
         MobileLibraryPresentation(itemCount: items.count, concealsAnswers: model.concealsAnswers)
     }
-    private func isSuspended(_ item: SavedItemSummary) -> Bool {
-        guard let schedule = item.schedule, item.cardCount > 0 else { return false }
-        return schedule.suspendedCardCount >= item.cardCount
-    }
     private var filterOptions: LibraryFilterOptions {
         LibraryFilterOptions(facets: rowFacets, itemTypes: model.itemTypes, decks: model.decks)
     }
     private func selectedTags(_ ids: Set<UUID>) -> [String] {
-        Array(Set(items.filter { ids.contains($0.id) }.flatMap(\.tags)))
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        ItemBatchPresentation.sortedTags(of: ids, in: items)
     }
     private func requestTag(adding: Bool) {
         let ids = selection
@@ -795,8 +790,7 @@ struct AddItemView: View {
             guard generation == typeLoadGeneration, deckID == selectedDeckID else { return }
             typeChoices = choices.itemTypes
             if resolve {
-                let remembered = UserDefaults.standard.string(forKey: "authoring.type.\(libraryID).\(deckID?.uuidString ?? "unassigned")").flatMap(UUID.init(uuidString:))
-                selectedTypeID = remembered.flatMap { id in choices.itemTypes.contains { $0.id == id } ? id : nil } ?? choices.automaticItemTypeID
+                selectedTypeID = AuthoringTypeMemory().selection(libraryID: libraryID, deckID: deckID, choices: choices)
             }
         } catch { if generation == typeLoadGeneration { errorMessage = error.localizedDescription } }
     }
@@ -811,7 +805,7 @@ struct AddItemView: View {
                 let content = Dictionary(uniqueKeysWithValues: fields.map { ($0.fieldID, $0.value) })
                 let libraryID = try await model.libraryIdentity()
                 try await model.createItem(itemType: selectedType, deckID: selectedDeckID, values: content, tags: draft.tags)
-                UserDefaults.standard.set(selectedType.id.uuidString, forKey: "authoring.type.\(libraryID).\(selectedDeckID?.uuidString ?? "unassigned")")
+                AuthoringTypeMemory().remember(selectedType.id, libraryID: libraryID, deckID: selectedDeckID)
                 closeEditor()
             } catch {
                 errorMessage = MobileAppModel.message(for: error)
@@ -833,16 +827,7 @@ struct AddItemView: View {
         } catch { if isEditorActive && !Task.isCancelled { errorMessage = MobileAppModel.message(for: error) } }
     }
 
-    private var allowedMediaTypes: [UTType] {
-        guard let field = selectedMediaField else { return [.data] }
-        return switch field.type {
-        case .audio: [.audio]
-        case .image: [.image]
-        case .gif: [.gif]
-        case .video: [.movie]
-        default: [.data]
-        }
-    }
+    private var allowedMediaTypes: [UTType] { MediaIngestPolicy.allowedContentTypes(for: selectedMediaField?.type) }
 
     private func ingestFile(_ result: Result<URL, Error>, for field: FieldDef) async {
         guard !isPreparingMedia, isEditorActive else { return }
@@ -858,7 +843,7 @@ struct AddItemView: View {
             } else {
                 try await ingestData(Data(contentsOf: url, options: [.mappedIfSafe]), for: field)
             }
-        } catch { if isEditorActive, !Task.isCancelled, (error as NSError).code != CocoaError.userCancelled.rawValue { errorMessage = MobileAppModel.message(for: error) } }
+        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
     }
 
     private func ingestCapture(_ result: Result<MobileCameraCapture, Error>, for field: FieldDef) async {
@@ -871,11 +856,11 @@ struct AddItemView: View {
         do {
             let capture = try result.get()
             try await ingestData(capture.data, for: field)
-        } catch { if isEditorActive, !Task.isCancelled, (error as NSError).code != CocoaError.userCancelled.rawValue { errorMessage = MobileAppModel.message(for: error) } }
+        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
     }
 
     private func ingestData(_ data: Data, for field: FieldDef) async throws {
-        let kind: MediaKind = switch field.type { case .audio: .audio; case .image: .image; case .gif: .gif; case .video: .video; default: .image }
+        let kind = MediaIngestPolicy.mediaKind(for: field.type)
         guard isEditorActive, !Task.isCancelled else { return }
         let reference = try await model.reserveMedia(data: data, kind: kind, altText: draft.mediaDescriptions[field.id] ?? "")
         guard isEditorActive, !Task.isCancelled else { try? await model.mediaStore?.discardDraftReference(reference); return }
@@ -1353,10 +1338,7 @@ struct ItemEditMobileView: View {
     private func clozeFor(_ id: UUID) -> [ClozeSpan]? { draft.snapshot.fieldClozeBlanks[id] }
     private func numberFor(_ id: UUID) -> Double? { Double(draft.snapshot.fieldText[id, default: ""]) }
     private func mediaReference(_ id: UUID) -> MediaRef? { draft.snapshot.fieldMedia[id] }
-    private var allowedMediaTypes: [UTType] {
-        guard let field = selectedMediaField else { return [.data] }
-        return switch field.type { case .audio: [.audio]; case .image: [.image]; case .gif: [.gif]; case .video: [.movie]; default: [.data] }
-    }
+    private var allowedMediaTypes: [UTType] { MediaIngestPolicy.allowedContentTypes(for: selectedMediaField?.type) }
     private func ingest(_ selection: PhotosPickerItem, for field: FieldDef) async {
         guard !isPreparingMedia, isEditorActive else { return }
         isPreparingMedia = true
@@ -1385,7 +1367,7 @@ struct ItemEditMobileView: View {
             } else {
                 try await ingestData(Data(contentsOf: url, options: [.mappedIfSafe]), for: field)
             }
-        } catch { if isEditorActive, !Task.isCancelled, (error as NSError).code != CocoaError.userCancelled.rawValue { errorMessage = MobileAppModel.message(for: error) } }
+        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
     }
     private func ingestCapture(_ result: Result<MobileCameraCapture, Error>, for field: FieldDef) async {
         defer {
@@ -1397,10 +1379,10 @@ struct ItemEditMobileView: View {
         do {
             let capture = try result.get()
             try await ingestData(capture.data, for: field)
-        } catch { if isEditorActive, !Task.isCancelled, (error as NSError).code != CocoaError.userCancelled.rawValue { errorMessage = MobileAppModel.message(for: error) } }
+        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
     }
     private func ingestData(_ data: Data, for field: FieldDef) async throws {
-        let kind: MediaKind = switch field.type { case .audio: .audio; case .image: .image; case .gif: .gif; case .video: .video; default: .image }
+        let kind = MediaIngestPolicy.mediaKind(for: field.type)
         guard isEditorActive, !Task.isCancelled else { return }
         var reference = try await model.reserveMedia(data: data, kind: kind, altText: draft.snapshot.fieldMediaAltText[field.id] ?? "")
         guard isEditorActive, !Task.isCancelled else { try? await model.mediaStore?.discardDraftReference(reference); return }

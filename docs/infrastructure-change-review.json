@@ -1,9 +1,33 @@
 {
   "schemaVersion": 1,
-  "diffSHA256": "23e4a9f3c0750a55042423f082219d2340aa5f3e6a6d1493e385797a72ebc85e",
+  "diffSHA256": "f3aa77ed2f513b7ef137bfd1468c3205647bbddbde3b5bd8e80a669942ccbf28",
   "files": [
-    "Sources/NeoAnkiApplication/NativeLibraryCommands.swift",
-    "Sources/NeoAnkiFeatures/LibraryFeatureModel.swift"
+    "Sources/NeoAnki2/ItemBrowserView.swift",
+    "Sources/NeoAnki2/ItemsModel.swift",
+    "Sources/NeoAnkiAPI/APIEndpointRegistry.swift",
+    "Sources/NeoAnkiAPI/APIOpenAPI.swift",
+    "Sources/NeoAnkiAPI/APIReading.swift",
+    "Sources/NeoAnkiAPI/NeoAnkiAPIService.swift",
+    "Sources/NeoAnkiApplication/AuthoringTypeMemory.swift",
+    "Sources/NeoAnkiApplication/LibraryItemOrganization.swift",
+    "Sources/NeoAnkiApplication/MediaIngestPolicy.swift",
+    "Sources/NeoAnkiFeatures/KnownWordGroups.swift",
+    "Sources/NeoAnkiFeatures/VocabularyComposerRules.swift",
+    "Sources/NeoAnkiFeatures/VocabularyLanguageNames.swift",
+    "Sources/NeoAnkiIOS/LibraryView.swift",
+    "Sources/NeoAnkiReading/Lookup/ReadingLookup.swift",
+    "Sources/NeoAnkiReading/Lookup/ReadingMeanings.swift",
+    "Sources/NeoAnkiSharedUI/AvailabilityRuleEditor.swift",
+    "Sources/NeoAnkiSharedUI/CardLayoutChoice.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupCollectionView.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorAccessibilityID.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorDisplayNames.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorPolicies.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorReducer.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupEditorView.swift",
+    "Sources/NeoAnkiSharedUI/CardSetupSourcePicker.swift",
+    "Sources/NeoAnkiSharedUI/KnownWordsView.swift",
+    "Sources/NeoAnkiSharedUI/SharedStudyContentVisibility.swift"
   ],
-  "reason": "Removing the retired .neoanki authored deck format renames the prepared builder deck type to PreparedGeneratedDeck and drops the unused bundle-based generated-deck command. Native poem and prose creation, its command receipts, and every user-visible behavior of these features are unchanged; the builder and format changes are documented in import-export.md, cli.md, and ADDONS.md."
+  "reason": "Behavior-preserving refactors: CardSetupEditorView is split into files with its move rules shared with the reducer; Add Word's composer rules and the Mac/iOS remembered item type, media ingest, and batch helpers move into tested shared types. The Reading API drops POST /v1/reading/placements and the oneClick lookup fields, which only the retired Estimate my level and Card Creator used; the Chrome companion never calls them, and the removal is documented in LOCAL_API.md, ADR 0012, and the regenerated API reference. Every user-visible behavior of these features is unchanged."
 }

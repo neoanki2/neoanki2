@@ -29,8 +29,7 @@ public struct ReadingExample: Codable, Hashable, Sendable {
     }
 }
 
-/// Meanings and card text from exact-lookup entries. A port of `readingDefinitions`,
-/// `renderEntry`, and `applyAutofill` (core.js) and `meaningFromEntry` (creator-model.js).
+/// Meanings from exact-lookup entries. A port of `readingDefinitions` (core.js).
 public enum ReadingMeanings {
     /// Meanings Reading Mode shows for exact-lookup entries in `meaningLanguage`, each once, with
     /// the examples of its sense that are in `language` and mark their target. Form-of senses
@@ -74,40 +73,5 @@ public enum ReadingMeanings {
             }
         }
         return meanings
-    }
-
-    /// The meaning One-Click fills in from an entry: its first three distinct definitions.
-    public static func oneClickMeaning(_ entry: LexicalEntry?) -> String {
-        guard let entry else { return "" }
-        var seen = Set<[UInt16]>()
-        let definitions = entry.senses.flatMap(\.definitions).map { LookupText.trim($0.text.value) }
-            .filter { !$0.isEmpty && seen.insert(Array($0.utf16)).inserted }
-        return definitions.prefix(3).joined(separator: "; ")
-    }
-
-    /// An entry as the Card Creator's dictionary search fills a card's back: its spellings, then
-    /// its pronunciations, then each definition, each once.
-    public static func renderedText(_ entry: LexicalEntry) -> String {
-        var seen = Set<[UInt16]>()
-        func unique(_ values: [String]) -> [String] {
-            values.filter { !LookupText.trim($0).isEmpty && seen.insert(Array($0.utf16)).inserted }
-        }
-        let spellings = unique([entry.canonicalForm.text.value] + entry.forms.map(\.text.value))
-        let annotations = unique(entry.pronunciations.flatMap { pronunciation in
-            pronunciation.representations.compactMap { representation -> String? in
-                if case let .text(text) = representation, !text.value.isEmpty { return text.value }
-                return nil
-            }
-        })
-        let definitions = unique(entry.senses.flatMap { $0.definitions.map(\.text.value) })
-        return ([spellings.joined(separator: "\n"), annotations.joined(separator: "\n")] + definitions)
-            .filter { !$0.isEmpty }.joined(separator: "\n\n")
-    }
-
-    /// The card back after a dictionary suggestion `value`: replaced when it is empty or still the
-    /// last suggestion (`lastAutomatic`), so a learner's own edits are kept. Returns nil when kept.
-    public static func autofilled(back: String, lastAutomatic: String?, value: String) -> String? {
-        guard LookupText.trim(back).isEmpty || lastAutomatic.map({ LookupText.same(back, $0) }) == true else { return nil }
-        return value
     }
 }

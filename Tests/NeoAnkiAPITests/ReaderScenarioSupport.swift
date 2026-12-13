@@ -315,7 +315,7 @@ struct Reader {
         return result
     }
 
-    /// `GET /v1/vocabulary-packs/{id}/entries?mode=exact`, as Reading Mode and the Card Creator look words up.
+    /// `GET /v1/vocabulary-packs/{id}/entries?mode=exact`, the exact lookup of an API client.
     func lookUp(_ word: String, pack: String, language: String, limit: Int = 20) async throws -> [[String: Any]] {
         let response = try await call(.get, "/v1/vocabulary-packs/\(pack)/entries",
                                       query: ["query": [word], "mode": ["exact"], "language": [language], "limit": [String(limit)]])

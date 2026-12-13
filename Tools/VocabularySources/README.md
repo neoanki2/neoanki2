@@ -64,7 +64,7 @@ for each second-tier tag, and `49 - NN` for the newspaper band `nfNN`. Without
 
 Reading Mode adds the logarithm of the spelling's count to put common words
 before rare homophones (ついた → 付く, ねられそう → 寝る, かえる → 帰る), and the
-pack's frequency bands rank Japanese words for "Estimate my level". BCCWJ counts
+pack's frequency bands rank Japanese words from most to least frequent. BCCWJ counts
 a word however it is written, so for a kana spelling a noun that JMdict does not
 mark usually written in kana counts a 32nd of its count (おや is the
 interjection, not 親), and a noun that takes する, a Sino-Japanese compound, a

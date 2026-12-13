@@ -390,7 +390,6 @@ package enum APIOpenAPI {
         add("/v1/reading/analysis", .post, .analyzeReading, authorization: .scope(.knownWordsRead), request: "ReadingAnalysisInput", response: "ReadingAnalysis")
         add("/v1/reading/lookups", .post, .lookUpReading, authorization: .scope(.vocabularyRead), request: "ReadingLookupInput", response: "ReadingLookup")
         add("/v1/reading/transcripts", .post, .planReadingTranscript, authorization: .authenticated, request: "ReadingTranscriptInput", response: "ReadingTranscript")
-        add("/v1/reading/placements", .post, .planReadingPlacement, authorization: .scope(.knownWordsRead), request: "ReadingPlacementInput", response: "ReadingPlacement")
 
         add("/v1/vocabulary-pack-imports", .post, .createVocabularyPackImport, authorization: .scope(.vocabularyWrite), success: 201, request: "CreateVocabularyPackImportInput", response: "VocabularyPackImport", successHeaders: ["ETag": vocabularyETagHeader, "Location": vocabularyLocationHeader])
         add("/v1/vocabulary-pack-imports/{id}", .get, .getVocabularyPackImport, authorization: .scope(.vocabularyWrite), response: "VocabularyPackImport", successHeaders: ["ETag": vocabularyETagHeader])
@@ -867,9 +866,6 @@ package enum APIOpenAPI {
             "ReadingMeaning": object(["meaning", "language", "examples"], [
                 "meaning": ["type": "string"], "language": ["type": "string"], "examples": array(reference("ReadingExample")),
             ]),
-            "ReadingOneClick": object(["spelling", "entryIDs", "meaning"], [
-                "spelling": ["type": "string"], "entryIDs": array(["type": "string"], min: 1), "meaning": ["type": "string"],
-            ]),
             "ReadingContext": object(["sentence", "occurrence", "prefix", "suffix", "initial"], [
                 "sentence": ["type": "string"], "occurrence": nonnegative,
                 "prefix": ["type": "string", "maxLength": 32], "suffix": ["type": "string", "maxLength": 32],
@@ -879,8 +875,7 @@ package enum APIOpenAPI {
                 "key": ["type": "string"], "forms": array(["type": "string"]),
                 "lemma": ["type": "string"], "judgmentLemma": ["type": "string"],
                 "meanings": array(reference("ReadingMeaning")), "note": ["type": "string"],
-                "automatic": ["type": "boolean"], "oneClick": reference("ReadingOneClick"),
-                "oneClickMeaning": ["type": "string", "minLength": 1],
+                "automatic": ["type": "boolean"],
                 "state": reference("VocabularyReadingState"), "context": reference("ReadingContext"),
                 "packIds": array(["type": "string"], max: 3),
             ]),
@@ -912,19 +907,6 @@ package enum APIOpenAPI {
                     "kind": ["type": "string", "enum": ["captions", "recognized"]],
                 ]),
                 "phrases": array(reference("ReadingTranscriptPhrase"), min: 1),
-            ]),
-            "ReadingPlacementInput": object(["language", "packId", "bands"], [
-                "language": ["type": "string", "minLength": 2],
-                "packId": ["type": "string", "minLength": 1, "maxLength": 65_536],
-                "bands": array(object(["end", "sample", "known"], [
-                    "end": ["type": "integer", "minimum": 1, "maximum": APIReadingLimits.maximumPlacementWords],
-                    "sample": nonnegative, "known": nonnegative,
-                    "unknown": array(["type": "string", "minLength": 1, "maxLength": 256]),
-                ]), min: 1, max: APIReadingLimits.maximumPlacementBands),
-            ]),
-            "ReadingPlacement": object(["target", "total", "entries"], [
-                "target": nonnegative, "total": nonnegative,
-                "entries": array(reference("VocabularyJudgmentInput"), max: APIReadingLimits.maximumPlacementWords),
             ]),
             "VocabularyFrequencyBand": object(["words", "total"], [
                 "words": array(["type": "string"], max: 20_000), "total": nonnegative,

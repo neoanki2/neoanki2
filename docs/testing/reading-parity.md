@@ -83,7 +83,7 @@ word and every distinct corpus word. `LookupParityTests.swift` compares them twi
 
 The JavaScript's 20 entries were cut after the pack sorted them alphabetically, so single-kana
 Japanese words with more than 20 JMdict entries lost some. The app keeps them. The best
-entry and the One-Click meaning are the same in all seven:
+entry, note, `automatic`, and lemma are the same in all seven:
 
 | Case (JMdict pack `fixture.jmdict.ja-en`) | Difference |
 |---|---|

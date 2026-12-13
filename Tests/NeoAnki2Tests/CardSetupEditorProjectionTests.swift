@@ -985,3 +985,144 @@ private func editorMediaRef(kind: MediaKind, altText: String) -> MediaRef {
         altText: altText
     )
 }
+
+@Test("Canonical move buttons enable within a hole's canonical siblings only")
+func moveAvailabilityPinsCanonicalSiblingOrder() throws {
+    var draft = ItemTypeStudioDraft.new()
+    let setupID = try #require(draft.cardSetups.first?.id)
+    for text in ["First", "Middle", "Last"] {
+        #expect(CardSetupEditorReducer.apply(
+            .addComponent(source: .fixedText(text), hole: .context),
+            to: &draft,
+            cardSetupID: setupID
+        ))
+    }
+    let setup = draft.cardSetups[0]
+    let context = setup.components.filter { $0.source.fieldID == nil }
+    #expect(context.count == 3)
+    let unavailable = CardSetupEditorMoveAvailability(canMoveEarlier: false, canMoveLater: false)
+
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: context[0].id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: false, canMoveLater: true))
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: context[1].id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: true, canMoveLater: true))
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: context[2].id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: true, canMoveLater: false))
+    // A hole's lone canonical component and a missing component cannot move.
+    for component in setup.components where component.source.fieldID != nil {
+        #expect(CardSetupEditorReducer.moveAvailability(componentID: component.id, in: setup) == unavailable)
+    }
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: UUID(), in: setup) == unavailable)
+}
+
+@Test("Additional move buttons enable across all Additional content in setup order")
+func moveAvailabilityPinsAdditionalContentOrder() throws {
+    let canonical = CardSetupComponentDraft(source: .fixedText("Prompt"), region: .primary, purpose: .question)
+    let first = CardSetupComponentDraft(source: .fixedText("First legacy"), region: .label, purpose: .question)
+    let middle = CardSetupComponentDraft(
+        source: .fixedText("Middle legacy"),
+        region: .primary,
+        purpose: .expectedAnswer,
+        reveal: .hiddenUntilAnswer
+    )
+    let last = CardSetupComponentDraft(source: .fixedText("Last legacy"), region: .supporting, purpose: .question)
+    let setup = CardSetupDraft(
+        name: "Legacy",
+        layout: .focus,
+        interaction: .reveal,
+        learningRoute: Skill(input: .text, output: .text, operation: .recognize),
+        components: [first, canonical, middle, last]
+    )
+    let projection = CardSetupEditorProjection(setup: setup, fields: [])
+    #expect(projection.additionalComponentIDs == [first.id, middle.id, last.id])
+
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: first.id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: false, canMoveLater: true))
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: middle.id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: true, canMoveLater: true))
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: last.id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: true, canMoveLater: false))
+    // The canonical prompt shares the primary region with `middle` but is the
+    // only canonical component of its hole, so it stays in place.
+    #expect(CardSetupEditorReducer.moveAvailability(componentID: canonical.id, in: setup)
+        == CardSetupEditorMoveAvailability(canMoveEarlier: false, canMoveLater: false))
+}
+
+/// The editor's move-button rules before they moved into the reducer. A
+/// canonical row compared the component with the canonical siblings of its
+/// hole; an Additional content row compared it with all Additional content.
+private func legacyViewMoveAvailability(
+    componentID: UUID,
+    in setup: CardSetupDraft
+) -> CardSetupEditorMoveAvailability {
+    let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
+    let components = setup.components
+    guard let index = components.firstIndex(where: { $0.id == componentID }) else {
+        return CardSetupEditorMoveAvailability(canMoveEarlier: false, canMoveLater: false)
+    }
+    func isCanonical(_ component: CardSetupComponentDraft) -> Bool {
+        let insertion = descriptor.canonicalInsertion(for: descriptor.hole(for: component.region))
+        return insertion.region == component.region && insertion.purpose == component.purpose
+    }
+    let siblings: [Int]
+    if isCanonical(components[index]) {
+        let insertion = descriptor.canonicalInsertion(for: descriptor.hole(for: components[index].region))
+        siblings = components.indices.filter {
+            components[$0].region == insertion.region && components[$0].purpose == insertion.purpose
+        }
+    } else {
+        siblings = components.indices.filter { !isCanonical(components[$0]) }
+    }
+    let localIndex = siblings.firstIndex(of: index)
+    return CardSetupEditorMoveAvailability(
+        canMoveEarlier: !(localIndex == nil || localIndex == siblings.startIndex),
+        canMoveLater: !(localIndex == nil || localIndex == siblings.index(before: siblings.endIndex))
+    )
+}
+
+@Test("Move availability matches the legacy editor rules and the reducer's moves")
+func moveAvailabilityMatchesLegacyViewRulesAndReducer() throws {
+    for layout in CardLayoutID.allCases {
+        // Two components per region and purpose: every layout then has
+        // canonical siblings and Additional content interleaved.
+        var components: [CardSetupComponentDraft] = []
+        for _ in 0..<2 {
+            for region in ComponentRegion.allCases {
+                for purpose in ComponentPurpose.allCases {
+                    components.append(CardSetupComponentDraft(
+                        source: .fixedText("\(region.rawValue) \(purpose.rawValue)"),
+                        region: region,
+                        purpose: purpose
+                    ))
+                }
+            }
+        }
+        let setup = CardSetupDraft(
+            name: layout.rawValue,
+            layout: layout,
+            interaction: .reveal,
+            learningRoute: Skill(input: .text, output: .text, operation: .recognize),
+            components: components
+        )
+        var draft = ItemTypeStudioDraft.new()
+        draft.cardSetups = [setup]
+        let projection = CardSetupEditorProjection(setup: setup, fields: [])
+
+        for component in components {
+            let availability = CardSetupEditorReducer.moveAvailability(componentID: component.id, in: setup)
+            #expect(availability == legacyViewMoveAvailability(componentID: component.id, in: setup))
+
+            let isAdditional = projection.isAdditional(component.id)
+            for (direction, enabled) in [
+                (CardSetupEditorMoveDirection.earlier, availability.canMoveEarlier),
+                (.later, availability.canMoveLater),
+            ] {
+                var copy = draft
+                let action: CardSetupEditorAction = isAdditional
+                    ? .moveAdditionalComponent(component.id, direction)
+                    : .moveComponent(component.id, direction)
+                #expect(CardSetupEditorReducer.apply(action, to: &copy, cardSetupID: setup.id) == enabled)
+            }
+        }
+    }
+}

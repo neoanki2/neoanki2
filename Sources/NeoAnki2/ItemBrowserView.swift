@@ -352,10 +352,7 @@ struct ItemBrowserView: View {
     }
 
     private func tags(of ids: Set<SavedItemSummary.ID>) -> [String] {
-        var seen: Set<String> = []
-        return itemsModel.items.lazy.filter { ids.contains($0.id) }.flatMap(\.tags)
-            .filter { seen.insert($0).inserted }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        ItemBatchPresentation.sortedTags(of: ids, in: itemsModel.items)
     }
 
     private func requestTag(adding: Bool, ids: Set<SavedItemSummary.ID>) {
@@ -757,9 +754,7 @@ struct ItemBrowserView: View {
     }
 
     private func phaseText(for item: SavedItemSummary) -> String {
-        if let schedule = item.schedule, item.cardCount > 0, schedule.suspendedCardCount >= item.cardCount {
-            return "Suspended"
-        }
+        if ItemBatchPresentation.isFullySuspended(item) { return "Suspended" }
         guard let phase = item.schedule?.phase else { return "—" }
         switch phase {
         case .new: return "New"

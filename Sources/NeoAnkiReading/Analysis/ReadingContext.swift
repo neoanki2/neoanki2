@@ -1,6 +1,6 @@
 import Foundation
 
-/// The sentence around a selection in a block, which lookups and the Card Creator use
+/// The sentence around a selection in a block, which lookups and Mine sentence use
 /// (reading-model.js `sentenceContext`, from reading-page.js `captureFrom`).
 public struct ReadingContext: Codable, Equatable, Sendable {
     /// The sentence that contains the selection, trimmed; empty when the selection spans sentences.

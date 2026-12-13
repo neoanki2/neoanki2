@@ -115,6 +115,77 @@ public struct KnownWordGroup: Identifiable, Sendable {
     }
 }
 
+/// One language's words in Known Words, grouped into rows by reading state.
+public struct KnownWordList: Sendable {
+    public let statuses: [VocabularyStatus]
+    public let rowsByState: [VocabularyReadingState: [KnownWordGroup]]
+    public let counts: [VocabularyReadingState: Int]
+
+    /// Nil when no row is known, learning, or unfamiliar: a language with only ignored words has no list.
+    public init?(statuses: [VocabularyStatus], rows: [KnownWordGroup]) {
+        let rowsByState = Dictionary(grouping: rows, by: \.state)
+        let counts = rowsByState.mapValues(\.count)
+        guard counts[.known] != nil || counts[.learning] != nil || counts[.unfamiliar] != nil else { return nil }
+        self.statuses = statuses
+        self.rowsByState = rowsByState
+        self.counts = counts
+    }
+}
+
+/// Every saved status by language, with the lists of the languages opened so far. The languages
+/// are known before any list is grouped; a language whose grouped list turns out empty is dropped.
+public struct KnownWordCatalog: Sendable {
+    public enum LoadedList: Sendable {
+        /// Grouped from cached dictionary forms while the missing ones are looked up.
+        case resolving(KnownWordList?)
+        case ready(KnownWordList)
+
+        public var list: KnownWordList? {
+            switch self {
+            case let .resolving(list): list
+            case let .ready(list): list
+            }
+        }
+    }
+
+    public let id = UUID()
+    public let statusesByLanguage: [String: [VocabularyStatus]]
+    public private(set) var languages: [String]
+    public private(set) var lists: [String: LoadedList] = [:]
+
+    public init(statuses: [VocabularyStatus]) {
+        statusesByLanguage = Dictionary(grouping: statuses, by: \.term.language)
+        languages = Self.languages(of: statuses)
+    }
+
+    /// Languages with a known, learning, or unfamiliar word, by name.
+    public static func languages(of statuses: [VocabularyStatus]) -> [String] {
+        Set(statuses.compactMap { status -> String? in
+            switch status.state {
+            case .known, .learning, .unfamiliar: status.term.language
+            case .ignored, .unassessed: nil
+            }
+        }).sorted(by: VocabularyLanguageNames.areInIncreasingOrder)
+    }
+
+    /// `preferred` when it has words, otherwise the first language, or "" with none.
+    public func language(preferred: String) -> String {
+        languages.contains(preferred) ? preferred : languages.first ?? ""
+    }
+
+    public mutating func store(_ rows: [KnownWordGroup], for language: String, needsLookup: Bool = false) {
+        let list = KnownWordList(statuses: statusesByLanguage[language, default: []], rows: rows)
+        if needsLookup {
+            lists[language] = .resolving(list)
+        } else if let list {
+            lists[language] = .ready(list)
+        } else {
+            lists[language] = nil
+            languages.removeAll { $0 == language }
+        }
+    }
+}
+
 /// Resolves old entries for display without rewriting imported judgments or study cards.
 public actor KnownWordsIndex {
     public init() {}

@@ -443,9 +443,6 @@ public actor NeoAnkiAPIService {
             return try await readingLookup(request, grant: grant)
         case (.post, "/v1/reading/transcripts"):
             return try await readingTranscript(request)
-        case (.post, "/v1/reading/placements"):
-            try require(grant, scope: .knownWordsRead)
-            return try await readingPlacement(request)
         case (.post, "/v1/vocabulary-pack-imports"):
             try require(grant, scope: .vocabularyWrite)
             return try await createVocabularyImport(request)

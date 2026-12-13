@@ -398,9 +398,7 @@ final class ItemsModel {
             effectiveItemTypePolicy = DeckItemTypePolicy(sourceDeckID: choices.sourceDeckID ?? deckID ?? libraryID,
                 itemTypes: choices.itemTypes, defaultItemTypeID: choices.defaultItemTypeID)
             guard resolveSelection else { return }
-            let key = "authoring.type.\(libraryID).\(deckID?.uuidString ?? "unassigned")"
-            let remembered = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:))
-            addItemTypeID = remembered.flatMap { id in choices.itemTypes.contains { $0.id == id } ? id : nil } ?? choices.automaticItemTypeID
+            addItemTypeID = AuthoringTypeMemory().selection(libraryID: libraryID, deckID: deckID, choices: choices)
         } catch {
             guard generation == authoringLoadGeneration else { return }
             errorMessage = UserFacingError.message(from: error)
@@ -444,7 +442,7 @@ final class ItemsModel {
             let outcome = try await command("create-item") { try await library.createItem(item) }
             guard let saved = outcome.value else { scheduleCommittedRefresh(browse: true); return true }
             if let libraryID = rememberedLibraryID {
-                UserDefaults.standard.set(itemType.id.uuidString, forKey: "authoring.type.\(libraryID).\(resolvedDeckID?.uuidString ?? "unassigned")")
+                AuthoringTypeMemory().remember(itemType.id, libraryID: libraryID, deckID: resolvedDeckID)
             }
             if selectedScope == currentScopeFilter(), destinationIsVisible == true {
                 items.removeAll { $0.id == saved.id }

@@ -4,20 +4,17 @@ import NeoAnkiVocabularyKit
 
 /// What the Chrome companion's JavaScript lookup answered for each case, recorded by
 /// Scripts/record-reading-lookup-goldens.mjs (since removed; the goldens are frozen) from the corpus
-/// packs (Fixtures/js-lookup-*.json),
-/// and the Swift lookup's answers compared with it.
+/// packs (Fixtures/js-lookup-*.json), and the Swift lookup's answers compared with it. The goldens
+/// also hold the retired One-Click's answers, which are no longer compared.
 struct LookupGolden: Decodable {
     struct Example: Decodable, Equatable { let sentence: String; let form: String; let source: Int }
     struct Meaning: Decodable, Equatable { let meaning: String; let language: String; let examples: [Example] }
-    struct OneClick: Decodable, Equatable { let spelling: String; let entries: [String] }
     struct Expected: Decodable, Equatable {
         let ranked: [String]
         let meanings: [Meaning]
         let note: String?
         let automatic: Bool
         let lemma: String?
-        let oneClick: OneClick?
-        let oneClickMeaning: String
     }
     struct Case: Decodable {
         let text: String
@@ -46,8 +43,6 @@ struct LookupAnswer: Equatable {
     let note: String?
     let automatic: Bool
     let lemma: String?
-    let oneClick: LookupGolden.OneClick?
-    let oneClickMeaning: String
 
     init(expected: LookupGolden.Expected, sources: [String]) {
         ranked = expected.ranked
@@ -59,8 +54,6 @@ struct LookupAnswer: Equatable {
         note = expected.note
         automatic = expected.automatic
         lemma = expected.lemma
-        oneClick = expected.oneClick
-        oneClickMeaning = expected.oneClickMeaning
     }
 
     init(ranked: [String], result: ReadingLookupResult) {
@@ -73,8 +66,6 @@ struct LookupAnswer: Equatable {
         note = result.note
         automatic = result.automatic
         lemma = result.lemma
-        oneClick = result.oneClick.map { LookupGolden.OneClick(spelling: $0.spelling, entries: $0.entryIDs) }
-        oneClickMeaning = result.oneClickMeaning ?? ""
     }
 
     /// The fields that differ from `other`, named.
@@ -88,11 +79,6 @@ struct LookupAnswer: Equatable {
         if note != other.note { fields.append("note \(other.note ?? "none") → \(note ?? "none")") }
         if automatic != other.automatic { fields.append("automatic \(other.automatic) → \(automatic)") }
         if lemma != other.lemma { fields.append("lemma \(other.lemma ?? "none") → \(lemma ?? "none")") }
-        if oneClick != other.oneClick {
-            fields.append("One-Click \(other.oneClick.map { "\($0.spelling) \($0.entries)" } ?? "none") → "
-                + (oneClick.map { "\($0.spelling) \($0.entries)" } ?? "none"))
-        }
-        if oneClickMeaning != other.oneClickMeaning { fields.append("One-Click meaning “\(other.oneClickMeaning)” → “\(oneClickMeaning)”") }
         return fields
     }
 }

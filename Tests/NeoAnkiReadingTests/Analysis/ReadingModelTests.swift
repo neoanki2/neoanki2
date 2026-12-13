@@ -115,7 +115,7 @@ private func known(_ language: String, expressions: [String: VocabularyReadingSt
     #expect(snapshot.state(of: "protos", forms: ["__proto__"]) == .learning)
 }
 
-@Test func placementWordsDropStressMarksOnlyWhereMatchKeysDo() {
+@Test func stressMarksAreDroppedOnlyWhereMatchKeysDo() {
     #expect(ReadingText.withoutStress("кни́жка", language: "uk") == "книжка")
     #expect(ReadingText.withoutStress("Сло̀во", language: "uk-UA") == "Слово")
     #expect(ReadingText.withoutStress("молоко́", language: "ru") == "молоко")
@@ -263,14 +263,6 @@ private func joined(_ text: String, _ forms: [String: [String]], marked: @escapi
     #expect(ReadingAnalyzer.judgmentLemma(ReadingAnalyzer.lemma(of: ["ліс"], japanese: false), key: "лісі", language: "uk") == "ліс")
     #expect(ReadingAnalyzer.lemma(of: ["有る", "或る"], japanese: true) == "有る")
     #expect(ReadingAnalyzer.lemma(of: ["said", "say"], japanese: false) == nil)
-}
-
-@Test func placementMarksEveryBandUpToTheFirstOneKnownBelow80Percent() {
-    let bands = [(end: 1000, sample: 20, known: 19), (end: 3000, sample: 20, known: 16), (end: 5000, sample: 20, known: 15), (end: 10000, sample: 20, known: 20)]
-    #expect(ReadingRules.placementTarget(bands) == 3000)
-    #expect(ReadingRules.placementTarget(bands, total: 2500) == 2500)
-    #expect(ReadingRules.placementTarget([(end: 1000, sample: 20, known: 15)]) == 0)
-    #expect(ReadingRules.placementTarget([]) == 0)
 }
 
 @Test func aWordStartsItsSentenceAfterOpeningPunctuationOnly() {

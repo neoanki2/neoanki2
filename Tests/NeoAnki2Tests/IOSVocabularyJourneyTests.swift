@@ -63,10 +63,10 @@ struct IOSVocabularyJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         let vocabulary = try #require(library.model.features.personalVocabulary)
-        func list() async throws -> KnownWordsView.WordList? {
+        func list() async throws -> KnownWordList? {
             let statuses = try await vocabulary.vocabularyStatuses(language: "es", expression: nil)
             let rows = await KnownWordsIndex().groups(for: statuses, language: "es", packRoot: nil)
-            return KnownWordsView.WordList(statuses: statuses, rows: rows)
+            return KnownWordList(statuses: statuses, rows: rows)
         }
 
         // Mark Known lists "hola" under Known.

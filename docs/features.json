@@ -73,7 +73,8 @@
         "Sources/NeoAnkiReading/Analysis/ReadingSegmenter.swift",
         "Sources/NeoAnkiReading/Analysis/JapaneseWords.swift",
         "Sources/NeoAnkiReading/Analysis/ReadingKnownWords.swift",
-        "Sources/NeoAnkiAPI/APIReading.swift"
+        "Sources/NeoAnkiAPI/APIReading.swift",
+        "Sources/NeoAnkiFeatures/VocabularyLanguageNames.swift"
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/PersonalVocabularyTests.swift",
@@ -281,8 +282,8 @@
       "id": "item-create-edit",
       "name": "Create and edit items",
       "article": "user/authoring-items.md",
-      "sources": ["Sources/NeoAnkiTextEditing/DraftProtection.swift", "Sources/NeoAnki2/AddItemView.swift", "Sources/NeoAnki2/AddItemPresentation.swift", "Sources/NeoAnki2/ItemsModel.swift", "Sources/NeoAnki2/ItemEditorState.swift", "Sources/NeoAnkiApplication/EditorState.swift", "Sources/NeoAnkiFeatures/EditorSaveOperation.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/ItemDraftValidation.swift"],
-      "tests": ["Tests/NeoAnkiTextEditingTests/TextEditingTests.swift", "UITests/NeoAnki2UITests/LibraryUITests.swift", "UITests/NeoAnki2UITests/TemplatesAdvancedUITests.swift", "Tests/NeoAnki2Tests/ItemsModelTests.swift", "Tests/NeoAnki2Tests/ItemEditorStateTests.swift", "Tests/NeoAnki2Tests/EditorDecisionStateTests.swift", "Tests/NeoAnki2Tests/ItemEditReconciliationFlowTests.swift", "Tests/NeoAnkiApplicationTests/ItemEditingContractTests.swift", "Tests/NeoAnkiApplicationTests/GeneratedDeckEditingTests.swift", "Tests/NeoAnkiFeaturesTests/CardEditingRegressionTests.swift", "Tests/NeoAnkiFeaturesTests/ItemEditingPersistenceTests.swift", "Tests/NeoAnkiFeaturesTests/ItemEditingStudyFlowTests.swift", "Tests/NeoAnki2Tests/NativeItemEditorHydrationTests.swift", "Tests/NeoAnki2Tests/ItemEditingRoundTripTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ClozeEditingInvariantTests.swift", "Tests/NeoAnkiApplicationTests/ItemEditorDraftTests.swift", "Tests/NeoAnkiFeaturesTests/EditorSaveOperationTests.swift", "Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift"],
+      "sources": ["Sources/NeoAnkiTextEditing/DraftProtection.swift", "Sources/NeoAnki2/AddItemView.swift", "Sources/NeoAnki2/AddItemPresentation.swift", "Sources/NeoAnki2/ItemsModel.swift", "Sources/NeoAnki2/ItemEditorState.swift", "Sources/NeoAnkiApplication/EditorState.swift", "Sources/NeoAnkiFeatures/EditorSaveOperation.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/ItemDraftValidation.swift", "Sources/NeoAnkiApplication/AuthoringTypeMemory.swift", "Sources/NeoAnkiApplication/MediaIngestPolicy.swift"],
+      "tests": ["Tests/NeoAnkiTextEditingTests/TextEditingTests.swift", "UITests/NeoAnki2UITests/LibraryUITests.swift", "UITests/NeoAnki2UITests/TemplatesAdvancedUITests.swift", "Tests/NeoAnki2Tests/ItemsModelTests.swift", "Tests/NeoAnki2Tests/ItemEditorStateTests.swift", "Tests/NeoAnki2Tests/EditorDecisionStateTests.swift", "Tests/NeoAnki2Tests/ItemEditReconciliationFlowTests.swift", "Tests/NeoAnkiApplicationTests/ItemEditingContractTests.swift", "Tests/NeoAnkiApplicationTests/GeneratedDeckEditingTests.swift", "Tests/NeoAnkiFeaturesTests/CardEditingRegressionTests.swift", "Tests/NeoAnkiFeaturesTests/ItemEditingPersistenceTests.swift", "Tests/NeoAnkiFeaturesTests/ItemEditingStudyFlowTests.swift", "Tests/NeoAnki2Tests/NativeItemEditorHydrationTests.swift", "Tests/NeoAnki2Tests/ItemEditingRoundTripTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ClozeEditingInvariantTests.swift", "Tests/NeoAnkiApplicationTests/ItemEditorDraftTests.swift", "Tests/NeoAnkiFeaturesTests/EditorSaveOperationTests.swift", "Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnkiApplicationTests/AuthoringTypeMemoryTests.swift", "Tests/NeoAnkiApplicationTests/MediaIngestPolicyTests.swift"],
       "screenshot": "assets/screenshots/item-add.png"
     },
     {
@@ -523,7 +524,7 @@
       "id": "templates",
       "name": "Fill Card setups in five static layouts",
       "article": "user/item-types-and-templates.md",
-      "sources": ["Sources/NeoAnkiSharedUI/CardSetupEditorView.swift", "Sources/NeoAnkiSharedUI/CardWireframeView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift"],
+      "sources": ["Sources/NeoAnkiSharedUI/CardSetupEditorView.swift", "Sources/NeoAnkiSharedUI/CardWireframeView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorReducer.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorPolicies.swift", "Sources/NeoAnkiSharedUI/CardSetupCollectionView.swift", "Sources/NeoAnkiSharedUI/CardSetupSourcePicker.swift", "Sources/NeoAnkiSharedUI/CardLayoutChoice.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorAccessibilityID.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorDisplayNames.swift", "Sources/NeoAnkiSharedUI/SharedStudyContentVisibility.swift"],
       "tests": ["UITests/NeoAnki2UITests/TemplatesUITests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnki2Tests/CardSetupEditorProjectionTests.swift", "Tests/NeoAnki2Tests/StudyCompositionTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/TemplateCompatibilityTests.swift"],
       "screenshot": "assets/screenshots/template-editor.png"
     },
@@ -531,7 +532,7 @@
       "id": "template-advanced",
       "name": "Configure Availability and Learning routes",
       "article": "user/item-types-and-templates.md",
-      "sources": ["Sources/NeoAnkiSharedUI/CardSetupEditorView.swift", "Sources/NeoAnkiApplication/ItemTypeStudioDraft.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/Template.swift"],
+      "sources": ["Sources/NeoAnkiSharedUI/CardSetupEditorView.swift", "Sources/NeoAnkiApplication/ItemTypeStudioDraft.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/Template.swift", "Sources/NeoAnkiSharedUI/AvailabilityRuleEditor.swift"],
       "tests": ["UITests/NeoAnki2UITests/TemplatesAdvancedUITests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnki2Tests/CardSetupEditorProjectionTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/TemplateCompatibilityTests.swift"],
       "screenshot": "assets/screenshots/template-advanced.png"
     },
@@ -625,8 +626,8 @@
       "id": "learn-in-context",
       "name": "Find cited local examples and create vocabulary card sets",
       "article": "user/authoring-items.md",
-      "sources": ["Sources/NeoAnkiFeatures/VocabularyExampleLookup.swift", "Sources/NeoAnkiFeatures/AppleContextProviders.swift", "Sources/NeoAnkiSharedUI/KnownWordsView.swift", "Sources/NeoAnkiSharedUI/VocabularyAuthoringEntry.swift", "Tools/VocabularySources/normalize_stardict_ukrainian.py", "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift", "Sources/NeoAnkiFeatures/VocabularySentenceForms.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/VocabularyExampleLookupTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularySentenceFormsTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnkiFeaturesTests/ContextProviderRegressionTests.swift", "Extensions/Chrome/tests/integration.mjs"]
+      "sources": ["Sources/NeoAnkiFeatures/VocabularyExampleLookup.swift", "Sources/NeoAnkiFeatures/AppleContextProviders.swift", "Sources/NeoAnkiSharedUI/KnownWordsView.swift", "Sources/NeoAnkiSharedUI/VocabularyAuthoringEntry.swift", "Tools/VocabularySources/normalize_stardict_ukrainian.py", "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift", "Sources/NeoAnkiFeatures/VocabularySentenceForms.swift", "Sources/NeoAnkiFeatures/VocabularyComposerRules.swift"],
+      "tests": ["Tests/NeoAnkiFeaturesTests/VocabularyExampleLookupTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularySentenceFormsTests.swift", "Platforms/iOSUITests/NeoAnki2MobileUITests.swift", "Tests/NeoAnkiFeaturesTests/ContextProviderRegressionTests.swift", "Extensions/Chrome/tests/integration.mjs", "Tests/NeoAnkiFeaturesTests/VocabularyComposerRulesTests.swift"]
     },
     {
       "id": "saved-context-examples",
