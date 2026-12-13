@@ -277,7 +277,7 @@ func readerScenarioMarksWordsAndUndoes(_ scenario: ReaderLanguage) async throws 
     #expect(frequent.allSatisfy { undone.lemmas[$0] != .known || scenario.lemmas.contains($0) })
 }
 
-/// A sentence from each language's corpus, with the word a reader makes a card from.
+/// A sentence from each language's corpus, with the word a reader saves an item for.
 private let cardSentences: [(language: String, slug: String, word: String, sentence: String)] = [
     ("en", "pride-and-prejudice-chapters-1-2", "fortune",
      "It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife."),
@@ -286,11 +286,11 @@ private let cardSentences: [(language: String, slug: String, word: String, sente
      "Скільки разів гонили його стрільці, тровили його Псами, заставляли на нього заліза або підкидали йому затроєного м'яса, нічим не могли йому доїхати кінця."),
 ]
 
-/// The Card Creator saves a word with its dictionary meaning and sentence: One-Click create with
-/// a source, a retry after a lost response that yields one item, a duplicate warning for the next
-/// card from the same word, Edit (PUT with the current ETag, keeping the source), a stale edit
-/// refused, and Undo (DELETE).
-@Test func readerScenarioCreatesCardsFromCorpusSentences() async throws {
+/// An API client saves a corpus word as an item with its dictionary meaning, its sentence, and
+/// the sentence's source: a create with a source, a retry after a lost response that yields one
+/// item, a duplicate warning for the next item from the same word, an edit (PUT with the current
+/// ETag, keeping the source), a stale edit refused, and a delete.
+@Test func readerScenarioSavesSourcedItemsFromCorpusSentences() async throws {
     let reader = try await Reader.start()
     let basic = BuiltInItemTypes.basicID.uuidString.lowercased()
     let front = BuiltInItemTypes.frontFieldID.uuidString.lowercased()
@@ -347,7 +347,7 @@ private let cardSentences: [(language: String, slug: String, word: String, sente
         let stale = try await reader.call(.put, "/v1/items/\(id)", ifMatch: etag, json: body(nil, back: "stale"))
         #expect(stale.status == 412)
 
-        // Undo deletes the card.
+        // Deleting removes the item.
         let deleted = try await reader.call(.delete, "/v1/items/\(id)", ifMatch: try #require(edited.headers["ETag"]))
         #expect(deleted.status == 204)
         #expect(try await reader.call(.get, "/v1/items/\(id)").status == 404)

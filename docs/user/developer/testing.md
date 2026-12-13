@@ -256,9 +256,10 @@ NEOANKI_RECORD_READING_FORMS=1 swift test --filter readerScenarioRecorded
 The Swift Reading Mode lookup (`Sources/NeoAnkiReading/Lookup`) is checked against what the
 companion's JavaScript lookup answered over the same packs. The goldens are
 `Tests/NeoAnkiReadingTests/Lookup/Fixtures/js-lookup-*.json`. They cover every `lookupSamples`
-word and every distinct corpus word. Each case records the ranked entries, the panel's meanings,
-notes and lemma, and the One-Click meaning. They are frozen: the JavaScript and its recorder
-were removed when the companion moved onto the app's endpoints.
+word and every distinct corpus word. Each case records the ranked entries and the panel's
+meanings, notes, and lemma; the retired One-Click's meaning is also recorded but no longer
+compared. They are frozen: the JavaScript and its recorder were removed when the companion
+moved onto the app's endpoints.
 
 The Swift Reading Mode analysis (`Sources/NeoAnkiReading/Analysis`) is checked against the
 companion's JavaScript segmentation, joining, states, coverage, and "Mark the rest as known"

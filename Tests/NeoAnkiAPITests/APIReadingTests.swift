@@ -206,8 +206,8 @@ func readingAnalysisMatchesTheLibraryWithJudgedKnownWords(language: String) asyn
 
 // MARK: - Lookups
 
-/// Every lookupSamples case answers as the JavaScript did: meanings, notes, the lemma, and
-/// One-Click's entries and meaning.
+/// Every lookupSamples case answers as the JavaScript did: meanings, notes, and the lemma. (The
+/// goldens also hold the retired One-Click's answers, which the API no longer returns.)
 @Test func readingLookupsMatchTheJavaScriptGoldens() async throws {
     let reader = try await Reader.start()
     let golden = try #require(try readingJSON("Lookup/Fixtures/js-lookup-samples.json") as? [String: Any])
@@ -245,10 +245,7 @@ func readingAnalysisMatchesTheLibraryWithJudgedKnownWords(language: String) asyn
         if body["note"] as? String != expected["note"] as? String { differences.append("note") }
         if body["automatic"] as? Bool != expected["automatic"] as? Bool { differences.append("automatic") }
         if body["lemma"] as? String != expected["lemma"] as? String { differences.append("lemma") }
-        let oneClick = body["oneClick"] as? [String: Any], expectedOneClick = expected["oneClick"] as? [String: Any]
-        if oneClick?["spelling"] as? String != expectedOneClick?["spelling"] as? String
-            || oneClick?["entryIDs"] as? [String] != expectedOneClick?["entries"] as? [String] { differences.append("One-Click") }
-        if body["oneClickMeaning"] as? String ?? "" != expected["oneClickMeaning"] as? String ?? "" { differences.append("One-Click meaning") }
+        if body["oneClick"] != nil || body["oneClickMeaning"] != nil { differences.append("retired One-Click fields") }
         if !differences.isEmpty { mismatches.append("\(name): \(differences.joined(separator: ", "))") }
         if mismatches.isEmpty, value["text"] as? String == "said" { try expectConforms(body, schema: "ReadingLookup") }
     }
@@ -325,61 +322,6 @@ private func libraryLookup(_ reader: Reader, text: String, language: String, pac
                                                     context: ReadingLookupContext(initial: initial)))
 }
 
-// MARK: - Placement
-
-@Test func readingPlacementPlansTheTopWordsToMark() async throws {
-    let root = TestTemporaryDirectory.url.appendingPathComponent("reading-placement-\(UUID().uuidString)/Vocabulary Packs", isDirectory: true)
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    // Stress-marked Ukrainian words, most frequent first.
-    let words = ["ха́та", "кни́жка", "ліс", "вода́", "мі́сто", "село́"]
-    var bytes = Data()
-    for (index, word) in words.enumerated() {
-        let entry = LexicalEntry(id: "uk:\(index)", language: "uk", canonicalForm: LexicalForm(text: LocalizedText(word, language: "uk")),
-                                 senses: [LexicalSense(id: "s", definitions: [Definition(text: LocalizedText("meaning", language: "en"))])],
-                                 frequency: Double(100 - index * 10))
-        bytes.append(try JSONEncoder().encode(entry))
-        bytes.append(0x0A)
-    }
-    let jsonl = root.deletingLastPathComponent().appendingPathComponent("uk.jsonl")
-    try bytes.write(to: jsonl)
-    _ = try VocabularyPackCompiler.compile(jsonlURL: jsonl, to: root.appendingPathComponent("uk.neovocab", isDirectory: true),
-                                           descriptor: .init(id: "placement.uk", title: "Placement", languages: ["uk"],
-                                                             capabilities: [.lexicon, .frequency]))
-    let store = try ItemStore(databaseURL: root.deletingLastPathComponent().appendingPathComponent("library.sqlite"))
-    try await store.bootstrap()
-    let api = NeoAnkiAPIService(store: store, authorization: APIAuthorizationStore(persistence: InMemoryAPICredentialPersistence()),
-                                pairingApprover: ApproveAllPairings(), applicationVersion: "test", vocabularyRootURL: root)
-    let token = try await pair(api, scopes: ["known-words.read", "known-words.write", "vocabulary.read"])
-    let reader = Reader(api: api, store: store, token: token, origin: nil)
-    try await reader.judge([("ліс", "ліс", "unfamiliar")], language: "uk")
-
-    func plan(_ bands: [[String: Any]], pack: String = "placement.uk") async throws -> (status: Int, body: [String: Any]) {
-        let response = try await reader.call(.post, "/v1/reading/placements", json: ["language": "uk", "packId": pack, "bands": bands])
-        return (response.status, response.body as? [String: Any] ?? [:])
-    }
-    // Known 2 of 2 in the first band, 4 of 5 in the second: both are marked; 1 of 2 in the third stops.
-    let planned = try await plan([
-        ["end": 2, "sample": 2, "known": 2],
-        ["end": 5, "sample": 5, "known": 4, "unknown": ["мі́сто"]],
-        ["end": 6, "sample": 2, "known": 1],
-    ])
-    #expect(planned.status == 200)
-    try expectConforms(planned.body, schema: "ReadingPlacement")
-    #expect(planned.body["target"] as? Int == 5)
-    #expect(planned.body["total"] as? Int == 6)
-    let entries = planned.body["entries"] as? [[String: Any]] ?? []
-    // ліс has a status and мі́сто was left unticked; the expression drops stress marks, the lemma keeps them.
-    #expect(entries.map { ($0["term"] as? [String: Any])?["lemma"] as? String } == ["ха́та", "кни́жка", "вода́"])
-    #expect(entries.map { ($0["term"] as? [String: Any])?["expression"] as? String } == ["хата", "книжка", "вода"])
-    #expect(entries.allSatisfy { $0["judgment"] as? String == "known" })
-    let none = try await plan([["end": 2, "sample": 2, "known": 1]])
-    #expect(none.body["target"] as? Int == 0 && (none.body["entries"] as? [Any])?.isEmpty == true)
-    #expect(try await plan([["end": 2, "sample": 2, "known": 3]]).status == 422)
-    #expect(try await plan([["end": 5, "sample": 2, "known": 2], ["end": 2, "sample": 2, "known": 2]]).status == 422)
-    #expect(try await plan([]).status == 422)
-    #expect(try await plan([["end": 2, "sample": 2, "known": 2]], pack: "missing").status == 404)
-}
-
 // MARK: - Contract
 
 @Test func readingEndpointsEnforceScopesLimitsAndAdvertiseTheirCapability() async throws {
@@ -398,16 +340,15 @@ private func libraryLookup(_ reader: Reader, text: String, language: String, pac
     }
     let pointer = { (body: [String: Any]) in (body["errors"] as? [[String: Any]])?.first?["pointer"] as? String }
 
-    // Scopes: analysis and placements read Known Words; lookups read the packs, with state only
-    // for a client that may also read Known Words.
+    // Scopes: analysis reads Known Words; lookups read the packs, with state only for a client
+    // that may also read Known Words.
     let vocabularyOnly = try await pair(reader.api, scopes: ["vocabulary.read"])
     let knownWordsOnly = try await pair(reader.api, scopes: ["known-words.read"])
     let denied = try await status("/v1/reading/analysis", block, token: vocabularyOnly)
     #expect(denied.0 == 403 && denied.1["requiredScope"] as? String == "known-words.read")
-    let deniedPlacement = try await status("/v1/reading/placements",
-                                           ["language": "en", "packId": "fixture.oewn.en", "bands": [["end": 1, "sample": 1, "known": 1]]],
-                                           token: vocabularyOnly)
-    #expect(deniedPlacement.0 == 403)
+    // Estimate my level's placements endpoint was retired with it.
+    #expect(try await status("/v1/reading/placements",
+                             ["language": "en", "packId": "fixture.oewn.en", "bands": [["end": 1, "sample": 1, "known": 1]]]).0 == 404)
     #expect(try await status("/v1/reading/analysis", block, token: knownWordsOnly).0 == 200)
     let lookup = ["text": "cat", "language": "en", "packId": "fixture.oewn.en"]
     let deniedLookup = try await status("/v1/reading/lookups", lookup, token: knownWordsOnly)
@@ -475,7 +416,6 @@ private func libraryLookup(_ reader: Reader, text: String, language: String, pac
     for (path, handler, scope, request, response) in [
         ("/v1/reading/analysis", APIEndpointHandler.analyzeReading, "known-words.read", "ReadingAnalysisInput", "ReadingAnalysis"),
         ("/v1/reading/lookups", .lookUpReading, "vocabulary.read", "ReadingLookupInput", "ReadingLookup"),
-        ("/v1/reading/placements", .planReadingPlacement, "known-words.read", "ReadingPlacementInput", "ReadingPlacement"),
     ] {
         let operation = try #require(paths[path]?["post"] as? [String: Any], "\(path)")
         #expect(operation["operationId"] as? String == handler.rawValue)

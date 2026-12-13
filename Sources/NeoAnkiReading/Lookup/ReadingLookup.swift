@@ -35,7 +35,7 @@ public struct ReadingLookupContext: Codable, Hashable, Sendable {
     public var startsSentence: Bool { initial ?? before.map(ReadingLookup.startsSentence(before:)) ?? false }
 }
 
-/// The word panel's and One-Click's answer for an expression.
+/// The word panel's answer for an expression.
 public struct ReadingLookupResult: Codable, Hashable, Sendable {
     /// The dictionary form a judgment of the expression is saved with, when the entries agree on one.
     public var lemma: String?
@@ -46,64 +46,22 @@ public struct ReadingLookupResult: Codable, Hashable, Sendable {
     /// Whether the panel may pick a meaning for the reader; false offers meanings only by choice
     /// (function words, words found only in other capitals).
     public var automatic: Bool
-    /// The entries One-Click takes its meaning from, or nil when it fills in none.
-    public var oneClick: ReadingOneClick?
 
-    /// The text the Card Creator's One-Click fills the meaning with, or nil.
-    public var oneClickMeaning: String? { oneClick.flatMap { $0.meaning.isEmpty ? nil : $0.meaning } }
-
-    public init(lemma: String? = nil, meanings: [ReadingMeaning] = [], note: String? = nil, automatic: Bool = true,
-                oneClick: ReadingOneClick? = nil) {
+    public init(lemma: String? = nil, meanings: [ReadingMeaning] = [], note: String? = nil, automatic: Bool = true) {
         self.lemma = lemma
         self.meanings = meanings
         self.note = note
         self.automatic = automatic
-        self.oneClick = oneClick
-    }
-
-    private enum CodingKeys: String, CodingKey { case lemma, meanings, note, automatic, oneClick, oneClickMeaning }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        lemma = try container.decodeIfPresent(String.self, forKey: .lemma)
-        meanings = try container.decode([ReadingMeaning].self, forKey: .meanings)
-        note = try container.decodeIfPresent(String.self, forKey: .note)
-        automatic = try container.decode(Bool.self, forKey: .automatic)
-        oneClick = try container.decodeIfPresent(ReadingOneClick.self, forKey: .oneClick)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(lemma, forKey: .lemma)
-        try container.encode(meanings, forKey: .meanings)
-        try container.encodeIfPresent(note, forKey: .note)
-        try container.encode(automatic, forKey: .automatic)
-        try container.encodeIfPresent(oneClick, forKey: .oneClick)
-        try container.encodeIfPresent(oneClickMeaning, forKey: .oneClickMeaning)
-    }
-}
-
-/// The exact-lookup entries One-Click uses: those of `spelling` (the expression, a base form, or
-/// a compound spelling), best first, and the meaning it fills in from the first.
-public struct ReadingOneClick: Codable, Hashable, Sendable {
-    public var spelling: String
-    public var entryIDs: [String]
-    public var meaning: String
-
-    public init(spelling: String, entryIDs: [String], meaning: String) {
-        self.spelling = spelling
-        self.entryIDs = entryIDs
-        self.meaning = meaning
     }
 }
 
 /// Meanings for an expression a reader selected, from the installed dictionaries: the port of the
-/// Chrome companion's word-panel lookup (`readingDictionary` in reading-worker.js) and One-Click
-/// meaning (`lookUpMeaning` in creator-worker.js).
+/// Chrome companion's word-panel lookup (`readingDictionary` in reading-worker.js), which Reading
+/// Mode's word panel and Mine sentence use.
 ///
 /// `selected` is the dictionary the reader chose. The panel looks there first, then in the other
-/// `installed` dictionaries for the language, in their order; One-Click uses `selected` alone.
-/// Dictionary forms come from the packs `formsDictionaries` picks.
+/// `installed` dictionaries for the language, in their order. Dictionary forms come from the packs
+/// `formsDictionaries` picks.
 public struct ReadingLookup: Sendable {
     public var selected: (any ReadingDictionary)?
     public var installed: [any ReadingDictionary]
@@ -113,14 +71,10 @@ public struct ReadingLookup: Sendable {
         self.installed = installed
     }
 
-    /// The panel's meanings and One-Click's for `request`.
+    /// The panel's meanings for `request`.
     public func lookUp(_ request: ReadingLookupRequest) async -> ReadingLookupResult {
-        let initial = request.context.startsSentence
-        async let panel = panel(request.text, language: request.language, meaningLanguage: request.meaningLanguage, initial: initial)
-        async let click = oneClick(request.text, language: request.language, initial: initial)
-        var result = await panel
-        result.oneClick = await click
-        return result
+        await panel(request.text, language: request.language, meaningLanguage: request.meaningLanguage,
+                    initial: request.context.startsSentence)
     }
 
     // MARK: Spellings
@@ -383,66 +337,5 @@ public struct ReadingLookup: Sendable {
             value.note = "The dictionary lists this word only with other capitalization."
         }
         return value
-    }
-
-    // MARK: One-Click
-
-    /// The exact-lookup entries One-Click takes a meaning from: those of the first spelling from
-    /// `spellings` that has entries of its own, best first, where `search(spelling)` returns a
-    /// dictionary's exact-lookup entries. Entries under another capitalization only are not the
-    /// word's own (windows: Windows, so the base window is used; it: only IT, so nothing). An
-    /// English function word below the coverage threshold gets nothing, unless the dictionary lists
-    /// it as a function word itself.
-    public static func oneClickEntries(
-        _ text: String, language: String, initial: Bool = false,
-        spellings: (String, String) -> [String] = ReadingLookup.spellings(_:language:),
-        search: (String) async throws -> [LexicalEntry]
-    ) async rethrows -> (spelling: String, entries: [LexicalEntry])? {
-        let word = LookupText.trim(text)
-        func accept(_ spelling: String, _ entries: [LexicalEntry]) -> (spelling: String, entries: [LexicalEntry])? {
-            // The function word may be the base that supplied the entries (cannot: can).
-            let functional = ReadingFunctionWords.functionWord(
-                of: word, spelling: spelling, language: language, initial: initial,
-                ownSpelling: entries.contains { LookupText.same($0.lookupCanonical, word) }
-            )
-            if let functional, !functional.automatic, !ReadingEntryRanking.hasClosedClassEntry(entries) { return nil }
-            return (spelling, entries)
-        }
-        var capitalized: [LexicalEntry]?
-        for spelling in spellings(word, language) {
-            let isWord = LookupText.same(spelling, word)
-            let options = isWord && initial
-            let entries = ReadingEntryRanking.ranked(try await search(spelling), for: spelling, initial: options)
-            if entries.isEmpty { continue }
-            if ReadingEntryRanking.onlyOtherCapitalization(
-                entries, for: ReadingEntryRanking.writtenLike(spelling, word: word), initial: options
-            ) {
-                // A sentence-initial Mr or Christmas: its own entries, unless a base form has some.
-                if isWord, ReadingEntryRanking.ownCapitalized(entries, for: word), capitalized == nil { capitalized = entries }
-                continue
-            }
-            return accept(spelling, entries)
-        }
-        return capitalized.flatMap { accept(word, $0) }
-    }
-
-    /// One-Click's meaning for a short selection (a word or phrase of up to four words) from the
-    /// selected dictionary: the best ranked entry for the selection, else for its regular English
-    /// base form ("animals" → animal) or the spellings of a hyphenated compound (to-morrow →
-    /// tomorrow). Nil when nothing fits or the dictionary fails.
-    public func oneClick(_ text: String, language: String, initial: Bool = false) async -> ReadingOneClick? {
-        guard let selected, !text.isEmpty, LookupText.whitespaceParts(text) <= 4 else { return nil }
-        let primary = LookupText.primaryCode(language)
-        do {
-            guard let found = try await Self.oneClickEntries(text, language: language, initial: initial, search: { spelling in
-                ReadingEntryRanking.inWordsAlphabet(
-                    try await selected.exactEntries(for: spelling, language: primary.isEmpty ? nil : primary), for: spelling
-                )
-            }) else { return nil }
-            return ReadingOneClick(spelling: found.spelling, entryIDs: found.entries.map(\.id),
-                                   meaning: ReadingMeanings.oneClickMeaning(found.entries.first))
-        } catch {
-            return nil
-        }
     }
 }

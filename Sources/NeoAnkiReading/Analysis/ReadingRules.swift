@@ -193,15 +193,4 @@ public enum ReadingRules {
         }
         return order.map { key in ReadingRestEntry(key: key, expression: chosen[key]!, lemma: lemmaOf(key).flatMap { $0.isEmpty ? nil : $0 }) }
     }
-
-    /// Placement bands `{ end, sample, known }` from most frequent: how many top words to mark,
-    /// every band up to the first one where the learner knows less than 80% of the sample.
-    public static func placementTarget(_ bands: [(end: Int, sample: Int, known: Int)], total: Int = .max) -> Int {
-        var end = 0
-        for band in bands {
-            if band.sample == 0 || Double(band.known) / Double(band.sample) < 0.8 { break }
-            end = band.end
-        }
-        return min(end, total)
-    }
 }

@@ -742,12 +742,17 @@ server exposes:
 | Method | Path | Scope | Purpose |
 | --- | --- | --- | --- |
 | `POST` | `/v1/reading/analysis` | `known-words.read` | Units, states, coverage, and "mark the rest" for blocks of page text |
-| `POST` | `/v1/reading/lookups` | `vocabulary.read` | Word-panel meanings, notes, lemma, One-Click meaning, and sentence context |
-| `POST` | `/v1/reading/placements` | `known-words.read` | The judgments "Estimate my level" records for the checked frequency bands |
+| `POST` | `/v1/reading/lookups` | `vocabulary.read` | Word-panel meanings, notes, lemma, and sentence context |
 | `POST` | `/v1/reading/transcripts` | any | A video's subtitle phrases from its caption tracks (`video.mining`) |
 
 These operations only read. They take no `Idempotency-Key`, are not serialized
 with library mutations, and never return `X-NeoAnki-Change-Cursor`.
+
+On 2026-12-13, `POST /v1/reading/placements` (`planReadingPlacement`) and the
+lookup's `oneClick` and `oneClickMeaning` members were removed from `/v1`. They
+served only the Chrome companion's "Estimate my level" and Card Creator
+One-Click, which the companion retired on 2026-12-12 before any other client
+adopted them. A placement request now returns HTTP 404.
 
 An analysis request is `{language, packId?, blocks: [{id, text}], restOfPage?:
 {touched?}}`. Each block is a paragraph, list item, or table cell, analyzed on
@@ -769,16 +774,10 @@ unassessed single word that "mark the rest" records, except the expressions in
 A lookup request is `{text, language, meaningLanguage?, packId?, context?:
 {before?, initial?, block?: {text, start, end}}}`; `meaningLanguage` defaults to
 `en`. The response has the expression's match `key`, `forms`, `lemma`,
-`judgmentLemma`, the panel's `meanings`, `note`, and `automatic`, One-Click's
-`oneClick` entries and `oneClickMeaning` from `packId` alone, the sentence
+`judgmentLemma`, the panel's `meanings`, `note`, and `automatic`, the sentence
 `context` of `context.block`, and `state` when the client may also read Known
 Words. `initial`, else the block's sentence, else `before` decides whether a
 capitalized expression starts its sentence.
-
-A placement request is `{language, packId, bands: [{end, sample, known,
-unknown?}]}`, the frequency bands the reader checked, most frequent first. The
-response has the `target` number of top words to mark, the pack's `total`, and
-the `entries` to post to `/v1/known-words/judgment-batches`.
 
 When `/v1/meta` lists the `video.mining` capability, `POST
 /v1/reading/transcripts` turns a video's caption tracks into the phrases video
@@ -816,8 +815,7 @@ audio` fields and media setups in place, without changing any card; see
   coverage, and "mark the rest" equal the Chrome companion's recorded
   JavaScript answers, whether a page is sent whole or in screen-sized batches.
 - **READ-002:** For every recorded lookup sample, the panel's meanings, note,
-  `automatic`, lemma, and One-Click entries and meaning equal the recorded
-  JavaScript answers.
+  `automatic`, and lemma equal the recorded JavaScript answers.
 - **READ-003:** Dictionary forms are cached per language and pack revision;
   analyzing the same text again after a judgment asks the packs nothing new.
 - **READ-004:** An analysis of more than 10,000 blocks or 1,000,000 UTF-16 code

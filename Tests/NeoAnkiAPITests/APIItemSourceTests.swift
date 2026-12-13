@@ -4,7 +4,7 @@ import NeoAnkiCore
 import Testing
 
 /// Contract for item source provenance (ADR 0011) and for duplicate checks on
-/// a candidate that is not saved yet, both used by the Chrome Card Creator.
+/// a candidate that is not saved yet, both public to local API clients.
 private let basicType = BuiltInItemTypes.basicID.uuidString.lowercased()
 private let frontField = BuiltInItemTypes.frontFieldID.uuidString.lowercased()
 private let backField = BuiltInItemTypes.backFieldID.uuidString.lowercased()

@@ -48,8 +48,8 @@ private struct Corpus {
     func dictionary(_ language: String) -> any ReadingDictionary { dictionaries.first { $0.id == packOf[language] }! }
     func lookup(_ language: String) -> ReadingLookup { ReadingLookup(selected: dictionary(language), installed: dictionaries) }
 
-    /// An exact lookup as the panel and the Card Creator see it, best entry first, without entries
-    /// in another alphabet than the word.
+    /// An exact lookup as the word panel sees it, best entry first, without entries in another
+    /// alphabet than the word.
     func exact(_ language: String, _ word: String, initial: Bool = false) async throws -> [LexicalEntry] {
         ReadingEntryRanking.ranked(try await search(language)(word), for: word, initial: initial)
     }
@@ -59,9 +59,19 @@ private struct Corpus {
         return { word in ReadingEntryRanking.inWordsAlphabet(try await dictionary.exactEntries(for: word, language: language), for: word) }
     }
 
-    /// One-Click's entries for `word` from the language's pack.
-    func oneClick(_ language: String, _ word: String, initial: Bool = false) async throws -> [LexicalEntry]? {
-        try await ReadingLookup.oneClickEntries(word, language: language, initial: initial, search: search(language))?.entries
+    /// The entry the word panel's first meaning for `word` comes from, best ranked first, or nil
+    /// when the panel offers no meaning automatically (a function word, a word found only in other
+    /// capitals, or one without meanings).
+    func panelEntries(_ language: String, _ word: String, initial: Bool = false) async throws -> [LexicalEntry]? {
+        let lookup = lookup(language)
+        let found = await lookup.dictionaryMeanings(word, language: language, meaningLanguage: "en", initial: initial)
+        let result = ReadingLookup.withNotes(found, expression: word, language: language, initial: initial)
+        guard result.automatic, let first = result.meanings.first, let spelling = found.spelling else { return nil }
+        let entries = try await exact(language, spelling, initial: LookupText.same(spelling, word) && initial)
+        let source = entries.drop { entry in
+            !entry.senses.contains { $0.definitions.contains { LookupText.trim($0.text.value) == first.meaning } }
+        }
+        return Array(source)
     }
 
     func panel(_ word: String, language: String = "en", initial: Bool = false) async -> ReadingLookupResult {
@@ -150,46 +160,38 @@ private struct Corpus {
     #expect(ReadingFunctionWords.credit.hasPrefix("Word lists by Lingevo"))
 }
 
-@Test func oneClickTakesAFunctionWordsOwnEntriesAndCapitalizedLemmas() async throws {
+@Test func thePanelTakesAFunctionWordsOwnEntriesAndCapitalizedLemmas() async throws {
+    let panel = { (entries: [LexicalEntry], word: String, initial: Bool) async -> ReadingLookupResult in
+        let dictionary = ListDictionary(id: "en", languages: ["en"], entries: entries)
+        return await ReadingLookup(selected: dictionary, installed: [dictionary]).panel(word, language: "en", meaningLanguage: "en",
+                                                                                         initial: initial)
+    }
     // A pack that lists the function word itself (Wiktionary: "it", pronoun) still gives its meaning.
     let pronoun = [lexical("it", "pronoun", gloss: "The thing being discussed")]
     #expect(ReadingEntryRanking.hasClosedClassEntry(pronoun))
-    #expect(try await ReadingLookup.oneClickEntries("it", language: "en", spellings: { word, _ in [word] }, search: { _ in pronoun })?.entries.first?.id
-        == pronoun[0].id)
-    #expect(try await ReadingLookup.oneClickEntries("it", language: "en", spellings: { word, _ in [word] }, search: { _ in [lexical("IT", "noun")] }) == nil)
-    #expect(try await ReadingLookup.oneClickEntries("will", language: "en", spellings: { word, _ in [word] }, search: { _ in [lexical("will", "noun")] })
-        == nil)
-    // A sentence-initial capitalized word whose entries share its spelling keeps them (January),
-    // unless a base form has lowercase entries; It, with only IT, gets none.
-    let january = [lexical("January", "noun", gloss: "the first month")]
-    let english = [lexical("English", "noun"), lexical("English", "adjective")]
-    let only = { (entries: [LexicalEntry]) in { @Sendable (spelling: String) async throws -> [LexicalEntry] in
-        spelling == "January" || spelling == "English" ? entries : []
-    } }
-    #expect(try await ReadingLookup.oneClickEntries("January", language: "en", initial: true, spellings: { word, _ in [word] },
-                                                    search: only(january))?.entries.first?.id == january[0].id)
-    #expect(try await ReadingLookup.oneClickEntries("English", language: "en", initial: true, spellings: { word, _ in [word] },
-                                                    search: only(english))?.entries.count == 2)
-    #expect(try await ReadingLookup.oneClickEntries("It", language: "en", initial: true, spellings: { word, _ in [word] },
-                                                    search: { _ in [lexical("IT", "noun")] }) == nil)
+    let it = await panel(pronoun, "it", false)
+    #expect(it.automatic && it.note == nil && it.meanings.first?.meaning == "The thing being discussed 1")
+    #expect(!(await panel([lexical("IT", "noun")], "it", false)).automatic)
+    #expect(!(await panel([lexical("will", "noun")], "will", false)).automatic)
+    // A sentence-initial capitalized word whose entries share its spelling keeps them (January);
+    // It, with only IT, gets no meaning automatically.
+    let january = await panel([lexical("January", "noun", gloss: "the first month")], "January", true)
+    #expect(january.automatic && january.meanings.first?.meaning == "the first month 1")
+    #expect(await panel([lexical("English", "noun"), lexical("English", "adjective")], "English", true).meanings.count == 2)
+    #expect(!(await panel([lexical("IT", "noun")], "It", true)).automatic)
     // A capitalized plural's base is its capitalized lemma: Americans → American, Sundays → Sunday,
     // inside a sentence and at its start; a lowercase americans has no entry of its own.
     let american = [lexical("American", "noun", gloss: "a native of the United States")]
-    let bases = { (word: String, _: String) in word.hasSuffix("s") ? [word, String(word.dropLast()).lowercased()] : [word] }
-    let pack = { (entries: [LexicalEntry], lemma: String) in { @Sendable (spelling: String) async throws -> [LexicalEntry] in
-        spelling.lowercased() == lemma ? entries : []
-    } }
     #expect(ReadingEntryRanking.writtenLike("american", word: "Americans") == "American")
     #expect(ReadingEntryRanking.writtenLike("american", word: "americans") == "american")
     #expect(!ReadingEntryRanking.onlyOtherCapitalization(american, for: ReadingEntryRanking.writtenLike("american", word: "Americans")))
     for initial in [false, true] {
-        #expect(try await ReadingLookup.oneClickEntries("Americans", language: "en", initial: initial, spellings: bases,
-                                                        search: pack(american, "american"))?.entries.first?.id == american[0].id)
+        let value = await panel(american, "Americans", initial)
+        #expect(value.automatic && value.meanings.first?.meaning == "a native of the United States 1", "\(initial)")
     }
-    #expect(try await ReadingLookup.oneClickEntries("americans", language: "en", spellings: bases, search: pack(american, "american")) == nil)
-    let sunday = [lexical("Sunday", "noun")]
-    #expect(try await ReadingLookup.oneClickEntries("Sundays", language: "en", spellings: bases, search: pack(sunday, "sunday"))?
-        .entries.first?.id == sunday[0].id)
+    #expect(!(await panel(american, "americans", false)).automatic)
+    let sundays = await panel([lexical("Sunday", "noun")], "Sundays", false)
+    #expect(sundays.automatic && sundays.meanings.first?.meaning == "Sunday (noun) 1")
 }
 
 // MARK: English, through the corpus pack
@@ -205,10 +207,10 @@ private struct Corpus {
     // Lowercase entries rank before acronyms and other capitalizations; be, used far more than the
     // nouns spelled am, comes first.
     #expect(canonical(try await corpus.exact("en", "am")) == ["be", "am", "am", "AM", "AM", "Am"])
-    // OEWN has no "animals"; the Card Creator and the panel look up "animal" instead.
+    // OEWN has no "animals"; the panel looks up "animal" instead.
     #expect(try await corpus.exact("en", "animals").isEmpty)
     #expect(ReadingLookup.spellings("Animals", language: "en") == ["Animals", "animal"])
-    #expect(!ReadingMeanings.oneClickMeaning(try await corpus.exact("en", "animal").first).isEmpty)
+    #expect(!(try await corpus.meanings("en", "animal")).isEmpty)
     #expect(Array(ReadingLookup.spellings("pictures", language: "en-GB").prefix(2)) == ["pictures", "picture"])
     #expect(ReadingLookup.spellings("don't", language: "en") == ["don't"], "Contractions keep their spelling.")
     #expect(ReadingLookup.spellings("лисі", language: "uk") == ["лисі"], "Other languages rely on dictionary forms.")
@@ -231,7 +233,7 @@ private struct Corpus {
     for (word, lemma) in [("am", "be"), ("are", "be"), ("fell", "fall"), ("felt", "feel"), ("said", "say"), ("found", "find"),
                           ("saw", "see"), ("spoke", "speak"), ("thought", "think")] {
         #expect(head(try await corpus.exact("en", word)) == [lemma, "verb"], "\(word)")
-        #expect(head(try await corpus.oneClick("en", word)) == [lemma, "verb"], "\(word)")
+        #expect(head(try await corpus.panelEntries("en", word)) == [lemma, "verb"], "\(word)")
     }
     // lay keeps its own verb (342 uses; lie 554).
     #expect(head(try await corpus.exact("en", "lay")) == ["lay", "verb"])
@@ -242,12 +244,12 @@ private struct Corpus {
         return copy
     }
     #expect(head(ReadingEntryRanking.ranked(unranked, for: "am"))?.first == "am")
-    // The panel, like One-Click, starts am with be, offered automatically and without a note.
+    // The panel starts am with be, offered automatically and without a note.
     let am = await corpus.panel("am")
     #expect(am.meanings.first?.meaning.hasPrefix("have the quality of being") == true)
     #expect(am.automatic && am.note == nil)
     // died is die, women is woman, through the English rules.
-    #expect(head(try await corpus.oneClick("en", "died")) == ["die", "verb"])
+    #expect(head(try await corpus.panelEntries("en", "died")) == ["die", "verb"])
 }
 
 @Test func englishCapitalsFollowTheirPositionInTheSentence() async throws {
@@ -260,21 +262,21 @@ private struct Corpus {
     #expect(head(ReadingEntryRanking.ranked(try await entries("he"), for: "He", initial: true))?.first == "he")
     #expect(head(ReadingEntryRanking.ranked(try await entries("he"), for: "He"))?.first == "He")
     // A lowercase word found only in capitals has no entry of its own: "it" (only the acronym IT)
-    // gets no One-Click meaning; "windows" (only the trademark) takes the meaning of window.
+    // gets no meaning automatically; "windows" (only the trademark) takes the meaning of window.
     #expect(ReadingEntryRanking.onlyOtherCapitalization(try await corpus.exact("en", "it"), for: "it"))
-    #expect(try await corpus.oneClick("en", "it") == nil)
+    #expect(try await corpus.panelEntries("en", "it") == nil)
     #expect(!ReadingEntryRanking.onlyOtherCapitalization(try await corpus.exact("en", "it"), for: "IT"), "All caps is its own spelling.")
-    #expect(head(try await corpus.oneClick("en", "windows")) == ["window", "noun"])
-    #expect(head(try await corpus.oneClick("en", "Windows", initial: true)) == ["window", "noun"])
+    #expect(head(try await corpus.panelEntries("en", "windows")) == ["window", "noun"])
+    #expect(head(try await corpus.panelEntries("en", "Windows", initial: true)) == ["window", "noun"])
     // A sentence-initial capitalized word whose entries all share its spelling has its own meaning.
     for word in ["Mr", "Mrs", "Christmas"] {
         let value = await corpus.panel(word, initial: true)
         #expect(!value.meanings.isEmpty && value.automatic && value.note == nil, "\(word)")
-        #expect(head(try await corpus.oneClick("en", word, initial: true))?.first == word, "\(word)")
+        #expect(head(try await corpus.panelEntries("en", word, initial: true))?.first == word, "\(word)")
     }
     for word in ["It", "In", "A", "May"] {
         #expect(!(await corpus.panel(word, initial: true)).automatic, "\(word)")
-        #expect(try await corpus.oneClick("en", word, initial: true) == nil, "\(word)")
+        #expect(try await corpus.panelEntries("en", word, initial: true) == nil, "\(word)")
     }
     // Quoted speech starts a sentence; a quoted word inside one does not.
     #expect(ReadingLookup.startsSentence(before: "He said, “"))
@@ -294,7 +296,7 @@ private struct Corpus {
         #expect(!value.automatic, "\(word)")
         let note = ReadingFunctionWords.note(for: value, listed: !(try await corpus.exact("en", word)).isEmpty)
         #expect(["determiner", "pronoun", "modal verb"].contains { note.hasPrefix("Function word (\($0)). ") }, "\(note)")
-        #expect(try await corpus.oneClick("en", word) == nil, "\(word)")
+        #expect(try await corpus.panelEntries("en", word) == nil, "\(word)")
     }
     #expect(ReadingFunctionWords.note(for: try #require(ReadingFunctionWords.functionWord("the", language: "en")), listed: false)
         == "Function word (determiner). The dictionary has no entry for it. You can enter a meaning in the card set.")
@@ -308,19 +310,19 @@ private struct Corpus {
     }
     #expect(ReadingMeanings.definitions(try await entriesFor("IT"), language: "en", meaningLanguage: "en").first?.meaning
         .contains("information") == true)
-    #expect(head(try await corpus.oneClick("en", "IT")) == ["IT", "noun"])
+    #expect(head(try await corpus.panelEntries("en", "IT")) == ["IT", "noun"])
     #expect(ReadingMeanings.definitions(try await entriesFor("May"), language: "en", meaningLanguage: "en").first?.meaning
         == "the month following April and preceding June")
-    #expect(head(try await corpus.oneClick("en", "May")) == ["May", "noun"])
+    #expect(head(try await corpus.panelEntries("en", "May")) == ["May", "noun"])
     for (word, initial) in [("it", false), ("It", true), ("May", true), ("I", false), ("I", true)] {
         #expect(ReadingFunctionWords.functionWord(word, language: "en", initial: initial)?.automatic == false, "\(word)")
-        #expect(try await corpus.oneClick("en", word, initial: initial) == nil, "\(word)")
+        #expect(try await corpus.panelEntries("en", word, initial: initial) == nil, "\(word)")
     }
     // Capitalized inside a sentence, a word the dictionary has no entry spelled so is still one (My).
     #expect(ReadingFunctionWords.functionWord("My", language: "en", ownSpelling: false)?.kind == "determiner")
     #expect(ReadingFunctionWords.functionWord("My", language: "en") == nil)
     // cannot is looked up as can, the modal verb, so the noun "can" is not offered.
-    #expect(try await corpus.oneClick("en", "cannot") == nil)
+    #expect(try await corpus.panelEntries("en", "cannot") == nil)
     let cannot = await corpus.panel("cannot")
     #expect(!cannot.automatic)
     #expect(cannot.note == "Function word (modal verb). The dictionary's entries for “can” cover little of its use.")
@@ -337,9 +339,9 @@ private struct Corpus {
     let cans = await corpus.panel("cans")
     #expect(cans.meanings.first?.meaning.hasPrefix("airtight sealed metal container") == true)
     #expect(cans.note == nil)
-    #expect(head(try await corpus.oneClick("en", "cans")) == ["can", "noun"])
+    #expect(head(try await corpus.panelEntries("en", "cans")) == ["can", "noun"])
     #expect(await corpus.panel("likes").note == nil)
-    #expect(try await corpus.oneClick("en", "likes")?.isEmpty == false)
+    #expect(try await corpus.panelEntries("en", "likes")?.isEmpty == false)
     // Where the dictionary covers enough of a function word's use (as, up, like), its meaning is shown.
     for word in ["as", "up", "like"] {
         #expect(!(try await corpus.meanings("en", word)).isEmpty, "\(word)")
@@ -359,9 +361,9 @@ private struct Corpus {
 @Test func englishHyphenatedCompoundsFindTheirDictionarySpelling() async throws {
     let corpus = try await Corpus.open()
     #expect(ReadingLookup.spellings("to-morrow", language: "en") == ["to-morrow", "to morrow", "tomorrow"])
-    #expect(head(try await corpus.oneClick("en", "to-morrow")) == ["tomorrow", "noun"])
-    #expect(head(try await corpus.oneClick("en", "door-nail")) == ["doornail", "noun"])
-    #expect(try await corpus.oneClick("en", "whisk-tailed") == nil)
+    #expect(head(try await corpus.panelEntries("en", "to-morrow")) == ["tomorrow", "noun"])
+    #expect(head(try await corpus.panelEntries("en", "door-nail")) == ["doornail", "noun"])
+    #expect(try await corpus.panelEntries("en", "whisk-tailed") == nil)
     #expect(try await corpus.panel("to-morrow").meanings.first?.meaning == corpus.meanings("en", "tomorrow").first)
 }
 
@@ -369,8 +371,7 @@ private struct Corpus {
 
 @Test func japaneseMeaningsComeFromJMdictAndConjugationsFromTheirDictionaryForm() async throws {
     let corpus = try await Corpus.open()
-    #expect(ReadingMeanings.oneClickMeaning(try await corpus.exact("ja", "親譲り").first)
-        == "inheritance from a parent (property, trait, physique, etc.)")
+    #expect(try await corpus.meanings("ja", "親譲り").first == "inheritance from a parent (property, trait, physique, etc.)")
     #expect(try await corpus.meanings("ja", "あたま").first?.hasPrefix("head") == true)
     #expect(try await corpus.exact("ja", "下人").count == 1, "The compound is in JMdict even though the segmenter splits it.")
     #expect(try await corpus.exact("ja", "ない").contains { $0.canonicalForm.text.value == "地震" })
@@ -408,7 +409,6 @@ private struct Corpus {
 @Test func ukrainianMeaningsPreferRealGlossesOverFormOfNotes() async throws {
     let corpus = try await Corpus.open()
     let meat = try await corpus.exact("uk", "м’яса")
-    #expect(ReadingMeanings.oneClickMeaning(meat.first) == "meat; flesh (especially muscle); cannon fodder")
     #expect(ReadingMeanings.definitions(meat, language: "uk", meaningLanguage: "en").map(\.meaning)
         == ["meat", "flesh (especially muscle)", "cannon fodder"])
     #expect(try await corpus.meanings("uk", "лиса") == ["fox", "bald, bald-headed, hairless"])
@@ -420,8 +420,8 @@ private struct Corpus {
     #expect(ReadingMeanings.definitions([onlyForm], language: "uk", meaningLanguage: "en").map(\.meaning)
         == ["genitive singular of лис (lys)"])
     #expect(try await corpus.meanings("uk", "мене").first == "I (first-person singular subject pronoun)")
-    #expect(ReadingMeanings.oneClickMeaning(try await corpus.oneClick("uk", "м'яса")?.first)
-        == "meat; flesh (especially muscle); cannon fodder")
+    #expect(await corpus.panel("м'яса", language: "uk").meanings.map(\.meaning) == ["meat", "flesh (especially muscle)", "cannon fodder"])
+    #expect(head(try await corpus.panelEntries("uk", "м'яса")) == ["м'ясо", "noun"])
 }
 
 @Test func ukrainianGrammarFragmentsAreNotMeanings() {
@@ -433,7 +433,7 @@ private struct Corpus {
     }
 }
 
-// MARK: Dictionaries, fallbacks, and card text
+// MARK: Dictionaries and fallbacks
 
 /// A dictionary of hand-made entries, found by their spellings as written.
 private struct ListDictionary: ReadingDictionary {
@@ -489,20 +489,19 @@ private func ukrainian(_ word: String, _ gloss: String, forms: [String] = [], ex
                                entries: [ukrainian("ліс", "forest")], forms: ["лісу": ["ліс"]])
     let broken = ListDictionary(id: "uk.broken", languages: ["uk"], capabilities: [.morphology], fails: true)
     // The selected pack is for another language: the panel finds the word in the Ukrainian pack,
-    // through its dictionary forms; One-Click uses the selected pack alone.
+    // through its dictionary forms.
     let lookup = ReadingLookup(selected: english, installed: [english, broken, fable])
     let forest = await lookup.lookUp(ReadingLookupRequest(text: "лісу", language: "uk", meaningLanguage: "uk"))
     #expect(forest.meanings.map(\.meaning) == ["forest"])
     #expect(forest.lemma == "ліс")
-    #expect(forest.oneClick == nil && forest.oneClickMeaning == nil)
     // Without a selected pack there is nothing.
     #expect(await ReadingLookup(selected: nil, installed: [fable]).lookUp(ReadingLookupRequest(text: "ліс", language: "uk", meaningLanguage: "en"))
         == ReadingLookupResult())
-    // One-Click: phrases of more than four words, and a failing pack, give nothing.
+    // A failing pack gives nothing.
     let bank = ReadingLookup(selected: english, installed: [english])
-    #expect(await bank.oneClick("bank", language: "en")?.meaning == "bank (noun) 1")
-    #expect(await bank.oneClick("the bank of the river here", language: "en") == nil)
-    #expect(await ReadingLookup(selected: broken, installed: [broken]).oneClick("ліс", language: "uk") == nil)
+    #expect(await bank.panel("bank", language: "en", meaningLanguage: "en").meanings.map(\.meaning) == ["bank (noun) 1"])
+    #expect(await ReadingLookup(selected: broken, installed: [broken]).panel("ліс", language: "uk", meaningLanguage: "en")
+        == ReadingLookupResult())
 }
 
 @Test func formsComeFromThePacksForThePageLanguage() {
@@ -524,42 +523,11 @@ private func ukrainian(_ word: String, _ gloss: String, forms: [String] = [], ex
     #expect(ReadingLookup(selected: nil, installed: []).formsDictionaries(language: "uk").isEmpty)
 }
 
-@Test func cardTextRendersEachSpellingPronunciationAndDefinitionOnce() {
-    let entry = LexicalEntry(
-        id: "hedgehog", language: "uk", canonicalForm: LexicalForm(text: LocalizedText("їжак 🦔")),
-        forms: [LexicalForm(text: LocalizedText("їжак 🦔")), LexicalForm(text: LocalizedText("hedgehogs"))],
-        pronunciations: [Pronunciation(scheme: "ipa", representations: [.text(LocalizedText("ˈhɛdʒhɒɡ")),
-                                                                         .audio(AudioReference(path: "ignored.mp3"))])],
-        senses: [LexicalSense(id: "1", definitions: [Definition(text: LocalizedText("A hedgehog.")), Definition(text: LocalizedText("A hedgehog."))])]
-    )
-    #expect(ReadingMeanings.renderedText(entry) == "їжак 🦔\nhedgehogs\n\nˈhɛdʒhɒɡ\n\nA hedgehog.")
-    // Autofill replaces an empty back or its own last suggestion, never a learner's edit.
-    #expect(ReadingMeanings.autofilled(back: "", lastAutomatic: nil, value: "suggestion") == "suggestion")
-    #expect(ReadingMeanings.autofilled(back: "suggestion", lastAutomatic: "suggestion", value: "new") == "new")
-    #expect(ReadingMeanings.autofilled(back: "my translation", lastAutomatic: "new", value: "late") == nil)
-    #expect(ReadingMeanings.oneClickMeaning(nil) == "")
-}
-
-/// creator.test.js "dictionary meanings use up to three distinct definitions" (creator-model.js
-/// `meaningFromEntry`, now the app's One-Click meaning).
-@Test func oneClickMeaningUsesUpToThreeDistinctDefinitions() {
-    let entry = LexicalEntry(
-        id: "luz", language: "es", canonicalForm: LexicalForm(text: LocalizedText("luz")),
-        senses: [
-            LexicalSense(id: "1", definitions: [Definition(text: LocalizedText("light")), Definition(text: LocalizedText("lamp"))]),
-            LexicalSense(id: "2", definitions: [Definition(text: LocalizedText(" light ")), Definition(text: LocalizedText("brightness")),
-                                                Definition(text: LocalizedText("day"))]),
-        ]
-    )
-    #expect(ReadingMeanings.oneClickMeaning(entry) == "light; lamp; brightness")
-}
-
-@Test func lookupResultsEncodeForTheLocalAPI() throws {
-    let result = ReadingLookupResult(lemma: "be", meanings: [ReadingMeaning(meaning: "exist", language: "en")], note: nil,
-                                     automatic: true, oneClick: ReadingOneClick(spelling: "am", entryIDs: ["be:1"], meaning: "exist"))
+@Test func lookupResultsAndRequestsRoundTripThroughJSON() throws {
+    let result = ReadingLookupResult(lemma: "be", meanings: [ReadingMeaning(meaning: "exist", language: "en")], note: nil, automatic: true)
     let data = try JSONEncoder().encode(result)
     let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(object["oneClickMeaning"] as? String == "exist")
+    #expect(object["lemma"] as? String == "be")
     #expect(object["note"] == nil)
     #expect(try JSONDecoder().decode(ReadingLookupResult.self, from: data) == result)
     let request = ReadingLookupRequest(text: "He", language: "en", meaningLanguage: "en", context: ReadingLookupContext(before: "“"))

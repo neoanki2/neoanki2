@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:671640811e0f9ce951e265adcb31834c39e44d403666cbec20cf1ecb6c9f01e2
+contract_digest: sha256:056c652d09204dbcd23396df086ea1a5a56589a46b252c03e90c1b3ac23283f3
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -1077,8 +1077,6 @@ Type: **object**.
 - `lemma` — string; optional
 - `meanings` — array of ReadingMeaning; required
 - `note` — string; optional
-- `oneClick` — ReadingOneClick; optional
-- `oneClickMeaning` — string; optional
 - `packIds` — array of string; required
 - `state` — VocabularyReadingState; optional
 
@@ -1103,36 +1101,6 @@ Type: **object**.
 - `examples` — array of ReadingExample; required
 - `language` — string; required
 - `meaning` — string; required
-
-## ReadingOneClick {#schema-readingoneclick}
-
-Type: **object**.
-
-### Properties
-
-- `entryIDs` — array of string; required
-- `meaning` — string; required
-- `spelling` — string; required
-
-## ReadingPlacement {#schema-readingplacement}
-
-Type: **object**.
-
-### Properties
-
-- `entries` — array of VocabularyJudgmentInput; required
-- `target` — integer; required
-- `total` — integer; required
-
-## ReadingPlacementInput {#schema-readingplacementinput}
-
-Type: **object**.
-
-### Properties
-
-- `bands` — array of object; required
-- `language` — string; required
-- `packId` — string; required
 
 ## ReadingRestEntry {#schema-readingrestentry}
 
@@ -1773,6 +1741,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:671640811e0f9ce951e265adcb31834c39e44d403666cbec20cf1ecb6c9f01e2`.
+Contract digest: `sha256:056c652d09204dbcd23396df086ea1a5a56589a46b252c03e90c1b3ac23283f3`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

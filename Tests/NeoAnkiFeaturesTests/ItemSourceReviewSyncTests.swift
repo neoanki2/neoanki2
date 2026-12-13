@@ -4,10 +4,10 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import Testing
 
-/// Milestone 1 release evidence for the whole chain: a Card Creator item keeps
-/// its source through review and sync to a second device, and through a review
-/// and an ordinary edit there that sync back. Time is driven by
-/// `SyncContractClock`, so nothing waits on the wall clock.
+/// Milestone 1 release evidence for the whole chain: an item saved with a source
+/// (as Mine sentence saves one) keeps it through review and sync to a second
+/// device, and through a review and an ordinary edit there that sync back. Time
+/// is driven by `SyncContractClock`, so nothing waits on the wall clock.
 @MainActor
 @Test func sourcedItemKeepsItsSourceThroughReviewAndSyncInBothDirections() async throws {
     let root = FileManager.default.temporaryDirectory
@@ -39,7 +39,7 @@ import Testing
     try await mac.repository.bootstrap()
     try await phone.repository.bootstrap()
 
-    // 1. The Mac saves an item with a full source, as the Card Creator does.
+    // 1. The Mac saves an item with a full source, as a local API client does.
     let source = ItemSource(
         title: "La fotosíntesis",
         url: URL(string: "https://example.org/es/fotosintesis"),

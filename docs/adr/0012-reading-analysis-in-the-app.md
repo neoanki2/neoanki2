@@ -103,3 +103,16 @@ Mac, and every fix had to be made, tested, and shipped in JavaScript.
   namespace keep their names, and `U_HAVE_DLOPEN` is left at its default.
   Renaming the helpers and disabling `dlopen` would close the remaining
   chances of meeting another copy of ICU.
+
+## Addendum (2026-12-13)
+
+The Chrome companion retired its in-page Card Creator, One-Click, popup card
+form, and Settings' "Estimate my level" on 2026-12-12 (PR #202). No other
+client had adopted the app-side surface that served only them, so it was
+removed: `POST /v1/reading/placements`, the lookup's `oneClick` and
+`oneClickMeaning` members, and the library's One-Click, placement, and
+ported `renderEntry` and `applyAutofill` rules. Each lookup now searches the
+dictionaries once, for the word panel. The future improvements above about the
+popup's suggestions, the four-word guard, and the placements scope no longer
+apply. The frozen lookup goldens still record the One-Click answers; the
+parity checks compare the rest.

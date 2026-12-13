@@ -12,22 +12,6 @@ enum LookupText {
         return String(scalars[first ... last])
     }
 
-    /// The parts of `text` between runs of JavaScript whitespace, as `text.split(/\s+/)` gives them
-    /// (with an empty part before leading and after trailing whitespace).
-    static func whitespaceParts(_ text: String) -> Int {
-        var parts = 1
-        var inRun = false
-        for scalar in text.unicodeScalars {
-            if ReadingText.isJavaScriptSpace(scalar) {
-                if !inRun { parts += 1 }
-                inRun = true
-            } else {
-                inRun = false
-            }
-        }
-        return parts
-    }
-
     /// `primaryCode` in core.js: "en-GB" and "en_GB" are "en".
     static func primaryCode(_ language: String?) -> String { ReadingText.primaryLanguage(language) }
 

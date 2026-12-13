@@ -85,7 +85,8 @@ private func count(_ text: String, _ character: Character) -> Int { text.reduce(
     #expect(try state(knowing("en", ["day", "take"]), "taking") == .known)
     // Capitals: "it" and "i" match acronyms and letters (IT, I = iodine); "Mr" keeps its capital.
     #expect(try forms("en", "it") == ["IT"])
-    #expect(ReadingMeanings.oneClickMeaning(try await exact("en", "i").first) == "used of a single unit or thing; not two or more")
+    #expect(ReadingMeanings.definitions(try await exact("en", "i"), language: "en", meaningLanguage: "en").first?.meaning
+        == "used of a single unit or thing; not two or more")
     #expect(try forms("en", "mr") == ["Mr"])
     #expect(try forms("en", "netherfield") == [], "Proper nouns from the novels have no entry.")
     // Hyphenated words split until the pack answers; door-nail then joins as doornail (see the

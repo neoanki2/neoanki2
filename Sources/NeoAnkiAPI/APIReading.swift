@@ -6,8 +6,8 @@ import NeoAnkiVocabularyKit
 
 // Reading Mode over the local API: the language work the Chrome companion used to do in
 // JavaScript (segmentation, dictionary forms, Known Words states, coverage, "mark the rest",
-// word-panel meanings, One-Click, sentence context, and placement) done by NeoAnkiReading,
-// with the installed packs and Known Words read in place.
+// word-panel meanings, and sentence context) done by NeoAnkiReading, with the installed packs
+// and Known Words read in place.
 
 // MARK: - Limits
 
@@ -24,8 +24,6 @@ enum APIReadingLimits {
     static let maximumExpressionBytes = 1_024
     /// UTF-16 code units of a lookup's sentence context or block.
     static let maximumContextCharacters = 100_000
-    static let maximumPlacementBands = 64
-    static let maximumPlacementWords = 20_000
 }
 
 // MARK: - Inputs
@@ -66,19 +64,6 @@ struct ReadingLookupInput: Decodable {
     let context: ReadingLookupContextInput?
 }
 
-struct ReadingPlacementBandInput: Decodable {
-    let end: Int
-    let sample: Int
-    let known: Int
-    let unknown: [String]?
-}
-
-struct ReadingPlacementInput: Decodable {
-    let language: String
-    let packId: String
-    let bands: [ReadingPlacementBandInput]
-}
-
 // MARK: - Representations
 
 struct APIReadingAnalysis: Encodable, Sendable {
@@ -100,28 +85,9 @@ struct APIReadingLookup: Encodable, Sendable {
     let meanings: [ReadingMeaning]
     let note: String?
     let automatic: Bool
-    let oneClick: ReadingOneClick?
-    let oneClickMeaning: String?
     let state: VocabularyReadingState?
     let context: ReadingContext?
     let packIds: [String]
-}
-
-struct APIReadingPlacementTerm: Encodable, Sendable {
-    let language: String
-    let expression: String
-    let lemma: String
-}
-
-struct APIReadingPlacementEntry: Encodable, Sendable {
-    let term: APIReadingPlacementTerm
-    let judgment: VocabularyJudgment
-}
-
-struct APIReadingPlacement: Encodable, Sendable {
-    let target: Int
-    let total: Int
-    let entries: [APIReadingPlacementEntry]
 }
 
 // MARK: - Caches
@@ -430,8 +396,7 @@ extension NeoAnkiAPIService {
         }
         return try .json(APIReadingLookup(
             key: key, forms: forms, lemma: result.lemma, judgmentLemma: judgmentLemma, meanings: result.meanings,
-            note: result.note, automatic: result.automatic, oneClick: result.oneClick, oneClickMeaning: result.oneClickMeaning,
-            state: state, context: context, packIds: packs.formsPackIDs
+            note: result.note, automatic: result.automatic, state: state, context: context, packIds: packs.formsPackIDs
         ))
     }
 
@@ -441,54 +406,5 @@ extension NeoAnkiAPIService {
         let analyzer = ReadingAnalyzer(language: language, knownWords: ReadingKnownWords(language: language), cache: cache,
                                        resolveForms: resolve)
         return try await analyzer.forms(ofKeys: [key])[key] ?? []
-    }
-
-    func readingPlacement(_ request: APIRequest) async throws -> APIResponse {
-        let input = try readingInput(ReadingPlacementInput.self, request: request, allowedKeys: ["language", "packId", "bands"])
-        try readingLanguage(input.language)
-        try readingPackID(input.packId)
-        guard (1 ... APIReadingLimits.maximumPlacementBands).contains(input.bands.count) else {
-            throw APIServiceError.validation("Send 1 to \(APIReadingLimits.maximumPlacementBands) bands.", pointer: "/bands")
-        }
-        var previous = 0
-        for (index, band) in input.bands.enumerated() {
-            guard band.end > previous, band.end <= APIReadingLimits.maximumPlacementWords,
-                  band.sample >= 0, band.known >= 0, band.known <= band.sample,
-                  (band.unknown?.count ?? 0) <= band.sample else {
-                throw APIServiceError.validation(
-                    "Bands must end in increasing order, at most \(APIReadingLimits.maximumPlacementWords), with known and unknown words within their sample.",
-                    pointer: "/bands/\(index)"
-                )
-            }
-            if let word = band.unknown?.firstIndex(where: { $0.isEmpty || $0.utf8.count > 256 }) {
-                throw APIServiceError.validation("Each word must be 1 to 256 UTF-8 bytes.", pointer: "/bands/\(index)/unknown/\(word)")
-            }
-            previous = band.end
-        }
-        let language = input.language
-        let (pack, _) = try await vocabularyLibrary.pack(id: input.packId)
-        let total: Int
-        do { total = try await pack.frequencyBand(language: language, offset: 0, limit: 1).total }
-        catch { throw APIServiceError.validation("This vocabulary pack has no word frequencies for this language.", pointer: "/packId") }
-        let target = ReadingRules.placementTarget(input.bands.map { ($0.end, $0.sample, $0.known) }, total: total)
-        guard target > 0 else { return try .json(APIReadingPlacement(target: 0, total: total, entries: [])) }
-        let words = try await pack.frequencyBand(language: language, offset: 0, limit: target).words
-        let snapshot = try await personalVocabulary().vocabularySnapshot(language: language)
-        // Sample words left unticked in the bands marked, and words with a status, are skipped.
-        var skipped = Set(input.bands.filter { $0.end <= target }.flatMap { $0.unknown ?? [] }
-            .map { ReadingText.matchKey($0, language: language) })
-        let has: ([String: VocabularyReadingState], String) -> Bool = { map, key in map[key].map { $0 != .unassessed } ?? false }
-        var entries: [APIReadingPlacementEntry] = []
-        for word in words {
-            let key = ReadingText.matchKey(word, language: language)
-            if skipped.contains(key) || has(snapshot.expressions, key) || has(snapshot.lemmas, key) { continue }
-            skipped.insert(key)
-            // Pack words are dictionary forms, which can carry stress marks; the lemma keeps them.
-            entries.append(APIReadingPlacementEntry(
-                term: APIReadingPlacementTerm(language: language, expression: ReadingText.withoutStress(word, language: language), lemma: word),
-                judgment: .known
-            ))
-        }
-        return try .json(APIReadingPlacement(target: target, total: total, entries: entries))
     }
 }

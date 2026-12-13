@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:671640811e0f9ce951e265adcb31834c39e44d403666cbec20cf1ecb6c9f01e2
+contract_digest: sha256:056c652d09204dbcd23396df086ea1a5a56589a46b252c03e90c1b3ac23283f3
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -170,7 +170,7 @@ curl --request POST \
 ```
 ## `POST /v1/reading/lookups`
 
-Look up reading through the loopback-only NeoAnki API. The word panel's and One-Click's answer for an expression on a page: meanings from packId first, then other installed packs for the language, with regular English base forms, compound spellings, and dictionary forms tried in turn; a note for function words and words the dictionary lists only in other capitals, in which case automatic is false and no meaning is preselected; the dictionary form a judgment saves (judgmentLemma); and One-Click's entries and meaning from packId alone. context.initial, or the sentence context of context.block (start and end are UTF-16 offsets), or context.before tells whether a capitalized word starts its sentence and may be an ordinary word (He). state is included when the client may also read Known Words.
+Look up reading through the loopback-only NeoAnki API. The word panel's answer for an expression on a page: meanings from packId first, then other installed packs for the language, with regular English base forms, compound spellings, and dictionary forms tried in turn; a note for function words and words the dictionary lists only in other capitals, in which case automatic is false and no meaning is preselected; and the dictionary form a judgment saves (judgmentLemma). context.initial, or the sentence context of context.block (start and end are UTF-16 offsets), or context.before tells whether a capitalized word starts its sentence and may be an ordinary word (He). state is included when the client may also read Known Words.
 
 - **Operation ID:** `lookUpReading`
 - **Authorization:** Bearer token with `vocabulary.read`
@@ -184,26 +184,6 @@ Look up reading through the loopback-only NeoAnki API. The word panel's and One-
 ```bash
 curl --request POST \
   'http://127.0.0.1:8766/v1/reading/lookups' \
-  --header 'Authorization: Bearer <token>' \
-  --header 'Content-Type: application/json' \
-  --data '<request-json>'
-```
-## `POST /v1/reading/placements`
-
-Plan reading placement through the loopback-only NeoAnki API. Plans Estimate my level: bands are the frequency bands the reader checked, most frequent first, each with its end, the number of sample words shown, how many the reader knows, and the unknown sample words. target is the end of the last band before the first where the reader knows less than 80% of the sample. entries are the judgments that mark the pack's top target words known, leaving out words with a status and unknown sample words in the marked bands; post them with POST /v1/known-words/judgment-batches.
-
-- **Operation ID:** `planReadingPlacement`
-- **Authorization:** Bearer token with `known-words.read`
-- **Success:** `200` with [ReadingPlacement]({{ '/api/schemas/#schema-readingplacement' | relative_url }})
-- **Request body:** [ReadingPlacementInput]({{ '/api/schemas/#schema-readingplacementinput' | relative_url }})
-- **Success headers:** None
-- **Errors:** `default` using the [shared problem format]({{ '/api/errors/' | relative_url }})
-
-### Example request
-
-```bash
-curl --request POST \
-  'http://127.0.0.1:8766/v1/reading/placements' \
   --header 'Authorization: Bearer <token>' \
   --header 'Content-Type: application/json' \
   --data '<request-json>'
@@ -512,7 +492,7 @@ curl --request GET \
 ```
 ## `GET /v1/vocabulary-packs/{id}/frequency-band`
 
-Get vocabulary frequency band through the loopback-only NeoAnki API. Lists the pack's dictionary forms for a language from most to least frequent. offset and limit (1 to 20,000, default 1,000) select a band; sample instead returns that many evenly spaced words from the band, for placement checks. total counts every ranked form in the language.
+Get vocabulary frequency band through the loopback-only NeoAnki API. Lists the pack's dictionary forms for a language from most to least frequent. offset and limit (1 to 20,000, default 1,000) select a band; sample instead returns that many evenly spaced words from the band. total counts every ranked form in the language.
 
 - **Operation ID:** `getVocabularyFrequencyBand`
 - **Authorization:** Bearer token with `vocabulary.read`
@@ -607,6 +587,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:671640811e0f9ce951e265adcb31834c39e44d403666cbec20cf1ecb6c9f01e2`.
+Contract digest: `sha256:056c652d09204dbcd23396df086ea1a5a56589a46b252c03e90c1b3ac23283f3`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._
