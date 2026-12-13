@@ -117,6 +117,40 @@ test('panel status explains why a word is known', () => {
   assert.equal(model.describe([]).label, 'Unassessed');
 });
 
+test('the page state decides the panel status; the spelling rows give the details', () => {
+  // spoke: cards for the noun not yet reviewed; the app reads it as known speak.
+  const spoke = [{ term: { language: 'en', expression: 'spoke', sense: 'a bar of a wheel' }, hasCards: true, hasReviewedCards: false,
+    readingMature: false, clozeMature: false, expressionState: 'unfamiliar' }];
+  let info = model.describe(spoke, 'known');
+  assert.deepEqual([info.state, info.label, info.detail, info.explicit], ['known', 'Known', 'Through its dictionary form', false]);
+  // Without a page state (an app that can't read Known Words), the spelling's rows decide.
+  assert.equal(model.describe(spoke, undefined).label, 'Not known');
+  // An explicit judgment the app reports wins on the page and in the panel alike.
+  const marked = [{ term: { language: 'en', expression: 'spoke' }, judgment: 'unfamiliar', hasCards: true, expressionState: 'unfamiliar' }];
+  info = model.describe(marked, 'unfamiliar');
+  assert.deepEqual([info.label, info.explicit, info.previous], ['Not known', true, 'unfamiliar']);
+  // Details still come from the rows.
+  info = model.describe([{ term: { language: 'en', expression: 'bank' }, judgment: 'known', clozeMature: true, expressionState: 'known' }], 'known');
+  assert.deepEqual([info.detail, info.clozeMature], ['Marked by you', true]);
+});
+
+test('underlines differ only by color: words with cards, and every other word still to learn', () => {
+  const style = (state, cards) => model.underline({ state, ...(cards === undefined ? {} : { cards }) });
+  assert.equal(style('unassessed', false), 'new');
+  assert.equal(style('unfamiliar', false), 'new', 'Not known without cards looks like unassessed');
+  assert.equal(style('unfamiliar', true), 'cards', 'A mined word, not yet reviewed');
+  assert.equal(style('learning', true), 'cards');
+  assert.equal(style('unassessed', true), 'cards', 'An inflection of a mined word');
+  for (const state of ['known', 'ignored']) {
+    assert.equal(style(state, true), null);
+    assert.equal(style(state, false), null);
+  }
+  // An app from before `cards`: learning words have cards, others don't.
+  assert.equal(style('learning'), 'cards');
+  assert.equal(style('unfamiliar'), 'new');
+  assert.equal(style('unassessed'), 'new');
+});
+
 test('bulk judgments chunk at 20,000, keep their keys, and undo in reverse', async () => {
   const entries = Array.from({ length: BATCH_LIMIT * 2 + 1 }, (_, index) => ({ term: { language: 'en', expression: `w${index}` }, judgment: 'known' }));
   const keys = ['key-0', 'key-1', 'key-2'];

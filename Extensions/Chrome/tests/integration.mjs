@@ -195,7 +195,7 @@ try {
   await reading.locator('#reading-toggle:not(:disabled)').click();
   await reading.locator('#status.error').filter({ hasText: 'Update NeoAnki2 to use Reading Mode.' }).waitFor();
   await context.unroute(base + '/v1/meta', outdatedMeta);
-  assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-unassessed')), false, 'Nothing is underlined without the app.');
+  assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-new')), false, 'Nothing is underlined without the app.');
   await reading.locator('#reading-toggle:not(:disabled)').waitFor();
   assert.equal(await reading.locator('#reading-toggle').textContent(), 'Start reading');
   // No language menus: the English page picks the English pair from NeoAnki2's Settings → Languages.
@@ -208,13 +208,13 @@ try {
   await reading.screenshot({ path: path.join(results, 'popup-light.png') });
   await reading.locator('#reading-toggle').click();
   await reading.locator('#status.on').filter({ hasText: 'On in this tab' }).waitFor();
-  await source.waitForFunction(() => CSS.highlights.get('neoanki-unassessed')?.size > 0);
+  await source.waitForFunction(() => CSS.highlights.get('neoanki-new')?.size > 0);
   await reading.emulateMedia({ colorScheme: 'dark' });
   await reading.screenshot({ path: path.join(results, 'popup-dark.png') });
   await reading.emulateMedia({ colorScheme: 'light' });
   await reading.locator('#reading-toggle').filter({ hasText: 'Stop reading' }).click();
   await reading.locator('#status').filter({ hasText: 'Reading Mode is off.' }).waitFor();
-  await source.waitForFunction(() => !CSS.highlights.has('neoanki-unassessed'));
+  await source.waitForFunction(() => !CSS.highlights.has('neoanki-new'));
   // A page without a pair offers each pair as one tap; the pairs come from the app.
   const onlyJapanese = route => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ data: [{ learningLanguage: 'ja', meaningLanguage: 'en' }] }) });
@@ -249,9 +249,9 @@ try {
 
   // Reading Mode uses the pack for meanings and dictionary forms; "bank" has two meanings.
   const deckId = (await apiCall(settings, '/v1/decks')).data.find(value => value.name === 'Browser vocabulary').id;
-  assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-unassessed')), false);
+  assert.equal(await source.evaluate(() => CSS.highlights.has('neoanki-new')), false);
   await readingAction('neoankiReadingStart');
-  await source.waitForFunction(() => CSS.highlights.get('neoanki-unassessed')?.size > 0);
+  await source.waitForFunction(() => CSS.highlights.get('neoanki-new')?.size > 0);
   const sourceCDP = await context.newCDPSession(source);
   async function axElement(role, name) {
     const end = Date.now() + 5000;
@@ -260,7 +260,7 @@ try {
       const { nodes } = await sourceCDP.send('Accessibility.getFullAXTree');
       element = nodes.find(node => node.role?.value === role && node.name?.value === name
         && !node.properties?.some(property => property.name === 'disabled' && property.value?.value));
-      if (!element) await source.waitForFunction(() => CSS.highlights.has('neoanki-unassessed'));
+      if (!element) await source.waitForFunction(() => CSS.highlights.has('neoanki-new'));
     }
     assert.ok(element?.backendDOMNodeId, role + ': ' + name);
     return element.backendDOMNodeId;
@@ -287,7 +287,7 @@ try {
       }` });
     return result.value;
   }
-  const underlines = ['neoanki-unassessed', 'neoanki-unfamiliar', 'neoanki-learning'];
+  const underlines = ['neoanki-new', 'neoanki-cards'];
   const underlined = (word, expected = true, names = underlines) => source.waitForFunction(({ word, expected, names }) =>
     names.some(name => Array.from(CSS.highlights.get(name) || [], String).includes(word)) === expected, { word, expected, names });
   async function badgeText() {
@@ -297,11 +297,11 @@ try {
   await source.locator('#word').evaluate(element => document.getSelection().removeAllRanges());
   await source.locator('#word').click({ position: { x: 14, y: 10 } });
   await tap('button', 'I know this');
-  await source.waitForFunction(() => !Array.from(CSS.highlights.get('neoanki-unassessed') || [], String).includes('serendipity'));
+  await source.waitForFunction(() => !Array.from(CSS.highlights.get('neoanki-new') || [], String).includes('serendipity'));
   let known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   assert.equal(known.find(row => row.term.expression === 'serendipity').judgment, 'known');
   await tap('button', 'Undo');
-  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-unassessed') || [], String).includes('serendipity'));
+  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-new') || [], String).includes('serendipity'));
   known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   assert.ok(!known.some(row => row.term.expression === 'serendipity' && row.judgment === 'known'));
   await underlined('42', false);
@@ -309,7 +309,7 @@ try {
   // A lone UTF-16 surrogate (a split emoji) goes to the app as U+FFFD, so the block's words are
   // underlined at their own offsets rather than the whole batch being rejected.
   await underlined('dogs');
-  assert.deepEqual(await source.evaluate(() => Array.from(CSS.highlights.get('neoanki-unassessed'))
+  assert.deepEqual(await source.evaluate(() => Array.from(CSS.highlights.get('neoanki-new'))
     .filter(range => range.startContainer.parentElement?.id === 'surrogate')
     .map(range => [String(range), range.startOffset, range.endOffset])), [['cats', 0, 4], ['dogs', 7, 11]]);
   assert.ok(readingRequests.analysis.some(body => body.blocks.some(block => block.text === 'cats \uFFFD dogs')),
@@ -390,7 +390,7 @@ try {
     assert.equal((await panelLayout(bankButton)).hidden, true, 'I know this closes the panel at once.');
     await axElement('StaticText', "bank wasn't marked as known. Could not reach NeoAnki2. Keep the app running, enable Local API, and check the port in Settings.");
   } finally { await context.unroute(batches, refuse); }
-  await underlined('bank', true, ['neoanki-unassessed']);
+  await underlined('bank', true, ['neoanki-new']);
   const releaseJudgment = deferred();
   const holdJudgment = async route => { await releaseJudgment.promise; await route.continue(); };
   await context.route(batches, holdJudgment);
@@ -416,7 +416,9 @@ try {
   await source.keyboard.press('Escape');
   await source.locator('#bank').click({ position: { x: 10, y: 10 }, modifiers: ['Alt'] });
   await tap('button', 'Remove from Known');
-  await underlined('bank', true, ['neoanki-unfamiliar']);
+  // Not known without cards looks the same as unassessed.
+  await underlined('bank', true, ['neoanki-new']);
+  await underlined('bank', false, ['neoanki-cards']);
 
   // Hold both background reads so Ignore must work as soon as the panel opens.
   const panelReads = [`${base}/v1/decks?limit=200`, `${base}/v1/known-words?language=en&expression=Zorblax&limit=200`];
@@ -442,7 +444,7 @@ try {
     known = (await apiCall(settings, '/v1/known-words?language=en&expression=zorblax')).data;
     assert.equal(known.find(row => !row.term.sense)?.judgment, 'ignored');
     await tap('button', 'Undo');
-    await underlined('Zorblax', true, ['neoanki-unassessed']);
+    await underlined('Zorblax', true, ['neoanki-new']);
     known = (await apiCall(settings, '/v1/known-words?language=en&expression=zorblax')).data;
     assert.ok(!known.some(row => row.judgment === 'ignored'), 'Undo works while the panel reads are still held.');
     await tap('button', 'Ignore');
@@ -452,6 +454,7 @@ try {
     for (const url of panelReads) await context.unroute(url, holdPanelRead);
   }
 
+  await underlined('subtlety', true, ['neoanki-new']);
   await source.keyboard.press('Escape');
   await source.locator('#contextual em').click();
   await axElement('button', 'Mine sentence');
@@ -465,8 +468,9 @@ try {
   await sourceCDP.send('DOM.focus', { backendNodeId: await axElement('textbox', 'Meaning') });
   await source.keyboard.type('a fine distinction');
   await tap('button', 'Save cards');
-  // A new card set leaves the word Not known; its first review makes it Learning.
-  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-unfamiliar') || [], String).includes('subtlety'));
+  // A new card set switches the word to the cards underline at once, before any review.
+  await underlined('subtlety', true, ['neoanki-cards']);
+  await underlined('subtlety', false, ['neoanki-new']);
   const sets = (await apiCall(settings, '/v1/items?limit=200')).data.filter(item => item.cardIds.length === 2);
   assert.equal(sets.length, 1);
   assert.equal(sets[0].deckId, deckId);
@@ -474,7 +478,7 @@ try {
   assert.equal(sets[0].source?.url, sourceURL);
   assert.deepEqual([sets[0].source?.locator?.kind, sets[0].source?.locator?.exact],
     ['textQuote', 'The novel revealed a subtlety she had missed.']);
-  // Review it now; the next Reading Mode refresh shows it as Learning.
+  // Review it now; the word stays in the cards underline as Learning.
   await reviewInFixture(sets[0].cardIds[0]);
 
   // Mark the rest as known skips words opened on this page, learning, not-known, and ignored words.
@@ -515,7 +519,7 @@ try {
   await tap('button', 'Ignore evergreen');
   await tap('button', 'Ignore pathway');
   await tap('button', 'Keep pathway');
-  await underlined('evergreen', true, ['neoanki-unassessed']);
+  await underlined('evergreen', true, ['neoanki-new']);
   known = (await apiCall(settings, '/v1/known-words?language=en&expression=evergreen')).data;
   assert.equal(known.length, 0, 'Preview choices are saved only on confirmation.');
   const restRequest = readingRequests.analysis.findLast(body => body.restOfPage);
@@ -524,9 +528,9 @@ try {
   await tap('button', 'Apply changes');
   await underlined('revealed', false);
   await underlined('evergreen', false);
-  await underlined('serendipity', true, ['neoanki-unassessed']);
-  await underlined('subtlety', true, ['neoanki-learning']);
-  await underlined('bank', true, ['neoanki-unfamiliar']);
+  await underlined('serendipity', true, ['neoanki-new']);
+  await underlined('subtlety', true, ['neoanki-cards']);
+  await underlined('bank', true, ['neoanki-new']);
   known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   const judgment = word => known.find(row => !row.term.sense && row.term.expression === word)?.judgment;
   assert.equal(judgment('revealed'), 'known');
@@ -536,23 +540,23 @@ try {
   assert.equal(judgment('pathway'), 'known', 'Keep restores the word to the known portion of the batch.');
   assert.equal(judgment('evergreen'), 'ignored', 'Ignore saves the word as ignored, even at the end of the full list.');
   await tap('button', 'Undo');
-  await underlined('revealed', true, ['neoanki-unassessed']);
-  await underlined('evergreen', true, ['neoanki-unassessed']);
+  await underlined('revealed', true, ['neoanki-new']);
+  await underlined('evergreen', true, ['neoanki-new']);
   known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   assert.equal(judgment('revealed'), undefined);
   assert.equal(judgment('evergreen'), undefined, 'The same Undo restores both statuses.');
   await source.goto(new URL('/next', sourceURL).href);
-  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-learning') || [], String).includes('subtlety'));
+  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-cards') || [], String).includes('subtlety'));
   // On English pages a regular inflection of a known word is known, without any pack form.
-  await underlined('Lanterns', true, ['neoanki-unassessed']);
+  await underlined('Lanterns', true, ['neoanki-new']);
   await apiCall(settings, '/v1/known-words/judgments', { method: 'POST', key: crypto.randomUUID(),
     body: { term: { language: 'en', expression: 'lantern' }, judgment: 'known' } });
   await source.reload();
-  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-learning') || [], String).includes('subtlety'));
+  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-cards') || [], String).includes('subtlety'));
   await underlined('Lanterns', false);
-  await underlined('glowed', true, ['neoanki-unassessed']);
+  await underlined('glowed', true, ['neoanki-new']);
   await readingAction('neoankiReadingStop');
-  await source.waitForFunction(() => ['unassessed', 'unfamiliar', 'learning'].every(state => !CSS.highlights.has(`neoanki-${state}`)));
+  await source.waitForFunction(() => ['new', 'cards'].every(name => !CSS.highlights.has(`neoanki-${name}`)));
   await readingAction('neoankiReadingStart', 'uk');
   await underlined('кіптявий');
   await source.locator('#sooty em').click();
@@ -579,7 +583,7 @@ try {
   assert.equal(await composerChoice('Dictionary example for Cloze', '0'), '0');
   await axElement('StaticText', 'Cloze preview: […] блищало на сонці.');
   await tap('button', 'Save cards');
-  await underlined('поруччям', true, ['neoanki-unfamiliar']); // Not known until its first review.
+  await underlined('поруччям', true, ['neoanki-cards']); // Mined: the cards underline before any review.
   const ukrainianSet = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.cardIds.length === 2
     && item.fields.some(field => field.value.text === 'поруччям'));
   assert.ok(ukrainianSet?.fields.some(field => field.value.text === definition && field.value.lang === 'uk'),
@@ -598,7 +602,7 @@ try {
   await tap('button', 'Mine sentence');
   await axElement('StaticText', 'Cloze preview: Події тяглися […].');
   await tap('button', 'Save cards');
-  await underlined('чередою', true, ['neoanki-unfamiliar']); // Not known until its first review.
+  await underlined('чередою', true, ['neoanki-cards']);
   const dictionarySet = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.cardIds.length === 2
     && item.fields.some(field => field.value.text === 'чередою'));
   assert.ok(dictionarySet && setValues(dictionarySet).some(field => field.value.text === 'СУМ-11 · (Тестовий автор, 19)'));
@@ -636,7 +640,7 @@ try {
   await source.keyboard.press('Escape');
   await readingAction('neoankiReadingStop');
   await readingAction('neoankiReadingStart');
-  await underlined('subtlety', true, ['neoanki-learning']);
+  await underlined('subtlety', true, ['neoanki-cards']);
   await source.locator('#contextual em').click();
   await tap('button', 'Mine sentence');
   assert.equal(await composerDeck(), deckId, 'Returning to English restores its own deck.');
@@ -760,8 +764,8 @@ try {
     throw error;
   });
   assert.equal(await watch.locator('.ytp-caption-window-container').isVisible(), false, 'YouTube\'s own captions give way to the subtitle line.');
-  await watch.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-unassessed') || [], String).includes('Serendipity'));
-  assert.equal(await watch.evaluate(() => Array.from(CSS.highlights.get('neoanki-unassessed') || [], String).includes('description')), false,
+  await watch.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-new') || [], String).includes('Serendipity'));
+  assert.equal(await watch.evaluate(() => Array.from(CSS.highlights.get('neoanki-new') || [], String).includes('description')), false,
     'Video mode reads the subtitle line, not the rest of the page.');
   const transcriptRequest = readingRequests.transcripts.at(-1);
   assert.deepEqual([transcriptRequest.language, transcriptRequest.tracks.length, transcriptRequest.tracks[0].kind], ['en', 1, 'captions']);

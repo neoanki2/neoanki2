@@ -1,27 +1,31 @@
-/* Dotted: not assessed yet. Dashed: marked not known, or seen before. Solid: studying with cards. */
-::highlight(neoanki-unassessed),
-::highlight(neoanki-unfamiliar),
-::highlight(neoanki-learning) {
+/* Reading Mode underlines: one line style, two colors (reading-model.js `underline`).
+   neoanki-new: words still to learn, unassessed or marked not known without cards, in strong red.
+   neoanki-cards: words with cards, reviewed or not, in the same red at 40% opacity. Translucency
+   keeps it subtler on any page: lighter than the red on light pages, darker on dark ones, so the
+   two differ in lightness, not only in color, for color-blind readers.
+   Known and ignored words are not underlined. Forced colors override both colors, so there the
+   two keep different line styles instead: solid for new words, dotted for words with cards. */
+::highlight(neoanki-new),
+::highlight(neoanki-cards) {
   text-decoration-line: underline;
-  text-decoration-color: #d7354e;
+  text-decoration-style: solid;
   text-decoration-thickness: max(2px, 0.14em);
   text-underline-offset: 0.15em;
 }
-::highlight(neoanki-unassessed) {
-  text-decoration-style: dotted;
+::highlight(neoanki-new) {
+  text-decoration-color: #d7354e;
 }
-::highlight(neoanki-unfamiliar) {
-  text-decoration-style: dashed;
-}
-::highlight(neoanki-learning) {
-  text-decoration-style: solid;
+::highlight(neoanki-cards) {
+  text-decoration-color: rgb(215 53 78 / 0.4);
 }
 
 @media (forced-colors: active) {
-  ::highlight(neoanki-unassessed),
-  ::highlight(neoanki-unfamiliar),
-  ::highlight(neoanki-learning) {
+  ::highlight(neoanki-new),
+  ::highlight(neoanki-cards) {
     text-decoration-color: CanvasText;
+  }
+  ::highlight(neoanki-cards) {
+    text-decoration-style: dotted;
   }
 }
 

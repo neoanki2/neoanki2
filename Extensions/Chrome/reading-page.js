@@ -10,8 +10,9 @@
   const video = globalThis.NeoAnkiVideo;
   const excluded = 'a,button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),nav,script,style,noscript,svg,code,pre,[aria-hidden="true"],[hidden],[data-neoanki-ui]';
   const blocks = 'p,li,td,dd,dt,blockquote,h1,h2,h3,h4,h5,h6,article,section,div,main,body';
-  // Underlined states. Known and ignored words appear as ordinary text.
-  const underlined = ['unassessed', 'unfamiliar', 'learning'];
+  // Underline highlights (`model.underline`), named `neoanki-new` and `neoanki-cards` and styled in
+  // reading.css. Known and ignored words appear as ordinary text.
+  const underlines = ['new', 'cards'];
   // The screen is analyzed in small batches, several at once, so each answer shows as it arrives
   // and the screen fills in from the top; the rest of the page in larger batches, nearest first,
   // once nothing on screen is waiting. Japanese costs the app about 0.3 ms a character, so a page
@@ -107,7 +108,7 @@
   }
 
   function clearWords(data) {
-    for (const word of data.words) highlights[word.state]?.delete(word.range);
+    for (const word of data.words) highlights[word.underline]?.delete(word.range);
     data.words = [];
   }
 
@@ -128,8 +129,8 @@
       const { start, end } = unit;
       if (!unit.countable || !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= group.text.length)) continue;
       const word = { key: unit.key, text: unit.text, phrase: unit.kind === 'phrase', lemma: unit.judgmentLemma,
-        state: unit.state, range: makeRange(group, start, end) };
-      highlights[word.state]?.add(word.range);
+        state: unit.state, underline: model.underline(unit), range: makeRange(group, start, end) };
+      highlights[word.underline]?.add(word.range);
       data.words.push(word);
       while (first < group.parts.length && group.parts[first].start + group.parts[first].node.length <= start) first++;
       for (let next = first; next < group.parts.length && group.parts[next].start < end; next++) {
@@ -699,6 +700,19 @@
     }
   }
 
+  // The word's status as the app now reports it (its lookup state, which accounts for dictionary
+  // forms), when the panel can't tell it from the change alone. Without one, the rows decide.
+  async function refreshState(picked) {
+    const before = picked.state;
+    let state;
+    try {
+      state = (await send('Options', { expression: picked.expression.toWellFormed(), ...(picked.block ? { block: picked.block } : {}) }))?.state;
+    } catch {}
+    if (selection !== picked || picked.state !== before) return;
+    picked.state = state;
+    if (!picked.pending && !picked.composing) renderPanel();
+  }
+
   async function judge(judgment) {
     const picked = selection;
     if (!picked || picked.pending) return;
@@ -717,9 +731,10 @@
         if (selection !== picked) return;
         picked.retryJudgment = undefined;
         picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()], previousState: picked.state } : undefined;
-        // The panel shows the new status until the word's rows arrive again.
+        // The panel shows the new status; after Use review history the app reports it again.
         const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
         if (judgment !== 'reviewHistory') picked.state = learning ? 'learning' : judgment;
+        else void refreshState(picked);
         announce(judgedMessage[judgment](picked.expression));
       } else {
         const { batchIds, keys, previousState } = picked.undo;
@@ -1113,9 +1128,9 @@
     toastUndo = button(toast, 'Undo', () => {});
     toastUndo.hidden = true;
     document.documentElement.append(host);
-    for (const state of underlined) {
-      highlights[state] = new Highlight();
-      CSS.highlights.set(`neoanki-${state}`, highlights[state]);
+    for (const name of underlines) {
+      highlights[name] = new Highlight();
+      CSS.highlights.set(`neoanki-${name}`, highlights[name]);
     }
     document.addEventListener('pointerup', findSelection);
     document.addEventListener('keyup', keyboard);
@@ -1154,7 +1169,7 @@
     window.removeEventListener('focus', refresh);
     window.removeEventListener('resize', positionPanel);
     window.removeEventListener('scroll', scrolled, { capture: true });
-    for (const state of underlined) CSS.highlights?.delete(`neoanki-${state}`);
+    for (const name of underlines) CSS.highlights?.delete(`neoanki-${name}`);
     highlights = {};
     blockData.clear();
     dirty.clear();

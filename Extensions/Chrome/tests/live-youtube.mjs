@@ -232,11 +232,11 @@ try {
   // A word in the line is underlined; clicking it pauses the video and opens the word panel.
   await watch.waitForFunction(() => {
     const line = document.querySelector('[data-neoanki-subtitle]');
-    return Array.from(CSS.highlights.get('neoanki-unassessed') || []).some(range => line?.contains(range.startContainer));
+    return Array.from(CSS.highlights.get('neoanki-new') || []).some(range => line?.contains(range.startContainer));
   }, null, { timeout: 30000 });
   const target = await watch.evaluate(() => {
     const line = document.querySelector('[data-neoanki-subtitle]');
-    const ranges = Array.from(CSS.highlights.get('neoanki-unassessed') || []).filter(range => line.contains(range.startContainer));
+    const ranges = Array.from(CSS.highlights.get('neoanki-new') || []).filter(range => line.contains(range.startContainer));
     const range = ranges.find(value => /^\p{L}{5,}$/u.test(String(value))) || ranges[0];
     const rect = range.getBoundingClientRect();
     return { word: String(range), line: line.textContent, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };

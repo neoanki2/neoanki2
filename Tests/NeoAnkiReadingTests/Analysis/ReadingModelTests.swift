@@ -70,8 +70,8 @@ private func words(_ language: String, _ rows: [VocabularyStatus]) -> ReadingKno
     #expect(uk.status(of: "слово") == ReadingWordStatus(state: .learning, cards: true), "Marked not known after reviews")
     #expect(uk.status(of: "мова") == ReadingWordStatus(state: .known, cards: true), "Known stays known with cards")
     #expect(uk.status(of: "матері", forms: ["мати"]) == ReadingWordStatus(state: .learning, cards: true), "Through its dictionary form")
-    #expect(uk.status(of: "воду", forms: ["вода"]) == ReadingWordStatus(state: .unassessed, cards: false),
-            "A dictionary form not yet reviewed does not decide an inflected word")
+    #expect(uk.status(of: "воду", forms: ["вода"]) == ReadingWordStatus(state: .unassessed, cards: true),
+            "A dictionary form not yet reviewed does not decide an inflected word's state, but gives it cards")
     #expect(uk.status(of: "кота", forms: ["кіт"]) == ReadingWordStatus(state: .unassessed, cards: false))
     #expect(uk.status(of: "дім") == ReadingWordStatus(state: .unassessed, cards: false))
     #expect(uk.state(of: "матері", forms: ["мати"]) == .learning)
@@ -82,7 +82,7 @@ private func words(_ language: String, _ rows: [VocabularyStatus]) -> ReadingKno
     ])
     #expect(en.status(of: "miles") == ReadingWordStatus(state: .learning, cards: true), "A regular inflection")
     #expect(en.status(of: "boxes") == ReadingWordStatus(state: .known, cards: true))
-    #expect(en.status(of: "glasses") == ReadingWordStatus(state: .unassessed, cards: false))
+    #expect(en.status(of: "glasses") == ReadingWordStatus(state: .unassessed, cards: true), "Its base has cards")
     #expect(en.status(of: "cats") == ReadingWordStatus(state: .unassessed, cards: false))
 
     // Japanese: the first of the ranked forms decides, its cards included.
@@ -92,6 +92,56 @@ private func words(_ language: String, _ rows: [VocabularyStatus]) -> ReadingKno
 
     // A learning word always has cards, even from Known Words without them.
     #expect(known("uk", expressions: ["мати": .learning]).status(of: "мати").cards)
+}
+
+/// A spelling unfamiliar only because it has cards not yet reviewed (spoke, mined as the noun) reads
+/// as its known or learning dictionary form (speak); a not-known judgment still decides. A word
+/// whose dictionary form has cards (ran, with cards for run) has cards too, and stays unassessed.
+@Test func aSpellingWithOnlyUnreviewedCardsReadsAsItsKnownDictionaryForm() {
+    let spokeNoun = row("en", "spoke", cards: true)
+    let spoke = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "spoke", sense: "a bar of a wheel"), hasCards: true)
+    let speak = row("en", "speak", judgment: .known)
+    let forms = ["spoke", "speak"]
+    #expect(words("en", [spoke, speak]).status(of: "spoke", forms: forms) == ReadingWordStatus(state: .known, cards: true),
+            "Cards for one meaning, not yet reviewed, don't hide the known dictionary form")
+    #expect(words("en", [spokeNoun, speak]).status(of: "Spoke", forms: forms) == ReadingWordStatus(state: .known, cards: true))
+    #expect(words("en", [spoke, row("en", "speak", reviewed: true)]).status(of: "spoke", forms: forms)
+            == ReadingWordStatus(state: .learning, cards: true), "A learning dictionary form decides too")
+    #expect(words("en", [spoke]).status(of: "spoke", forms: forms) == ReadingWordStatus(state: .unfamiliar, cards: true),
+            "With nothing known, the cards keep it unfamiliar")
+    #expect(words("en", [spoke, row("en", "speak", judgment: .ignored)]).status(of: "spoke", forms: forms)
+            == ReadingWordStatus(state: .unfamiliar, cards: true), "Only known or learning forms decide")
+    #expect(words("en", [spoke, speak]).status(of: "spoke") == ReadingWordStatus(state: .unfamiliar, cards: true),
+            "Without dictionary forms the spelling decides")
+
+    // A not-known judgment decides, on the word as a whole or on the meaning with cards.
+    let explicit = row("en", "spoke", judgment: .unfamiliar, cards: true)
+    #expect(words("en", [explicit, speak]).status(of: "spoke", forms: forms) == ReadingWordStatus(state: .unfamiliar, cards: true))
+    #expect(words("en", [row("en", "spoke", judgment: .unfamiliar), spoke, speak]).status(of: "spoke", forms: forms)
+            == ReadingWordStatus(state: .unfamiliar, cards: true))
+    var judgedMeaning = spoke
+    judgedMeaning.judgment = .unfamiliar
+    judgedMeaning.judgedAt = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(words("en", [judgedMeaning, speak]).status(of: "spoke", forms: forms) == ReadingWordStatus(state: .unfamiliar, cards: true))
+    // Reviewed cards make the spelling learning, which its own state decides.
+    #expect(words("en", [row("en", "spoke", reviewed: true), speak]).status(of: "spoke", forms: forms)
+            == ReadingWordStatus(state: .learning, cards: true))
+
+    // Another language: a mined inflection of a known dictionary form reads as known.
+    let uk = words("uk", [row("uk", "воду", lemma: "вода", cards: true), row("uk", "вода", judgment: .known)])
+    #expect(uk.status(of: "воду", forms: ["вода"]) == ReadingWordStatus(state: .known, cards: true))
+    #expect(uk.state(of: "воді", forms: ["вода"]) == .known)
+
+    // ran, with cards for run: cards, state unassessed; through the English rules too (walked).
+    let en = words("en", [row("en", "run", cards: true), row("en", "walk", cards: true), row("en", "see", cards: true)])
+    #expect(en.status(of: "ran", forms: ["run"]) == ReadingWordStatus(state: .unassessed, cards: true))
+    #expect(en.status(of: "walked") == ReadingWordStatus(state: .unassessed, cards: true))
+    #expect(en.status(of: "saw", forms: ["saw", "see"]) == ReadingWordStatus(state: .unassessed, cards: false),
+            "Not every dictionary form has cards")
+    #expect(en.status(of: "jumped") == ReadingWordStatus(state: .unassessed, cards: false))
+    let ja = words("ja", [row("ja", "有る", cards: true)])
+    #expect(ja.status(of: "あっ", forms: ["有る", "在る"]) == ReadingWordStatus(state: .unassessed, cards: true), "The first form decides")
+    #expect(ja.status(of: "あっ", forms: ["在る", "有る"]) == ReadingWordStatus(state: .unassessed, cards: false))
 }
 
 /// Analysis units carry the cards of their state.
