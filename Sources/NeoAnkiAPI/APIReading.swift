@@ -180,9 +180,8 @@ struct APIReadingPacks: Sendable {
 
     var formsPackIDs: [String] { forms.map(\.representation.id) }
 
-    /// Dictionary forms of match keys, merged from the forms packs in order, each form once
-    /// (reading-worker.js `dictionaryForms`). A pack that fails is skipped; when every pack
-    /// fails, the request fails.
+    /// Dictionary forms of match keys, merged from the forms packs in order, each form once.
+    /// A pack that fails is skipped; when every pack fails, the request fails.
     func resolver(language: String) -> ReadingFormsResolver {
         let packs = forms.map(\.pack)
         return { keys in
@@ -266,7 +265,7 @@ extension NeoAnkiAPIService {
     }
 
     /// The match keys an opened expression shields from "mark the rest": its own, and each of
-    /// its words' (reading-page.js `touch`).
+    /// its words'.
     static func touchedKeys(_ expressions: [String], language: String) -> Set<String> {
         let segmenter = ReadingSegmenter(language: language)
         var keys = Set<String>()
@@ -388,7 +387,7 @@ extension NeoAnkiAPIService {
         do { forms = try await Self.forms(of: key, language: language, cache: cache, resolve: packs.resolver(language: language)) }
         catch { forms = [] }
         let japanese = ReadingText.primaryLanguage(language) == "ja"
-        // The panel saves the entries' lemma, else the word's one dictionary form (reading-page.js `lemmaFor`).
+        // The panel saves the entries' lemma, else the word's one dictionary form.
         let judgmentLemma = result.lemma
             ?? ReadingAnalyzer.judgmentLemma(ReadingAnalyzer.lemma(of: forms, japanese: japanese), key: key, language: language)
         var status: ReadingWordStatus?

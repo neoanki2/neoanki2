@@ -50,9 +50,10 @@ package enum APIEndpointAuthorization: Sendable, Equatable {
 
 /// Exhaustive identifiers for HTTP handlers exposed by version 1.
 ///
-/// `APIOpenAPI` refuses to build an endpoint whose operation identifier is not
-/// represented here. Contract tests also require every case to appear exactly
-/// once, making this the compiler-checked inventory for the public HTTP surface.
+/// `APIOpenAPI` declares each endpoint with its handler, whose raw value is the
+/// operation identifier, and `NeoAnkiAPIService` dispatches on it exhaustively.
+/// Contract tests also require every case to appear exactly once, making this
+/// the compiler-checked inventory for the public HTTP surface.
 package enum APIEndpointHandler: String, CaseIterable, Sendable {
     case health, meta, openapi, pair, currentClient, revokeCurrentClient
     case listDecks, createDeck, getDeck, updateDeck
@@ -156,12 +157,47 @@ package struct APIEndpointDefinition: Sendable, Equatable {
         Set(parameters.lazy.filter { $0.location == "query" }.map(\.name))
     }
 
+    /// Whether a protected operation of this shape may change the library: it
+    /// runs serialized with other mutations, reports `X-NeoAnki-Change-Cursor`,
+    /// and takes an `Idempotency-Key`. Reading Mode's POSTs only read, and can
+    /// take a while on a long page.
+    package static func changesLibrary(pathTemplate: String, method: APIHTTPMethod) -> Bool {
+        [.delete, .patch, .post, .put].contains(method) && !pathTemplate.hasPrefix("/v1/reading/")
+    }
+
+    /// See ``changesLibrary(pathTemplate:method:)``; public operations
+    /// (pairing) never count.
+    package var changesLibrary: Bool {
+        requiredScope != nil && Self.changesLibrary(pathTemplate: pathTemplate, method: method)
+    }
+
+    /// Bodies that are files or caption tracks rather than JSON. They are exempt
+    /// from the 5 MB JSON limit and check their own.
+    package var acceptsLargeBody: Bool {
+        switch handler {
+        case .uploadMedia, .planReadingTranscript, .uploadImportFile, .uploadVocabularyPackFile: true
+        default: false
+        }
+    }
+
     package func matches(path: String) -> Bool {
+        pathParameters(in: path) != nil
+    }
+
+    /// The raw (still percent-encoded) path segments named by the template's
+    /// `{placeholders}`, or nil when `path` does not have the template's shape.
+    package func pathParameters(in path: String) -> [String: String]? {
         let expected = pathTemplate.split(separator: "/", omittingEmptySubsequences: false)
         let actual = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard expected.count == actual.count else { return false }
-        return zip(expected, actual).allSatisfy { component, candidate in
-            (component.hasPrefix("{") && component.hasSuffix("}")) || component == candidate
+        guard expected.count == actual.count else { return nil }
+        var parameters: [String: String] = [:]
+        for (component, candidate) in zip(expected, actual) {
+            if component.hasPrefix("{"), component.hasSuffix("}") {
+                parameters[String(component.dropFirst().dropLast())] = String(candidate)
+            } else if component != candidate {
+                return nil
+            }
         }
+        return parameters
     }
 }

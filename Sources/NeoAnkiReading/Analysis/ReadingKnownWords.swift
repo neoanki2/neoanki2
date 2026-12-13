@@ -65,7 +65,7 @@ public struct ReadingKnownWords: Equatable, Sendable {
     }
 
     /// The state of a word in text, given the dictionary forms a pack resolves it to
-    /// (reading-model.js `stateFor`, which extends `VocabularySnapshot.state(of:lemmas:)`).
+    /// (extending `VocabularySnapshot.state(of:lemmas:)`).
     public func state(of text: String, forms candidates: [String] = []) -> VocabularyReadingState {
         status(of: text, forms: candidates).state
     }

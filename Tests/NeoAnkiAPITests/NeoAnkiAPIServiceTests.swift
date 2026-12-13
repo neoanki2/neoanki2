@@ -240,6 +240,92 @@ private actor BlockingPairingApprover: APIPairingApprover {
     #expect("sha256:" + APICrypto.sha256Hex(published) == APIOpenAPI.contractDigest)
 }
 
+/// A concrete request path for an endpoint template, with a well-formed value
+/// for each placeholder.
+private func samplePath(_ template: String) -> String {
+    template.split(separator: "/", omittingEmptySubsequences: false).map { segment in
+        switch segment {
+        case "{id}" where template.hasPrefix("/v1/vocabulary-packs/"): "sample-pack"
+        case "{id}", "{fileId}", "{reviewLogId}": "00000000-0000-4000-8000-000000000001"
+        case "{entryId}": "sample-entry"
+        case "{encodedTag}": "sample%20tag"
+        case "{sha256}": String(repeating: "0", count: 64)
+        default: String(segment)
+        }
+    }.joined(separator: "/")
+}
+
+private func makeAPIWithAuthorization() async throws -> (NeoAnkiAPIService, APIAuthorizationStore) {
+    let store = try ItemStore(databaseURL: apiTestDatabaseURL(), starterItemTypes: [])
+    try await store.bootstrap()
+    let authorization = APIAuthorizationStore(persistence: InMemoryAPICredentialPersistence())
+    let api = NeoAnkiAPIService(store: store, authorization: authorization, applicationVersion: "test")
+    return (api, authorization)
+}
+
+private let noOperationDetail = "No version-1 operation matches this method and path."
+
+@Test func everyProtectedEndpointRejectsATokenWithoutItsRequiredScope() async throws {
+    let (api, authorization) = try await makeAPIWithAuthorization()
+    var tokens: [String: String] = [:]
+    var checked = 0
+    for endpoint in APIOpenAPI.endpoints {
+        guard let required = endpoint.requiredScope, required != "any" else { continue }
+        let alternatives = Set(required.components(separatedBy: " or "))
+        #expect(alternatives.allSatisfy { APIScope(rawValue: $0) != nil })
+        if tokens[required] == nil {
+            tokens[required] = try await authorization.issueGrant(
+                displayName: "Scope test",
+                origin: nil,
+                scopes: Set(APIScope.allCases.filter { !alternatives.contains($0.rawValue) })
+            ).token
+        }
+        let token = try #require(tokens[required])
+        let operation = "\(endpoint.method.rawValue) \(endpoint.pathTemplate)"
+        let response = await api.handle(request(
+            endpoint.method,
+            samplePath(endpoint.pathTemplate),
+            headers: ["Authorization": "Bearer \(token)"]
+        ))
+        #expect(response.status == 403, "\(operation)")
+        let problem = try jsonObject(response)
+        #expect(problem["code"] as? String == "insufficient_scope", "\(operation)")
+        #expect(problem["requiredScope"] as? String == required, "\(operation)")
+        #expect(problem["detail"] as? String == "This operation requires \(required).", "\(operation)")
+        checked += 1
+    }
+    #expect(checked == APIOpenAPI.endpoints.count { $0.requiredScope.map { $0 != "any" } ?? false })
+    #expect(checked > 80)
+}
+
+@Test func everyEndpointTemplateRoutesToItsHandler() async throws {
+    let (api, authorization) = try await makeAPIWithAuthorization()
+    let token = try await authorization.issueGrant(
+        displayName: "Route test", origin: nil, scopes: Set(APIScope.allCases)
+    ).token
+    for endpoint in APIOpenAPI.endpoints {
+        let path = samplePath(endpoint.pathTemplate)
+        let operation = "\(endpoint.method.rawValue) \(path)"
+        // A literal segment (/v1/items/validate) must win over a placeholder.
+        #expect(APIOpenAPI.endpoint(for: path, method: endpoint.method)?.handler == endpoint.handler, "\(operation)")
+        let response = await api.handle(request(
+            endpoint.method, path, headers: ["Authorization": "Bearer \(token)"]
+        ))
+        let detail = (try? JSONSerialization.jsonObject(with: response.body) as? [String: Any])?["detail"] as? String
+        #expect(detail != noOperationDetail, "\(operation)")
+    }
+
+    // An empty segment names no resource, before and after the registry.
+    let emptySegments: [(APIHTTPMethod, String)] = [
+        (.get, "/v1/items/"), (.patch, "/v1/decks/"), (.post, "/v1/items//duplicate-checks"),
+    ]
+    for (method, path) in emptySegments {
+        let response = await api.handle(request(method, path, headers: ["Authorization": "Bearer \(token)"]))
+        #expect(response.status == 404, "\(path)")
+        #expect(try jsonObject(response)["detail"] as? String == noOperationDetail, "\(path)")
+    }
+}
+
 @Test func pairingIssuesOneScopedTokenAndCurrentClientCanRevokeIt() async throws {
     let api = try await makeAPI()
     let token = try await pair(api, scopes: ["library.read"])

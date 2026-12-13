@@ -1,9 +1,8 @@
 import Foundation
 import NeoAnkiVocabularyKit
 
-/// How exact-lookup entries are ordered and filtered for a word read on a page. A port of
-/// `rankedEntries`, `onlyOtherCapitalization`, `writtenLike`, `ownCapitalized`, `inWordsAlphabet`,
-/// `hasClosedClassEntry`, and `isUkrainianDefinition` from the Chrome companion's core.js.
+/// How exact-lookup entries are ordered and filtered for a word read on a page, ported from the
+/// Chrome companion's former JavaScript (pinned by LookupParityTests' goldens).
 public enum ReadingEntryRanking {
     /// How many times more a form's lemma must be used than the word's own entries to rank with them.
     public static let inflectionDominance = 5.0
@@ -168,8 +167,7 @@ public enum ReadingEntryRanking {
         return !(punctuated.firstMatch(in: plain, range: range) != nil && words.allSatisfy(ukrainianGrammar.contains))
     }
 
-    /// The dictionary form of an exact pack search, when every entry agrees on one
-    /// (`lemmaFromEntries` in reading-model.js).
+    /// The dictionary form of an exact pack search, when every entry agrees on one.
     public static func lemma(of entries: [LexicalEntry], language: String) -> String? {
         let forms = entries.map(\.lookupCanonical).filter { !$0.isEmpty }
         return Set(forms.map { Array(VocabularyMatchKey.make($0, language: language).utf16) }).count == 1 ? forms[0] : nil

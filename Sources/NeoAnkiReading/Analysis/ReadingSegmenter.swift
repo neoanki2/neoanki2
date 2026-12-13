@@ -52,7 +52,7 @@ public struct ReadingSegmenter: Sendable {
 
     func words(units: [UInt16]) -> [ReadingSegment] { segments(units, type: Int32(NEOANKI_ICU_WORDS)) }
 
-    /// The number of word-like segments, as reading-page.js `wordCount` counts a phrase's words.
+    /// The number of word-like segments: how many words a phrase has.
     public func wordCount(_ text: String) -> Int { wordLike(text).count }
 
     private func segments(_ units: [UInt16], type: Int32) -> [ReadingSegment] {

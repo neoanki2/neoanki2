@@ -3,9 +3,12 @@ import NeoAnkiCore
 import NeoAnkiTimedMedia
 
 package enum APIOpenAPI {
-    package static let document: Data = {
+    /// The OpenAPI document and the typed endpoints it is rendered from, built together by
+    /// `add` so neither is derived from the other.
+    private static let contract: (document: Data, endpoints: [APIEndpointDefinition]) = {
         let publicSecurity: [[String: [String]]] = []
         var paths: [String: Any] = [:]
+        var endpoints: [APIEndpointDefinition] = []
 
         func group(for path: String) -> APIEndpointGroup {
             if ["/health", "/v1/meta", "/v1/openapi.json"].contains(path) {
@@ -85,10 +88,8 @@ package enum APIOpenAPI {
             let operationID = handler.rawValue
             let methodName = method.rawValue.lowercased()
             let scope = authorization.requiredScope
-            // Reading Mode's POSTs only read: no idempotency key, no change cursor.
             let isProtectedMutation = authorization.isProtected
-                && [.post, .put, .patch, .delete].contains(method)
-                && !path.hasPrefix("/v1/reading/")
+                && APIEndpointDefinition.changesLibrary(pathTemplate: path, method: method)
             var operationResponses = responses(
                 success: success,
                 schema: response,
@@ -108,11 +109,12 @@ package enum APIOpenAPI {
                 successResponse["headers"] = responseHeaders
                 operationResponses[String(success)] = successResponse
             }
+            let description = "\(summary(for: operationID)) through the loopback-only NeoAnki API."
+                + (handler.additionalDescription.map { " " + $0 } ?? "")
             var operation: [String: Any] = [
                 "operationId": operationID,
                 "summary": summary(for: operationID),
-                "description": "\(summary(for: operationID)) through the loopback-only NeoAnki API."
-                    + (handler.additionalDescription.map { " " + $0 } ?? ""),
+                "description": description,
                 "tags": [group(for: path).rawValue],
                 "responses": operationResponses,
                 "security": scope == nil ? publicSecurity : [["bearerAuth": []]],
@@ -257,6 +259,29 @@ package enum APIOpenAPI {
             var pathItem = paths[path] as? [String: Any] ?? [:]
             pathItem[methodName] = operation
             paths[path] = pathItem
+            endpoints.append(APIEndpointDefinition(
+                pathTemplate: path,
+                method: method,
+                handler: handler,
+                group: group(for: path),
+                summary: summary(for: operationID),
+                description: description,
+                requiredScope: scope,
+                parameters: parameters.map {
+                    APIEndpointParameter(
+                        name: $0["name"] as? String ?? "",
+                        location: $0["in"] as? String ?? "",
+                        isRequired: $0["required"] as? Bool ?? false,
+                        description: $0["description"] as? String ?? ""
+                    )
+                },
+                acceptsRequestBody: request != nil,
+                successStatus: success,
+                requestSchema: request,
+                responseSchema: response,
+                successHeaders: responseHeaders.keys.sorted(),
+                errorResponses: operationResponses.keys.filter { $0 != String(success) }.sorted()
+            ))
         }
 
         let vocabularyETagHeader: [String: Any] = [
@@ -429,118 +454,28 @@ package enum APIOpenAPI {
                 "schemas": schemas,
             ],
         ]
-        return try! JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])
+        return (
+            try! JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]),
+            endpoints.sorted {
+                if $0.pathTemplate != $1.pathTemplate { return $0.pathTemplate < $1.pathTemplate }
+                return $0.method.rawValue < $1.method.rawValue
+            }
+        )
     }()
+
+    package static let document = contract.document
+    package static let endpoints = contract.endpoints
 
     package static let contractDigest = "sha256:" + APICrypto.sha256Hex(document)
 
-    package static let endpoints: [APIEndpointDefinition] = {
-        guard
-            let object = try? JSONSerialization.jsonObject(with: document) as? [String: Any],
-            let paths = object["paths"] as? [String: Any]
-        else {
-            preconditionFailure("The generated OpenAPI document must contain paths.")
-        }
-
-        func referencedSchema(_ value: Any?) -> String? {
-            guard let dictionary = value as? [String: Any],
-                  let reference = dictionary["$ref"] as? String
-            else { return nil }
-            return reference.split(separator: "/").last.map(String.init)
-        }
-
-        var result: [APIEndpointDefinition] = []
-        for (path, rawPathItem) in paths {
-            guard let pathItem = rawPathItem as? [String: Any] else { continue }
-            for (methodName, rawOperation) in pathItem {
-                guard let method = APIHTTPMethod(rawValue: methodName.uppercased()),
-                      let operation = rawOperation as? [String: Any],
-                      let operationID = operation["operationId"] as? String,
-                      let handler = APIEndpointHandler(rawValue: operationID),
-                      let tags = operation["tags"] as? [String],
-                      let groupName = tags.first,
-                      let group = APIEndpointGroup(rawValue: groupName),
-                      let summary = operation["summary"] as? String,
-                      let description = operation["description"] as? String,
-                      let responses = operation["responses"] as? [String: Any],
-                      let successStatus = responses.keys.compactMap(Int.init)
-                        .filter({ (200 ..< 300).contains($0) }).sorted().first
-                else {
-                    preconditionFailure("Every OpenAPI operation must have typed registry metadata.")
-                }
-                let parameters = (operation["parameters"] as? [[String: Any]] ?? []).compactMap {
-                    parameter -> APIEndpointParameter? in
-                    guard let name = parameter["name"] as? String,
-                          let location = parameter["in"] as? String
-                    else { return nil }
-                    return APIEndpointParameter(
-                        name: name,
-                        location: location,
-                        isRequired: parameter["required"] as? Bool ?? false,
-                        description: parameter["description"] as? String ?? ""
-                    )
-                }
-                let requestBody = operation["requestBody"] as? [String: Any]
-                let requestContent = requestBody?["content"] as? [String: Any]
-                let requestMedia = requestContent?.values.first as? [String: Any]
-                let successResponse = responses[String(successStatus)] as? [String: Any]
-                let responseContent = successResponse?["content"] as? [String: Any]
-                let responseMedia = responseContent?.values.first as? [String: Any]
-                let successHeaders = (successResponse?["headers"] as? [String: Any])?.keys
-                    .sorted() ?? []
-                let errorResponses = responses.keys.filter {
-                    $0 == "default" || Int($0).map { !(200 ..< 300).contains($0) } == true
-                }.sorted()
-                result.append(APIEndpointDefinition(
-                    pathTemplate: path,
-                    method: method,
-                    handler: handler,
-                    group: group,
-                    summary: summary,
-                    description: description,
-                    requiredScope: operation["x-required-scope"] as? String,
-                    parameters: parameters,
-                    acceptsRequestBody: requestBody != nil,
-                    successStatus: successStatus,
-                    requestSchema: referencedSchema(requestMedia?["schema"]),
-                    responseSchema: referencedSchema(responseMedia?["schema"]),
-                    successHeaders: successHeaders,
-                    errorResponses: errorResponses
-                ))
-            }
-        }
-        return result.sorted {
-            if $0.pathTemplate != $1.pathTemplate { return $0.pathTemplate < $1.pathTemplate }
-            return $0.method.rawValue < $1.method.rawValue
-        }
-    }()
-
+    /// Resolves a request path and method to the operation the shipped contract
+    /// declares. Literal segments sort before `{placeholders}`, so
+    /// `/v1/items/validate` wins over `/v1/items/{id}`.
     package static func endpoint(
         for requestPath: String,
         method: APIHTTPMethod
     ) -> APIEndpointDefinition? {
         endpoints.first { $0.method == method && $0.matches(path: requestPath) }
-    }
-
-    /// Resolves a concrete request path against the paths declared by the
-    /// shipped contract. Browser preflight uses this rather than a second,
-    /// independently maintained route list.
-    static func documentedMethods(for requestPath: String) -> Set<APIHTTPMethod> {
-        Set(endpoints.lazy.filter { $0.matches(path: requestPath) }.map(\.method))
-    }
-
-    static func documentedQueryParameters(
-        for requestPath: String,
-        method: APIHTTPMethod
-    ) -> Set<String> {
-        endpoint(for: requestPath, method: method)?.queryParameters ?? []
-    }
-
-    static func acceptsRequestBody(
-        for requestPath: String,
-        method: APIHTTPMethod
-    ) -> Bool {
-        endpoint(for: requestPath, method: method)?.acceptsRequestBody ?? false
     }
 
     private static func reference(_ name: String) -> [String: Any] {

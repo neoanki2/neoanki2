@@ -26,7 +26,7 @@ struct JapaneseWord: Equatable {
     var text: String
 }
 
-/// Japanese word joining from reading-model.js: the segmenter's pieces (食|べ|ま|した, 云|っ|た)
+/// Japanese word joining, ported from the Chrome companion's former JavaScript: the segmenter's pieces (食|べ|ま|した, 云|っ|た)
 /// joined back into the dictionary words the pack resolves (食べました, 云った), with particles
 /// marking where one word ends and the next begins.
 enum JapaneseWords {
@@ -119,7 +119,7 @@ enum JapaneseWords {
     }
 
     /// The text of every run of two or more adjacent pieces that could be one word, which Reading
-    /// Mode asks the pack about before joining (reading-model.js `japaneseSpans`).
+    /// Mode asks the pack about before joining.
     static func spans(_ segments: [JapanesePiece], block: UTF16Text) -> [String] {
         var seen = Set<String>()
         var spans: [String] = []
@@ -180,7 +180,7 @@ enum JapaneseWords {
     }
 }
 
-/// The dynamic programme of reading-model.js `japaneseWords` over one run.
+/// The dynamic programme that joins one run of pieces into words.
 private struct RunJoiner {
     let run: [JapanesePiece]
     let block: UTF16Text
@@ -350,7 +350,7 @@ private struct RunJoiner {
                 if size > 1, !(marked(text) || spanIsWord(start, end, forms: spanForms) || wholePiece(start, end)) { continue }
                 let known = JapaneseWords.particles.contains(text) || JapaneseWords.prefixes.contains(text) || !ReadingText.hasLetter(text)
                     || marked(text) || !spanForms.isEmpty
-                // Evaluated in the JavaScript's order, so ties break the same way.
+                // Evaluated in the former JavaScript's order, so ties break as its goldens record.
                 var value = cost[start] + 1
                 value = value + (known ? 0 : 1000 * Double(text.jsLength))
                 value = value + seams(start, end)

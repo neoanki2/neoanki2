@@ -1,8 +1,8 @@
 import Foundation
 import NeoAnkiVocabularyKit
 
-/// Text rules of the lookup half, written to give the answers the Chrome companion's JavaScript
-/// gave (core.js): its `trim`, its case tests on the first UTF-16 code unit, `Number()` for
+/// Text rules of the lookup half, written to give the answers the Chrome companion's former
+/// JavaScript gave (pinned by LookupParityTests' goldens): its `trim`, its case tests on the first UTF-16 code unit, `Number()` for
 /// trait values, and its language codes.
 enum LookupText {
     static func trim(_ text: String) -> String {
@@ -12,10 +12,10 @@ enum LookupText {
         return String(scalars[first ... last])
     }
 
-    /// `primaryCode` in core.js: "en-GB" and "en_GB" are "en".
+    /// The primary language subtag: "en-GB" and "en_GB" are "en".
     static func primaryCode(_ language: String?) -> String { ReadingText.primaryLanguage(language) }
 
-    /// `languageTag` in core.js.
+    /// The trimmed, lowercase language tag with hyphens: " en_GB" is "en-gb".
     static func languageTag(_ value: String?) -> String {
         trim(value ?? "").lowercased().replacingOccurrences(of: "_", with: "-")
     }
@@ -64,7 +64,7 @@ enum LookupText {
 }
 
 extension LexicalEntry {
-    /// The trimmed canonical spelling, as `canonicalOf` in core.js.
+    /// The trimmed canonical spelling.
     var lookupCanonical: String { LookupText.trim(canonicalForm.text.value) }
 
     /// The value of the canonical form's first trait called `name`.

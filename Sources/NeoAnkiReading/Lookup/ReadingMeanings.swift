@@ -29,7 +29,8 @@ public struct ReadingExample: Codable, Hashable, Sendable {
     }
 }
 
-/// Meanings from exact-lookup entries. A port of `readingDefinitions` (core.js).
+/// Meanings from exact-lookup entries, ported from the Chrome companion's former JavaScript
+/// (pinned by LookupParityTests' goldens).
 public enum ReadingMeanings {
     /// Meanings Reading Mode shows for exact-lookup entries in `meaningLanguage`, each once, with
     /// the examples of its sense that are in `language` and mark their target. Form-of senses

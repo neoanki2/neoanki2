@@ -1,8 +1,7 @@
 import Foundation
 
 /// English function words whose Open English WordNet entries are other words, and the notes the
-/// word panel shows for them. A port of `FUNCTION_WORDS`, `functionWord`, `functionWordOf`, and
-/// `functionWordNote` from the Chrome companion's core.js.
+/// word panel shows for them, ported from the Chrome companion's former JavaScript.
 ///
 /// A word is listed when closed-class uses (determiner, pronoun, preposition, conjunction, modal
 /// verb, particle, interjection) carry at least half of its count in the OANC written word list and
