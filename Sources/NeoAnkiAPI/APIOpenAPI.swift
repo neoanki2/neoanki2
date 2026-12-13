@@ -715,6 +715,7 @@ package enum APIOpenAPI {
                 "unchanged": ["type": "boolean", "const": true],
                 "expressions": ["type": "object", "additionalProperties": reference("VocabularyReadingState")],
                 "lemmas": ["type": "object", "additionalProperties": reference("VocabularyReadingState")],
+                "expressionsWithCards": array(["type": "string"]), "lemmasWithCards": array(["type": "string"]),
             ]),
             "VocabularyJudgment": ["type": "string", "enum": ["known", "unfamiliar", "ignored", "reviewHistory"]],
             "VocabularyReadingState": ["type": "string", "enum": ["known", "learning", "unfamiliar", "unassessed", "ignored"]],
@@ -822,12 +823,12 @@ package enum APIOpenAPI {
                                      max: APIReadingLimits.maximumTouched),
                 ]),
             ]),
-            "ReadingUnit": object(["start", "end", "text", "key", "kind", "forms", "state", "countable"], [
+            "ReadingUnit": object(["start", "end", "text", "key", "kind", "forms", "state", "cards", "countable"], [
                 "start": nonnegative, "end": nonnegative, "text": ["type": "string"], "key": ["type": "string"],
                 "kind": ["type": "string", "enum": ["word", "compound", "phrase"]],
                 "forms": array(["type": "string"]),
                 "lemma": ["type": "string"], "judgmentLemma": ["type": "string"],
-                "state": reference("VocabularyReadingState"), "countable": ["type": "boolean"],
+                "state": reference("VocabularyReadingState"), "cards": ["type": "boolean"], "countable": ["type": "boolean"],
             ]),
             "ReadingBlockAnalysis": object(["id", "units"], [
                 "id": ["type": "string"], "units": array(reference("ReadingUnit")),
@@ -876,7 +877,8 @@ package enum APIOpenAPI {
                 "lemma": ["type": "string"], "judgmentLemma": ["type": "string"],
                 "meanings": array(reference("ReadingMeaning")), "note": ["type": "string"],
                 "automatic": ["type": "boolean"],
-                "state": reference("VocabularyReadingState"), "context": reference("ReadingContext"),
+                "state": reference("VocabularyReadingState"), "cards": ["type": "boolean"],
+                "context": reference("ReadingContext"),
                 "packIds": array(["type": "string"], max: 3),
             ]),
             "ReadingTranscriptCue": object(["start", "end", "text"], [

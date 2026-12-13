@@ -313,6 +313,58 @@ func readingAnalysisMatchesTheLibraryWithJudgedKnownWords(language: String) asyn
     #expect(unit?["judgmentLemma"] as? String == "be")
 }
 
+/// Every analysis unit says whether its word has cards, by the rules of its state, so the page can
+/// tell a mined word from one only marked not known. Lookups say so with their state, and the
+/// snapshot lists the words with cards; mining a word marked not known changes the version.
+@Test func readingResponsesSayWhichWordsHaveCards() async throws {
+    let reader = try await Reader.start()
+    try await reader.judge([("cat", nil, "unfamiliar")], language: "en")
+    func mine(_ expression: String, _ sentence: String) async throws {
+        let response = try await reader.call(.post, "/v1/vocabulary-sets", key: UUID().uuidString, json: [
+            "term": ["language": "en", "expression": expression], "meaning": "animal", "meaningLanguage": "en",
+            "sentence": sentence, "occurrence": 0,
+        ])
+        #expect(response.status == 201, "\(String(describing: response.body))")
+    }
+    try await mine("dog", "The dog sat.")
+    func analysis() async throws -> (version: String, units: [String: [String: Any]]) {
+        let response = try await reader.call(.post, "/v1/reading/analysis", json: [
+            "language": "en", "packId": "fixture.oewn.en", "blocks": [["id": "a", "text": "The cat and the dog sat."]],
+        ])
+        #expect(response.status == 200)
+        let body = try #require(response.body as? [String: Any])
+        try expectConforms(body, schema: "ReadingAnalysis")
+        let units = (body["blocks"] as? [[String: Any]])?.first?["units"] as? [[String: Any]] ?? []
+        for unit in units { #expect(unit["cards"] is Bool, "\(unit)") }
+        return (try #require(body["version"] as? String),
+                Dictionary(units.map { ($0["text"] as? String ?? "", $0) }) { first, _ in first })
+    }
+    let before = try await analysis()
+    #expect(before.units["cat"]?["state"] as? String == "unfamiliar" && before.units["cat"]?["cards"] as? Bool == false)
+    #expect(before.units["dog"]?["state"] as? String == "unfamiliar" && before.units["dog"]?["cards"] as? Bool == true)
+    #expect(before.units["sat"]?["state"] as? String == "unassessed" && before.units["sat"]?["cards"] as? Bool == false)
+
+    let lookup = try await reader.call(.post, "/v1/reading/lookups", json: ["text": "dog", "language": "en", "packId": "fixture.oewn.en"])
+    let lookupBody = try #require(lookup.body as? [String: Any])
+    try expectConforms(lookupBody, schema: "ReadingLookup")
+    #expect(lookupBody["state"] as? String == "unfamiliar" && lookupBody["cards"] as? Bool == true)
+
+    let snapshot = try await reader.call(.get, "/v1/known-words/snapshot", query: ["language": ["en"]])
+    let snapshotBody = try #require(snapshot.body as? [String: Any])
+    try expectConforms(snapshotBody, schema: "KnownWordsSnapshot")
+    #expect(snapshotBody["expressionsWithCards"] as? [String] == ["dog"])
+    #expect(snapshotBody["lemmasWithCards"] as? [String] == ["dog"])
+    #expect(try await reader.snapshot("en").expressionsWithCards == ["dog"])
+
+    // Mining the word marked not known keeps its state; its cards and the version change.
+    try await mine("cat", "The cat sat.")
+    let after = try await analysis()
+    #expect(after.units["cat"]?["state"] as? String == "unfamiliar" && after.units["cat"]?["cards"] as? Bool == true)
+    #expect(after.version != before.version)
+    let unchanged = try await reader.call(.get, "/v1/known-words/snapshot", query: ["language": ["en"], "since": [after.version]])
+    #expect((unchanged.body as? [String: Any])?["expressionsWithCards"] == nil)
+}
+
 /// The library's answer over the reader's installed packs.
 private func libraryLookup(_ reader: Reader, text: String, language: String, pack: String, initial: Bool) async throws
     -> ReadingLookupResult {

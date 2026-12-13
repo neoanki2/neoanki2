@@ -3129,6 +3129,9 @@ public actor NeoAnkiAPIService {
         let unchanged: Bool?
         let expressions: [String: VocabularyReadingState]?
         let lemmas: [String: VocabularyReadingState]?
+        /// Match keys of the spellings and dictionary forms with cards, sorted.
+        var expressionsWithCards: [String]? = nil
+        var lemmasWithCards: [String]? = nil
     }
 
     private struct VocabularySetReceipt: Encodable {
@@ -3188,7 +3191,8 @@ public actor NeoAnkiAPIService {
                 unchanged: true, expressions: nil, lemmas: nil))
         }
         return try .json(KnownWordsSnapshotBody(version: snapshot.version, language: snapshot.language,
-            unchanged: nil, expressions: snapshot.expressions, lemmas: snapshot.lemmas))
+            unchanged: nil, expressions: snapshot.expressions, lemmas: snapshot.lemmas,
+            expressionsWithCards: snapshot.expressionsWithCards.sorted(), lemmasWithCards: snapshot.lemmasWithCards.sorted()))
     }
 
     /// Language codes as Known Words stores them, for vocabulary pack requests.

@@ -68,7 +68,7 @@ struct ReadingLookupInput: Decodable {
 
 struct APIReadingAnalysis: Encodable, Sendable {
     let language: String
-    /// The Known Words snapshot version the states come from.
+    /// The Known Words snapshot version the states and cards come from.
     let version: String
     /// The packs dictionary forms came from, in the order they were merged.
     let packIds: [String]
@@ -86,6 +86,8 @@ struct APIReadingLookup: Encodable, Sendable {
     let note: String?
     let automatic: Bool
     let state: VocabularyReadingState?
+    /// Whether the vocabulary that decides `state` has cards; present with `state`.
+    let cards: Bool?
     let context: ReadingContext?
     let packIds: [String]
 }
@@ -389,14 +391,15 @@ extension NeoAnkiAPIService {
         // The panel saves the entries' lemma, else the word's one dictionary form (reading-page.js `lemmaFor`).
         let judgmentLemma = result.lemma
             ?? ReadingAnalyzer.judgmentLemma(ReadingAnalyzer.lemma(of: forms, japanese: japanese), key: key, language: language)
-        var state: VocabularyReadingState?
+        var status: ReadingWordStatus?
         if grant.scopes.contains(.knownWordsRead) {
             let snapshot = try await personalVocabulary().vocabularySnapshot(language: language)
-            state = ReadingKnownWords(snapshot).state(of: key, forms: forms)
+            status = ReadingKnownWords(snapshot).status(of: key, forms: forms)
         }
         return try .json(APIReadingLookup(
             key: key, forms: forms, lemma: result.lemma, judgmentLemma: judgmentLemma, meanings: result.meanings,
-            note: result.note, automatic: result.automatic, state: state, context: context, packIds: packs.formsPackIDs
+            note: result.note, automatic: result.automatic, state: status?.state, cards: status?.cards, context: context,
+            packIds: packs.formsPackIDs
         ))
     }
 

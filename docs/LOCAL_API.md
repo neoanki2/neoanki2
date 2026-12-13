@@ -764,9 +764,18 @@ joined into one word, and Known Words spellings of several words matched as
 phrases. Each unit carries UTF-16 `start` and `end` offsets into its block, its
 `text`, match `key`, `kind` (`word`, `compound`, or `phrase`), dictionary
 `forms`, `lemma` and `judgmentLemma` when there is one, Known Words `state`,
-and whether it is `countable` vocabulary. `coverage` counts the request's
-countable units; `version` is the Known Words snapshot version the states come
-from. Dictionary forms come from `packId` when it covers the language and has
+`cards`, and whether it is `countable` vocabulary. `cards` is `true` when the
+vocabulary that decides the unit's state has cards being studied, reviewed or
+not, by the same rules as `state`: the unit's own spelling first, otherwise
+the dictionary forms (in English, also the bases of a regular inflection; in
+Japanese, the first ranked form) that decide it. A `learning` unit always has
+cards; an `unassessed` one never does; an `unfamiliar` one has them when it was
+mined and not when it was only marked not known. `cards` never changes `state`,
+`coverage`, or "mark the rest". `coverage` counts the request's countable
+units; `version` is the Known Words snapshot version the states and cards come
+from, so it also changes when only a word's cards do. `GET
+/v1/known-words/snapshot` lists the match keys with cards in
+`expressionsWithCards` and `lemmasWithCards`. Dictionary forms come from `packId` when it covers the language and has
 morphology, otherwise from it and up to two other installed packs with
 morphology for the language, merged in that order (`packIds`). With
 `restOfPage`, the response lists, for the request's blocks, each distinct
@@ -777,8 +786,8 @@ A lookup request is `{text, language, meaningLanguage?, packId?, context?:
 {before?, initial?, block?: {text, start, end}}}`; `meaningLanguage` defaults to
 `en`. The response has the expression's match `key`, `forms`, `lemma`,
 `judgmentLemma`, the panel's `meanings`, `note`, and `automatic`, the sentence
-`context` of `context.block`, and `state` when the client may also read Known
-Words. `initial`, else the block's sentence, else `before` decides whether a
+`context` of `context.block`, and `state` and `cards` when the client may
+also read Known Words. `initial`, else the block's sentence, else `before` decides whether a
 capitalized expression starts its sentence.
 
 When `/v1/meta` lists the `video.mining` capability, `POST

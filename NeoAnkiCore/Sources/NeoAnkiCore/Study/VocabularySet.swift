@@ -307,22 +307,36 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
     public let expressions: [String: VocabularyReadingState]
     /// Combined state of each dictionary form, by `VocabularyTerm.lemmaKey`.
     public let lemmas: [String: VocabularyReadingState]
+    /// The spellings, by `VocabularyTerm.matchKey`, that have cards being studied (`hasCards`) under
+    /// any of their meanings, reviewed or not. Reading Mode styles words with cards apart from new ones.
+    public let expressionsWithCards: Set<String>
+    /// The dictionary forms, by `VocabularyTerm.lemmaKey`, with cards under any of their forms.
+    public let lemmasWithCards: Set<String>
 
-    /// The version is a digest of the language and its states, so it changes only when something a
-    /// reader would see changes, and never matches another language's snapshot.
+    /// The version is a digest of the language, its states, and which of its words have cards, so it
+    /// changes only when something a reader would see changes, and never matches another language's
+    /// snapshot. A language without cards keeps the version earlier releases gave it.
     public init(language: String, statuses: [VocabularyStatus]) {
         self.language = language
         // Match keys normalize Unicode and are the dominant cost; compute
         // each row's two keys once instead of once per grouping and test.
         var byExpression: [String: [VocabularyStatus]] = [:]
         var byLemma: [String: [(status: VocabularyStatus, isOwn: Bool)]] = [:]
+        var expressionCards: Set<String> = []
+        var lemmaCards: Set<String> = []
         for status in statuses where status.term.language == language {
             let expressionKey = status.term.matchKey
             let lemmaKey = status.term.lemma.map { VocabularyTerm.matchKey($0, language: status.term.language) }
                 ?? expressionKey
             byExpression[expressionKey, default: []].append(status)
             byLemma[lemmaKey, default: []].append((status, expressionKey == lemmaKey))
+            if status.hasCards {
+                expressionCards.insert(expressionKey)
+                lemmaCards.insert(lemmaKey)
+            }
         }
+        expressionsWithCards = expressionCards
+        lemmasWithCards = lemmaCards
         expressions = byExpression.mapValues(VocabularyStatus.combinedState(of:))
         lemmas = byLemma.mapValues { members in
             VocabularyStatus.lemmaState(of: members.map(\.status), own: members.filter(\.isOwn).map(\.status))
@@ -334,7 +348,25 @@ public struct VocabularySnapshot: Codable, Equatable, Sendable {
                 digest.update(data: Data("\u{1E}\(name)\u{1F}\(key)\u{1F}\(map[key]!.rawValue)".utf8))
             }
         }
+        for (name, keys) in [("ce", expressionsWithCards), ("cl", lemmasWithCards)] {
+            for key in keys.sorted() { digest.update(data: Data("\u{1E}\(name)\u{1F}\(key)".utf8)) }
+        }
         version = digest.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, language, expressions, lemmas, expressionsWithCards, lemmasWithCards
+    }
+
+    /// A snapshot written before words with cards were reported reads as having none.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(String.self, forKey: .version)
+        language = try container.decode(String.self, forKey: .language)
+        expressions = try container.decode([String: VocabularyReadingState].self, forKey: .expressions)
+        lemmas = try container.decode([String: VocabularyReadingState].self, forKey: .lemmas)
+        expressionsWithCards = try container.decodeIfPresent(Set<String>.self, forKey: .expressionsWithCards) ?? []
+        lemmasWithCards = try container.decodeIfPresent(Set<String>.self, forKey: .lemmasWithCards) ?? []
     }
 
     /// The state of a word in text, given the dictionary forms a pack resolves it to.
