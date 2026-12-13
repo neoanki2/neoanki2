@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:2db3c4816b7178adab3c6ed1e3da4564b8cd351f6a4ed7cc687938d1836ad027
+contract_digest: sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -170,7 +170,7 @@ curl --request POST \
 ```
 ## `POST /v1/reading/lookups`
 
-Look up reading through the loopback-only NeoAnki API. The word panel's answer for an expression on a page: meanings from packId first, then other installed packs for the language, with regular English base forms, compound spellings, and dictionary forms tried in turn; a note for function words and words the dictionary lists only in other capitals, in which case automatic is false and no meaning is preselected; and the dictionary form a judgment saves (judgmentLemma). context.initial, or the sentence context of context.block (start and end are UTF-16 offsets), or context.before tells whether a capitalized word starts its sentence and may be an ordinary word (He). state is included when the client may also read Known Words.
+Look up reading through the loopback-only NeoAnki API. The word panel's answer for an expression on a page: meanings from packId first, then other installed packs for the language, with regular English base forms, compound spellings, and dictionary forms tried in turn; a note for function words and words the dictionary lists only in other capitals, in which case automatic is false and no meaning is preselected; and the dictionary form a judgment saves (judgmentLemma). context.initial, or the sentence context of context.block (start and end are UTF-16 offsets), or context.before tells whether a capitalized word starts its sentence and may be an ordinary word (He). When the client may also read Known Words, state and cards are included with status, the word panel's status: state with its label and, for a known word, detail (Marked by you, Kept from deleted cards, From reviews, or Through its dictionary form); clozeMature, explicit (the spelling as a whole has your judgment, which reviewHistory clears), hasCards and hasReviewedCards for the spelling's own cards, and the judgmentLemma a judgment from the panel saves. Each example's minable tells whether Mine sentence offers it: its form appears once, ignoring case, beside other letters, and it is not the sentence of context.block; context.minable tells whether that sentence leaves letters beside the expression, so it can be mined.
 
 - **Operation ID:** `lookUpReading`
 - **Authorization:** Bearer token with `vocabulary.read`
@@ -587,6 +587,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:2db3c4816b7178adab3c6ed1e3da4564b8cd351f6a4ed7cc687938d1836ad027`.
+Contract digest: `sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

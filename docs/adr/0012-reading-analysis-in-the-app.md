@@ -116,3 +116,26 @@ dictionaries once, for the word panel. The future improvements above about the
 popup's suggestions, the four-word guard, and the placements scope no longer
 apply. The frozen lookup goldens still record the One-Click answers; the
 parity checks compare the rest.
+
+## Addendum (2026-12-14)
+
+The word panel's status and Mine sentence's example choices moved to the app,
+so the companion only draws them. The two copies of the status rules had
+drifted: the JavaScript `describe` let the word's state in text decide (spoke,
+mined as the noun and not yet reviewed, shows as known through known speak),
+while the Swift `ReadingRules.describe`, used only by a test, still let the
+spelling's Known Words rows decide. `ReadingRules.describe` now follows the
+JavaScript, with its unit cases ported to `ReadingModelTests`, and `POST
+/v1/reading/lookups` returns its answer as `status` (`state`, `label`,
+`detail`, `clozeMature`, `explicit`, `hasCards`, `hasReviewedCards`,
+`judgmentLemma`). The companion no longer reads `GET
+/v1/known-words?expression=` for the panel. It keeps only a state's name for
+the moment between a judgment and the app's next status, and its optimistic
+underlines (`anticipate`), which use `hasCards` and `hasReviewedCards`.
+
+`ReadingMeanings.offers` and `leavesLetter` replace the composer's example
+filter and `sameSentence`: each example carries `minable`, and the lookup's
+`context` carries `minable` for the page's sentence. Both are additive; every
+example is still listed. "What stays in JavaScript" above no longer includes
+the panel's status labels, and the `sameSentence` item under future
+improvements now applies only to the Cloze preview's `indexOf`.

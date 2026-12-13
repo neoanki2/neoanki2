@@ -121,39 +121,11 @@ test('disconnect reads the current revision before conditional revocation', asyn
   assert.deepEqual(calls[1], { path: '/v1/clients/current', options: { method: 'DELETE', ifMatch: '"revision-4"' } });
 });
 
-test('panel status explains why a word is known', () => {
-  const row = (fields, sense) => ({ term: { language: 'en', expression: 'bank', ...(sense ? { sense } : {}) }, readingMature: false, clozeMature: false, hasCards: false, ...fields });
-  let info = model.describe([row({ judgment: 'known', expressionState: 'known' })]);
-  assert.deepEqual([info.label, info.detail, info.explicit], ['Known', 'Marked by you', true]);
-  info = model.describe([row({ judgment: 'known', origin: 'archivedReviews', expressionState: 'known' })]);
-  assert.equal(info.detail, 'Kept from deleted cards');
-  info = model.describe([row({ readingMature: true, clozeMature: true, hasCards: true, expressionState: 'known' }, 'river')]);
-  assert.deepEqual([info.detail, info.clozeMature, info.explicit], ['From reviews', true, false]);
-  info = model.describe([row({ judgment: 'known', expressionState: 'known' }, 'river'), row({ hasCards: true, expressionState: 'known' }, 'money')]);
-  assert.equal(info.detail, 'Marked by you', 'A known meaning makes the spelling known');
-  assert.equal(model.describe([], 'known').detail, 'Through its dictionary form');
-  assert.equal(model.describe([row({ judgment: 'unfamiliar', expressionState: 'unfamiliar' })]).label, 'Not known');
-  assert.equal(model.describe([row({ judgment: 'ignored', expressionState: 'ignored' })]).explicit, true);
-  assert.equal(model.describe([row({ judgment: 'reviewHistory', expressionState: 'unassessed' })]).explicit, false);
-  assert.equal(model.describe([], 'learning').label, 'Learning');
-  assert.equal(model.describe([]).label, 'Unassessed');
-});
-
-test('the page state decides the panel status; the spelling rows give the details', () => {
-  // spoke: cards for the noun not yet reviewed; the app reads it as known speak.
-  const spoke = [{ term: { language: 'en', expression: 'spoke', sense: 'a bar of a wheel' }, hasCards: true, hasReviewedCards: false,
-    readingMature: false, clozeMature: false, expressionState: 'unfamiliar' }];
-  let info = model.describe(spoke, 'known');
-  assert.deepEqual([info.state, info.label, info.detail, info.explicit], ['known', 'Known', 'Through its dictionary form', false]);
-  // Without a page state (an app that can't read Known Words), the spelling's rows decide.
-  assert.equal(model.describe(spoke, undefined).label, 'Not known');
-  // An explicit judgment the app reports wins on the page and in the panel alike.
-  const marked = [{ term: { language: 'en', expression: 'spoke' }, judgment: 'unfamiliar', hasCards: true, expressionState: 'unfamiliar' }];
-  info = model.describe(marked, 'unfamiliar');
-  assert.deepEqual([info.label, info.explicit], ['Not known', true]);
-  // Details still come from the rows.
-  info = model.describe([{ term: { language: 'en', expression: 'bank' }, judgment: 'known', clozeMature: true, expressionState: 'known' }], 'known');
-  assert.deepEqual([info.detail, info.clozeMature], ['Marked by you', true]);
+// The panel's status comes from the app (ReadingRules.describe, ported from the former
+// `describe` with its cases in ReadingModelTests); the page only names a state it shows first.
+test('the panel names a state shown before the app reports it again', () => {
+  assert.deepEqual(['known', 'learning', 'unfamiliar', 'unassessed', 'ignored', undefined].map(model.label),
+    ['Known', 'Learning', 'Not known', 'Unassessed', 'Ignored', 'Unassessed']);
 });
 
 test('underlines differ only by color: words with cards, and every other word still to learn', () => {

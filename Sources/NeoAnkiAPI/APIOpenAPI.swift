@@ -798,6 +798,7 @@ package enum APIOpenAPI {
             ]),
             "ReadingExample": object(["sentence", "form", "source"], [
                 "sentence": ["type": "string"], "form": ["type": "string"], "source": ["type": "string"],
+                "minable": ["type": "boolean"],
             ]),
             "ReadingMeaning": object(["meaning", "language", "examples"], [
                 "meaning": ["type": "string"], "language": ["type": "string"], "examples": array(reference("ReadingExample")),
@@ -805,7 +806,13 @@ package enum APIOpenAPI {
             "ReadingContext": object(["sentence", "occurrence", "prefix", "suffix", "initial"], [
                 "sentence": ["type": "string"], "occurrence": nonnegative,
                 "prefix": ["type": "string", "maxLength": 32], "suffix": ["type": "string", "maxLength": 32],
-                "initial": ["type": "boolean"],
+                "initial": ["type": "boolean"], "minable": ["type": "boolean"],
+            ]),
+            "ReadingLookupStatus": object(["state", "label", "clozeMature", "explicit", "hasCards", "hasReviewedCards"], [
+                "state": reference("VocabularyReadingState"), "label": ["type": "string"], "detail": ["type": "string"],
+                "clozeMature": ["type": "boolean"], "explicit": ["type": "boolean"],
+                "hasCards": ["type": "boolean"], "hasReviewedCards": ["type": "boolean"],
+                "judgmentLemma": ["type": "string"],
             ]),
             "ReadingLookup": object(["key", "forms", "meanings", "automatic", "packIds"], [
                 "key": ["type": "string"], "forms": array(["type": "string"]),
@@ -813,6 +820,7 @@ package enum APIOpenAPI {
                 "meanings": array(reference("ReadingMeaning")), "note": ["type": "string"],
                 "automatic": ["type": "boolean"],
                 "state": reference("VocabularyReadingState"), "cards": ["type": "boolean"],
+                "status": reference("ReadingLookupStatus"),
                 "context": reference("ReadingContext"),
                 "packIds": array(["type": "string"], max: 3),
             ]),

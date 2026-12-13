@@ -408,6 +408,75 @@ func readingAnalysisMatchesTheLibraryWithJudgedKnownWords(language: String) asyn
     #expect(try await lookup()["state"] as? String == "unfamiliar")
 }
 
+/// The lookup carries the word panel's status (`ReadingRules.describe`), so the panel shows the
+/// app's decision rather than working it out from Known Words rows: the word's state in text
+/// decides, and the spelling's rows say why and what a judgment saves.
+@Test func readingLookupsCarryTheWordPanelsStatus() async throws {
+    let reader = try await Reader.start()
+    func status(_ text: String) async throws -> [String: Any] {
+        let response = try await reader.call(.post, "/v1/reading/lookups", json: ["text": text, "language": "en", "packId": "fixture.oewn.en"])
+        #expect(response.status == 200)
+        let body = try #require(response.body as? [String: Any])
+        try expectConforms(body, schema: "ReadingLookup")
+        let status = try #require(body["status"] as? [String: Any], "\(text)")
+        #expect(status["state"] as? String == body["state"] as? String, "status.state is the lookup's state")
+        return status
+    }
+    var bank = try await status("bank")
+    #expect(bank["state"] as? String == "unassessed" && bank["label"] as? String == "Unassessed" && bank["detail"] == nil)
+    #expect(bank["explicit"] as? Bool == false && bank["hasCards"] as? Bool == false && bank["hasReviewedCards"] as? Bool == false)
+    #expect(bank["clozeMature"] as? Bool == false)
+    try await reader.judge([("bank", nil, "known")], language: "en")
+    bank = try await status("bank")
+    #expect(bank["label"] as? String == "Known" && bank["detail"] as? String == "Marked by you" && bank["explicit"] as? Bool == true)
+
+    // spoke, mined as the noun and not yet reviewed, reads as known speak: known through its
+    // dictionary form, with its own cards, and no judgment for Use review history to clear.
+    try await reader.judge([("speak", nil, "known")], language: "en")
+    let mined = try await reader.call(.post, "/v1/vocabulary-sets", key: UUID().uuidString, json: [
+        "term": ["language": "en", "expression": "spoke", "sense": "a bar of a wheel"], "meaning": "a bar of a wheel",
+        "meaningLanguage": "en", "sentence": "A spoke broke.", "occurrence": 0,
+    ])
+    #expect(mined.status == 201)
+    let spoke = try await status("spoke")
+    #expect(spoke["state"] as? String == "known" && spoke["detail"] as? String == "Through its dictionary form")
+    #expect(spoke["explicit"] as? Bool == false && spoke["hasCards"] as? Bool == true && spoke["hasReviewedCards"] as? Bool == false)
+
+    // A judgment from the panel saves the dictionary form the spelling's row already records
+    // when the packs give none.
+    try await reader.judge([("zorblax", "zorb", "unfamiliar")], language: "en")
+    let zorblax = try await status("zorblax")
+    #expect(zorblax["label"] as? String == "Not known" && zorblax["explicit"] as? Bool == true)
+    #expect(zorblax["judgmentLemma"] as? String == "zorb")
+}
+
+/// Mine sentence's choices come from the app: each example says whether it can be offered (its
+/// form once, letters beside it, not the page's own sentence), and the context whether the page's
+/// sentence can be mined.
+@Test func readingLookupsSayWhatMineSentenceCanUse() async throws {
+    let reader = try await Reader.start()
+    func lookup(_ text: String, block: String, start: Int) async throws -> [String: Any] {
+        let response = try await reader.call(.post, "/v1/reading/lookups", json: [
+            "text": text, "language": "en", "packId": "fixture.oewn.en",
+            "context": ["block": ["text": block, "start": start, "end": start + text.utf16.count]],
+        ])
+        #expect(response.status == 200)
+        let body = try #require(response.body as? [String: Any])
+        try expectConforms(body, schema: "ReadingLookup")
+        return body
+    }
+    let page = "He said that he wanted to marry her"
+    let said = try await lookup("said", block: page, start: 3)
+    #expect((said["context"] as? [String: Any])?["minable"] as? Bool == true)
+    let examples = (said["meanings"] as? [[String: Any]] ?? []).flatMap { $0["examples"] as? [[String: Any]] ?? [] }
+    let minable = { (sentence: String) in examples.first { $0["sentence"] as? String == sentence }?["minable"] as? Bool }
+    #expect(minable(page) == false, "The page's own sentence is listed, and not offered")
+    #expect(minable("He said it was too late to intervene in the war") == true)
+    #expect(examples.allSatisfy { $0["minable"] is Bool })
+    let alone = try await lookup("Said", block: "Said.", start: 0)
+    #expect((alone["context"] as? [String: Any])?["minable"] as? Bool == false, "Nothing but the word is not a sentence to mine")
+}
+
 /// The library's answer over the reader's installed packs.
 private func libraryLookup(_ reader: Reader, text: String, language: String, pack: String, initial: Bool) async throws
     -> ReadingLookupResult {
@@ -449,7 +518,8 @@ private func libraryLookup(_ reader: Reader, text: String, language: String, pac
     let deniedLookup = try await status("/v1/reading/lookups", lookup, token: knownWordsOnly)
     #expect(deniedLookup.0 == 403 && deniedLookup.1["requiredScope"] as? String == "vocabulary.read")
     let stateless = try await status("/v1/reading/lookups", lookup, token: vocabularyOnly)
-    #expect(stateless.0 == 200 && stateless.1["state"] == nil && !(stateless.1["meanings"] as? [Any] ?? []).isEmpty)
+    #expect(stateless.0 == 200 && stateless.1["state"] == nil && stateless.1["status"] == nil
+            && !(stateless.1["meanings"] as? [Any] ?? []).isEmpty)
     #expect(try await status("/v1/reading/lookups", lookup).1["state"] as? String == "unassessed")
 
     // Without a selected pack, or with one not installed, forms come from the language's packs with morphology.

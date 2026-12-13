@@ -1,10 +1,12 @@
-// Pure helpers for Reading Mode's page script: which blocks to send to NeoAnki2 next, and how
-// the word panel names a status. Language analysis (segmentation, dictionary forms, Known Words
-// states, coverage, "mark the rest") runs in the app: POST /v1/reading/analysis.
+// Pure helpers for Reading Mode's page script: which blocks to send to NeoAnki2 next, and what a
+// word shows before the app has saved a change to it. Language analysis (segmentation, dictionary
+// forms, Known Words states, coverage, "mark the rest") runs in the app: POST /v1/reading/analysis;
+// the word panel's status comes with its lookup (POST /v1/reading/lookups, `status`).
 // A classic script: content scripts cannot import modules, so it publishes one global.
 globalThis.NeoAnkiReadingModel = (() => {
+  // The panel names a state it shows before the app reports it again (after a judgment).
   const labels = { known: 'Known', learning: 'Learning', unfamiliar: 'Not known', unassessed: 'Unassessed', ignored: 'Ignored' };
-  const explicit = new Set(['known', 'unfamiliar', 'ignored']);
+  const label = state => labels[state] || labels.unassessed;
   // One analysis request takes at most this many blocks and UTF-16 code units of text
   // (APIReadingLimits in NeoAnkiAPI).
   const requestLimits = { blocks: 10000, characters: 1000000 };
@@ -79,27 +81,6 @@ globalThis.NeoAnkiReadingModel = (() => {
         return true;
       },
       clear: () => entries.clear(),
-    };
-  }
-
-  // What the panel says about one spelling, from its `GET /v1/known-words?expression=` rows.
-  // `pageState` is the state the app reported for the word on the page or in its lookup, which
-  // accounts for its dictionary forms (spoke reads as known speak), so it decides the status; the
-  // rows, which describe only the spelling, decide when it is missing and give the details.
-  function describe(rows, pageState) {
-    const general = rows.find(row => !row.term?.sense);
-    const spelling = rows.find(row => row.expressionState)?.expressionState;
-    const state = pageState || spelling || 'unassessed';
-    let detail = '';
-    if (state === 'known') {
-      const marked = general?.judgment === 'known' ? general : rows.find(row => row.judgment === 'known');
-      detail = !rows.length || (spelling && spelling !== 'known') ? 'Through its dictionary form'
-        : marked ? (marked.origin === 'archivedReviews' ? 'Kept from deleted cards' : 'Marked by you')
-          : rows.some(row => row.readingMature) ? 'From reviews' : '';
-    }
-    return {
-      state, label: labels[state] || labels.unassessed, detail,
-      clozeMature: rows.some(row => row.clozeMature), explicit: explicit.has(general?.judgment),
     };
   }
 
@@ -191,5 +172,5 @@ globalThis.NeoAnkiReadingModel = (() => {
     return found >= 0 && time < phrases[found].end + linger ? found : -1;
   }
 
-  return { anticipate, describe, drawable, nextBatch, overlay, phraseAt, replyOrder, requests, shown, underline };
+  return { anticipate, drawable, label, nextBatch, overlay, phraseAt, replyOrder, requests, shown, underline };
 })();

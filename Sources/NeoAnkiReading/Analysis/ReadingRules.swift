@@ -50,16 +50,34 @@ public struct ReadingRestEntry: Codable, Equatable, Sendable {
     }
 }
 
-/// What the panel says about one spelling (reading-model.js `describe`).
+/// What the word panel says about one word: its status line and the facts its buttons need.
+/// `POST /v1/reading/lookups` returns it as `status`.
 public struct ReadingDescription: Equatable, Sendable {
     public var state: VocabularyReadingState
     public var label: String
+    /// Why a known word is known; empty when there is nothing to add.
     public var detail: String
     public var clozeMature: Bool
     /// The general (sense-free) row has an explicit judgment: known, not known, or ignored.
     public var explicit: Bool
-    /// The general row's judgment, or `reviewHistory`: what Undo restores.
-    public var previous: String
+    /// The spelling has cards, reviewed or not, under any meaning.
+    public var hasCards: Bool
+    /// The spelling has reviewed cards, so marking it not known reads as learning.
+    public var hasReviewedCards: Bool
+    /// The dictionary form a sense-free row of the spelling records, if any.
+    public var lemma: String?
+
+    public init(state: VocabularyReadingState, label: String, detail: String = "", clozeMature: Bool = false, explicit: Bool = false,
+                hasCards: Bool = false, hasReviewedCards: Bool = false, lemma: String? = nil) {
+        self.state = state
+        self.label = label
+        self.detail = detail
+        self.clozeMature = clozeMature
+        self.explicit = explicit
+        self.hasCards = hasCards
+        self.hasReviewedCards = hasReviewedCards
+        self.lemma = lemma
+    }
 }
 
 /// The pure Reading Mode rules that do not segment text, ported from the Chrome companion's
@@ -138,29 +156,34 @@ public enum ReadingRules {
         return (phrases, limit)
     }
 
-    /// What the panel says about one spelling, from its `GET /v1/known-words?expression=` rows.
-    /// `fallback` is the snapshot state, used when the spelling has no rows (for example, known
-    /// through its dictionary form).
-    public static func describe(_ rows: [VocabularyStatus], fallback: VocabularyReadingState = .unassessed) -> ReadingDescription {
-        let general = rows.first { $0.term.sense == nil || $0.term.sense?.isEmpty == true }
-        // Rows reach the companion with `expressionState` always set (it encodes `state` when nil).
-        let state = rows.first.map { $0.expressionState ?? $0.state } ?? fallback
+    /// What the word panel says about a word, from its spelling's Known Words rows (`GET
+    /// /v1/known-words?expression=`). `state` is the word's state in text (`ReadingKnownWords`),
+    /// which accounts for its dictionary forms (spoke reads as known speak), so it decides the
+    /// status; the rows, which describe only the spelling, decide when it is missing and give the
+    /// details. A word known while its spelling is not (or has no rows) is known through its
+    /// dictionary form.
+    public static func describe(_ rows: [VocabularyStatus], state: VocabularyReadingState? = nil) -> ReadingDescription {
+        let senseFree = { (row: VocabularyStatus) in row.term.sense?.isEmpty ?? true }
+        let general = rows.first(where: senseFree)
+        // Rows reach clients with `expressionState` always set (it encodes `state` when nil).
+        let spelling = rows.first.map { $0.expressionState ?? $0.state }
+        let state = state ?? spelling ?? .unassessed
         var detail = ""
         if state == .known {
             let marked = general?.judgment == .known ? general : rows.first { $0.judgment == .known }
-            if let marked {
+            if rows.isEmpty || (spelling != nil && spelling != .known) {
+                detail = "Through its dictionary form"
+            } else if let marked {
                 detail = marked.origin == .archivedReviews ? "Kept from deleted cards" : "Marked by you"
             } else if rows.contains(where: \.readingMature) {
                 detail = "From reviews"
-            } else {
-                detail = rows.isEmpty ? "Through its dictionary form" : ""
             }
         }
-        let judgment = general?.judgment
         return ReadingDescription(state: state, label: labels[state] ?? "Unassessed", detail: detail,
                                   clozeMature: rows.contains(where: \.clozeMature),
-                                  explicit: [.known, .unfamiliar, .ignored].contains(judgment),
-                                  previous: judgment?.rawValue ?? "reviewHistory")
+                                  explicit: [.known, .unfamiliar, .ignored].contains(general?.judgment),
+                                  hasCards: rows.contains(where: \.hasCards), hasReviewedCards: rows.contains(where: \.hasReviewedCards),
+                                  lemma: rows.first { senseFree($0) && $0.term.lemma != nil }?.term.lemma)
     }
 
     /// The dictionary form of an exact pack search, when every entry agrees on one: the canonical

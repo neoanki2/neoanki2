@@ -451,21 +451,20 @@ try {
         chooser: !late[0].closest('label').hidden, definition: !late[1].hidden,
         below: late.every(element => main.every(button => button.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)) };
     }` })).result.value;
-  // Opens a word's panel with its lookup and details held, and returns the panel's layout then and
-  // once `ready` says its content arrived, with the panel's I know this button.
+  // Opens a word's panel with its lookup (meanings and status) held, and returns the panel's layout
+  // then and once `ready` says its content arrived, with the panel's I know this button. The panel
+  // reads no Known Words rows of its own: the app's lookup carries its status.
   async function fillingPanel(expression, open, ready) {
-    const reads = url => url.pathname === '/v1/reading/lookups'
-      || (url.pathname === '/v1/known-words' && url.searchParams.get('expression') === expression);
+    const reads = url => url.pathname === '/v1/reading/lookups';
     const release = deferred();
     const hold = async route => { await release.promise; await route.continue(); };
     await context.route(reads, hold);
+    const rowReads = [];
+    const rowRead = request => { if (new URL(request.url()).pathname === '/v1/known-words') rowReads.push(request.url()); };
+    context.on('request', rowRead);
     let objectId, held;
     try {
-      const requested = Promise.all([
-        context.waitForEvent('request', request => new URL(request.url()).pathname === '/v1/reading/lookups'),
-        context.waitForEvent('request', request => request.url().startsWith(`${base}/v1/known-words?`)
-          && new URL(request.url()).searchParams.get('expression') === expression),
-      ]);
+      const requested = context.waitForEvent('request', request => new URL(request.url()).pathname === '/v1/reading/lookups');
       requested.catch(() => {});
       await source.keyboard.press('Escape');
       await open();
@@ -477,6 +476,8 @@ try {
       release.resolve();
       await context.unroute(reads, hold);
     }
+    context.off('request', rowRead);
+    assert.deepEqual(rowReads, [], 'The panel takes its status from the lookup.');
     let loaded = await panelLayout(objectId);
     for (const end = Date.now() + 5000; !ready(loaded) && Date.now() < end;) {
       await source.evaluate(() => new Promise(requestAnimationFrame));
@@ -548,9 +549,9 @@ try {
   await underlined('bank', true, ['neoanki-new']);
   await underlined('bank', false, ['neoanki-cards']);
 
-  // Hold both background reads so Ignore must work as soon as the panel opens. Decks load only
-  // when the composer opens.
-  const panelReads = [`${base}/v1/reading/lookups`, `${base}/v1/known-words?language=en&expression=Zorblax&limit=200`];
+  // Hold the panel's background read (its lookup, with meanings and status) so Ignore must work as
+  // soon as the panel opens. Decks load only when the composer opens.
+  const panelReads = [`${base}/v1/reading/lookups`];
   const releasePanelReads = deferred();
   const holdPanelRead = async route => {
     await releasePanelReads.promise;
@@ -567,7 +568,7 @@ try {
     const ignore = nodes.find(node => node.role?.value === 'button' && node.name?.value === 'Ignore');
     assert.ok(ignore, 'Ignore is shown when the word panel opens.');
     assert.ok(!ignore.properties?.some(property => property.name === 'disabled' && property.value?.value),
-      'Ignore is enabled while the lookup and word details are still loading.');
+      'Ignore is enabled while the lookup is still loading.');
     const ignoring = await holdRequests(batches);
     try {
       const ignored = finished(url => url.href === batches);
