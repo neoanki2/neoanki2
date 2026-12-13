@@ -48,6 +48,40 @@ globalThis.NeoAnkiReadingModel = (() => {
     return { state: source.state, cards: source.cards };
   }
 
+  // Changes shown before NeoAnki2 has saved them, by match key, so every occurrence of the word
+  // shows its new underline at once. `add(key, now, change)` records `change` (see `anticipate`)
+  // to a word that shows `now` and returns its entry `{ key, state, cards, until, prior, previous }`:
+  // it applies to reports asked at an epoch before `until`, Infinity while it is saved; `prior` is
+  // what the word showed before, for Undo; `previous` the entry it replaced. `settle(entry, epoch)`:
+  // saved, so analyses asked from `epoch` on report it. `revert(entry)`: not saved, so the newest
+  // earlier change that didn't fail applies again; true when what the word shows changed.
+  function overlay() {
+    const entries = new Map();
+    return {
+      get: key => entries.get(key),
+      // What a word the app `reported` at epoch `sent` shows.
+      shown: (key, reported, sent) => shown(reported, entries.get(key), sent),
+      add(key, now, change) {
+        const entry = { key, ...anticipate(now, change), until: Infinity, prior: now, previous: entries.get(key) };
+        entries.set(key, entry);
+        return entry;
+      },
+      settle(entry, epoch) {
+        if (entry) entry.until = epoch;
+      },
+      revert(entry) {
+        if (!entry) return false;
+        entry.failed = true;
+        if (entries.get(entry.key) !== entry) return false;
+        let previous = entry.previous;
+        while (previous?.failed) previous = previous.previous;
+        if (previous) entries.set(entry.key, previous); else entries.delete(entry.key);
+        return true;
+      },
+      clear: () => entries.clear(),
+    };
+  }
+
   // What the panel says about one spelling, from its `GET /v1/known-words?expression=` rows.
   // `pageState` is the state the app reported for the word on the page or in its lookup, which
   // accounts for its dictionary forms (spoke reads as known speak), so it decides the status; the
@@ -66,7 +100,6 @@ globalThis.NeoAnkiReadingModel = (() => {
     return {
       state, label: labels[state] || labels.unassessed, detail,
       clozeMature: rows.some(row => row.clozeMature), explicit: explicit.has(general?.judgment),
-      previous: general?.judgment || 'reviewHistory',
     };
   }
 
@@ -158,5 +191,5 @@ globalThis.NeoAnkiReadingModel = (() => {
     return found >= 0 && time < phrases[found].end + linger ? found : -1;
   }
 
-  return { anticipate, describe, drawable, nearestFirst, nextBatch, phraseAt, replyOrder, requestLimits, requests, shown, underline };
+  return { anticipate, describe, drawable, nextBatch, overlay, phraseAt, replyOrder, requests, shown, underline };
 })();

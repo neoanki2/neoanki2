@@ -1,4 +1,4 @@
-import { apiBase, makeAPI, revokeClient, READING_SCOPES, SCOPES } from './core.js';
+import { apiBase, hasCapabilities, KNOWN_WORDS, makeAPI, revokeClient, READING_SCOPES, SCOPES } from './core.js';
 import { readState, writeState } from './storage.js';
 
 // Settings: the pairing with NeoAnki2 and the vocabulary pack Reading Mode asks first.
@@ -45,8 +45,7 @@ $('connection-form').addEventListener('submit', async event => {
   try {
     const port = Number($('port').value);
     apiBase(port);
-    const meta = await makeAPI({ port })('/v1/meta');
-    const requestedScopes = meta.capabilities?.includes('vocabulary.known-words') ? [...SCOPES, ...READING_SCOPES] : SCOPES;
+    const requestedScopes = await hasCapabilities({ port }, [KNOWN_WORDS]) ? [...SCOPES, ...READING_SCOPES] : SCOPES;
     const prior = config.token && port === config.port ? await makeAPI(config)('/v1/clients/current') : null;
     if (!prior || !requestedScopes.every(scope => prior.scopes.includes(scope))) {
       status('Approve “NeoAnki2 Chrome Companion” in NeoAnki2. Keep this tab open while you approve.');

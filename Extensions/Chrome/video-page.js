@@ -7,6 +7,7 @@
   // mined, records the phrase's audio and grabs a frame for the app to convert. Reading Mode
   // (reading-page.js) underlines the line and opens the word panel on it like any page text.
   const model = globalThis.NeoAnkiReadingModel;
+  const { node } = globalThis.NeoAnkiReadingPanel;
   // The app keeps recordings of at most 30 s; a phrase is at most 7 s unless one caption is longer.
   const MAX_RECORDING = 28;
   const TICK = 100;
@@ -28,29 +29,21 @@
     for (const end = Date.now() + timeout; !condition() && Date.now() < end;) await delay(40);
   }
 
-  function element(tag, parent, attributes = {}, text = '') {
-    const value = document.createElement(tag);
-    for (const [key, attribute] of Object.entries(attributes)) value.setAttribute(key, attribute);
-    if (text) value.textContent = text;
-    parent?.append(value);
-    return value;
-  }
-
   // The overlay: the subtitle line, which is Reading Mode's text, and the controls beside it.
   // Clicks stay with the overlay, so reading the line never pauses or plays the video.
   function build(mode) {
-    const overlay = element('div', null, { 'data-neoanki-video': '' });
-    const line = element('div', overlay, { 'data-neoanki-subtitle': '', lang: mode.language, dir: 'auto' });
-    const controls = element('div', overlay, { 'data-neoanki-ui': '', role: 'toolbar', 'aria-label': 'Subtitles' });
+    const overlay = node('div', '', null, { 'data-neoanki-video': '' });
+    const line = node('div', '', overlay, { 'data-neoanki-subtitle': '', lang: mode.language, dir: 'auto' });
+    const controls = node('div', '', overlay, { 'data-neoanki-ui': '', role: 'toolbar', 'aria-label': 'Subtitles' });
     const control = (label, text, action) => {
-      const button = element('button', controls, { type: 'button', 'aria-label': label, title: label }, text);
+      const button = node('button', text, controls, { type: 'button', 'aria-label': label, title: label });
       button.addEventListener('click', action);
       return button;
     };
     control('Previous phrase', '‹', () => go(-1));
     control('Replay phrase', '↺', () => go(0));
     control('Next phrase', '›', () => go(1));
-    const status = element('span', controls, { role: 'status' });
+    const status = node('span', '', controls, { role: 'status' });
     for (const type of ['click', 'dblclick', 'mousedown', 'pointerdown', 'keydown', 'keypress', 'keyup']) {
       overlay.addEventListener(type, event => event.stopPropagation());
     }
@@ -173,16 +166,6 @@
     state.resume = false;
   }
 
-  // Where a mined phrase came from: the video's canonical link and the second its text starts.
-  function source(picked) {
-    return {
-      title: String(picked.title || document.title).slice(0, 1000) || undefined,
-      url: `https://www.youtube.com/watch?v=${encodeURIComponent(picked.videoId)}`,
-      excerpt: picked.text.slice(0, 10000),
-      locator: { kind: 'timestamp', seconds: Math.max(0, Math.floor(picked.start)) },
-    };
-  }
-
   function base64(blob) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -276,5 +259,5 @@
     return media;
   }
 
-  globalThis.NeoAnkiVideo = { start, stop, root, phrase, hold, release, source, capture };
+  globalThis.NeoAnkiVideo = { start, stop, root, phrase, hold, release, capture };
 })();

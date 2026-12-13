@@ -454,7 +454,7 @@ try {
   // Opens a word's panel with its lookup and details held, and returns the panel's layout then and
   // once `ready` says its content arrived, with the panel's I know this button.
   async function fillingPanel(expression, open, ready) {
-    const reads = url => ['/v1/reading/lookups', '/v1/decks'].includes(url.pathname)
+    const reads = url => url.pathname === '/v1/reading/lookups'
       || (url.pathname === '/v1/known-words' && url.searchParams.get('expression') === expression);
     const release = deferred();
     const hold = async route => { await release.promise; await route.continue(); };
@@ -548,8 +548,9 @@ try {
   await underlined('bank', true, ['neoanki-new']);
   await underlined('bank', false, ['neoanki-cards']);
 
-  // Hold both background reads so Ignore must work as soon as the panel opens.
-  const panelReads = [`${base}/v1/decks?limit=200`, `${base}/v1/known-words?language=en&expression=Zorblax&limit=200`];
+  // Hold both background reads so Ignore must work as soon as the panel opens. Decks load only
+  // when the composer opens.
+  const panelReads = [`${base}/v1/reading/lookups`, `${base}/v1/known-words?language=en&expression=Zorblax&limit=200`];
   const releasePanelReads = deferred();
   const holdPanelRead = async route => {
     await releasePanelReads.promise;
@@ -566,7 +567,7 @@ try {
     const ignore = nodes.find(node => node.role?.value === 'button' && node.name?.value === 'Ignore');
     assert.ok(ignore, 'Ignore is shown when the word panel opens.');
     assert.ok(!ignore.properties?.some(property => property.name === 'disabled' && property.value?.value),
-      'Ignore is enabled while deck and word details are still loading.');
+      'Ignore is enabled while the lookup and word details are still loading.');
     const ignoring = await holdRequests(batches);
     try {
       const ignored = finished(url => url.href === batches);
