@@ -160,7 +160,7 @@
         "New Mac releases require Developer ID signing, Apple notarization, and production",
         "The Home summary is prepared while the app window opens",
         "neoanki-poem-repair",
-        "The Prose Deck builder is included in the same app targets",
+        "The Poem Deck and Prose Deck builders are included in the same app targets",
         "(Apple system frameworks only) do not raise those minimums."
       ]
     },
