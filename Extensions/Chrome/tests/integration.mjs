@@ -294,14 +294,129 @@ try {
     const { nodes } = await sourceCDP.send('Accessibility.getFullAXTree');
     return nodes.map(node => node.name?.value || '').find(name => name.startsWith('Reading · '));
   }
+  // The underlines `word` shows right now, by highlight name: read at once, without waiting.
+  const styles = word => source.evaluate(({ word, names }) => names.filter(name =>
+    Array.from(CSS.highlights.get(name) || [], String).includes(word)), { word, names: underlines });
+  // Records every set of underlines `word` shows, sampled between tasks, until `watchedStyles()`.
+  const watchStyles = word => source.evaluate(({ word, names }) => {
+    const seen = new Set();
+    const look = () => seen.add(names.filter(name => Array.from(CSS.highlights.get(name) || [], String).includes(word)).join(' '));
+    look();
+    const timer = setInterval(look, 0);
+    window.neoankiWatchedStyles = () => { clearInterval(timer); look(); return [...seen]; };
+  }, { word, names: underlines });
+  const watchedStyles = () => source.evaluate(() => window.neoankiWatchedStyles());
+  // Holds every POST request `match` accepts. `next(test, after)` waits for the first request
+  // `test` accepts, held after the first `after`, that wasn't taken yet; `pass` lets it through,
+  // refused (`fail`) or with its JSON reply rewritten (`rewrite(json, body)`); `stop` lets the rest
+  // through and holds no more.
+  async function holdRequests(match) {
+    const held = [], waiting = new Set();
+    const handler = route => route.request().method() !== 'POST' ? route.fallback() : new Promise(done => {
+      held.push({ route, request: route.request(), done });
+      for (const check of waiting) check();
+    });
+    await context.route(match, handler);
+    const pass = async (entry, { fail = false, rewrite } = {}) => {
+      entry.taken = entry.passed = true;
+      if (fail) await entry.route.abort('connectionrefused');
+      else if (!rewrite) await entry.route.continue();
+      else {
+        const response = await entry.route.fetch();
+        await entry.route.fulfill({ response, json: rewrite(await response.json(), entry.request.postDataJSON()) });
+      }
+      entry.done();
+    };
+    return {
+      held,
+      next: (test = () => true, after = 0) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { waiting.delete(check); reject(new Error(`No held request for ${match}.`)); }, 10000);
+        function check() {
+          const entry = held.slice(after).find(value => !value.taken && test(value.request));
+          if (!entry) return;
+          entry.taken = true;
+          waiting.delete(check);
+          clearTimeout(timer);
+          resolve(entry);
+        }
+        waiting.add(check);
+        check();
+      }),
+      pass,
+      async stop() {
+        await context.unroute(match, handler);
+        for (const entry of held) if (!entry.passed) await pass(entry);
+      },
+    };
+  }
+  const analysisURL = `${base}/v1/reading/analysis`;
+  const batches = `${base}/v1/known-words/judgment-batches`;
+  const undos = url => url.href.startsWith(`${batches}/`) && url.pathname.endsWith('/undo');
+  const hasBlock = (request, test) => request.postDataJSON().blocks.some(block => test(block.text));
+  // Resolves once a request to `match` has its whole response: NeoAnki2 has saved the change.
+  const finished = match => context.waitForEvent('requestfinished', request => match(new URL(request.url())));
+  const showsWord = word => request => hasBlock(request, text => text.split(/\P{L}+/u).includes(word));
+  // Rewrites the units of the "Chapter 42" block in an analysis reply: a visible sign that the
+  // reply was drawn, for checks on words whose underline must not change when it is.
+  const chapterAs = values => (json, body) => {
+    const id = body.blocks.find(block => block.text === 'Chapter 42')?.id;
+    for (const block of json.blocks) if (block.id === id) for (const unit of block.units) if (unit.text === 'Chapter') Object.assign(unit, values);
+    return json;
+  };
+  // A change made with `act` shows `expected` (the word's underlines by highlight name) at once,
+  // while NeoAnki2 is still saving it (requests to `saving`). An analysis the page asked before the
+  // change, answered while it is saved, doesn't bring the old underline back, and when NeoAnki2's
+  // analysis after the save arrives and agrees, nothing about the word changes, not even briefly.
+  async function changesAtOnce({ word, act, expected, saving, coverage = false }) {
+    const analysis = await holdRequests(analysisURL);
+    const save = await holdRequests(saving);
+    try {
+      // Coming back to the tab asks for the screen again: the analysis from before the change.
+      await source.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const before = await analysis.next(showsWord(word));
+      assert.ok(hasBlock(before.request, text => text === 'Chapter 42'), 'The screen is analyzed with the word and "Chapter 42" together.');
+      const badge = await badgeText();
+      await act();
+      assert.deepEqual(await styles(word), expected, `${word} changes its underline at once.`);
+      if (coverage) assert.notEqual(await badgeText(), badge, 'The coverage in the badge follows at once.');
+      const changed = await badgeText();
+      await watchStyles(word);
+      for (const entry of analysis.held) if (!entry.passed) await analysis.pass(entry, { rewrite: chapterAs({ state: 'known' }) });
+      await underlined('Chapter', false);
+      assert.deepEqual(await styles(word), expected, 'An analysis asked before the change keeps the new underline.');
+      const since = analysis.held.length;
+      await save.pass(await save.next());
+      const after = await analysis.next(showsWord(word), since);
+      assert.ok(hasBlock(after.request, text => text === 'Chapter 42'), 'The word is analyzed again with "Chapter 42".');
+      await analysis.pass(after, { rewrite: chapterAs({ state: 'learning', cards: true }) });
+      await underlined('Chapter', true, ['neoanki-cards']);
+      assert.deepEqual(await watchedStyles(), [expected.join(' ')], `NeoAnki2's answer agrees: ${word} never shows another underline.`);
+      await analysis.stop();
+      await source.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await underlined('Chapter', true, ['neoanki-new']);
+      if (coverage) assert.equal(await badgeText(), changed, 'The coverage shown at once is the one NeoAnki2 reports.');
+    } finally {
+      await save.stop();
+      await analysis.stop();
+    }
+  }
   await source.locator('#word').evaluate(element => document.getSelection().removeAllRanges());
   await source.locator('#word').click({ position: { x: 14, y: 10 } });
-  await tap('button', 'I know this');
-  await source.waitForFunction(() => !Array.from(CSS.highlights.get('neoanki-new') || [], String).includes('serendipity'));
+  await changesAtOnce({ word: 'serendipity', act: () => tap('button', 'I know this'), expected: [], saving: batches, coverage: true });
+  await axElement('StaticText', 'serendipity marked as known.');
   let known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   assert.equal(known.find(row => row.term.expression === 'serendipity').judgment, 'known');
-  await tap('button', 'Undo');
-  await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-new') || [], String).includes('serendipity'));
+  // Undo in the corner brings the underline back at once.
+  {
+    const undo = await holdRequests(undos);
+    try {
+      await tap('button', 'Undo');
+      assert.deepEqual(await styles('serendipity'), ['neoanki-new'], 'Undo restores the underline at once.');
+      await undo.pass(await undo.next());
+    } finally { await undo.stop(); }
+  }
+  await axElement('StaticText', 'Undone.');
+  await underlined('serendipity', true, ['neoanki-new']);
   known = (await apiCall(settings, '/v1/known-words?language=en')).data;
   assert.ok(!known.some(row => row.term.expression === 'serendipity' && row.judgment === 'known'));
   await underlined('42', false);
@@ -382,14 +497,18 @@ try {
 
   // A word with several meanings is known as a whole; choosing a meaning is only for mining.
   // I know this closes the panel at once and saves in the background; a failure still shows.
-  const batches = `${base}/v1/known-words/judgment-batches`;
-  const refuse = route => route.abort('connectionrefused');
-  await context.route(batches, refuse);
-  try {
-    await tap('button', 'I know this');
-    assert.equal((await panelLayout(bankButton)).hidden, true, 'I know this closes the panel at once.');
-    await axElement('StaticText', "bank wasn't marked as known. Could not reach NeoAnki2. Keep the app running, enable Local API, and check the port in Settings.");
-  } finally { await context.unroute(batches, refuse); }
+  // The underline goes at once, and comes back as soon as the save fails.
+  {
+    const refused = await holdRequests(batches);
+    try {
+      await tap('button', 'I know this');
+      assert.equal((await panelLayout(bankButton)).hidden, true, 'I know this closes the panel at once.');
+      assert.deepEqual(await styles('bank'), [], 'I know this takes the underline away at once.');
+      await refused.pass(await refused.next(), { fail: true });
+      await axElement('StaticText', "bank wasn't marked as known. Could not reach NeoAnki2. Keep the app running, enable Local API, and check the port in Settings.");
+      assert.deepEqual(await styles('bank'), ['neoanki-new'], 'A failed judgment restores the underline with its message.');
+    } finally { await refused.stop(); }
+  }
   await underlined('bank', true, ['neoanki-new']);
   const releaseJudgment = deferred();
   const holdJudgment = async route => { await releaseJudgment.promise; await route.continue(); };
@@ -402,6 +521,7 @@ try {
     await tap('button', 'I know this');
     await judging;
     assert.equal((await panelLayout(bankButton)).hidden, true, 'The panel closes before the judgment is saved.');
+    assert.deepEqual(await styles('bank'), [], 'The underline goes before the judgment is saved.');
   } finally {
     releaseJudgment.resolve();
     await context.unroute(batches, holdJudgment);
@@ -415,7 +535,15 @@ try {
   // A plain click on a known word opens nothing; Option/Alt-click reopens it.
   await source.keyboard.press('Escape');
   await source.locator('#bank').click({ position: { x: 10, y: 10 }, modifiers: ['Alt'] });
-  await tap('button', 'Remove from Known');
+  {
+    const removing = await holdRequests(batches);
+    try {
+      await tap('button', 'Remove from Known');
+      assert.deepEqual(await styles('bank'), ['neoanki-new'], 'Remove from Known underlines the word at once.');
+      await removing.pass(await removing.next());
+    } finally { await removing.stop(); }
+  }
+  await axElement('StaticText', 'bank removed from Known.');
   // Not known without cards looks the same as unassessed.
   await underlined('bank', true, ['neoanki-new']);
   await underlined('bank', false, ['neoanki-cards']);
@@ -439,11 +567,25 @@ try {
     assert.ok(ignore, 'Ignore is shown when the word panel opens.');
     assert.ok(!ignore.properties?.some(property => property.name === 'disabled' && property.value?.value),
       'Ignore is enabled while deck and word details are still loading.');
-    await tap('button', 'Ignore');
+    const ignoring = await holdRequests(batches);
+    try {
+      const ignored = finished(url => url.href === batches);
+      await tap('button', 'Ignore');
+      assert.deepEqual(await styles('Zorblax'), [], 'Ignore takes the underline away at once.');
+      await ignoring.pass(await ignoring.next());
+      await ignored;
+    } finally { await ignoring.stop(); }
     await underlined('Zorblax', false);
     known = (await apiCall(settings, '/v1/known-words?language=en&expression=zorblax')).data;
     assert.equal(known.find(row => !row.term.sense)?.judgment, 'ignored');
-    await tap('button', 'Undo');
+    const undoing = await holdRequests(undos);
+    try {
+      const undone = finished(undos);
+      await tap('button', 'Undo');
+      assert.deepEqual(await styles('Zorblax'), ['neoanki-new'], 'Undo in the panel restores the underline at once.');
+      await undoing.pass(await undoing.next());
+      await undone;
+    } finally { await undoing.stop(); }
     await underlined('Zorblax', true, ['neoanki-new']);
     known = (await apiCall(settings, '/v1/known-words?language=en&expression=zorblax')).data;
     assert.ok(!known.some(row => row.judgment === 'ignored'), 'Undo works while the panel reads are still held.');
@@ -467,8 +609,21 @@ try {
   await waitForStored(settings, 'card-set-deck:en', null, deckId);
   await sourceCDP.send('DOM.focus', { backendNodeId: await axElement('textbox', 'Meaning') });
   await source.keyboard.type('a fine distinction');
-  await tap('button', 'Save cards');
-  // A new card set switches the word to the cards underline at once, before any review.
+  // Save cards switches the word to the cards underline at once, before NeoAnki2 saves the set; it
+  // goes back if the set isn't saved.
+  const vocabularySets = `${base}/v1/vocabulary-sets`;
+  {
+    const refused = await holdRequests(vocabularySets);
+    try {
+      await tap('button', 'Save cards');
+      assert.deepEqual(await styles('subtlety'), ['neoanki-cards'], 'Save cards switches the underline at once.');
+      await refused.pass(await refused.next(), { fail: true });
+      await axElement('StaticText', 'Could not reach NeoAnki2. Keep the app running, enable Local API, and check the port in Settings.');
+      assert.deepEqual(await styles('subtlety'), ['neoanki-new'], 'A failed save restores the underline with its message.');
+    } finally { await refused.stop(); }
+  }
+  await changesAtOnce({ word: 'subtlety', act: () => tap('button', 'Save cards'), expected: ['neoanki-cards'], saving: vocabularySets });
+  // The new card set keeps the cards underline, before any review.
   await underlined('subtlety', true, ['neoanki-cards']);
   await underlined('subtlety', false, ['neoanki-new']);
   const sets = (await apiCall(settings, '/v1/items?limit=200')).data.filter(item => item.cardIds.length === 2);
@@ -555,6 +710,22 @@ try {
   await source.waitForFunction(() => Array.from(CSS.highlights.get('neoanki-cards') || [], String).includes('subtlety'));
   await underlined('Lanterns', false);
   await underlined('glowed', true, ['neoanki-new']);
+  // Use review history goes back at once to what the word showed before your judgment: Lanterns,
+  // known through lantern, loses the underline Remove from Known gave it.
+  await source.locator('#inflected').click({ position: { x: 10, y: 10 }, modifiers: ['Alt'] });
+  await axElement('StaticText', 'Known — Through its dictionary form');
+  for (const [action, expected] of [['Remove from Known', ['neoanki-new']], ['Use review history', []]]) {
+    if (action === 'Use review history') await source.locator('#inflected').click({ position: { x: 10, y: 10 } });
+    const saving = await holdRequests(batches);
+    try {
+      const saved = finished(url => url.href === batches);
+      await tap('button', action);
+      assert.deepEqual(await styles('Lanterns'), expected, `${action} changes the underline at once.`);
+      await saving.pass(await saving.next());
+      await saved;
+    } finally { await saving.stop(); }
+  }
+  await source.keyboard.press('Escape');
   await readingAction('neoankiReadingStop');
   await source.waitForFunction(() => ['new', 'cards'].every(name => !CSS.highlights.has(`neoanki-${name}`)));
   await readingAction('neoankiReadingStart', 'uk');
@@ -582,8 +753,10 @@ try {
   await axElement('StaticText', 'Cloze preview: Степан стояв за […] на палубі.');
   assert.equal(await composerChoice('Dictionary example for Cloze', '0'), '0');
   await axElement('StaticText', 'Cloze preview: […] блищало на сонці.');
+  let minedSet = finished(url => url.href === vocabularySets);
   await tap('button', 'Save cards');
   await underlined('поруччям', true, ['neoanki-cards']); // Mined: the cards underline before any review.
+  await minedSet;
   const ukrainianSet = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.cardIds.length === 2
     && item.fields.some(field => field.value.text === 'поруччям'));
   assert.ok(ukrainianSet?.fields.some(field => field.value.text === definition && field.value.lang === 'uk'),
@@ -601,8 +774,10 @@ try {
   await axElement('StaticText', 'Ряд предметів.');
   await tap('button', 'Mine sentence');
   await axElement('StaticText', 'Cloze preview: Події тяглися […].');
+  minedSet = finished(url => url.href === vocabularySets);
   await tap('button', 'Save cards');
   await underlined('чередою', true, ['neoanki-cards']);
+  await minedSet;
   const dictionarySet = (await apiCall(settings, '/v1/items?limit=200')).data.find(item => item.cardIds.length === 2
     && item.fields.some(field => field.value.text === 'чередою'));
   assert.ok(dictionarySet && setValues(dictionarySet).some(field => field.value.text === 'СУМ-11 · (Тестовий автор, 19)'));
@@ -633,8 +808,10 @@ try {
   const { loaded: above } = await fillingPanel('云った', () => source.locator('#japanese em').click(), layout => layout.definition);
   assert.ok(above.panel[1] + above.panel[3] <= word.y, 'The panel opens above a word near the bottom without covering it.');
   await axElement('StaticText', 'To say.');
+  const knownInJapanese = finished(url => url.href === batches);
   await tap('button', 'I know this');
   await underlined('云った', false);
+  await knownInJapanese;
   const japanese = (await apiCall(settings, '/v1/known-words?language=ja')).data;
   assert.deepEqual(japanese.map(row => [row.term.expression, row.term.lemma, row.judgment]), [['云った', '云う', 'known']]);
   await source.keyboard.press('Escape');

@@ -18,6 +18,36 @@ globalThis.NeoAnkiReadingModel = (() => {
     return (unit.cards ?? unit.state === 'learning') ? 'cards' : 'new';
   }
 
+  // The state and cards a word shows as soon as you change it, before NeoAnki2 has saved the change,
+  // from what it shows now (`shown`, `{ state, cards }`). `change` is one of:
+  // - `{ judgment: 'known' | 'ignored' }`;
+  // - `{ judgment: 'unfamiliar', learning, cards }`: Remove from Known; `learning` when the
+  //   spelling has reviewed cards, `cards` whether it has cards (undefined when not known yet);
+  // - `{ mined: true, spelling }`: a card set saved for the word, `spelling` when it is saved under
+  //   this spelling. An underlined word then has cards; one you know, or ignore, stays as it is;
+  // - `{ restore: { state, cards } }`: back to an earlier status (Undo).
+  // The app's next analysis decides; this only shows what it will most likely say.
+  function anticipate(shown, change) {
+    if (change.restore) return { state: change.restore.state, cards: change.restore.cards };
+    if (change.mined) {
+      if (!underline(shown)) return { state: shown.state, cards: shown.cards };
+      return { state: change.spelling && shown.state === 'unassessed' ? 'unfamiliar' : shown.state, cards: true };
+    }
+    if (change.judgment === 'unfamiliar') {
+      return { state: change.learning ? 'learning' : 'unfamiliar', cards: Boolean(change.learning) || (change.cards ?? shown.cards) };
+    }
+    return { state: change.judgment, cards: shown.cards };
+  }
+
+  // What a word shows: the state and cards the app `reported` for it, unless a change made on the
+  // page (`expected`, from `anticipate`) is newer than that report. `sent` is the epoch the report
+  // was asked at; `expected.until` the first epoch whose analysis includes the change (Infinity
+  // while it is being saved).
+  function shown(reported, expected, sent) {
+    const source = expected && sent < expected.until ? expected : reported;
+    return { state: source.state, cards: source.cards };
+  }
+
   // What the panel says about one spelling, from its `GET /v1/known-words?expression=` rows.
   // `pageState` is the state the app reported for the word on the page or in its lookup, which
   // accounts for its dictionary forms (spoke reads as known speak), so it decides the status; the
@@ -128,5 +158,5 @@ globalThis.NeoAnkiReadingModel = (() => {
     return found >= 0 && time < phrases[found].end + linger ? found : -1;
   }
 
-  return { describe, drawable, nearestFirst, nextBatch, phraseAt, replyOrder, requestLimits, requests, underline };
+  return { anticipate, describe, drawable, nearestFirst, nextBatch, phraseAt, replyOrder, requestLimits, requests, shown, underline };
 })();

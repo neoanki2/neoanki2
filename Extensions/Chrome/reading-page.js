@@ -49,6 +49,15 @@
   const blockData = new Map(), dirty = new Set(), queue = new Map();
   // Expressions opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
+  // Changes shown before NeoAnki2 has saved them, by match key (`change`): every occurrence of the
+  // word shows its new underline at once. Each entry `{ key, state, cards, until, prior, previous }`
+  // applies to units the app reported at an epoch before `until`, Infinity while it is saved; the
+  // first analysis asked after the save reports the app's own state. `prior` is what the word showed
+  // before, for Undo; `previous` the entry it replaced, restored if this one fails.
+  const expected = new Map();
+  // What each word showed while it followed your reviews, by match key, as the panel last saw it
+  // with no judgment of yours: Use review history goes back to it at once.
+  const baselines = new Map();
 
   const mainRoot = () => video?.root() || document.querySelector('main, [role="main"]') || document.querySelector('article') || document.body;
   // Single-page apps can replace <main>; the next pass then collects the new root.
@@ -120,7 +129,8 @@
   }
 
   // Underlines the countable units the app returned for a block, each by its UTF-16 offsets.
-  function render(data, units) {
+  // `sent`: the epoch the analysis was asked at.
+  function render(data, units, sent) {
     clearWords(data);
     const { group } = data;
     for (const part of group.parts) positions.set(part.node, []);
@@ -129,8 +139,8 @@
       const { start, end } = unit;
       if (!unit.countable || !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= group.text.length)) continue;
       const word = { key: unit.key, text: unit.text, phrase: unit.kind === 'phrase', lemma: unit.judgmentLemma,
-        state: unit.state, underline: model.underline(unit), range: makeRange(group, start, end) };
-      highlights[word.underline]?.add(word.range);
+        reported: { state: unit.state, cards: unit.cards }, sent, underline: null, range: makeRange(group, start, end) };
+      show(word);
       data.words.push(word);
       while (first < group.parts.length && group.parts[first].start + group.parts[first].node.length <= start) first++;
       for (let next = first; next < group.parts.length && group.parts[next].start < end; next++) {
@@ -138,6 +148,70 @@
         positions.get(part.node).push({ word, lower: Math.max(0, start - part.start), upper: Math.min(part.node.length, end - part.start) });
       }
     }
+  }
+
+  // Shows `word` as the app reported it, or as a change on the page made it (`expected`).
+  function show(word) {
+    const { state, cards } = model.shown(word.reported, expected.get(word.key), word.sent);
+    const next = model.underline({ state, cards });
+    if (next !== word.underline) {
+      highlights[word.underline]?.delete(word.range);
+      highlights[next]?.add(word.range);
+    }
+    Object.assign(word, { state, cards, underline: next });
+  }
+
+  function restyle(key) {
+    for (const word of occurrences()) if (word.key === key) show(word);
+    updateBadge();
+  }
+
+  function firstOccurrence(key) {
+    for (const word of occurrences()) if (word.key === key) return word;
+    return undefined;
+  }
+
+  // What the word with `key` shows now, from its first occurrence on the page.
+  function showing(key) {
+    const word = key && firstOccurrence(key);
+    return word && { state: word.state, cards: word.cards };
+  }
+
+  // Shows a change to the word with `key` everywhere on the page at once (`model.anticipate`), before
+  // NeoAnki2 has saved it. Returns the change, to `settle` once saved or `revert` if not.
+  function change(key, value) {
+    const now = showing(key);
+    if (!now) return undefined;
+    const entry = { key, ...model.anticipate(now, value), until: Infinity, prior: now, previous: expected.get(key) };
+    expected.set(key, entry);
+    restyle(key);
+    return entry;
+  }
+
+  // The change is saved: analyses asked from now on report it (call after `judged`).
+  function settle(entry) {
+    if (entry) entry.until = epoch;
+  }
+
+  // The change wasn't saved: the word shows what it showed before at once.
+  function revert(entry) {
+    if (!entry) return;
+    entry.failed = true;
+    if (expected.get(entry.key) !== entry) return;
+    let previous = entry.previous;
+    while (previous?.failed) previous = previous.previous;
+    if (previous) expected.set(entry.key, previous); else expected.delete(entry.key);
+    restyle(entry.key);
+  }
+
+  // Before a judgment: when the panel's rows show no judgment of yours and the word shows what the
+  // app reported (no change of yours on top), it shows what your reviews give it, which Use review
+  // history goes back to.
+  function noteBaseline(picked) {
+    const word = picked.match && firstOccurrence(picked.match);
+    const entry = word && expected.get(word.key);
+    if (!word || !picked.rows || model.describe(picked.rows, picked.state).explicit || (entry && word.sent < entry.until)) return;
+    baselines.set(word.key, { state: word.state, cards: word.cards });
   }
 
   // Whether a collected block reads exactly as when it was last collected, so its units still stand.
@@ -259,7 +333,7 @@
         // A reply asked before a judgment draws only a block with no words yet; the block is
         // queued again either way.
         if (blockData.get(block) !== data || !model.drawable({ sent: sentEpoch, rendered: data.epoch, current: epoch })) continue;
-        render(data, units.get(data.id) || []);
+        render(data, units.get(data.id) || [], sentEpoch);
         data.epoch = sentEpoch;
       }
       // Known Words changed in the app (a review, or another device): the rest of the page too.
@@ -653,8 +727,15 @@
     unfamiliar: expression => `${expression} wasn't removed from Known.`,
   };
 
-  // I know this (or Remove from Known) closes the panel at once; the judgment is saved in the
-  // background. Its message in the corner offers Undo; a failure is shown there too.
+  // The change a judgment makes to the word's underline (`model.anticipate`).
+  function judgmentChange(picked, judgment) {
+    return { judgment, learning: judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards),
+      cards: picked.rows?.some(row => row.hasCards) };
+  }
+
+  // I know this (or Remove from Known) closes the panel at once and changes the word's underline
+  // everywhere on the page; the judgment is saved in the background. Its message in the corner
+  // offers Undo; a failure is shown there too, and the underline goes back.
   async function markAndClose() {
     const picked = selection;
     if (!picked || picked.pending) return;
@@ -663,25 +744,35 @@
     term.lemma ??= picked.rows?.find(row => !row.term.sense && row.term.lemma)?.term.lemma;
     const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
     const previousState = picked.state;
+    noteBaseline(picked);
+    const shown = change(picked.match, judgmentChange(picked, judgment));
     close(true);
     try {
       const receipt = await send('Batch', { entries: [{ term, judgment }], keys: [crypto.randomUUID()] });
       if (!current(picked)) return;
       const undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()] } : undefined;
       saved(picked, learning ? 'learning' : judgment);
-      announce(judgedMessage[judgment](picked.expression), undo && (() => { void undoMark(picked, undo, previousState); }));
+      settle(shown);
+      announce(judgedMessage[judgment](picked.expression), undo && (() => { void undoMark(picked, undo, previousState, shown?.prior); }));
     } catch (error) {
+      revert(shown);
       if (current(picked)) errorText({ message: `${failedMessage[judgment](picked.expression)} ${error.message}` });
     }
   }
 
-  async function undoMark(picked, { batchIds, keys }, previousState) {
+  // Undo in the corner: the word's underline goes back at once.
+  async function undoMark(picked, { batchIds, keys }, previousState, prior) {
+    const shown = prior && change(picked.match, { restore: prior });
     try {
       const result = await send('UndoBatches', { batchIds, keys });
       if (!current(picked)) return;
-      if (result.recorded) saved(picked, previousState);
+      if (result.recorded) {
+        saved(picked, previousState);
+        settle(shown);
+      } else revert(shown);
       announce(result.recorded ? 'Undone.' : 'The word changed after you marked it.');
     } catch (error) {
+      revert(shown);
       if (current(picked)) errorText(error);
     }
   }
@@ -713,10 +804,22 @@
     if (!picked.pending && !picked.composing) renderPanel();
   }
 
+  // Ignore, Use review history, and Undo in the panel change the word's underline on the page at
+  // once; it goes back if NeoAnki2 couldn't save the change. Use review history goes back to what
+  // the word showed before your judgment when the page saw that; otherwise the app's analysis tells.
   async function judge(judgment) {
     const picked = selection;
     if (!picked || picked.pending) return;
     picked.pending = true;
+    const prior = showing(picked.match);
+    let shown;
+    if (judgment === 'reviewHistory') {
+      const baseline = baselines.get(picked.match);
+      shown = baseline && change(picked.match, { restore: baseline });
+    } else if (judgment) {
+      noteBaseline(picked);
+      shown = change(picked.match, judgmentChange(picked, judgment));
+    } else if (picked.undo?.prior) shown = change(picked.match, { restore: picked.undo.prior });
     renderPanel();
     try {
       if (judgment) {
@@ -728,9 +831,13 @@
         }
         const { entry, key } = picked.retryJudgment;
         const receipt = await send('Batch', { entries: [entry], keys: [key] });
+        if (current(picked)) {
+          judged(picked.match);
+          settle(shown);
+        }
         if (selection !== picked) return;
         picked.retryJudgment = undefined;
-        picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()], previousState: picked.state } : undefined;
+        picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()], previousState: picked.state, prior } : undefined;
         // The panel shows the new status; after Use review history the app reports it again.
         const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
         if (judgment !== 'reviewHistory') picked.state = learning ? 'learning' : judgment;
@@ -739,6 +846,10 @@
       } else {
         const { batchIds, keys, previousState } = picked.undo;
         const result = await send('UndoBatches', { batchIds, keys });
+        if (current(picked)) {
+          judged(picked.match);
+          if (result.recorded) settle(shown); else revert(shown);
+        }
         if (selection !== picked) return;
         picked.undo = undefined;
         if (result.recorded) picked.state = previousState;
@@ -746,8 +857,8 @@
       }
       picked.rows = null;
       void loadDetails(picked);
-      if (current(picked)) judged(picked.match);
     } catch (error) {
+      revert(shown);
       if (selection === picked) errorText(error);
     }
     finally {
@@ -774,11 +885,12 @@
     const chosen = new Map();
     try {
       for (const list of model.requests(sent.map(([, data]) => ({ id: data.id, text: data.group.text.toWellFormed() })))) {
+        const asked = epoch;
         const result = await send('Analyze', { blocks: list, restOfPage: { touched: [...touched].slice(-10000).map(value => value.toWellFormed()) } });
         if (selection !== picked || !current(picked)) return;
         for (const value of result.blocks || []) {
           const data = byId.get(value.id);
-          if (data && [...blockData.values()].includes(data)) render(data, value.units || []);
+          if (data && [...blockData.values()].includes(data)) render(data, value.units || [], asked);
         }
         for (const entry of result.restOfPage || []) if (!chosen.has(entry.key)) chosen.set(entry.key, entry);
       }
@@ -1012,6 +1124,9 @@
         dictionarySources: [...new Set([readingExample?.source, second?.source].filter(Boolean))] };
       back.disabled = true;
       for (const field of form.elements) field.disabled = true;
+      // Saving gives the word the cards underline everywhere on the page at once; it goes back if
+      // the cards weren't saved.
+      const shown = change(picked.match, { mined: true, spelling: !readingExample });
       try {
         // The phrase is played once to record it; a retry sends the same recording.
         if (withMedia?.checked && draft.itemSource) {
@@ -1020,12 +1135,20 @@
         }
         const media = withMedia?.checked && draft.itemSource && (picked.media.screenshot || picked.media.audio) ? picked.media : undefined;
         const saved = await send('Create', { draft, key: picked.key, ...(media ? { media } : {}) });
-        if (current(picked)) judged(picked.match);
+        if (current(picked)) {
+          judged(picked.match);
+          settle(shown);
+          // The word now has cards: what it showed before no longer follows from your reviews alone.
+          baselines.delete(picked.match);
+        }
         announce(saved?.notice || (withMedia?.checked && picked.media?.problem)
           || (media ? 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.' : 'Sentence mined: its cards are in NeoAnki2.'));
         picked.pending = false;
         if (selection === picked) close(true);
-      } catch (error) { errorText(error); }
+      } catch (error) {
+        revert(shown);
+        errorText(error);
+      }
       finally {
         picked.pending = false;
         back.disabled = false;
@@ -1175,6 +1298,8 @@
     dirty.clear();
     queue.clear();
     touched.clear();
+    expected.clear();
+    baselines.clear();
     positions = new WeakMap();
     groups = new WeakMap();
     ids = new WeakMap();
