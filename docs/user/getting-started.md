@@ -38,7 +38,9 @@ platform installation and distribution still follow the separate paths below.
 Shared native text-editing and vocabulary modules, the Reading Mode language
 module the local API uses, and the timed-media module that reads video
 captions and converts captured frames and audio for sentence mining from videos
-(Apple system frameworks only) do not raise those minimums.
+(Apple system frameworks only) do not raise those minimums. Neither does the
+small Foundation-only module the iOS widget shares with the app for its due
+counts and links.
 The Poem Deck and Prose Deck builders are included in the same app targets on
 Mac, iPhone, and iPad; they add no platform requirement. The feature test target also links the offline-first sync module to
 exercise cross-device convergence directly; this does not change app targets. Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.

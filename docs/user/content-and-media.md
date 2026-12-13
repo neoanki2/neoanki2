@@ -84,15 +84,19 @@ Clicking an active style removes it. Highlight and Code are mutually exclusive
 when applied through the toolbar, as are Superscript and Subscript. Colors are
 derived from the adaptive macOS system palette and contrast-adjusted for
 readability in light and dark appearances. Links accept HTTP, HTTPS, and email
-addresses. Formatting is stored semantically and rendered with native macOS
+addresses. Cards on Mac, iPhone, and iPad open only those links, and show
+anything else, such as a `javascript:` or `file:` link, as plain text. Formatting is stored semantically and rendered with native macOS
 typography; arbitrary fonts, arbitrary RGB values, HTML, CSS, and embedded web
 content are not supported.
 
 ## Numbers
 
-Enter a value Swift can parse as a `Double`, such as `42`, `-3.5`, or `1e6`.
-NeoAnki2 stores the numeric value, not its original spelling, and formats it
-for the current locale when displaying it. Non-numeric text cannot satisfy a
+Enter a number the way your device's region writes it, such as `42`, `-3,5`
+with a comma decimal separator, or `1e6`. A plain `3.5` is accepted too when
+your region's format can't read it. Mac, iPhone, and iPad read numbers the same
+way. NeoAnki2 stores the numeric value, not its original spelling, and shows it
+with your region's decimal separator and no thousands grouping, so the editor
+reads back exactly what it shows. Non-numeric text cannot satisfy a
 required Number field. Populated Number fields must be finite: values such
 as infinity and NaN cannot be saved, even in an optional field.
 
