@@ -94,6 +94,22 @@ public enum ItemBatchPresentation {
     public static func count(_ value: Int, _ noun: String) -> String {
         "\(value.formatted()) \(value == 1 ? noun : noun + "s")"
     }
+
+    /// An item is suspended only when every one of its cards is; an item
+    /// without cards or schedule is never shown as suspended.
+    public static func isFullySuspended(_ item: SavedItemSummary) -> Bool {
+        guard let schedule = item.schedule, item.cardCount > 0 else { return false }
+        return schedule.suspendedCardCount >= item.cardCount
+    }
+
+    /// The distinct tags of the selected items in Finder order, for the bulk
+    /// tag sheet. Tags that compare equal keep their first-seen order.
+    public static func sortedTags(of ids: Set<UUID>, in items: [SavedItemSummary]) -> [String] {
+        var seen: Set<String> = []
+        return items.lazy.filter { ids.contains($0.id) }.flatMap(\.tags)
+            .filter { seen.insert($0).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
 }
 
 /// Tag suggestions for editors: existing tags that match the typed text and

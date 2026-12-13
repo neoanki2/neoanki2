@@ -93,6 +93,33 @@ import Testing
         #expect(message.contains("no longer affect scheduling"))
     }
 
+    private func summary(cards: Int, suspended: Int?, tags: [String] = []) -> SavedItemSummary {
+        SavedItemSummary(id: UUID(), itemTypeID: BuiltInItemTypes.basicID, itemTypeName: "Basic", title: "T",
+                         subtitle: "", cardCount: cards, createdAt: Date(timeIntervalSince1970: 0),
+                         schedule: suspended.map { ItemScheduleSummary(dueAt: nil, phase: nil, lapses: 0, suspendedCardCount: $0) },
+                         tags: tags)
+    }
+
+    @Test func anItemIsSuspendedOnlyWhenEveryCardIs() {
+        #expect(ItemBatchPresentation.isFullySuspended(summary(cards: 2, suspended: 2)))
+        #expect(ItemBatchPresentation.isFullySuspended(summary(cards: 2, suspended: 3)))
+        #expect(!ItemBatchPresentation.isFullySuspended(summary(cards: 2, suspended: 1)))
+        #expect(!ItemBatchPresentation.isFullySuspended(summary(cards: 0, suspended: 0)), "an item without cards")
+        #expect(!ItemBatchPresentation.isFullySuspended(summary(cards: 2, suspended: nil)), "an item without a schedule")
+    }
+
+    @Test func selectedTagsAreDistinctAndInFinderOrder() {
+        let first = summary(cards: 1, suspended: 0, tags: ["verb10", "Noun", "verb2"])
+        let second = summary(cards: 1, suspended: 0, tags: ["noun", "verb2", "adjective"])
+        let unselected = summary(cards: 1, suspended: 0, tags: ["zebra", "aardvark"])
+        let items = [first, second, unselected]
+        #expect(ItemBatchPresentation.sortedTags(of: [first.id, second.id], in: items)
+            == ["adjective", "noun", "Noun", "verb2", "verb10"])
+        #expect(ItemBatchPresentation.sortedTags(of: [unselected.id], in: items) == ["aardvark", "zebra"])
+        #expect(ItemBatchPresentation.sortedTags(of: [], in: items).isEmpty)
+        #expect(ItemBatchPresentation.sortedTags(of: [UUID()], in: items).isEmpty)
+    }
+
     @Test func editorDraftRoundTripsTags() throws {
         let item = Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
             .init(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Q")),
