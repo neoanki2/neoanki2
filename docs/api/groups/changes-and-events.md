@@ -2,7 +2,7 @@
 title: Changes and events
 description: Generated NeoAnki local API operations for changes and events.
 audience: api
-contract_digest: sha256:056c652d09204dbcd23396df086ea1a5a56589a46b252c03e90c1b3ac23283f3
+contract_digest: sha256:2db3c4816b7178adab3c6ed1e3da4564b8cd351f6a4ed7cc687938d1836ad027
 parent: Local API reference
 permalink: /api/changes-and-events/
 ---
@@ -82,6 +82,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:056c652d09204dbcd23396df086ea1a5a56589a46b252c03e90c1b3ac23283f3`.
+Contract digest: `sha256:2db3c4816b7178adab3c6ed1e3da4564b8cd351f6a4ed7cc687938d1836ad027`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

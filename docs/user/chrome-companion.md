@@ -55,13 +55,16 @@ If the page's language isn't one of your pairs, or Chrome can't tell, the popup
 lists your pairs instead; choose one to read the page as that language. Without
 any pairs, Reading Mode reads the page's language with meanings in Chrome's
 language and suggests setting your languages in NeoAnki2. Underlines show what
-you still need:
+you still need, in one line style with two colors:
 
-- Dotted: words you haven't assessed yet.
-- Dashed: words you marked as not known.
-- Solid: words you're studying, after the first review of one of their cards.
+- A strong color: words you haven't learned yet. These are words you haven't
+  assessed, and words you marked as not known that have no cards.
+- A lighter, subtler color: words that have cards, whether or not you've
+  reviewed them yet. A word you mine from the page changes to this color.
 
-A mined sentence leaves its word dashed until you review one of its cards.
+The panel still names each word's status. When Chrome uses forced colors, as
+in Windows high-contrast mode, the page can't choose colors, so words with
+cards keep a different line style instead.
 
 Known words, ignored words, and numbers appear as ordinary text. The badge in
 the corner shows how much of the page you know, such as
@@ -70,8 +73,9 @@ count. Reading Mode stays on as you follow links on the same site in this tab.
 Use **Stop** in the badge, or **Stop reading** in the popup, to remove the
 highlights.
 
-Click an underlined word or select a phrase to open its panel. It shows the
-word's status (Known, Learning, Not known, Unassessed, or Ignored), why a word
+Click an underlined word or select a phrase to open its panel. Its buttons
+come first, right under the word, and stay in place while the definition and
+details load below them. The panel shows the word's status (Known, Learning, Not known, Unassessed, or Ignored), why a word
 is known (marked by you, from reviews, or kept from deleted cards), and
 **Cloze recall** once you can produce the word. Known and ignored words open
 with Option-click (Alt-click), so an ordinary click still selects text.
@@ -109,12 +113,15 @@ For Ukrainian definitions and literary examples, install the СУМ-11 examples
 pack in NeoAnki2 and select it in the companion’s **Settings**. If the local
 dictionary has no result, enter a meaning yourself.
 
-- **I know this** marks the word known while reading. **Remove from Known**
-  marks it not known again.
+- **I know this** marks the word known while reading and closes the panel at
+  once. **Remove from Known** marks it not known again and closes the panel
+  too. A message in the corner confirms the change and offers **Undo** for a
+  few seconds, or says so if NeoAnki2 couldn't save it.
 - **Ignore** hides names, brands, and loanwords from underlines and from the
   coverage count.
 - **Use review history** clears your choice and lets your reviews decide.
-- **Undo** reverses your last change in the panel.
+- **Undo** reverses your last change in the panel (Ignore or Use review
+  history).
 These choices apply to the word as a whole.
 
 ### Mine a sentence

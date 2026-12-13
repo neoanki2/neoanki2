@@ -40,6 +40,72 @@ private func known(_ language: String, expressions: [String: VocabularyReadingSt
     #expect(known("en").state(of: "word", forms: ["toString"]) == .unassessed)
 }
 
+/// A Known Words row as the library reports it: mined cards (`cards`), reviewed ones (`reviewed`).
+private func row(_ language: String, _ expression: String, lemma: String? = nil, judgment: VocabularyJudgment? = nil,
+                 cards: Bool = false, reviewed: Bool = false) -> VocabularyStatus {
+    VocabularyStatus(term: VocabularyTerm(language: language, expression: expression, lemma: lemma), judgment: judgment,
+                     hasCards: cards || reviewed, hasReviewedCards: reviewed,
+                     judgedAt: judgment == nil ? nil : Date(timeIntervalSince1970: 1_800_000_000))
+}
+
+private func words(_ language: String, _ rows: [VocabularyStatus]) -> ReadingKnownWords {
+    ReadingKnownWords(VocabularySnapshot(language: language, statuses: rows))
+}
+
+/// Reading Mode styles words with cards apart from new ones. Whether a word has cards follows the
+/// rules of its state: its own spelling first, then the dictionary forms that decide it.
+@Test func wordsHaveCardsByTheRulesOfTheirState() {
+    let uk = words("uk", [
+        row("uk", "кіт", judgment: .unfamiliar),
+        row("uk", "пес", cards: true),
+        row("uk", "книжка", reviewed: true),
+        row("uk", "мова", judgment: .known, cards: true),
+        row("uk", "слово", judgment: .unfamiliar, reviewed: true),
+        row("uk", "мати", reviewed: true),
+        row("uk", "вода", cards: true),
+    ])
+    #expect(uk.status(of: "кіт") == ReadingWordStatus(state: .unfamiliar, cards: false), "Marked not known, without cards")
+    #expect(uk.status(of: "Пес") == ReadingWordStatus(state: .unfamiliar, cards: true), "Mined, not yet reviewed")
+    #expect(uk.status(of: "книжка") == ReadingWordStatus(state: .learning, cards: true), "Reviewed")
+    #expect(uk.status(of: "слово") == ReadingWordStatus(state: .learning, cards: true), "Marked not known after reviews")
+    #expect(uk.status(of: "мова") == ReadingWordStatus(state: .known, cards: true), "Known stays known with cards")
+    #expect(uk.status(of: "матері", forms: ["мати"]) == ReadingWordStatus(state: .learning, cards: true), "Through its dictionary form")
+    #expect(uk.status(of: "воду", forms: ["вода"]) == ReadingWordStatus(state: .unassessed, cards: false),
+            "A dictionary form not yet reviewed does not decide an inflected word")
+    #expect(uk.status(of: "кота", forms: ["кіт"]) == ReadingWordStatus(state: .unassessed, cards: false))
+    #expect(uk.status(of: "дім") == ReadingWordStatus(state: .unassessed, cards: false))
+    #expect(uk.state(of: "матері", forms: ["мати"]) == .learning)
+
+    let en = words("en", [
+        row("en", "mile", reviewed: true), row("en", "box", judgment: .known, cards: true),
+        row("en", "glass", cards: true), row("en", "cat", judgment: .unfamiliar),
+    ])
+    #expect(en.status(of: "miles") == ReadingWordStatus(state: .learning, cards: true), "A regular inflection")
+    #expect(en.status(of: "boxes") == ReadingWordStatus(state: .known, cards: true))
+    #expect(en.status(of: "glasses") == ReadingWordStatus(state: .unassessed, cards: false))
+    #expect(en.status(of: "cats") == ReadingWordStatus(state: .unassessed, cards: false))
+
+    // Japanese: the first of the ranked forms decides, its cards included.
+    let ja = words("ja", [row("ja", "有る", judgment: .known), row("ja", "在る", reviewed: true)])
+    #expect(ja.status(of: "あっ", forms: ["有る", "在る"]) == ReadingWordStatus(state: .known, cards: false))
+    #expect(ja.status(of: "あっ", forms: ["在る", "有る"]) == ReadingWordStatus(state: .learning, cards: true))
+
+    // A learning word always has cards, even from Known Words without them.
+    #expect(known("uk", expressions: ["мати": .learning]).status(of: "мати").cards)
+}
+
+/// Analysis units carry the cards of their state.
+@Test func analysisUnitsCarryCards() async throws {
+    let known = words("uk", [row("uk", "кіт", judgment: .unfamiliar), row("uk", "пес", cards: true), row("uk", "мати", reviewed: true)])
+    let analyzer = ReadingAnalyzer(language: "uk", knownWords: known, resolveForms: ReadingCorpus.resolver(["матері": ["мати"]]))
+    let units = try await analyzer.analyze([ReadingBlock(id: "b", text: "Кіт, пес і матері вдома.")]).blocks[0].units.filter(\.countable)
+    #expect(units.map(\.text) == ["Кіт", "пес", "і", "матері", "вдома"])
+    #expect(units.map(\.state) == [.unfamiliar, .unfamiliar, .unassessed, .learning, .unassessed])
+    #expect(units.map(\.cards) == [false, true, false, true, false])
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(units[1])) as? [String: Any]
+    #expect(encoded?["cards"] as? Bool == true)
+}
+
 @Test func englishReadingModeRecognizesInflectionsOfKnownWords() {
     let words = "be have go day fish take tell catch order parent boy run stop city happy big nice agree box go you i we do can will say"
         .split(separator: " ").map(String.init)

@@ -38,11 +38,14 @@ public struct ReadingUnit: Codable, Equatable, Sendable {
     /// other capitals (it: IT).
     public var judgmentLemma: String?
     public var state: VocabularyReadingState
+    /// Whether the vocabulary that decides `state` has cards, reviewed or not
+    /// (`ReadingKnownWords.status(of:forms:)`). Always true for a learning unit.
+    public var cards: Bool
     /// Counted as vocabulary and underlined. Numbers, symbols, and Japanese particles are not.
     public var countable: Bool
 
     public init(start: Int, end: Int, text: String, key: String, kind: Kind, forms: [String], lemma: String?,
-                judgmentLemma: String?, state: VocabularyReadingState, countable: Bool) {
+                judgmentLemma: String?, state: VocabularyReadingState, cards: Bool = false, countable: Bool) {
         self.start = start
         self.end = end
         self.text = text
@@ -52,6 +55,7 @@ public struct ReadingUnit: Codable, Equatable, Sendable {
         self.lemma = lemma
         self.judgmentLemma = judgmentLemma
         self.state = state
+        self.cards = cards
         self.countable = countable
     }
 }
@@ -315,9 +319,10 @@ public struct ReadingAnalyzer: Sendable {
     private func unit(of unit: PhraseUnit, forms: [String: [String]], compounds: [String: [String]]) -> ReadingUnit {
         let resolved = (unit.kind == .compound ? compounds[unit.key] : nil) ?? forms[unit.key] ?? []
         let lemma = Self.lemma(of: resolved, japanese: japanese)
+        let status = knownWords.status(of: unit.key, forms: resolved)
         return ReadingUnit(start: unit.start, end: unit.end, text: unit.text, key: unit.key, kind: unit.kind, forms: resolved,
                            lemma: lemma, judgmentLemma: Self.judgmentLemma(lemma, key: unit.key, language: language),
-                           state: knownWords.state(of: unit.key, forms: resolved), countable: unit.countable)
+                           state: status.state, cards: status.cards, countable: unit.countable)
     }
 
     /// The dictionary form of a word with `forms`: the one form, or in Japanese the best one.

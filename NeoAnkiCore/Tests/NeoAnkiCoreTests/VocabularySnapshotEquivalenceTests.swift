@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import NeoAnkiTestSupport
 import Testing
@@ -60,4 +61,40 @@ private func syntheticStatuses(count: Int) -> [VocabularyStatus] {
     #expect(changed.expressions[term.matchKey] == .ignored)
     #expect(changed.version != first.version)
     #expect(changed == VocabularySnapshot(language: "uk", statuses: try await store.vocabularyStatuses()))
+}
+
+/// Reading Mode styles words with cards apart from new ones, so the snapshot lists the spellings
+/// and dictionary forms with cards, and its version changes when only they change.
+@Test func vocabularySnapshotListsWordsWithCards() throws {
+    let judged = Date(timeIntervalSince1970: 1_800_000_000)
+    let notKnown = VocabularyStatus(term: VocabularyTerm(language: "uk", expression: "Кіт"), judgment: .unfamiliar, judgedAt: judged)
+    let mined = VocabularyStatus(term: VocabularyTerm(language: "uk", expression: "матері", lemma: "мати"), hasCards: true)
+    let reviewed = VocabularyStatus(term: VocabularyTerm(language: "uk", expression: "книжка"), hasCards: true, hasReviewedCards: true)
+    let english = VocabularyStatus(term: VocabularyTerm(language: "en", expression: "cat"), hasCards: true)
+    let snapshot = VocabularySnapshot(language: "uk", statuses: [notKnown, mined, reviewed, english])
+    #expect(snapshot.expressionsWithCards == ["матері", "книжка"])
+    #expect(snapshot.lemmasWithCards == ["мати", "книжка"])
+    #expect(snapshot.expressions["кіт"] == .unfamiliar && snapshot.expressions["матері"] == .unfamiliar)
+
+    // Mining a word already marked not known keeps its state but changes the version.
+    var minedNotKnown = notKnown
+    minedNotKnown.hasCards = true
+    let after = VocabularySnapshot(language: "uk", statuses: [minedNotKnown, mined, reviewed, english])
+    #expect(after.expressions == snapshot.expressions && after.lemmas == snapshot.lemmas)
+    #expect(after.expressionsWithCards.contains("кіт"))
+    #expect(after.version != snapshot.version)
+
+    // Without cards, the version is the one earlier releases computed from the states alone.
+    let plain = VocabularySnapshot(language: "uk", statuses: [notKnown])
+    var digest = SHA256()
+    digest.update(data: Data("v1\u{1F}uk".utf8))
+    digest.update(data: Data("\u{1E}e\u{1F}кіт\u{1F}unfamiliar".utf8))
+    digest.update(data: Data("\u{1E}l\u{1F}кіт\u{1F}unfamiliar".utf8))
+    #expect(plain.version == digest.finalize().prefix(16).map { String(format: "%02x", $0) }.joined())
+
+    // A snapshot encoded without them decodes as having no cards.
+    let older = Data(#"{"version":"v","language":"uk","expressions":{"кіт":"unfamiliar"},"lemmas":{}}"#.utf8)
+    let decoded = try JSONDecoder().decode(VocabularySnapshot.self, from: older)
+    #expect(decoded.expressionsWithCards.isEmpty && decoded.lemmasWithCards.isEmpty)
+    #expect(try JSONDecoder().decode(VocabularySnapshot.self, from: JSONEncoder().encode(after)) == after)
 }
