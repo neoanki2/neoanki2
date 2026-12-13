@@ -19,13 +19,18 @@
   const SCREEN_CHARACTERS = 600, PAGE_CHARACTERS = 6000, SCREEN_REQUESTS = 4, PAGE_REQUESTS = 2;
   // The lookup endpoint takes at most 100,000 UTF-16 code units of block context.
   const CONTEXT_CHARACTERS = 100000;
+  // The height a word panel usually reaches once its meanings and details arrive (two meanings, a
+  // definition, and the word's status), kept free for it when it opens above the word.
+  const WORD_PANEL_HEIGHT = 300;
+  // How long a judgment's message keeps its Undo.
+  const UNDO_MILLISECONDS = 8000;
   const send = async (action, data) => {
     const reply = await chrome.runtime.sendMessage({ type: `neoankiReading${action}`, ...data });
     if (reply?.error) throw Object.assign(new Error(reply.error), { status: reply.status });
     return reply?.value;
   };
 
-  let mode, host, panel, live, summary, restButton, observer, timer, retryTimer, scrollTimer, statusTimer, selection;
+  let mode, host, panel, live, toast, toastUndo, summary, restButton, observer, timer, retryTimer, scrollTimer, statusTimer, selection;
   let languageName, root;
   // `offline`: the last analysis could not reach NeoAnki2. Analysis then pauses until
   // `retryAt`, doubling up to 5 minutes; underlines already shown stay.
@@ -415,14 +420,26 @@
 
   function errorText(error) {
     clearTimeout(statusTimer);
-    if (live) live.textContent = error.message;
+    if (!live) return;
+    live.textContent = error.message;
+    toastUndo.hidden = true;
   }
 
-  function announce(message) {
+  // A message in the corner, gone after a few seconds. `undo` adds an Undo button beside it, kept a
+  // little longer and for as long as the pointer or focus is on it.
+  function announce(message, undo) {
     clearTimeout(statusTimer);
     if (!live) return;
     live.textContent = message;
-    statusTimer = setTimeout(() => { if (live) live.textContent = ''; }, 4000);
+    toastUndo.hidden = !undo;
+    toastUndo.onclick = undo ? () => { toastUndo.hidden = true; undo(); } : null;
+    const clear = () => {
+      if (!toast) return;
+      if (!toastUndo.hidden && toast.matches(':hover, :focus-within')) { statusTimer = setTimeout(clear, 1000); return; }
+      live.textContent = '';
+      toastUndo.hidden = true;
+    };
+    statusTimer = setTimeout(clear, undo ? UNDO_MILLISECONDS : 4000);
   }
 
   // Coming back to the tab: the screen is analyzed again, which also shows whether Known Words
@@ -455,7 +472,8 @@
 
   async function open(capture) {
     if (selection?.pending) return;
-    live.textContent = '';
+    // A judgment's Undo stays while the next word opens, so marking words one after another keeps it.
+    if (toastUndo.hidden) live.textContent = '';
     touched.add(capture.expression);
     // A word on the subtitle line pauses the video while the panel is open.
     video?.hold();
@@ -498,14 +516,34 @@
     }
   }
 
+  // A word panel's meanings and details arrive after it opens and are added below its buttons, so
+  // the panel keeps its top and has room to grow down: it opens below the word when the usual
+  // filled-in height fits there, else above it at that height, never covering the word. Content
+  // beyond the room scrolls inside the panel.
   function positionPanel() {
     if (!selection) return;
     const rect = selection.kind === 'rest' ? restButton.getBoundingClientRect() : selection.rect;
+    panel.style.height = panel.style.maxHeight = '';
     const width = panel.offsetWidth;
     const height = panel.offsetHeight;
-    const top = rect.bottom + height + 8 <= innerHeight ? rect.bottom + 8 : rect.top - height - 8;
     panel.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + 'px';
-    panel.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + 'px';
+    if (selection.kind === 'rest' || selection.composing) {
+      const top = rect.bottom + height + 8 <= innerHeight ? rect.bottom + 8 : rect.top - height - 8;
+      panel.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + 'px';
+      return;
+    }
+    const limit = parseFloat(getComputedStyle(panel).maxHeight) || innerHeight;
+    const room = Math.min(limit, Math.max(height, WORD_PANEL_HEIGHT));
+    const below = innerHeight - rect.bottom - 16, above = rect.top - 16;
+    if (room <= below || below >= above) {
+      const top = Math.max(8, Math.min(rect.bottom + 8, innerHeight - height - 8));
+      panel.style.top = top + 'px';
+      panel.style.maxHeight = Math.max(height, Math.min(limit, innerHeight - top - 8)) + 'px';
+    } else {
+      const reserved = Math.min(room, above);
+      panel.style.top = Math.max(8, rect.top - 8 - reserved) + 'px';
+      panel.style.height = reserved + 'px';
+    }
   }
 
   function renderPanel({ focus = false } = {}) {
@@ -514,11 +552,28 @@
     panel.classList.toggle('bulk-panel', picked.kind === 'rest');
     if (picked.kind === 'rest') { renderRest(focus); return; }
     // Keep action buttons mounted while background results arrive so a click or keyboard focus isn't lost.
+    let built = false;
     if (!picked.controls?.mark.isConnected) {
       panel.replaceChildren();
       const termLine = node('div', '', panel, { class: 'top' });
       node('strong', picked.expression, termLine, { id: 'word', class: 'word', lang: mode.language });
       closeButton(termLine);
+      // The buttons come first and keep their places from the moment the panel opens; everything
+      // that arrives later (meanings, definition, status details) appears below them.
+      // Sentence mining leads; judgments apply to the word as a whole, so only mining needs a meaning.
+      const create = button(node('div', '', panel, { class: 'actions' }), 'Mine sentence', () => { void showComposer(); });
+      create.classList.add('primary');
+      const actions = node('div', '', panel, { class: 'actions judgments' });
+      const mark = button(actions, 'Remove from Known', () => { void markAndClose(); });
+      // As wide as its longer label, so Ignore beside it never moves when the label changes.
+      mark.style.minWidth = mark.offsetWidth + 'px';
+      const ignore = button(actions, 'Ignore', () => { void judge('ignored'); });
+      // Undo and Use review history come and go with judgments; their row keeps both places, so
+      // neither slides under the pointer when the other appears or disappears.
+      const changes = node('div', '', panel, { class: 'actions judgments' });
+      const undo = button(changes, 'Undo', () => { void judge(); });
+      const history = button(changes, 'Use review history', () => { void judge('reviewHistory'); });
+      const hint = node('p', 'Choose a meaning below to mine this sentence.', panel, { class: 'hint' });
       const label = node('label', 'Meaning', panel);
       const choices = node('select', '', label);
       choices.addEventListener('change', () => {
@@ -529,18 +584,8 @@
       const note = node('p', '', panel, { class: 'hint' });
       const status = node('div', '', panel, { class: 'status' });
       const cloze = node('div', 'Cloze recall', panel, { class: 'hint' });
-      // Sentence mining leads; judgments apply to the word as a whole, so only mining needs a meaning.
-      const create = button(node('div', '', panel, { class: 'actions' }), 'Mine sentence', () => { void showComposer(); });
-      create.classList.add('primary');
-      const hint = node('p', 'Choose a meaning to mine this sentence.', panel, { class: 'hint' });
-      const actions = node('div', '', panel, { class: 'actions' });
-      const mark = button(actions, '', () => {
-        void judge(picked.controls.known ? 'unfamiliar' : 'known');
-      });
-      const ignore = button(actions, 'Ignore', () => { void judge('ignored'); });
-      const undo = button(actions, 'Undo', () => { void judge(); });
-      const history = button(actions, 'Use review history', () => { void judge('reviewHistory'); });
-      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, undo, history, create, hint };
+      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, changes, undo, history, create, hint };
+      built = true;
     }
     const controls = picked.controls;
     const meanings = picked.options?.meanings || [];
@@ -569,14 +614,16 @@
     controls.mark.disabled = picked.pending;
     controls.ignore.hidden = info.state === 'ignored';
     controls.ignore.disabled = picked.pending;
-    controls.undo.hidden = !picked.undo;
+    controls.changes.hidden = !picked.undo && !info.explicit;
+    controls.undo.classList.toggle('reserved', !picked.undo);
     controls.undo.disabled = picked.pending;
-    controls.history.hidden = !info.explicit;
+    controls.history.classList.toggle('reserved', !info.explicit);
     controls.history.disabled = picked.pending;
     const unresolved = automatic && meanings.length > 1 && picked.choice === undefined;
     controls.create.disabled = picked.pending || !picked.options || unresolved;
     controls.hint.hidden = !unresolved;
-    positionPanel();
+    // Placed once, as it opens: content arriving later never moves the panel or its buttons.
+    if (built) positionPanel();
     if (focus) controls.mark.focus();
   }
 
@@ -599,6 +646,58 @@
     ignored: expression => `${expression} will be ignored.`,
     reviewHistory: expression => `${expression} now follows your reviews.`,
   };
+
+  const failedMessage = {
+    known: expression => `${expression} wasn't marked as known.`,
+    unfamiliar: expression => `${expression} wasn't removed from Known.`,
+  };
+
+  // I know this (or Remove from Known) closes the panel at once; the judgment is saved in the
+  // background. Its message in the corner offers Undo; a failure is shown there too.
+  async function markAndClose() {
+    const picked = selection;
+    if (!picked || picked.pending) return;
+    const judgment = picked.controls.known ? 'unfamiliar' : 'known';
+    const term = termOf(picked);
+    term.lemma ??= picked.rows?.find(row => !row.term.sense && row.term.lemma)?.term.lemma;
+    const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
+    const previousState = picked.state;
+    close(true);
+    try {
+      const receipt = await send('Batch', { entries: [{ term, judgment }], keys: [crypto.randomUUID()] });
+      if (!current(picked)) return;
+      const undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()] } : undefined;
+      saved(picked, learning ? 'learning' : judgment);
+      announce(judgedMessage[judgment](picked.expression), undo && (() => { void undoMark(picked, undo, previousState); }));
+    } catch (error) {
+      if (current(picked)) errorText({ message: `${failedMessage[judgment](picked.expression)} ${error.message}` });
+    }
+  }
+
+  async function undoMark(picked, { batchIds, keys }, previousState) {
+    try {
+      const result = await send('UndoBatches', { batchIds, keys });
+      if (!current(picked)) return;
+      if (result.recorded) saved(picked, previousState);
+      announce(result.recorded ? 'Undone.' : 'The word changed after you marked it.');
+    } catch (error) {
+      if (current(picked)) errorText(error);
+    }
+  }
+
+  // A judgment saved after its panel closed: the page's underlines follow, and a panel open on the
+  // same word again shows the new status.
+  function saved(picked, state) {
+    judged(picked.match);
+    const open = selection;
+    if (open && open !== picked && open.kind !== 'rest' && open.expression === picked.expression && !open.pending && !open.composing) {
+      open.state = state;
+      open.rows = null;
+      open.undo = undefined;
+      renderPanel();
+      void loadDetails(open);
+    }
+  }
 
   async function judge(judgment) {
     const picked = selection;
@@ -945,7 +1044,7 @@
         --line: light-dark(#dfe1e5, #3b3f46); --accent: light-dark(#2f6fe4, #8ab4ff);
         --on-accent: light-dark(#ffffff, #0d1b33); --danger: light-dark(#b42318, #ff9e94); }
       * { box-sizing: border-box; }
-      #badge, section, output { position: fixed; z-index: 2147483647; color: var(--text); background: var(--surface);
+      #badge, section, .toast { position: fixed; z-index: 2147483647; color: var(--text); background: var(--surface);
         font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
         border: 1px solid var(--line); box-shadow: 0 8px 28px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .08); }
       #badge { right: 14px; top: 14px; max-width: min(620px, calc(100vw - 28px)); display: flex; flex-wrap: wrap;
@@ -956,7 +1055,8 @@
       section.bulk-panel { width: min(640px, calc(100vw - 16px)); max-height: min(84vh, 620px); }
       section.bulk-panel:not([hidden]) { display: flex; flex-direction: column; }
       .bulk-panel > :not(.word-preview) { flex: none; }
-      [hidden], output:empty { display: none !important; }
+      [hidden], .toast:has(output:empty) { display: none !important; }
+      .reserved { visibility: hidden; }
       .top, .actions, .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
       .top { justify-content: space-between; flex-wrap: nowrap; gap: 12px; overflow-wrap: anywhere; margin-bottom: 4px; }
       .top strong { font-size: 15px; font-weight: 650; }
@@ -996,7 +1096,9 @@
       input, select, textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line);
         border-radius: 7px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400; }
       textarea { resize: vertical; }
-      output { right: 14px; bottom: 14px; padding: 9px 14px; border-radius: 10px; max-width: min(360px, calc(100vw - 28px)); }
+      .toast { right: 14px; bottom: 14px; display: flex; gap: 10px; align-items: center; padding: 9px 14px; border-radius: 10px;
+        max-width: min(360px, calc(100vw - 28px)); }
+      .toast button { flex: none; }
     `);
     shadow.adoptedStyleSheets = [sheet];
     languageName = new Intl.DisplayNames([navigator.language], { type: 'language' }).of(mode.language);
@@ -1006,7 +1108,10 @@
     restButton.disabled = true;
     button(badge, 'Stop', async () => { try { await send('Stop'); } catch (error) { errorText(error); } });
     panel = node('section', '', shadow, { role: 'dialog', 'aria-label': 'Vocabulary', hidden: '' });
-    live = node('output', '', shadow, { role: 'status' });
+    toast = node('div', '', shadow, { class: 'toast' });
+    live = node('output', '', toast, { role: 'status' });
+    toastUndo = button(toast, 'Undo', () => {});
+    toastUndo.hidden = true;
     document.documentElement.append(host);
     for (const state of underlined) {
       highlights[state] = new Highlight();
@@ -1067,7 +1172,7 @@
     selection = undefined;
     shown = false;
     host?.remove();
-    host = panel = live = summary = restButton = undefined;
+    host = panel = live = toast = toastUndo = summary = restButton = undefined;
     languageName = undefined;
   }
 
