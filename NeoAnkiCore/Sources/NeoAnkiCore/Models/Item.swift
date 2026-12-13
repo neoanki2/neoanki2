@@ -62,6 +62,26 @@ public struct Item: Codable, Equatable, Sendable, Identifiable {
         value(for: fieldID)?.isEmpty ?? true
     }
 
+    /// The field's plain text; `nil` when the field is missing or holds other content.
+    public func text(for fieldID: UUID) -> String? {
+        guard case let .text(value, _) = value(for: fieldID) else { return nil }
+        return value
+    }
+
+    /// Replaces the field's content with plain text, keeping its language. Empty text removes the field.
+    public mutating func setText(_ value: String, for field: FieldDef) {
+        let language: String?
+        if case let .text(_, existingLanguage) = self.value(for: field.id) {
+            language = existingLanguage
+        } else {
+            language = nil
+        }
+        fields.removeAll { $0.fieldID == field.id }
+        if !value.isEmpty {
+            fields.append(FieldValue(fieldID: field.id, value: .text(value, lang: language)))
+        }
+    }
+
     /// Whether a caller's expected snapshot still describes this stored item.
     /// Snapshots that omit the source (older clients, field-only editors)
     /// match regardless of the stored source, as ordinary edits keep it.

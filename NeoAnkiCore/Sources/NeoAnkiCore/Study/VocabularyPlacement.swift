@@ -125,7 +125,7 @@ extension VocabularySet {
 
         init(_ text: String, language: String) {
             self.text = text
-            primaryLanguage = String(VocabularyTerm.languageCode(language).split(separator: "-").first ?? "")
+            primaryLanguage = VocabularyTerm.primaryLanguage(language)
             locale = Locale(identifier: language)
             runsTogether = ["ja", "zh", "th", "lo", "km", "my"].contains(primaryLanguage)
             var indices: [String.Index] = []
@@ -153,14 +153,8 @@ extension VocabularySet {
             case "\u{2010}", "\u{2011}": return "-"
             default: break
             }
-            var value = String(character)
-            let primary = String(VocabularyTerm.languageCode(language).split(separator: "-").first ?? "")
-            if VocabularyTerm.stressMarkedLanguages.contains(primary) {
-                let scalars = value.decomposedStringWithCanonicalMapping.unicodeScalars
-                    .filter { $0.value != 0x301 && $0.value != 0x300 }
-                value = String(String.UnicodeScalarView(scalars))
-            }
-            return value.precomposedStringWithCanonicalMapping
+            return VocabularyTerm.withoutStressMarks(String(character), language: language)
+                .precomposedStringWithCanonicalMapping
         }
 
         func keys(of needle: String) -> [String] {

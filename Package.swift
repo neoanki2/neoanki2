@@ -21,6 +21,8 @@ let package = Package(
         .library(name: "NeoAnkiMobile", targets: ["NeoAnkiMobile"]),
         .library(name: "NeoAnkiAPI", targets: ["NeoAnkiAPI"]),
         .library(name: "NeoAnkiApplication", targets: ["NeoAnkiApplication"]),
+        // Linked by the iOS widget extension, which must not link the library.
+        .library(name: "NeoAnkiWidgetContract", targets: ["NeoAnkiWidgetContract"]),
         .library(name: "NeoAnkiSharedUI", targets: ["NeoAnkiSharedUI"]),
         .library(name: "NeoAnkiCloudSync", targets: ["NeoAnkiCloudSync"]),
         .library(name: "NeoAnkiVocabularyKit", targets: ["NeoAnkiVocabularyKit"]),
@@ -90,9 +92,12 @@ let package = Package(
             name: "NeoAnkiApplication",
             dependencies: [
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                "NeoAnkiWidgetContract",
             ],
             path: "Sources/NeoAnkiApplication"
         ),
+        // Foundation-only values shared by the iOS app and its widget extension.
+        .target(name: "NeoAnkiWidgetContract", path: "Sources/NeoAnkiWidgetContract"),
         .target(
             name: "NeoAnkiSharedUI",
             dependencies: [
@@ -246,6 +251,7 @@ let package = Package(
             name: "NeoAnkiApplicationTests",
             dependencies: [
                 "NeoAnkiApplication",
+                "NeoAnkiWidgetContract",
                 "NeoAnkiCloudSync",
                 "NeoAnkiVocabularyKit",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),

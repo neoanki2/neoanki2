@@ -482,7 +482,7 @@ private struct HomeView: View {
             // only pushed the due count down.
             .toolbar(.hidden, for: .navigationBar)
             .modifier(MobileTabBarVisibility())
-            .navigationDestination(for: MobileScope.self) { scope in
+            .navigationDestination(for: DeckScope.self) { scope in
                 ScopeDetailView(model: model, scope: scope)
             }
             .refreshable { await model.refresh() }
@@ -501,11 +501,11 @@ private struct HomeView: View {
                 Button("OK", role: .cancel) {}
             } message: { Text(firstStudyError ?? "") }
             .onChange(of: model.route) { _, route in
-                if case let .scope(scope) = route { path = NavigationPath([MobileScope(scope)]) }
+                if case let .scope(scope) = route { path = NavigationPath([scope]) }
             }
             .task {
                 model.dueCounts.selectScope(nil)
-                if case let .scope(scope) = model.route { path = NavigationPath([MobileScope(scope)]) }
+                if case let .scope(scope) = model.route { path = NavigationPath([scope]) }
             }
         }
     }
@@ -551,7 +551,7 @@ private struct HomeView: View {
     private func scopeRow(_ scope: DeckScope) -> some View {
         switch scope {
         case .allDecks:
-            NavigationLink(value: MobileScope.allDecks) {
+            NavigationLink(value: DeckScope.allDecks) {
                 ScopeRow(
                     title: "All Decks",
                     itemCount: model.allDecksSummary.itemCount,
@@ -560,7 +560,7 @@ private struct HomeView: View {
             }
         case let .deck(id, _):
             if let deck = model.decks.first(where: { $0.id == id }) {
-                NavigationLink(value: MobileScope.deck(deck.id)) {
+                NavigationLink(value: DeckScope.deck(deck.id)) {
                     ScopeRow(
                         title: deck.name,
                         itemCount: deck.itemCount,
@@ -569,7 +569,7 @@ private struct HomeView: View {
                 }
             }
         case .unassigned:
-            NavigationLink(value: MobileScope.unassigned) {
+            NavigationLink(value: DeckScope.unassigned) {
                 ScopeRow(
                     title: "Unassigned",
                     itemCount: model.unassignedSummary.itemCount,
@@ -579,7 +579,7 @@ private struct HomeView: View {
         }
     }
 
-    private func startStudy(_ scope: MobileScope) {
+    private func startStudy(_ scope: DeckScope) {
         Task {
             await model.beginStudy(scope: scope)
         }
@@ -724,7 +724,7 @@ private struct ScopeDetailView: View {
     @Environment(\.openWordCapture) private var openWordCapture
     @Environment(\.dismiss) private var dismiss
     @Bindable var model: MobileAppModel
-    let scope: MobileScope
+    let scope: DeckScope
     @State private var summary: ScopeSummary?
     @State private var hasStandaloneLesson = false
     @State private var courseProgress: CourseProgress?
@@ -739,7 +739,7 @@ private struct ScopeDetailView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         DueNowCard(
                             summary: summary,
-                            dueCount: model.dueCounts.count(for: scope.filter),
+                            dueCount: model.dueCounts.count(for: scope),
                             loadState: model.dueCounts.state,
                             hasStandaloneLesson: hasStandaloneLesson,
                             retry: { Task { await model.dueCounts.refresh() } },
@@ -750,13 +750,13 @@ private struct ScopeDetailView: View {
                             ExtraStudyAction(
                                 revision: model.libraryRevision,
                                 regularStudyReady: DueNowPresentation(
-                                    itemCount: summary.itemCount, dueCount: model.dueCounts.count(for: scope.filter),
+                                    itemCount: summary.itemCount, dueCount: model.dueCounts.count(for: scope),
                                     loadState: model.dueCounts.state, hasStandaloneLesson: hasStandaloneLesson
                                 ).isRegularStudyReady,
-                                availability: { try await model.extraStudyAvailability(in: scope.filter) },
+                                availability: { try await model.extraStudyAvailability(in: scope) },
                                 prepare: { count in
                                     let study = try await model.prepareExtraStudy(
-                                        scope: scope.filter, title: model.scopeTitle(scope), limit: count
+                                        scope: scope, title: model.scopeTitle(scope), limit: count
                                     )
                                     return { model.activeStudy = study }
                                 }
@@ -777,22 +777,22 @@ private struct ScopeDetailView: View {
                 }
                 Section {
                     ScopeUpcomingSection(
-                        statistics: model.statisticsWorkspace.home(scope: scope.filter), summary: summary,
-                        onOpenBacklog: { model.showStatistics(scope: scope.filter, section: .workload) })
+                        statistics: model.statisticsWorkspace.home(scope: scope), summary: summary,
+                        onOpenBacklog: { model.showStatistics(scope: scope, section: .workload) })
                 } header: {
                     Text("Coming Up")
                 }
                 Section {
-                    if case let .deck(id) = scope {
+                    if case let .deck(id, _) = scope {
                         Button("Add Word", systemImage: "character.book.closed") { openWordCapture(id) }
                             .accessibilityIdentifier("deck-add-word")
                     }
                     Button("Add Item", systemImage: "plus") { showsAddItem = true }
                 }
-                if case let .deck(id) = scope, model.decks.contains(where: { $0.parentID == id }) {
+                if case let .deck(id, _) = scope, model.decks.contains(where: { $0.parentID == id }) {
                     Section("Decks") {
                         ForEach(model.decks.filter { $0.parentID == id }) { deck in
-                            NavigationLink(value: MobileScope.deck(deck.id)) {
+                            NavigationLink(value: DeckScope.deck(deck.id)) {
                                 ScopeRow(title: deck.name, itemCount: deck.itemCount,
                                          dueCount: model.dueCounts.deckCount(deck.id), loadState: model.dueCounts.state)
                             }
@@ -806,11 +806,11 @@ private struct ScopeDetailView: View {
             }
         }
         .sheet(isPresented: $showsAddItem) {
-            AddItemView(model: model, deckID: { if case let .deck(id) = scope { return id }; return nil }())
+            AddItemView(model: model, deckID: { if case let .deck(id, _) = scope { return id }; return nil }())
         }
         .navigationTitle(model.scopeTitle(scope))
         .toolbar {
-            if case let .deck(id) = scope {
+            if case let .deck(id, _) = scope {
                 Button("Deck Settings", systemImage: "ellipsis.circle") { showsDeckSettings = true }
                     .sheet(isPresented: $showsDeckSettings) {
                         DeckSettingsMobileView(model: model, deckID: id) { dismiss() }
@@ -821,19 +821,19 @@ private struct ScopeDetailView: View {
             guard model.activeStudy == nil else { return }
             await load()
         }
-        .onAppear { model.dueCounts.selectScope(scope.filter) }
+        .onAppear { model.dueCounts.selectScope(scope) }
         .onDisappear {
-            if model.dueCounts.activeScope == scope.filter { model.dueCounts.selectScope(nil) }
+            if model.dueCounts.activeScope == scope { model.dueCounts.selectScope(nil) }
         }
     }
 
     private func load() async {
         do {
-            let loadedSummary = try await model.summary(for: scope)
+            let loadedSummary = try await model.scopeSummary(for: scope)
             try Task.checkCancellation()
             summary = loadedSummary
             errorMessage = nil
-            let progress = await model.courseProgress(in: scope.filter)
+            let progress = await model.courseProgress(in: scope)
             if !Task.isCancelled {
                 courseProgress = progress
                 hasStandaloneLesson = progress?.isLessonReady ?? false

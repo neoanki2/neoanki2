@@ -116,7 +116,7 @@ private func contrast(_ first: Color, _ second: Color) throws -> Double {
         var screen = try MobileStudyScreen(session)
         #expect(screen.chrome.showsEndButton)
         #expect(screen.prompt == ["Practice type: what do you remember?"])
-        #expect(screen.chrome.footer == .primaryAction("Check Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Check Answer"))
         session.updateTypedAnswer("Paris")
         session.performPrimaryAction()
         screen = try MobileStudyScreen(session)
@@ -144,7 +144,7 @@ private func contrast(_ first: Color, _ second: Color) throws -> Double {
 
         await session.grade(.good)
         #expect(session.isComplete)
-        #expect(StudySessionChrome(session: session, gradingMode: .standard).completionTitle == "Session Complete")
+        #expect(StudySessionPresentation(session: session, gradingMode: .standard).completionTitle == "Session Complete")
     }
 
     @Test func statisticsNavigationShowsTotalsAndExport() async throws {

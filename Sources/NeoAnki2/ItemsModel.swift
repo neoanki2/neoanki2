@@ -571,11 +571,8 @@ final class ItemsModel {
             let selectedScope = currentScopeFilter()
             let destinationIsVisible = await scopeContains(deckID: deckID, scope: selectedScope)
             let moved: Int
-            if library is any LibraryItemOrganizing {
-                let receipt = try await organize("move", ids: ids) {
-                    try await $0.moveItemsInBatch(selection, to: deckID)
-                }
-                moved = receipt.selectedItemCount
+            if organizer.isSupported {
+                moved = try await organizer.move(selection, ids: ids, to: deckID).selectedItemCount
             } else {
                 let outcome = try await command("move", count: ids.count) {
                     try await NativeLibraryCommands.move(on: library, selection: selection, to: deckID)
@@ -601,38 +598,41 @@ final class ItemsModel {
 
     // MARK: - Bulk organization and undo
 
+    /// Shared batch commands and undo token. Read snapshots overlapping a
+    /// batch are invalidated; recovery warnings join the browser banner.
+    @ObservationIgnored private(set) lazy var organizer = LibraryItemOrganizer(library: library,
+        commandBoundary: { [weak self] in self?.loadGeneration &+= 1 },
+        commandFinished: { [weak self] receipt, warnings in
+            self?.lastCommandReceipt = receipt
+            if let warning = warnings.first { self?.errorMessage = warning }
+        })
     /// The latest undoable batch and its result, shown in the browser until
     /// another batch replaces it or the learner dismisses it.
-    private(set) var lastOrganizationBatch: ItemBatchReceipt?
-    private(set) var organizationMessage: String?
-    var supportsItemOrganization: Bool { library is any LibraryItemOrganizing }
+    var lastOrganizationBatch: ItemBatchReceipt? { organizer.lastBatch }
+    var organizationMessage: String? { organizer.message }
+    var supportsItemOrganization: Bool { organizer.isSupported }
 
     @discardableResult
     func changeTag(_ tag: String, adding: Bool, itemIDs: Set<UUID>, asOf now: Date = .now) async -> Bool {
-        await runBatch(adding ? "add-tag" : "remove-tag", ids: itemIDs, asOf: now) {
-            try await $0.changeTag(tag, adding: adding, itemIDs: itemIDs, asOf: now)
-        }
+        await runBatch(asOf: now) { try await $0.changeTag(tag, adding: adding, itemIDs: itemIDs, asOf: now) }
     }
 
     @discardableResult
     func setItemsSuspended(_ itemIDs: Set<UUID>, isSuspended: Bool, asOf now: Date = .now) async -> Bool {
-        await runBatch(isSuspended ? "suspend" : "unsuspend", ids: itemIDs, asOf: now) {
-            try await $0.setItemsSuspended(itemIDs, isSuspended: isSuspended, asOf: now)
-        }
+        await runBatch(asOf: now) { try await $0.setSuspended(itemIDs, isSuspended: isSuspended, asOf: now) }
     }
 
     func forgetImpact(_ itemIDs: Set<UUID>) async -> ItemForgetImpact? {
-        do { return try await NativeLibraryCommands.organizer(library).forgetImpact(itemIDs) }
+        do { return try await organizer.forgetImpact(itemIDs) }
         catch { errorMessage = UserFacingErrorMessages.message(from: error); return nil }
     }
 
     @discardableResult
     func forgetItems(_ itemIDs: Set<UUID>, asOf now: Date = .now) async -> Bool {
-        await runBatch("forget", ids: itemIDs, asOf: now) { try await $0.forgetItems(itemIDs, asOf: now) }
+        await runBatch(asOf: now) { try await $0.forget(itemIDs, asOf: now) }
     }
 
     func tagUsage() async -> [TagUsage] {
-        guard let organizer = library as? any LibraryItemOrganizing else { return [] }
         do { return try await organizer.tagUsage() }
         catch { errorMessage = UserFacingErrorMessages.message(from: error); return [] }
     }
@@ -640,56 +640,30 @@ final class ItemsModel {
     /// Renaming onto an existing tag merges the two.
     @discardableResult
     func renameTag(_ source: String, to destination: String, asOf now: Date = .now) async -> Bool {
-        await runBatch("rename-tag", ids: [], extra: source + "\u{0}" + destination, asOf: now) {
-            try await $0.renameTagInBatch(from: source, to: destination, asOf: now)
-        }
+        await runBatch(asOf: now) { try await $0.renameTag(source, to: destination, asOf: now) }
     }
 
     @discardableResult
     func removeTag(_ tag: String, asOf now: Date = .now) async -> Bool {
-        await runBatch("remove-tag-everywhere", ids: [], extra: tag, asOf: now) {
-            try await $0.removeTagInBatch(tag, asOf: now)
-        }
+        await runBatch(asOf: now) { try await $0.removeTag(tag, asOf: now) }
     }
 
     func undoLastOrganizationBatch(asOf now: Date = .now) async {
-        guard let batch = lastOrganizationBatch else { return }
-        errorMessage = nil
-        do {
-            let result = try await NativeLibraryCommands.organizer(library).undoItemBatch(batch, asOf: now)
-            lastOrganizationBatch = nil
-            organizationMessage = ItemBatchPresentation.message(for: result)
-            scheduleCommittedRefresh(browse: true, asOf: now)
-        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
+        guard lastOrganizationBatch != nil else { return }
+        await runBatch(asOf: now) { try await $0.undoLastBatch(asOf: now) }
     }
 
-    func dismissOrganizationMessage() {
-        lastOrganizationBatch = nil
-        organizationMessage = nil
-    }
+    func dismissOrganizationMessage() { organizer.dismissMessage() }
 
-    private func runBatch(_ name: String, ids: Set<UUID>, extra: String = "", asOf now: Date,
-                          _ operation: (any LibraryItemOrganizing) async throws -> ItemBatchReceipt) async -> Bool {
+    @discardableResult
+    private func runBatch<Result>(asOf now: Date,
+                                  _ operation: (LibraryItemOrganizer) async throws -> Result) async -> Bool {
         errorMessage = nil
         do {
-            _ = try await organize(name, ids: ids, extra: extra, operation)
+            _ = try await operation(organizer)
             scheduleCommittedRefresh(browse: true, asOf: now)
             return true
         } catch { errorMessage = UserFacingErrorMessages.message(from: error); return false }
-    }
-
-    private func organize(_ name: String, ids: Set<UUID>, extra: String = "",
-                          _ operation: (any LibraryItemOrganizing) async throws -> ItemBatchReceipt) async throws -> ItemBatchReceipt {
-        loadGeneration &+= 1
-        defer { loadGeneration &+= 1 }
-        let input = Data((ids.map(\.uuidString).sorted().joined(separator: ",") + "\u{0}" + extra).utf8)
-        let (receipt, command, warnings) = try await NativeLibraryCommands.organize(on: library,
-            context: NativeCommandContext(operation: name, input: input, expectedCount: max(ids.count, 1)), operation)
-        lastCommandReceipt = command
-        if let warning = warnings.first { errorMessage = warning }
-        lastOrganizationBatch = receipt.isEmpty ? nil : receipt
-        organizationMessage = ItemBatchPresentation.message(for: receipt)
-        return receipt
     }
 
     /// Acknowledges the selected rows at their cards' current lapse counts,

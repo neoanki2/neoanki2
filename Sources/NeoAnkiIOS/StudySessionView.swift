@@ -23,7 +23,7 @@ struct StudySessionView: View {
     @State private var showsFullContent = false
     @State private var isEditing = false
     @State private var loadedItem: (item: Item, itemType: ItemType)?
-    @State private var recorder = MobileStudyRecorder()
+    @State private var recorder = StudyRecordingController()
     @State private var confirmsDeleteDraft = false
     @AccessibilityFocusState private var answerFocused: Bool
     @FocusState private var typedAnswerFocused: Bool
@@ -47,7 +47,7 @@ struct StudySessionView: View {
         .onChange(of: recorder.isRecording || recorder.isPlaying) { _, value in
             session.learningTime.setMediaActivity(sourceID: recordingActivityID, isActive: value)
         }
-        .onChange(of: session.currentCard?.id) { _, _ in recorder.cleanup() }
+        .onChange(of: session.currentCard?.id) { _, _ in recorder.reset() }
         .simultaneousGesture(TapGesture().onEnded { session.learningTime.interaction() })
         .simultaneousGesture(DragGesture(minimumDistance: 1).onChanged { _ in session.learningTime.interaction() })
     }
@@ -91,7 +91,7 @@ struct StudySessionView: View {
                 if chrome.showsEndButton {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("End") {
-                            recorder.cleanup()
+                            recorder.reset()
                             dismiss()
                         }
                         .disabled(session.isGrading || session.isCompletingSubmission || session.isCompletingLesson || session.isPreparingQueue)
@@ -135,7 +135,7 @@ struct StudySessionView: View {
             }
         }
         .confirmationDialog("Delete this audio draft?", isPresented: $confirmsDeleteDraft) {
-            Button("Delete Draft", role: .destructive) { recorder.cleanup() }
+            Button("Delete Draft", role: .destructive) { recorder.reset() }
             Button("Keep Draft", role: .cancel) {}
         } message: {
             Text("This recording has not been saved and cannot be recovered.")
@@ -183,11 +183,15 @@ struct StudySessionView: View {
                 }
             }
         }
-        .onDisappear { recorder.cleanup() }
+        .onDisappear { recorder.reset() }
     }
 
-    private var chrome: StudySessionChrome {
-        StudySessionChrome(session: session, gradingMode: gradingMode)
+    private var chrome: StudySessionPresentation {
+        StudySessionPresentation(
+            session: session,
+            recording: .init(recorder, cardID: session.currentCard?.id),
+            gradingMode: gradingMode
+        )
     }
 
     private var navigationTitle: String { chrome.navigationTitle }
@@ -311,7 +315,7 @@ struct StudySessionView: View {
                 answerFocused = true
             } else {
                 // A repair round can present the same card again.
-                recorder.cleanup()
+                recorder.reset()
             }
         }
     }
@@ -345,15 +349,16 @@ struct StudySessionView: View {
     @ViewBuilder
     private var studyActions: some View {
         switch chrome.footer {
-        case .savingSubmission:
+        case .audioSubmission(.saving):
             ProgressView("Saving response…")
                 .frame(maxWidth: .infinity, minHeight: 44)
-        case .audioSubmission:
+        case let .audioSubmission(step):
+            // Recording controls live in the card; the footer saves the draft.
             if let card = session.currentCard {
                 Button {
-                    guard let draft = recorder.submissionDraft(cardID: card.id) else { return }
+                    guard let draft = recorder.takeSubmissionDraft(cardID: card.id) else { return }
                     Task {
-                        if await session.completeAudioSubmission(draft) { recorder.cleanup() }
+                        if await session.completeAudioSubmission(draft) { recorder.reset() }
                     }
                 } label: {
                     Label("Save & Complete", systemImage: "checkmark.circle.fill")
@@ -361,10 +366,10 @@ struct StudySessionView: View {
                 }
                 .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
                 .controlSize(.large)
-                .disabled(recorder.submissionDraft(cardID: card.id) == nil)
+                .disabled(step != .save || session.isPreparingQueue)
                 .accessibilityHint("Saves this recording locally and completes the card without grading it")
             }
-        case .savingReview:
+        case .grades where chrome.isSavingReview:
             ProgressView("Saving review…")
                 .frame(maxWidth: .infinity, minHeight: 44)
         case let .grades(choices):
@@ -376,8 +381,8 @@ struct StudySessionView: View {
                     }
                 }
             }
-        case .practiceRecording:
-            recordingStudyActions
+        case let .practiceRecording(step):
+            recordingStudyActions(step)
                 .disabled(session.isGrading || session.isCompletingSubmission)
         case let .primaryAction(title):
             Button {
@@ -388,15 +393,14 @@ struct StudySessionView: View {
             }
             .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
             .controlSize(.large)
-        case .none:
+        case .exerciseOwnsControls, nil:
             EmptyView()
         }
     }
 
     @ViewBuilder
-    private var recordingStudyActions: some View {
-        switch PracticeRecordingActions(isRequestingPermission: recorder.isRequestingPermission,
-                                        isRecording: recorder.isRecording, hasRecording: recorder.hasRecording) {
+    private func recordingStudyActions(_ step: StudySessionPresentation.PracticeRecordingStep) -> some View {
+        switch step {
         case .requestingPermission:
             ProgressView("Requesting microphone access…")
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -406,7 +410,7 @@ struct StudySessionView: View {
             recordingAction("Compare Recording", systemImage: "arrow.right.circle") {
                 session.performPrimaryAction()
             }
-        case .recordOrReveal:
+        case .start:
             VStack(spacing: 4) {
                 recordingAction("Record Answer", systemImage: "mic") {
                     Task { await recorder.start() }
@@ -435,7 +439,7 @@ struct StudySessionView: View {
 
     @ViewBuilder
     private var practiceRecordingFeedback: some View {
-        if recorder.hasRecording {
+        if recorder.isReadyForComparison {
             Button {
                 recorder.togglePlayback()
             } label: {
@@ -445,7 +449,7 @@ struct StudySessionView: View {
             }
             .buttonStyle(.borderless)
         }
-        if let message = recorder.errorMessage {
+        if let message = recorder.failureMessage {
             Text(message).foregroundStyle(.secondary)
         }
     }
@@ -509,9 +513,9 @@ struct StudySessionView: View {
                 Text("This recording stays in your local library and is not synced to the cloud.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(recorder.durationLabel)
+                Text(recorder.durationText)
                     .font(.system(.title2, design: .monospaced).monospacedDigit())
-                    .accessibilityLabel("Recording duration \(recorder.durationLabel)")
+                    .accessibilityLabel("Recording duration \(recorder.durationText)")
 
                 if recorder.isRecording {
                     Button { recorder.stop() } label: { Label("Stop Recording", systemImage: "stop.circle.fill").frame(minHeight: 44) }
@@ -533,7 +537,7 @@ struct StudySessionView: View {
                     .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint().controlSize(.large)
                     .frame(minHeight: 44)
                 }
-                if let message = recorder.errorMessage {
+                if let message = recorder.failureMessage {
                     Label(message, systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline).foregroundStyle(.red)
                 }
@@ -549,7 +553,7 @@ struct StudySessionView: View {
     }
 
     private func skipCurrentCard() {
-        recorder.cleanup()
+        recorder.reset()
         Task { await session.skip() }
     }
 
@@ -625,135 +629,6 @@ struct StudySessionView: View {
     }
 }
 
-@MainActor @Observable
-private final class MobileStudyRecorder: NSObject, AVAudioRecorderDelegate {
-    private var audioRecorder: AVAudioRecorder?
-    private var player: RecordedAudioPlayback?
-    private var url: URL?
-    private var responseID: UUID?
-    private var capturedAt: Date?
-    private var elapsedTask: Task<Void, Never>?
-    private var isPersistentSubmission = false
-    private var permissionRequestID: UUID?
-    private(set) var isRecording = false
-    private(set) var isPlaying = false
-    private(set) var hasRecording = false
-    private(set) var elapsedSeconds: TimeInterval = 0
-    private(set) var errorMessage: String?
-
-    var isRequestingPermission: Bool { permissionRequestID != nil }
-
-    var durationLabel: String { ResponseDurationText.text(seconds: elapsedSeconds) }
-
-    func start(persistentSubmission: Bool = false) async {
-        guard !isRecording, !isRequestingPermission else { return }
-        let requestID = UUID()
-        permissionRequestID = requestID
-        let permission = await AVAudioApplication.requestRecordPermission()
-        guard permissionRequestID == requestID else { return }
-        permissionRequestID = nil
-        guard permission else {
-            errorMessage = StudyRecordingPermission.deniedMessage(persistentSubmission: persistentSubmission)
-            return
-        }
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker])
-            try AVAudioSession.sharedInstance().setActive(true)
-            cleanup()
-            let responseID = UUID()
-            let stem = persistentSubmission ? "neoanki-audio-submission" : "neoanki-recording"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(stem)-\(responseID.uuidString).m4a")
-            var settings: [String: Any] = [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue]
-            if persistentSubmission { settings[AVEncoderBitRateKey] = 64_000 }
-            let recorder = try AVAudioRecorder(url: url, settings: settings)
-            recorder.delegate = self
-            guard recorder.record(forDuration: persistentSubmission ? 30 * 60 : 12 * 60 * 60) else {
-                recorder.deleteRecording()
-                errorMessage = "Couldn't start recording. Try again."
-                return
-            }
-            audioRecorder = recorder
-            self.url = url
-            self.responseID = responseID
-            capturedAt = .now
-            isPersistentSubmission = persistentSubmission
-            elapsedSeconds = 0
-            isRecording = true
-            errorMessage = nil
-            elapsedTask = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard let self, self.isRecording else { return }
-                    let elapsed = self.audioRecorder?.currentTime ?? self.elapsedSeconds
-                    self.elapsedSeconds = self.isPersistentSubmission
-                        ? min(30 * 60, elapsed)
-                        : elapsed
-                    if self.isPersistentSubmission,
-                       let url = self.url,
-                       (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                        >= MediaValidation.maxBytes(for: .audio) {
-                        self.stop()
-                        self.errorMessage = "Recording stopped at the 20 MB limit. You can play it or save it."
-                    }
-                }
-            }
-        } catch { errorMessage = error.localizedDescription }
-    }
-    func stop() {
-        guard let recorder = audioRecorder else { return }
-        elapsedSeconds = max(elapsedSeconds, recorder.currentTime)
-        audioRecorder = nil
-        recorder.stop()
-        elapsedTask?.cancel()
-        elapsedTask = nil
-        isRecording = false
-        hasRecording = url != nil && elapsedSeconds > 0
-        if !hasRecording { errorMessage = "No audio was recorded. Try again." }
-    }
-    func togglePlayback() {
-        if isPlaying { player?.stop(); player = nil; isPlaying = false; return }
-        guard hasRecording, let url else { return }
-        do {
-            let playback = try RecordedAudioPlayback(url: url) { [weak self] _ in
-                self?.player = nil
-                self?.isPlaying = false
-            }
-            guard playback.play() else { throw CocoaError(.fileReadUnknown) }
-            player = playback
-            isPlaying = true
-        } catch {
-            errorMessage = "The recording could not be played."
-        }
-    }
-    func submissionDraft(cardID: UUID) -> StudyResponseDraft? {
-        guard isPersistentSubmission, !isRecording, let responseID, let url, let capturedAt, hasRecording else { return nil }
-        return StudyResponseDraft(id: responseID, cardID: cardID, fileURL: url, durationMilliseconds: max(1, Int(elapsedSeconds * 1_000)), capturedAt: capturedAt)
-    }
-    func cleanup() {
-        permissionRequestID = nil
-        audioRecorder?.stop(); player?.stop(); elapsedTask?.cancel()
-        audioRecorder = nil
-        player = nil
-        if let url { try? FileManager.default.removeItem(at: url) }
-        url = nil; responseID = nil; capturedAt = nil; elapsedTask = nil
-        isRecording = false; isPlaying = false; hasRecording = false; elapsedSeconds = 0
-        isPersistentSubmission = false
-        errorMessage = nil
-    }
-
-    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
-        Task { @MainActor [weak self] in
-            guard let self, self.audioRecorder === recorder else { return }
-            self.elapsedSeconds = max(self.elapsedSeconds, recorder.currentTime)
-            self.audioRecorder = nil; self.elapsedTask?.cancel(); self.elapsedTask = nil
-            self.isRecording = false; self.hasRecording = flag && self.url != nil
-            if !flag { self.errorMessage = "The recording stopped before it could be saved. Please try again." }
-        }
-    }
-
-
-}
-
 struct MobileSideView: View {
     let side: Side
     let item: Item
@@ -822,8 +697,8 @@ struct MobileContentValueView: View {
     @ViewBuilder
     private var contentBody: some View {
         switch value {
-        case let .text(text, _):
-            Text(text)
+        case let .text(text, language):
+            Text(LanguageMetadata.attributedString(text, language: language))
         case let .rich(spans):
             if spans.contains(where: { $0.ruby != nil }) {
                 // Resolve the same system text role as the surrounding SwiftUI card.
@@ -831,7 +706,7 @@ struct MobileContentValueView: View {
                 RubyText(spans, attributed: RichSpanTextEditor.attributed(spans, textStyle: textStyle, traits: traits),
                          alignment: textAlignment)
             } else {
-                Text(Self.attributed(spans))
+                Text(RichSpanText.attributed(spans))
             }
         case let .number(number):
             Text(number, format: .number)
@@ -859,46 +734,6 @@ struct MobileContentValueView: View {
             Text("No content")
                 .font(.body)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private func symbol(for kind: MediaKind) -> String {
-        switch kind {
-        case .audio: "waveform"
-        case .image: "photo"
-        case .gif: "photo.stack"
-        case .video: "video"
-        }
-    }
-
-    private static func attributed(_ spans: [Span]) -> AttributedString {
-        var result = AttributedString()
-        for span in spans {
-            var value = AttributedString(span.text)
-            var intent: InlinePresentationIntent = []
-            if span.styles.contains(.bold) { intent.insert(.stronglyEmphasized) }
-            if span.styles.contains(.italic) { intent.insert(.emphasized) }
-            if !intent.isEmpty { value.inlinePresentationIntent = intent }
-            if span.styles.contains(.underline) { value.underlineStyle = .single }
-            if span.styles.contains(.strikethrough) { value.strikethroughStyle = .single }
-            if span.styles.contains(.highlight) { value.backgroundColor = .yellow.opacity(0.35) }
-            if span.styles.contains(.code) { value.font = .system(.body, design: .monospaced) }
-            if let color = span.textColor { value.foregroundColor = semanticColor(color) }
-            if let size = span.textSize {
-                value.font = size == .large ? .title3 : .caption
-            }
-            if let link = span.link, let url = URL(string: link) { value.link = url }
-            result.append(value)
-        }
-        return result
-    }
-
-    private static func semanticColor(_ color: Span.TextColor) -> Color {
-        switch color {
-        case .red: .red; case .orange: .orange; case .yellow: .yellow; case .green: .green
-        case .mint: .mint; case .teal: .teal; case .cyan: .cyan; case .blue: .blue
-        case .indigo: .indigo; case .purple: .purple; case .pink: .pink; case .brown: .brown
-        case .gray: .gray
         }
     }
 }

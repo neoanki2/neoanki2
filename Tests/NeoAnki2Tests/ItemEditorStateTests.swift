@@ -32,7 +32,8 @@ import UniformTypeIdentifiers
         ]
     )
 
-    let snapshot = ItemEditorState.hydrated(from: item, itemType: itemType)
+    // Pinned: numbers hydrate in the editor locale (see ItemEditorDraftTests).
+    let snapshot = ItemEditorState.hydrated(from: item, itemType: itemType, locale: Locale(identifier: "en_US_POSIX"))
 
     #expect(snapshot.fieldSpans[plain.id] == [Span("Question")])
     #expect(snapshot.fieldSpans[rich.id] == richSpans)

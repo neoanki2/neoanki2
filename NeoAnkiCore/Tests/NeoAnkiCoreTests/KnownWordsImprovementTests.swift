@@ -176,6 +176,16 @@ import Testing
         }
     }
 
+    @Test func languageTextHelpersReadPrimaryLanguageAndStressMarks() {
+        #expect(VocabularyTerm.primaryLanguage(" EN_gb ") == "en")
+        #expect(VocabularyTerm.primaryLanguage("-en") == "en")
+        #expect(VocabularyTerm.primaryLanguage("") == "")
+        #expect(VocabularyTerm.withoutStressMarks("Кни\u{301}жка") == "Книжка")
+        #expect(VocabularyTerm.withoutStressMarks("ки\u{300}т") == "кит")
+        #expect(VocabularyTerm.withoutStressMarks("café", language: "uk-UA") == "cafe")
+        #expect(VocabularyTerm.withoutStressMarks("café", language: "fr") == "café")
+    }
+
     @Test func inflectedFormsResolveThroughTheirDictionaryForm() async throws {
         let store = try await store()
         _ = try await store.setVocabularyJudgment(.known, for: .init(language: "uk", expression: "книжки", lemma: "кни́жка"))

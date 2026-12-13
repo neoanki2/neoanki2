@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiWidgetContract
 
 /// Device-local mobile preferences. These values deliberately live outside
 /// the synchronized library database so each device can choose independently.
@@ -82,39 +83,10 @@ public struct DailyReminderRequest: Codable, Sendable, Equatable {
     }
 }
 
-public struct DueWidgetDeckSummary: Codable, Sendable, Equatable, Identifiable {
-    public let id: UUID
-    public let name: String
-    public let dueCount: Int
-    public let nextDueAt: Date?
-
-    public init(id: UUID, name: String, dueCount: Int, nextDueAt: Date?) {
-        self.id = id
-        self.name = name
-        self.dueCount = max(0, dueCount)
-        self.nextDueAt = nextDueAt
-    }
-}
-
-public struct DueWidgetSnapshot: Codable, Sendable, Equatable {
-    public let totalDueCount: Int
-    public let nextDueAt: Date?
-    public let decks: [DueWidgetDeckSummary]
-    public let updatedAt: Date
-
-    public init(totalDueCount: Int, nextDueAt: Date?, decks: [DueWidgetDeckSummary], updatedAt: Date = .now) {
-        self.totalDueCount = max(0, totalDueCount)
-        self.nextDueAt = nextDueAt
-        self.decks = Array(decks.prefix(3))
-        self.updatedAt = updatedAt
-    }
-
-    /// The widget shows counts, the next due date, and decks, never
-    /// `updatedAt`. An identical display needs no timeline reload.
-    public func hasSameDisplay(as other: DueWidgetSnapshot) -> Bool {
-        totalDueCount == other.totalDueCount && nextDueAt == other.nextDueAt && decks == other.decks
-    }
-}
+// The widget extension decodes the same values; they live in the
+// Foundation-only contract module the extension links.
+public typealias DueWidgetDeckSummary = NeoAnkiWidgetContract.DueWidgetDeckSummary
+public typealias DueWidgetSnapshot = NeoAnkiWidgetContract.DueWidgetSnapshot
 
 public struct UserFacingError: Error, Sendable, Equatable {
     public let title: String

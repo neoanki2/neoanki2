@@ -173,4 +173,110 @@ import Testing
         #expect(!draft.canSave)
         #expect(throws: (any Error).self) { try draft.item() }
     }
+    // MARK: New items and numbers
+
+    private func numberType(required: Bool = false) -> (ItemType, FieldDef) {
+        let number = FieldDef(name: "Amount", type: .number, isRequired: required)
+        return (ItemType(name: "Numbers", fields: [number], templates: []), number)
+    }
+
+    @Test(arguments: [
+        ("de_DE", "1,5", 1.5), ("fr_FR", "1,5", 1.5), ("uk_UA", "-0,25", -0.25),
+        ("en_US", "1.5", 1.5), ("en_US", "1,500", 1500.0),
+        // Canonical text still reads in a comma locale, so stored values parse.
+        ("de_DE", "1.5", 1.5), ("de_DE", " 42 ", 42.0),
+    ])
+    func numbersAreReadInTheEditorLocale(locale: String, input: String, expected: Double) throws {
+        let (type, number) = numberType()
+        var draft = ItemEditorDraft(newItemOf: type, locale: Locale(identifier: locale))
+        draft.setText(input, for: number.id)
+        #expect(draft.issue(for: number.id) == nil)
+        #expect(draft.canSave)
+        #expect(draft.value(for: number.id) == .number(expected))
+        #expect(try draft.item().value(for: number.id) == .number(expected))
+        #expect(ItemEditorState.number(from: input, locale: Locale(identifier: locale)) == expected)
+    }
+
+    @Test func aDecimalCommaIsNotANumberWhereThePointIsTheSeparator() {
+        let (type, number) = numberType()
+        var draft = ItemEditorDraft(newItemOf: type, locale: Locale(identifier: "en_US"))
+        draft.setText("1,5", for: number.id)
+        #expect(!draft.canSave)
+        #expect(draft.issue(for: number.id) == "Enter a valid number.")
+    }
+
+    @Test func storedNumbersAreShownInTheLocaleAndSurviveAnUntouchedEdit() throws {
+        let (type, number) = numberType()
+        let item = Item(itemTypeID: type.id, fields: [.init(fieldID: number.id, value: .number(1.234))])
+        let german = Locale(identifier: "de_DE")
+        var draft = ItemEditorDraft(item: item, itemType: type, locale: german)
+        // Grouping-free, so "1,234" cannot be read back as 1234.
+        #expect(draft.text(for: number.id) == "1,234")
+        #expect(!draft.hasChanges)
+        #expect(try draft.item() == item)
+        draft.setValue(.number(2.5), for: number.id)
+        #expect(draft.text(for: number.id) == "2,5")
+        #expect(try draft.item().value(for: number.id) == .number(2.5))
+        #expect(ItemEditorState.numberText(1500, locale: german) == "1500,0")
+        #expect(ItemEditorState.number(from: "1500,0", locale: german) == 1500)
+    }
+
+    @Test func aNewDraftStartsEmptyCarriesTagsAndIgnoresItsDeck() throws {
+        let front = FieldDef(name: "Front", type: .text, isRequired: true)
+        let back = FieldDef(name: "Back", type: .text)
+        let type = ItemType(name: "Basic", fields: [front, back], templates: [])
+        let deck = UUID()
+        var draft = ItemEditorDraft(newItemOf: type, deckID: deck)
+        #expect(draft.isNew)
+        #expect(!draft.hasChanges)
+        #expect(!draft.canSave)
+        // Unfilled required fields are not flagged on a new form; Save is disabled.
+        #expect(draft.issue(for: front.id) == nil)
+        draft.deckID = UUID()
+        #expect(!draft.hasChanges, "Choosing a destination deck is not content")
+
+        let tagged = ItemEditorDraft(newItemOf: type, tags: ["Carried"])
+        #expect(tagged.hasChanges)
+
+        draft.setText("swift", for: front.id)
+        draft.snapshot.tags = ["Keep"]
+        #expect(draft.canSave)
+        let saved = try draft.item()
+        #expect(saved.fields == [.init(fieldID: front.id, value: .text("swift"))])
+        #expect(saved.tags == ["Keep"])
+        #expect(draft.duplicateCandidate?.fields == saved.fields)
+
+        draft.clearContent()
+        #expect(draft.text(for: front.id).isEmpty)
+        #expect(draft.snapshot.tags == ["Keep"])
+    }
+
+    @Test func anEditStillFlagsAClearedRequiredField() {
+        let front = FieldDef(name: "Front", type: .text, isRequired: true)
+        let type = ItemType(name: "Basic", fields: [front], templates: [])
+        let item = Item(itemTypeID: type.id, fields: [.init(fieldID: front.id, value: .text("swift"))])
+        var draft = ItemEditorDraft(item: item, itemType: type)
+        #expect(draft.duplicateCandidate == nil, "Only new items look for duplicates")
+        draft.setText("", for: front.id)
+        #expect(draft.issue(for: front.id) == "This field is required.")
+    }
+
+    @Test func aMediaDescriptionIsKeptBeforeAttachingAndAfterRemoving() throws {
+        let photo = FieldDef(name: "Photo", type: .image)
+        let type = ItemType(name: "Photos", fields: [photo], templates: [])
+        var draft = ItemEditorDraft(newItemOf: type)
+        draft.setMediaDescription("An oak", for: photo.id)
+        let reference = MediaRef(kind: .image, assetHash: String(repeating: "a", count: 64), fileExtension: "png")
+        draft.attachMedia(reference, for: photo.id)
+        #expect(draft.snapshot.fieldMedia[photo.id]?.altText == "An oak")
+        draft.setMediaDescription("An oak tree", for: photo.id)
+        #expect(draft.snapshot.fieldMedia[photo.id]?.altText == "An oak tree")
+        draft.setMediaDescription("  ", for: photo.id)
+        #expect(draft.snapshot.fieldMedia[photo.id]?.altText == nil)
+        draft.setMediaDescription("An oak tree", for: photo.id)
+        draft.removeMedia(for: photo.id)
+        #expect(draft.snapshot.fieldMedia[photo.id] == nil)
+        #expect(draft.snapshot.fieldMediaAltText[photo.id] == "An oak tree")
+        #expect(try draft.item().value(for: photo.id) == nil)
+    }
 }

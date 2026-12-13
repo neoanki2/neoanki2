@@ -1,5 +1,6 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
 

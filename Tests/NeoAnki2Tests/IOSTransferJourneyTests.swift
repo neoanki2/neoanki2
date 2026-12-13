@@ -34,13 +34,13 @@ struct IOSTransferJourneyTests {
         defer { library.remove() }
         #expect(MobileLibraryTool.importExport.title == "Import or Export")
         let review = MobileImportReview(model: library.model)
-        await review.prepare(.success(try write(MobileImportReview.Fixture.sampleJSON, named: "Sample.json", in: library)))
+        await review.select(try write(MobileImportUITestFixture.sampleJSON, named: "Sample.json", in: library))
 
         // Review Import lists the file's question.
         let preview = try #require(review.pending)
         let payload = try #require(preview.payload)
-        #expect(MobileImportPreview.previewRows(of: payload).flatMap { $0 }.contains("Imported question"))
-        #expect(preview.canImport)
+        #expect(ImportReviewSelection.previewRows(of: payload).flatMap { $0 }.contains("Imported question"))
+        #expect(review.canImport)
 
         await review.importPending()
         #expect(review.progressMessage == "Imported 1 item")
@@ -58,25 +58,26 @@ struct IOSTransferJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         let review = MobileImportReview(model: library.model)
-        await review.replace(with: try write(MobileImportReview.Fixture.rowsJSON(fixed: false), named: "Rows.json", in: library))
-        #expect(review.pending?.canImport == true)
+        await review.replace(with: try write(MobileImportUITestFixture.rowsJSON(fixed: false), named: "Rows.json", in: library))
+        #expect(review.canImport)
 
         // Import validates the whole file; nothing is saved and the review stays open.
         await review.importPending()
-        let issues = try #require(review.pending?.issues)
+        #expect(review.pending != nil)
+        let issues = try #require(review.rowFailure)
         let rows = Set(issues.issues.map(\.row))
         #expect(rows.contains(2))
         #expect(rows.contains(3))
         #expect(!rows.contains(1))
-        #expect(review.pending?.canImport == false)
+        #expect(!review.canImport)
         #expect(try await library.repository.listItems().isEmpty)
 
         // Choosing the fixed file replaces the review in place and imports.
         let reviewID = review.pending?.id
-        await review.replace(with: try write(MobileImportReview.Fixture.rowsJSON(fixed: true), named: "Rows.json", in: library))
+        await review.replace(with: try write(MobileImportUITestFixture.rowsJSON(fixed: true), named: "Rows.json", in: library))
         #expect(review.pending?.id == reviewID)
-        #expect(review.pending?.issues == nil)
-        #expect(review.pending?.canImport == true)
+        #expect(review.rowFailure == nil)
+        #expect(review.canImport)
         await review.importPending()
         #expect(review.progressMessage == "Imported 3 items")
         #expect(try await library.repository.listItems().count == 3)
@@ -88,7 +89,7 @@ struct IOSTransferJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         let review = MobileImportReview(model: library.model)
-        await review.prepare(.success(try write(MobileImportReview.Fixture.invalidJSON, named: "Sample.json", in: library)))
+        await review.select(try write(MobileImportUITestFixture.invalidJSON, named: "Sample.json", in: library))
         #expect(review.errorMessage?.isEmpty == false)
         #expect(review.pending == nil)
         #expect(!review.isWorking)

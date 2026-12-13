@@ -436,48 +436,23 @@ struct AddItemView: View {
     @State private var typeLoadGeneration = 0
     @State private var selectedTypeID: UUID?
     @State private var selectedDeckID: UUID?
-    @State private var draft = MobileNewItemDraft()
-    @State private var occlusionDraftReferences: [MediaRef] = []
-    @State private var selectedMediaField: FieldDef?
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var isImportingMediaFile = false
-    @State private var isCapturingMedia = false
-    @State private var isPreparingMedia = false
-    @State private var processingAttachments = 0
-    @State private var isEditorActive = true
-    @State private var mediaImportTask: Task<Void, Never>?
+    /// The draft for the selected type; nil until a type is chosen.
+    @State private var draft: ItemEditorDraft?
+    /// Tags survive choosing no type and then another one.
+    @State private var carriedTags: [String] = []
+    @State private var media = MobileMediaImporter()
     @State private var isSaving = false
     @State private var errorMessage: String?
-
-    private func closeEditor() {
-        isEditorActive = false
-        mediaImportTask?.cancel()
-        let refs = occlusionDraftReferences + draft.occlusions.values.map(\.image)
-        Task { for ref in refs { try? await model.mediaStore?.discardDraftReference(ref) } }
-        dismiss()
-    }
-
     @State private var tagUsage: [TagUsage] = []
     @State private var duplicates: [ItemDuplicateMatch] = []
-
-    private func completeDraft(for itemType: ItemType) throws -> [FieldValue] {
-        try draft.fields(for: itemType)
-    }
-
-    /// The draft this item would save, used only to look for duplicates.
-    private var duplicateDraft: Item? {
-        guard let selectedType, let fields = try? completeDraft(for: selectedType) else { return nil }
-        let item = Item(id: selectedType.id, itemTypeID: selectedType.id, fields: fields)
-        return ItemSearchIndexEntry.firstFieldKey(of: item, in: selectedType) == nil ? nil : item
-    }
-
-    private var hasChanges: Bool {
-        draft.hasChanges
-    }
 
     private var selectedType: ItemType? {
         model.itemTypes.first(where: { $0.id == selectedTypeID }) ?? typeChoices.first(where: { $0.id == selectedTypeID })
     }
+
+    private var snapshot: ItemEditorSnapshot { draft?.snapshot ?? ItemEditorState.empty(for: nil) }
+    private var hasChanges: Bool { draft?.hasChanges ?? false }
+    private var canSave: Bool { draft?.canSave ?? false }
 
     init(model: MobileAppModel, deckID: UUID? = nil) {
         self.model = model
@@ -498,39 +473,23 @@ struct AddItemView: View {
                             Text("Choose a type").tag(Optional<UUID>.none)
                             ForEach(typeChoices) { Text($0.name).tag(Optional($0.id)) }
                         }.accessibilityIdentifier("add-card-type")
-                        .disabled(isPreparingMedia || processingAttachments > 0)
+                        .disabled(media.isBusy)
                         Button("Use another type…") { showTypeChooser = true }
-                            .disabled(isPreparingMedia || processingAttachments > 0)
+                            .disabled(media.isBusy)
                     }
 
-                    if let selectedType {
-                        Section("Content") {
-                            ForEach(ContextExamplePreset.authoringFields(in: selectedType)) { field in
-                                MobileItemFieldRow(field: field) {
-                                    fieldEditor(field)
-                                    if let issue = validationIssue(field) {
-                                        Label(issue, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red)
-                                    }
-                                }
-                                .padding(.vertical, 3)
-                            }
-                        }
-                        if selectedType.templates.contains(where: { $0.cardCreation != nil }),
-                           let fields = try? completeDraft(for: selectedType) {
+                    if let current = draft {
+                        let binding = Binding(get: { draft ?? current }, set: { draft = $0 })
+                        MobileItemContentSection(draft: binding, mode: .adding, importer: media,
+                                                 target: mediaTarget, focusedField: $focusedField)
+                        if current.itemType.templates.contains(where: { $0.cardCreation != nil }),
+                           let candidate = try? current.item() {
                             Section("Card changes") {
-                                let candidate = Item(id: selectedType.id, itemTypeID: selectedType.id, fields: fields, deckID: selectedDeckID)
-                                CardCreationChangesView(preview: CardCreationSummary.preview(candidate, type: selectedType))
-                                ItemGeneratedCardPreview(item: candidate, type: selectedType, mediaStore: model.mediaStore)
+                                CardCreationChangesView(preview: CardCreationSummary.preview(candidate, type: current.itemType))
+                                ItemGeneratedCardPreview(item: candidate, type: current.itemType, mediaStore: model.mediaStore)
                             }
                         }
-                        ForEach(selectedType.lists.filter { $0.sharedRows == nil }) { list in
-                            Section(list.name) {
-                                ItemListRowsEditor(list: VocabularySet.authoringList(list, in: selectedType), rows: Binding(
-                                    get: { draft.listRows[list.id, default: []] },
-                                    set: { draft.listRows[list.id] = $0 }
-                                ), richTextEditor: RichSpanTextEditor.listCell)
-                            }
-                        }
+                        MobileItemListSections(draft: binding)
                         if !duplicates.isEmpty {
                             Section {
                                 PossibleDuplicateNotice(matches: duplicates) { match in
@@ -538,22 +497,24 @@ struct AddItemView: View {
                                 }
                             }
                         }
-                        Section("Tags") { ItemTagsEditor(tags: $draft.tags, usage: tagUsage) }
+                        Section("Tags") {
+                            ItemTagsEditor(tags: binding.snapshot.tags, usage: tagUsage)
+                        }
                     }
                 }
             }
-            .disabled(isPreparingMedia)
-            .environment(\.attachmentProcessing, isPreparingMedia || processingAttachments > 0)
-            .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { processingAttachments = $0 }
-            .onAppear { isEditorActive = true }
+            .disabled(media.isPreparing)
+            .mobileMediaImport(media, into: mediaTarget)
             .task { await loadChoices() }
             .task { tagUsage = (try? await model.tagUsage()) ?? [] }
-            .task(id: duplicateDraft) {
+            .task(id: draft?.duplicateCandidate) {
                 // One indexed lookup; a newer keystroke cancels it.
-                guard let draft = duplicateDraft else { duplicates = []; return }
-                let found = await model.possibleDuplicates(of: draft)
+                guard let candidate = draft?.duplicateCandidate else { duplicates = []; return }
+                let found = await model.possibleDuplicates(of: candidate)
                 if !Task.isCancelled { duplicates = found }
             }
+            .onChange(of: selectedType?.id) { _, _ in syncDraftType() }
+            .onChange(of: selectedDeckID) { _, deckID in draft?.deckID = deckID }
             .sheet(isPresented: $showTypeChooser) {
                 ItemTypeChooserView(model: model.features.makeTypeChooser(deckID: selectedDeckID)) { type in
                     await model.refresh()
@@ -562,7 +523,7 @@ struct AddItemView: View {
                 }
             }
             .confirmationDialog("Change type and clear entered content?", isPresented: $confirmsTypeChange, titleVisibility: .visible) {
-                Button("Change Item Type", role: .destructive) { clearFields(); selectedTypeID = pendingTypeID }
+                Button("Change Item Type", role: .destructive) { selectedTypeID = pendingTypeID }
                 Button("Keep Current Type", role: .cancel) {}
             }
             .confirmationDialog("Use this type in the new deck?", isPresented: $confirmsDeckChange, titleVisibility: .visible) {
@@ -577,23 +538,15 @@ struct AddItemView: View {
                     }
                 }
                 Button("Clear Content and Change Deck", role: .destructive) {
-                    clearFields(); selectedDeckID = pendingDeckID; Task { await loadChoices() }
+                    draft?.clearContent(); selectedDeckID = pendingDeckID; Task { await loadChoices() }
                 }
                 Button("Keep Original Deck", role: .cancel) {}
             } message: { Text("The current type is not available in that deck. Your entered content has been kept.") }
-            .onDisappear { isEditorActive = false; mediaImportTask?.cancel() }
             .navigationTitle("New Item")
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        focusedField = nil
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
-                        .accessibilityIdentifier("add-card-keyboard-done")
-                }
+                MobileKeyboardDoneToolbar(mode: .adding, focusedField: $focusedField)
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { if hasChanges { confirmsDiscard = true } else { closeEditor() } }
                 }
@@ -604,7 +557,7 @@ struct AddItemView: View {
                     } else {
                         Button("Save") { save() }
                             .accessibilityIdentifier("add-card-save")
-                            .disabled(!canSave || isPreparingMedia || processingAttachments > 0)
+                            .disabled(!canSave || media.isBusy)
                     }
                 }
             }
@@ -618,168 +571,60 @@ struct AddItemView: View {
             } message: {
                 Text(errorMessage ?? "Please check the card and try again.")
             }
-            .onChange(of: selectedPhoto) { _, item in
-                guard let item, let field = selectedMediaField else { return }
-                mediaImportTask?.cancel()
-                mediaImportTask = Task { await ingest(item, for: field) }
-            }
-            .fileImporter(isPresented: $isImportingMediaFile, allowedContentTypes: allowedMediaTypes) { result in
-                guard let field = selectedMediaField else { return }
-                mediaImportTask?.cancel()
-                mediaImportTask = Task { await ingestFile(result, for: field) }
-            }
-            .sheet(isPresented: $isCapturingMedia) {
-                if let field = selectedMediaField {
-                    MobileCameraPicker(allowsVideo: field.type == .video) { result in
-                        isCapturingMedia = false
-                        mediaImportTask?.cancel()
-                        mediaImportTask = Task { await ingestCapture(result, for: field) }
-                    }
-                    .ignoresSafeArea()
-                }
-            }
         }
     }
 
-    @ViewBuilder
-    private func fieldEditor(_ field: FieldDef) -> some View {
-        let photoTitle = draft.mediaValues[field.id] == nil ? "Photos" : "Replace from Photos"
-        switch field.type {
-        case .checkbox:
-            Toggle(field.name, isOn: Binding(
-                get: { draft.values[field.id] == "true" },
-                set: { draft.values[field.id] = String($0) }
-            ))
-        case .studyExercise:
-            StudyExerciseFieldEditor(label: field.name, text: valueBinding(for: field.id),
-                                     defaultMode: selectedType?.preferredStudyExerciseMode ?? .target)
-        case .number:
-            TextField("Enter \(field.name.lowercased())", text: valueBinding(for: field.id))
-                .keyboardType(.decimalPad)
-                .focused($focusedField, equals: field.id)
-        case .richText:
-            RichSpanTextEditor(spans: Binding(
-                get: { draft.richValues[field.id] ?? [] },
-                set: { draft.richValues[field.id] = $0 }
-            ))
-            .modifier(MobileTextEditorHeight())
-        case .audio, .image, .gif, .video:
-            VStack(alignment: .leading, spacing: 8) {
-                TextField(MediaIngestPolicy.descriptionPrompt(for: field.type), text: Binding(
-                    get: { draft.mediaDescriptions[field.id] ?? "" },
-                    set: { draft.setMediaDescription($0, for: field.id) }
-                ), axis: .vertical)
-                .accessibilityIdentifier("add-card-description-\(field.name.lowercased())")
-                .focused($focusedField, equals: field.id)
-                if field.type != .audio {
-                    PhotosPicker(selection: Binding(
-                        get: { selectedPhoto },
-                        set: { selectedMediaField = field; selectedPhoto = $0 }
-                    ), matching: field.type == .image || field.type == .gif ? .images : .videos) {
-                        Label(photoTitle, systemImage: "photo.on.rectangle")
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(processingAttachments > 0)
-                }
-                if field.type == .image {
-                    ImageAttachmentPasteButton { result in
-                        do { try await ingestData(try result.get().data, for: field) }
-                        catch { errorMessage = MobileAppModel.message(for: error) }
-                    }
-                    .disabled(isPreparingMedia || model.mediaStore == nil)
-                    .accessibilityIdentifier("image-paste-\(field.name.lowercased())")
-                }
-                if isPreparingMedia { ProgressView("Preparing attachment…") }
-                MobileAdaptiveActionGroup {
-                    Button {
-                        selectedMediaField = field
-                        isImportingMediaFile = true
-                    } label: { Label("Files", systemImage: "folder").frame(minHeight: 44) }
-                    if field.type == .image || field.type == .video {
-                        Button {
-                            selectedMediaField = field
-                            isCapturingMedia = true
-                        } label: { Label("Camera", systemImage: "camera").frame(minHeight: 44) }
-                        .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
-                    }
-                }
-                .disabled(processingAttachments > 0)
-                if draft.mediaValues[field.id] != nil {
-                    if [.image, .gif].contains(field.type), let reference = draft.mediaValues[field.id] {
-                        MobileContentValueView(value: .media(reference), mediaStore: model.mediaStore, isAnswerRevealed: true)
-                            .frame(maxHeight: 160)
-                            .accessibilityIdentifier("add-card-preview-\(field.name.lowercased())")
-                    }
-                    Label("Media ready", systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(role: .destructive) { draft.mediaValues[field.id] = nil } label: { Text("Remove Media").frame(minHeight: 44) }
-                        .disabled(processingAttachments > 0)
-                }
-            }
-        case .imageOcclusion:
-            ImageOcclusionFieldEditor(label: field.name, content: Binding(get: { draft.occlusions[field.id] }, set: { value in
-                if let value { occlusionDraftReferences.append(value.image) }
-                draft.occlusions[field.id] = value
-            }), mediaStore: model.mediaStore)
-        case .cloze:
-            ClozeSelectionEditor(text: valueBinding(for: field.id), blanks: Binding(
-                get: { draft.clozeBlanks[field.id] ?? [] },
-                set: { draft.clozeBlanks[field.id] = $0 }
-            ))
-        case .text:
-            TextField("Enter \(field.name.lowercased())", text: valueBinding(for: field.id), axis: .vertical)
-                .accessibilityIdentifier("add-card-field-\(field.name.lowercased())")
-                .focused($focusedField, equals: field.id)
-                .lineLimit(2...6)
-        }
-    }
-
-    private func validationIssue(_ field: FieldDef) -> String? { draft.validationIssue(for: field) }
-
-    private var canSave: Bool {
-        guard let selectedType else { return false }
-        return draft.canSave(for: selectedType)
+    private var mediaTarget: MobileMediaTarget {
+        MobileMediaTarget(
+            model: model,
+            description: { draft?.snapshot.fieldMediaAltText[$0] ?? "" },
+            attach: { reference, fieldID in draft?.attachMedia(reference, for: fieldID) },
+            report: { errorMessage = $0 }
+        )
     }
 
     private var errorBinding: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
-    private func valueBinding(for fieldID: UUID) -> Binding<String> {
-        Binding(
-            get: { draft.values[fieldID] ?? "" },
-            set: { draft.values[fieldID] = $0 }
-        )
+    /// A different type starts an empty draft; tags carry over.
+    private func syncDraftType() {
+        guard draft?.itemType.id != selectedType?.id else { return }
+        if let draft { carriedTags = draft.snapshot.tags }
+        draft = selectedType.map { ItemEditorDraft(newItemOf: $0, deckID: selectedDeckID, tags: carriedTags) }
     }
 
     private var typeBinding: Binding<UUID?> {
         Binding(get: { selectedTypeID }, set: { id in
-            guard id != selectedTypeID else { return }
-            if hasChanges { pendingTypeID = id; confirmsTypeChange = true }
-            else { clearFields(); selectedTypeID = id }
+            switch AddItemDraftPolicy.typeSelection(from: selectedTypeID, to: id, draft: snapshot) {
+            case .unchanged: return
+            case .confirmClearingContent: pendingTypeID = id; confirmsTypeChange = true
+            case .apply: selectedTypeID = id
+            }
         })
     }
+
     private var deckBinding: Binding<UUID?> {
         Binding(get: { selectedDeckID }, set: { id in
-            guard id != selectedDeckID, !isSaving, !isPreparingMedia, processingAttachments == 0 else { return }
+            guard id != selectedDeckID, !isSaving, !media.isBusy else { return }
             deckRequestGeneration += 1
             let generation = deckRequestGeneration
             Task {
                 do {
                     let choices = try await model.authoringChoices(for: id)
                     guard generation == deckRequestGeneration, !isSaving else { return }
-                    if hasChanges, let selectedTypeID, !choices.itemTypes.contains(where: { $0.id == selectedTypeID }) {
+                    switch AddItemDraftPolicy.deckSelection(draft: snapshot, currentItemTypeID: selectedTypeID,
+                                                            availableItemTypeIDs: choices.itemTypes.map(\.id)) {
+                    case .confirmTypeUnavailable:
                         pendingDeckID = id; confirmsDeckChange = true
-                    } else { selectedDeckID = id; await loadChoices(resolve: !hasChanges) }
+                    case let .apply(resolvesItemType):
+                        selectedDeckID = id; await loadChoices(resolve: resolvesItemType)
+                    }
                 } catch { errorMessage = error.localizedDescription }
             }
         })
     }
-    private func clearFields() {
-        draft.clearContent()
-    }
+
     private func loadChoices(resolve: Bool = true) async {
         typeLoadGeneration += 1
         let generation = typeLoadGeneration
@@ -796,16 +641,16 @@ struct AddItemView: View {
     }
 
     private func save() {
-        guard !isPreparingMedia, processingAttachments == 0, let selectedType else { return }
+        guard !media.isBusy, let draft else { return }
         isSaving = true
         Task {
             defer { isSaving = false }
             do {
-                let fields = try completeDraft(for: selectedType)
-                let content = Dictionary(uniqueKeysWithValues: fields.map { ($0.fieldID, $0.value) })
+                let item = try draft.item()
+                let content = Dictionary(uniqueKeysWithValues: item.fields.map { ($0.fieldID, $0.value) })
                 let libraryID = try await model.libraryIdentity()
-                try await model.createItem(itemType: selectedType, deckID: selectedDeckID, values: content, tags: draft.tags)
-                AuthoringTypeMemory().remember(selectedType.id, libraryID: libraryID, deckID: selectedDeckID)
+                try await model.createItem(itemType: draft.itemType, deckID: selectedDeckID, values: content, tags: draft.snapshot.tags)
+                AuthoringTypeMemory().remember(draft.itemType.id, libraryID: libraryID, deckID: selectedDeckID)
                 closeEditor()
             } catch {
                 errorMessage = MobileAppModel.message(for: error)
@@ -813,105 +658,10 @@ struct AddItemView: View {
         }
     }
 
-    private func ingest(_ item: PhotosPickerItem, for field: FieldDef) async {
-        guard !isPreparingMedia, isEditorActive else { return }
-        isPreparingMedia = true
-        defer { isPreparingMedia = false; selectedPhoto = nil }
-        do {
-            if field.type == .image {
-                guard let image = try await item.loadTransferable(type: ImportedAttachmentImage.self) else { throw MediaError.readFailed }
-                try await ingestData(image.image.data, for: field)
-            } else if let data = try await item.loadTransferable(type: Data.self) {
-                try await ingestData(data, for: field)
-            }
-        } catch { if isEditorActive && !Task.isCancelled { errorMessage = MobileAppModel.message(for: error) } }
-    }
-
-    private var allowedMediaTypes: [UTType] { MediaIngestPolicy.allowedContentTypes(for: selectedMediaField?.type) }
-
-    private func ingestFile(_ result: Result<URL, Error>, for field: FieldDef) async {
-        guard !isPreparingMedia, isEditorActive else { return }
-        isPreparingMedia = true
-        defer { isPreparingMedia = false }
-        do {
-            let url = try result.get()
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            if field.type == .image {
-                let image = try await AttachmentImagePreparer.prepare(url: url)
-                try await ingestData(image.data, for: field)
-            } else {
-                try await ingestData(Data(contentsOf: url, options: [.mappedIfSafe]), for: field)
-            }
-        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
-    }
-
-    private func ingestCapture(_ result: Result<MobileCameraCapture, Error>, for field: FieldDef) async {
-        defer {
-            if case let .success(capture) = result, let url = capture.temporaryURL { try? FileManager.default.removeItem(at: url) }
-        }
-        guard !isPreparingMedia, isEditorActive else { return }
-        isPreparingMedia = true
-        defer { isPreparingMedia = false }
-        do {
-            let capture = try result.get()
-            try await ingestData(capture.data, for: field)
-        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
-    }
-
-    private func ingestData(_ data: Data, for field: FieldDef) async throws {
-        let kind = MediaIngestPolicy.mediaKind(for: field.type)
-        guard isEditorActive, !Task.isCancelled else { return }
-        let reference = try await model.reserveMedia(data: data, kind: kind, altText: draft.mediaDescriptions[field.id] ?? "")
-        guard isEditorActive, !Task.isCancelled else { try? await model.mediaStore?.discardDraftReference(reference); return }
-        draft.attachMedia(reference, for: field.id)
-    }
-}
-
-private struct MobileCameraCapture {
-    let data: Data
-    let temporaryURL: URL?
-}
-
-private struct MobileCameraPicker: UIViewControllerRepresentable {
-    let allowsVideo: Bool
-    let completion: (Result<MobileCameraCapture, Error>) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(completion: completion) }
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.mediaTypes = allowsVideo ? [UTType.movie.identifier] : [UTType.image.identifier]
-        picker.videoQuality = .typeHigh
-        picker.delegate = context.coordinator
-        return picker
-    }
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
-
-    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
-        let completion: (Result<MobileCameraCapture, Error>) -> Void
-        private var encodingTask: Task<Void, Never>?
-        init(completion: @escaping (Result<MobileCameraCapture, Error>) -> Void) { self.completion = completion }
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            encodingTask?.cancel()
-            completion(.failure(CocoaError(.userCancelled)))
-        }
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage {
-                encodingTask?.cancel()
-                encodingTask = Task {
-                    let data = await Task.detached(priority: .userInitiated) { image.jpegData(compressionQuality: 0.92) }.value
-                    guard !Task.isCancelled else { return }
-                    if let data { completion(.success(MobileCameraCapture(data: data, temporaryURL: nil))) }
-                    else { completion(.failure(MediaError.readFailed)) }
-                }
-            } else if let url = info[.mediaURL] as? URL {
-                do { completion(.success(MobileCameraCapture(data: try Data(contentsOf: url, options: [.mappedIfSafe]), temporaryURL: url))) }
-                catch { completion(.failure(error)) }
-            } else {
-                completion(.failure(CocoaError(.fileReadUnknown)))
-            }
-        }
+    private func closeEditor() {
+        // Unsaved occlusion images are draft media; saved ones are kept by the store.
+        media.close(discarding: draft?.snapshot.fieldOcclusions.values.map(\.image) ?? [], from: model.mediaStore)
+        dismiss()
     }
 }
 
@@ -1066,23 +816,9 @@ struct MobileAdaptiveActionGroup<Content: View>: View {
     }
 }
 
-private struct MobileItemFieldRow<Editor: View>: View {
-    let field: FieldDef
-    @ViewBuilder var editor: () -> Editor
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(field.name).font(.subheadline.weight(.medium))
-                if field.isRequired { Text("Required").font(.caption).foregroundStyle(.secondary) }
-            }
-            editor()
-        }.padding(.vertical, 4)
-            .buttonStyle(.borderless)
-    }
-}
-
 struct ItemEditMobileView: View {
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: UUID?
     @Bindable var model: MobileAppModel
     @State private var draft: ItemEditorDraft
     let itemType: ItemType
@@ -1090,17 +826,9 @@ struct ItemEditMobileView: View {
     @State private var errorMessage: String?
     @State private var saveOperation = EditorSaveOperation()
     private var isSaving: Bool { saveOperation.isSaving }
-    @State private var selectedMediaField: FieldDef?
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var isImportingMediaFile = false
-    @State private var isCapturingMedia = false
-    @State private var isPreparingMedia = false
-    @State private var processingAttachments = 0
-    @State private var isEditorActive = true
-    @State private var mediaImportTask: Task<Void, Never>?
+    @State private var media = MobileMediaImporter()
     @State private var confirmsCardRetirement = false
     @State private var confirmsDiscard = false
-    @State private var occlusionDraftReferences: [MediaRef] = []
     @State private var tagUsage: [TagUsage] = []
 
     init(model: MobileAppModel, loaded: (item: Item, itemType: ItemType), onSaved: @escaping ((item: Item, itemType: ItemType)) -> Void) {
@@ -1119,24 +847,9 @@ struct ItemEditMobileView: View {
                         ForEach(model.decks) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
-                Section("Content") {
-                    ForEach(ContextExamplePreset.authoringFields(in: itemType)) { field in
-                        MobileItemFieldRow(field: field) {
-                            editor(field)
-                            if let issue = fieldIssue(field) {
-                                Label(issue, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red)
-                            }
-                        }
-                    }
-                }
-                ForEach(itemType.lists.filter { $0.sharedRows == nil }) { list in
-                    Section(list.name) {
-                        ItemListRowsEditor(list: VocabularySet.authoringList(list, in: itemType), rows: Binding(
-                            get: { draft.snapshot.listRows[list.id, default: []] },
-                            set: { set(.rows($0), list.id) }
-                        ), richTextEditor: RichSpanTextEditor.listCell)
-                    }
-                }
+                MobileItemContentSection(draft: $draft, mode: .editing, importer: media,
+                                         target: mediaTarget, focusedField: $focusedField)
+                MobileItemListSections(draft: $draft)
                 Section("Tags") { ItemTagsEditor(tags: $draft.snapshot.tags, usage: tagUsage) }
                 if let cardPreview, let candidate = try? draft.item() {
                     Section("Card changes") {
@@ -1156,14 +869,14 @@ struct ItemEditMobileView: View {
                         }
                     }, onSaved: { await model.authoringDidCommit() })
             }
-            .disabled(isPreparingMedia || isSaving)
-            .environment(\.attachmentProcessing, isPreparingMedia || processingAttachments > 0)
-            .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { processingAttachments = $0 }
-            .onAppear { isEditorActive = true }
-            .onDisappear { isEditorActive = false; mediaImportTask?.cancel() }
+            .disabled(media.isPreparing || isSaving)
+            .mobileMediaImport(media, into: mediaTarget)
+            .onChange(of: draft) { _, _ in saveOperation.beginEditing() }
             .task { tagUsage = (try? await model.tagUsage()) ?? [] }
             .navigationTitle("Edit Item").navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
+                MobileKeyboardDoneToolbar(mode: .editing, focusedField: $focusedField)
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { if draft.hasChanges { confirmsDiscard = true } else { closeEditor() } }
                         .disabled(isSaving)
@@ -1176,7 +889,7 @@ struct ItemEditMobileView: View {
                         if isSaving { ProgressView().accessibilityLabel("Saving changes") }
                         else { Text("Save") }
                     }
-                    .disabled(isSaving || isPreparingMedia || processingAttachments > 0 || itemType.fields.contains { fieldIssue($0) != nil })
+                    .disabled(isSaving || media.isBusy || !draft.canSave)
                 }
             }
             .interactiveDismissDisabled(isSaving || draft.hasChanges)
@@ -1191,198 +904,23 @@ struct ItemEditMobileView: View {
                 Button("Discard Changes", role: .destructive) { closeEditor() }
                 Button("Keep Editing", role: .cancel) {}
             }
-            .onChange(of: selectedPhoto) { _, selection in
-                guard let selection, let field = selectedMediaField else { return }
-                mediaImportTask?.cancel()
-                mediaImportTask = Task { await ingest(selection, for: field) }
-            }
-            .fileImporter(isPresented: $isImportingMediaFile, allowedContentTypes: allowedMediaTypes) { result in
-                guard let field = selectedMediaField else { return }
-                mediaImportTask?.cancel()
-                mediaImportTask = Task { await ingestFile(result, for: field) }
-            }
-            .sheet(isPresented: $isCapturingMedia) {
-                if let field = selectedMediaField {
-                    MobileCameraPicker(allowsVideo: field.type == .video) { result in
-                        isCapturingMedia = false
-                        mediaImportTask?.cancel()
-                        mediaImportTask = Task { await ingestCapture(result, for: field) }
-                    }
-                    .ignoresSafeArea()
-                }
-            }
         }
     }
 
-    @ViewBuilder private func editor(_ field: FieldDef) -> some View {
-        let value = draft.value(for: field.id)
-        let photoTitle = mediaReference(field.id) == nil ? "Photos" : "Replace from Photos"
-        switch field.type {
-        case .richText:
-            let spans: [Span] = if case let .rich(value) = value { value } else { [] }
-            RichSpanTextEditor(spans: Binding(get: { spansFor(field.id) ?? spans }, set: { set(.rich($0), field.id) }))
-                .modifier(MobileTextEditorHeight())
-        case .imageOcclusion:
-            ImageOcclusionFieldEditor(label: field.name, content: Binding(get: {
-                if case let .imageOcclusion(content) = draft.value(for: field.id) { return content }
-                return nil
-            }, set: { set($0.map(ContentValue.imageOcclusion) ?? .empty, field.id) }), mediaStore: model.mediaStore)
-        case .cloze:
-            let text = textFor(field.id) ?? ""
-            let blanks: [ClozeSpan] = clozeFor(field.id) ?? []
-            ClozeSelectionEditor(text: Binding(get: { textFor(field.id) ?? text }, set: { draft.setText($0, for: field.id); saveOperation.beginEditing() }), blanks: Binding(get: { clozeFor(field.id) ?? blanks }, set: { set(.cloze(textFor(field.id) ?? text, blanks: $0), field.id) }))
-        case .audio, .image, .gif, .video:
-            VStack(alignment: .leading, spacing: 8) {
-                TextField(MediaIngestPolicy.descriptionPrompt(for: field.type), text: Binding(
-                    get: { draft.snapshot.fieldMediaAltText[field.id] ?? "" },
-                    set: { description in
-                        draft.snapshot.fieldMediaAltText[field.id] = description
-                        if case .media(var reference) = draft.value(for: field.id) {
-                            reference.altText = description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : description
-                            set(.media(reference), field.id)
-                        }
-                    }
-                ), axis: .vertical)
-                .accessibilityIdentifier("edit-card-description-\(field.name.lowercased())")
-                if field.type != .audio {
-                    PhotosPicker(selection: Binding(
-                        get: { selectedPhoto },
-                        set: { selectedMediaField = field; selectedPhoto = $0 }
-                    ), matching: field.type == .image || field.type == .gif ? .images : .videos) {
-                        Label(photoTitle, systemImage: "photo.on.rectangle")
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(processingAttachments > 0)
-                }
-                if field.type == .image {
-                    ImageAttachmentPasteButton { result in
-                        do { try await ingestData(try result.get().data, for: field) }
-                        catch { errorMessage = MobileAppModel.message(for: error) }
-                    }
-                    .disabled(isPreparingMedia || model.mediaStore == nil)
-                    .accessibilityIdentifier("image-paste-\(field.name.lowercased())")
-                }
-                if isPreparingMedia { ProgressView("Preparing attachment…") }
-                MobileAdaptiveActionGroup {
-                    Button { selectedMediaField = field; isImportingMediaFile = true } label: { Label("Files", systemImage: "folder").frame(minHeight: 44) }
-                    if field.type == .image || field.type == .video {
-                        Button { selectedMediaField = field; isCapturingMedia = true } label: { Label("Camera", systemImage: "camera").frame(minHeight: 44) }
-                            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
-                    }
-                }
-                .disabled(processingAttachments > 0)
-                if mediaReference(field.id) != nil {
-                    if [.image, .gif].contains(field.type), let reference = mediaReference(field.id) {
-                        MobileContentValueView(value: .media(reference), mediaStore: model.mediaStore, isAnswerRevealed: true)
-                            .frame(maxHeight: 160)
-                    }
-                    Label("Media ready", systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(role: .destructive) { set(.empty, field.id) } label: { Text("Remove Media").frame(minHeight: 44) }
-                        .disabled(processingAttachments > 0)
-                }
-            }
-        case .studyExercise:
-            StudyExerciseFieldEditor(label: field.name, text: Binding(
-                get: { textFor(field.id) ?? "" },
-                set: { draft.setText($0, for: field.id); saveOperation.beginEditing() }
-            ), defaultMode: draft.itemType.preferredStudyExerciseMode)
-        case .checkbox:
-            Toggle(field.name, isOn: Binding(
-                get: { draft.value(for: field.id) == .checkbox(true) },
-                set: { set(.checkbox($0), field.id) }
-            ))
-        case .number:
-            TextField("Number", value: Binding(get: { numberFor(field.id) }, set: { set($0.map(ContentValue.number) ?? .empty, field.id) }), format: .number)
-                .keyboardType(.decimalPad)
-        case .text:
-            if draft.requiresSpanEditing(for: field.id) {
-                RichSpanTextEditor(spans: Binding(
-                    get: { spansFor(field.id) ?? [] },
-                    set: { set(.rich($0), field.id) }
-                ))
-                .modifier(MobileTextEditorHeight())
-                .accessibilityIdentifier("edit-card-field-\(field.name.lowercased())")
-            } else {
-                TextField(field.name, text: Binding(get: { textFor(field.id) ?? "" }, set: { set(.text($0), field.id) }), axis: .vertical)
-                    .accessibilityIdentifier("edit-card-field-\(field.name.lowercased())")
-            }
-        }
+    private var mediaTarget: MobileMediaTarget {
+        MobileMediaTarget(
+            model: model,
+            description: { draft.snapshot.fieldMediaAltText[$0] ?? "" },
+            attach: { reference, fieldID in draft.attachMedia(reference, for: fieldID) },
+            report: { errorMessage = $0 }
+        )
     }
-    private func fieldIssue(_ field: FieldDef) -> String? { draft.issue(for: field.id) }
 
     private func closeEditor() {
-        isEditorActive = false
-        mediaImportTask?.cancel()
-        let refs = occlusionDraftReferences
-        Task { for ref in refs { try? await model.mediaStore?.discardDraftReference(ref) } }
+        media.close(from: model.mediaStore)
         dismiss()
     }
 
-    private func set(_ value: ContentValue, _ fieldID: UUID) {
-        if case let .imageOcclusion(content) = value { occlusionDraftReferences.append(content.image) }
-        draft.setValue(value, for: fieldID)
-        saveOperation.beginEditing()
-    }
-    private func textFor(_ id: UUID) -> String? { draft.text(for: id) }
-    private func spansFor(_ id: UUID) -> [Span]? { draft.snapshot.fieldSpans[id] }
-    private func clozeFor(_ id: UUID) -> [ClozeSpan]? { draft.snapshot.fieldClozeBlanks[id] }
-    private func numberFor(_ id: UUID) -> Double? { Double(draft.snapshot.fieldText[id, default: ""]) }
-    private func mediaReference(_ id: UUID) -> MediaRef? { draft.snapshot.fieldMedia[id] }
-    private var allowedMediaTypes: [UTType] { MediaIngestPolicy.allowedContentTypes(for: selectedMediaField?.type) }
-    private func ingest(_ selection: PhotosPickerItem, for field: FieldDef) async {
-        guard !isPreparingMedia, isEditorActive else { return }
-        isPreparingMedia = true
-        defer { isPreparingMedia = false; selectedPhoto = nil }
-        do {
-            if field.type == .image {
-                guard let image = try await selection.loadTransferable(type: ImportedAttachmentImage.self) else { throw MediaError.readFailed }
-                try await ingestData(image.image.data, for: field)
-            } else if let data = try await selection.loadTransferable(type: Data.self) {
-                try await ingestData(data, for: field)
-            }
-        } catch { if isEditorActive && !Task.isCancelled { errorMessage = MobileAppModel.message(for: error) } }
-    }
-
-    private func ingestFile(_ result: Result<URL, Error>, for field: FieldDef) async {
-        guard !isPreparingMedia, isEditorActive else { return }
-        isPreparingMedia = true
-        defer { isPreparingMedia = false }
-        do {
-            let url = try result.get()
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            if field.type == .image {
-                let image = try await AttachmentImagePreparer.prepare(url: url)
-                try await ingestData(image.data, for: field)
-            } else {
-                try await ingestData(Data(contentsOf: url, options: [.mappedIfSafe]), for: field)
-            }
-        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
-    }
-    private func ingestCapture(_ result: Result<MobileCameraCapture, Error>, for field: FieldDef) async {
-        defer {
-            if case let .success(capture) = result, let url = capture.temporaryURL { try? FileManager.default.removeItem(at: url) }
-        }
-        guard !isPreparingMedia, isEditorActive else { return }
-        isPreparingMedia = true
-        defer { isPreparingMedia = false }
-        do {
-            let capture = try result.get()
-            try await ingestData(capture.data, for: field)
-        } catch { if isEditorActive, !Task.isCancelled, !MediaIngestPolicy.isUserCancellation(error) { errorMessage = MobileAppModel.message(for: error) } }
-    }
-    private func ingestData(_ data: Data, for field: FieldDef) async throws {
-        let kind = MediaIngestPolicy.mediaKind(for: field.type)
-        guard isEditorActive, !Task.isCancelled else { return }
-        var reference = try await model.reserveMedia(data: data, kind: kind, altText: draft.snapshot.fieldMediaAltText[field.id] ?? "")
-        guard isEditorActive, !Task.isCancelled else { try? await model.mediaStore?.discardDraftReference(reference); return }
-        let description = (draft.snapshot.fieldMediaAltText[field.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        reference.altText = description.isEmpty ? nil : description
-        set(.media(reference), field.id)
-    }
     private var editCardChanges: CardCreationPreview? {
         guard let candidate = try? draft.item() else { return nil }
         let preview = CardCreationSummary.preview(candidate, type: itemType, original: draft.original)
@@ -1396,7 +934,7 @@ struct ItemEditMobileView: View {
     }
 
     private func save() async {
-        guard !isSaving, !isPreparingMedia, processingAttachments == 0 else { return }
+        guard !isSaving, !media.isBusy else { return }
         let saved: Item? = await saveOperation.perform {
             try await model.commitItemEdit(draft.item())
         }

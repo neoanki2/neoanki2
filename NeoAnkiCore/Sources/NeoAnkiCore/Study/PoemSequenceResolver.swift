@@ -81,12 +81,12 @@ public enum PoemSequenceResolver {
         guard itemType.templates.count == 1 else {
             throw PoemDeckReconciliationError.missingTemplate
         }
-        let front = try requiredTextField(named: "Front", in: itemType)
-        let back = try requiredTextField(named: "Back", in: itemType)
-        let attribution = try requiredTextField(named: "Attribution", in: itemType)
-        let marker = field(named: "Stanza Break", in: itemType)
+        let front = try PoemText.requiredTextField(named: "Front", in: itemType)
+        let back = try PoemText.requiredTextField(named: "Back", in: itemType)
+        let attribution = try PoemText.requiredTextField(named: "Attribution", in: itemType)
+        let marker = PoemText.field(named: "Stanza Break", in: itemType)
         let captions = try Set(records.map {
-            try text($0.item.value(for: attribution.id), fieldName: attribution.name)
+            try PoemText.text($0.item.value(for: attribution.id), fieldName: attribution.name)
         })
         guard captions.count == 1, captions.first?.isEmpty == false else {
             throw PoemDeckReconciliationError.brokenChain
@@ -104,16 +104,16 @@ public enum PoemSequenceResolver {
         let transitions = records.filter { !$0.item.tags.contains(openingTag) }
         guard !transitions.isEmpty else { throw PoemDeckReconciliationError.emptyDeck }
         let candidates = try transitions.map { record -> Candidate in
-            let prompt = try text(record.item.value(for: front.id), fieldName: front.name)
+            let prompt = try PoemText.text(record.item.value(for: front.id), fieldName: front.name)
                 .split(separator: "\n", omittingEmptySubsequences: true)
-                .map { normalize(String($0)) }
-            let rawAnswer = try text(record.item.value(for: back.id), fieldName: back.name)
-            let answer = normalizeAnswer(rawAnswer)
+                .map { PoemText.normalize(String($0)) }
+            let rawAnswer = try PoemText.text(record.item.value(for: back.id), fieldName: back.name)
+            let answer = PoemText.normalizeAnswer(rawAnswer)
             guard !answer.isEmpty, !answer.contains("\n") else {
                 throw PoemDeckReconciliationError.brokenChain
             }
             let markerText = try marker.map {
-                try text(record.item.value(for: $0.id), fieldName: $0.name, permitsMissing: true)
+                try PoemText.text(record.item.value(for: $0.id), fieldName: $0.name, permitsMissing: true)
             } ?? ""
             return Candidate(
                 record: record,
@@ -172,12 +172,12 @@ public enum PoemSequenceResolver {
         }
         let sourceLines = [try requiredLast(ordered[0].prompt)] + ordered.map(\.answer)
         if let opening = openings.first {
-            let answer = try text(opening.item.value(for: back.id), fieldName: back.name)
-            let prompt = try text(opening.item.value(for: front.id), fieldName: front.name)
+            let answer = try PoemText.text(opening.item.value(for: back.id), fieldName: back.name)
+            let prompt = try PoemText.text(opening.item.value(for: front.id), fieldName: front.name)
             let markerText = try marker.map {
-                try text(opening.item.value(for: $0.id), fieldName: $0.name, permitsMissing: true)
+                try PoemText.text(opening.item.value(for: $0.id), fieldName: $0.name, permitsMissing: true)
             } ?? ""
-            guard normalize(answer) == sourceLines[0], !answer.contains("\n"),
+            guard PoemText.normalize(answer) == sourceLines[0], !answer.contains("\n"),
                   prompt == openingPrompt,
                   markerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw PoemDeckReconciliationError.invalidOpeningCard
@@ -188,11 +188,23 @@ public enum PoemSequenceResolver {
                         sourceLines: sourceLines, startsStanza: ordered.map(\.startsStanza))
     }
 
-    private static func field(named name: String, in itemType: ItemType) -> FieldDef? {
+    private static func requiredLast(_ lines: [String]) throws -> String {
+        guard let line = lines.last, !line.isEmpty else {
+            throw PoemDeckReconciliationError.brokenChain
+        }
+        return line
+    }
+}
+
+/// Text rules shared by poem resolution, reconciliation, and generation, so every poem
+/// path compares lines the same way.
+public enum PoemText {
+    /// A field matched by name, ignoring case.
+    public static func field(named name: String, in itemType: ItemType) -> FieldDef? {
         itemType.fields.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    private static func requiredTextField(named name: String, in itemType: ItemType) throws -> FieldDef {
+    public static func requiredTextField(named name: String, in itemType: ItemType) throws -> FieldDef {
         guard let field = field(named: name, in: itemType) else {
             throw PoemDeckReconciliationError.missingField(name)
         }
@@ -200,7 +212,7 @@ public enum PoemSequenceResolver {
         return field
     }
 
-    private static func text(
+    public static func text(
         _ value: ContentValue?,
         fieldName: String,
         permitsMissing: Bool = false
@@ -215,27 +227,26 @@ public enum PoemSequenceResolver {
         return value
     }
 
-    private static func normalize(_ value: String) -> String {
+    /// One line, trimmed of spaces and tabs and in NFC.
+    public static func normalize(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespaces)
             .precomposedStringWithCanonicalMapping
     }
 
-    private static func normalizeAnswer(_ value: String) -> String {
+    /// An answer without the leading newline that marks a stanza start.
+    public static func normalizeAnswer(_ value: String) -> String {
         normalize(value.hasPrefix("\n") ? String(value.dropFirst()) : value)
     }
 
-    private static func normalizeMultiline(_ value: String) -> String {
+    /// Every line normalized, with CRLF and CR read as line breaks; empty lines are kept.
+    public static func normalizedLines(_ value: String) -> [String] {
         value.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { normalize(String($0)) }
-            .joined(separator: "\n")
     }
 
-    private static func requiredLast(_ lines: [String]) throws -> String {
-        guard let line = lines.last, !line.isEmpty else {
-            throw PoemDeckReconciliationError.brokenChain
-        }
-        return line
+    public static func normalizeMultiline(_ value: String) -> String {
+        normalizedLines(value).joined(separator: "\n")
     }
 }

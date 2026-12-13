@@ -67,7 +67,30 @@ public enum ItemEditorState {
         )
     }
 
-    public static func hydrated(from item: Item, itemType: ItemType) -> ItemEditorSnapshot {
+    /// Reads a number the way the person typed it: in their locale first
+    /// (`1,5` with a comma decimal separator, `1,500` with comma grouping),
+    /// then as canonical `Double` text (`1.5`) so stored and pasted values
+    /// still parse. Non-finite values are not numbers a field can hold.
+    public static func number(from text: String, locale: Locale = .current) -> Double? {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return nil }
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        let number = formatter.number(from: input)?.doubleValue ?? Double(input)
+        return number.flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    /// Editable text for a stored number: the shortest exact representation,
+    /// written with the locale's decimal separator and no grouping, so it
+    /// reads naturally and parses back to the same value.
+    public static func numberText(_ number: Double, locale: Locale = .current) -> String {
+        let text = String(number)
+        let separator = locale.decimalSeparator ?? "."
+        return separator == "." ? text : text.replacingOccurrences(of: ".", with: separator)
+    }
+
+    public static func hydrated(from item: Item, itemType: ItemType, locale: Locale = .current) -> ItemEditorSnapshot {
         var snapshot = empty(for: itemType)
         snapshot.tags = item.tags
         snapshot.listRows = Dictionary(uniqueKeysWithValues: itemType.lists.filter { $0.sharedRows == nil }.map { ($0.id, $0.rows(in: item)) })
@@ -76,7 +99,7 @@ public enum ItemEditorState {
             switch value {
             case let .text(text, _): snapshot.fieldSpans[field.id] = text.isEmpty ? [] : [Span(text)]
             case let .rich(spans): snapshot.fieldSpans[field.id] = spans
-            case let .number(number): snapshot.fieldText[field.id] = String(number)
+            case let .number(number): snapshot.fieldText[field.id] = numberText(number, locale: locale)
             case let .studyExercise(exercise): snapshot.fieldText[field.id] = exercise.editorText
             case let .media(reference):
                 snapshot.fieldMedia[field.id] = reference
@@ -92,15 +115,26 @@ public enum ItemEditorState {
         return snapshot
     }
 
-    public static func canSave(_ snapshot: ItemEditorSnapshot, itemType: ItemType?) -> Bool {
+    public static func canSave(_ snapshot: ItemEditorSnapshot, itemType: ItemType?, locale: Locale = .current) -> Bool {
         guard let itemType else { return false }
-        return issues(snapshot, itemType: itemType).isEmpty
+        return issues(snapshot, itemType: itemType, locale: locale).isEmpty
     }
 
-    public static func issues(_ snapshot: ItemEditorSnapshot, itemType: ItemType) -> [ItemDraftValidationIssue] {
+    public static func issues(
+        _ snapshot: ItemEditorSnapshot,
+        itemType: ItemType,
+        locale: Locale = .current
+    ) -> [ItemDraftValidationIssue] {
         var text = snapshot.fieldText
         for (fieldID, spans) in snapshot.fieldSpans {
             text[fieldID] = spans.map(\.text).joined()
+        }
+        // Validation reads canonical numbers; localized input is converted
+        // here so every editor accepts what its person can type.
+        for field in itemType.fields where field.type == .number {
+            if let input = text[field.id], let number = ItemEditorState.number(from: input, locale: locale) {
+                text[field.id] = String(number)
+            }
         }
         return ItemDraftValidation.issues(
             in: ItemDraftContent(
@@ -119,15 +153,16 @@ public enum ItemEditorState {
     public static func fields(
         from snapshot: ItemEditorSnapshot,
         itemType: ItemType,
-        preserving original: Item? = nil
+        preserving original: Item? = nil,
+        locale: Locale = .current
     ) throws -> [FieldValue] {
-        for issue in issues(snapshot, itemType: itemType) {
+        for issue in issues(snapshot, itemType: itemType, locale: locale) {
             if case let .invalidValue(id) = issue {
                 let name = itemType.fields.first { $0.id == id }?.name ?? "this field"
                 throw DatabaseError.invalidItem("Enter a valid value for \(name).")
             }
         }
-        let initial = original.map { hydrated(from: $0, itemType: itemType) }
+        let initial = original.map { hydrated(from: $0, itemType: itemType, locale: locale) }
         let scalars = try itemType.fields.compactMap { field -> FieldValue? in
             var value: ContentValue
             switch field.type {
@@ -148,7 +183,7 @@ public enum ItemEditorState {
                 let input = snapshot.fieldText[field.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
                 if input.isEmpty { value = .empty }
                 else {
-                    guard let number = Double(input), number.isFinite else {
+                    guard let number = ItemEditorState.number(from: input, locale: locale) else {
                         throw DatabaseError.invalidItem("Enter a finite number for \(field.name).")
                     }
                     value = .number(number)
@@ -203,29 +238,66 @@ public enum ItemEditorState {
 }
 
 /// A native card-editing draft with no view, repository, or platform dependency.
+/// The same draft serves a new item and an edit of a saved one.
 public struct ItemEditorDraft: Sendable, Equatable {
     public let original: Item
     public let itemType: ItemType
     public var snapshot: ItemEditorSnapshot
     public var deckID: UUID?
+    /// True for a draft that has not been saved yet.
+    public let isNew: Bool
+    /// Numbers are shown and read in this locale.
+    public let locale: Locale
     private let initialSnapshot: ItemEditorSnapshot
     private var spanEditingFields: Set<UUID>
 
-    public init(item: Item, itemType: ItemType) {
-        self.original = item
+    public init(item: Item, itemType: ItemType, locale: Locale = .current) {
+        let snapshot = ItemEditorState.hydrated(from: item, itemType: itemType, locale: locale)
+        self.init(original: item, itemType: itemType, snapshot: snapshot, initial: snapshot, isNew: false, locale: locale)
+    }
+
+    /// An empty draft for a new item of `itemType`. Tags carried over from an
+    /// earlier draft count as entered changes.
+    public init(newItemOf itemType: ItemType, deckID: UUID? = nil, tags: [String] = [], locale: Locale = .current) {
+        let empty = ItemEditorState.empty(for: itemType)
+        var snapshot = empty
+        snapshot.tags = tags
+        self.init(original: Item(itemTypeID: itemType.id, fields: [], deckID: deckID), itemType: itemType,
+                  snapshot: snapshot, initial: empty, isNew: true, locale: locale)
+    }
+
+    private init(original: Item, itemType: ItemType, snapshot: ItemEditorSnapshot, initial: ItemEditorSnapshot,
+                 isNew: Bool, locale: Locale) {
+        self.original = original
         self.itemType = itemType
-        let snapshot = ItemEditorState.hydrated(from: item, itemType: itemType)
         self.snapshot = snapshot
-        self.initialSnapshot = snapshot
+        self.initialSnapshot = initial
+        self.isNew = isNew
+        self.locale = locale
+        self.deckID = original.deckID
         self.spanEditingFields = Set(itemType.fields.filter {
             $0.type == .richText || snapshot.fieldSpans[$0.id, default: []].contains(where: \.hasFormatting)
         }.map(\.id))
-        self.deckID = item.deckID
     }
 
-    public var hasChanges: Bool { snapshot != initialSnapshot || deckID != original.deckID }
-    public var issues: [ItemDraftValidationIssue] { ItemEditorState.issues(snapshot, itemType: itemType) }
+    /// A new item's deck is a destination, not content, so moving an unsaved
+    /// draft between decks is not a change to discard.
+    public var hasChanges: Bool { snapshot != initialSnapshot || (!isNew && deckID != original.deckID) }
+    public var issues: [ItemDraftValidationIssue] { ItemEditorState.issues(snapshot, itemType: itemType, locale: locale) }
     public var canSave: Bool { issues.isEmpty }
+
+    /// Clears every entered value, keeping tags, which never depend on the
+    /// item type. Used when a new draft changes type or deck.
+    public mutating func clearContent() {
+        let tags = snapshot.tags
+        snapshot = ItemEditorState.empty(for: itemType)
+        snapshot.tags = tags
+    }
+
+    /// The new item this draft would save, for the duplicate lookup only.
+    public var duplicateCandidate: Item? {
+        isNew ? AddItemDraftPolicy.duplicateCandidate(snapshot, itemType: itemType, locale: locale) : nil
+    }
 
     /// Formatting is valid in a text field as well as a rich-text field. Once
     /// span editing is needed, retain it even after clearing the field so the
@@ -238,7 +310,9 @@ public struct ItemEditorDraft: Sendable, Equatable {
         var result = original
         result.deckID = deckID
         result.tags = snapshot.tags
-        result.fields = try ItemEditorState.fields(from: snapshot, itemType: itemType, preserving: original)
+        result.fields = try ItemEditorState.fields(
+            from: snapshot, itemType: itemType, preserving: isNew ? nil : original, locale: locale
+        )
         return result
     }
 
@@ -264,7 +338,8 @@ public struct ItemEditorDraft: Sendable, Equatable {
         case .checkbox:
             return .checkbox(snapshot.fieldText[fieldID] == "true")
         case .number:
-            return Double(snapshot.fieldText[fieldID, default: ""]).map(ContentValue.number) ?? .empty
+            return ItemEditorState.number(from: snapshot.fieldText[fieldID, default: ""], locale: locale)
+                .map(ContentValue.number) ?? .empty
         case .cloze:
             return .cloze(snapshot.fieldText[fieldID, default: ""], blanks: snapshot.fieldClozeBlanks[fieldID, default: []])
         case .imageOcclusion: return snapshot.fieldOcclusions[fieldID].map(ContentValue.imageOcclusion) ?? .empty
@@ -295,7 +370,7 @@ public struct ItemEditorDraft: Sendable, Equatable {
         case let .rich(spans):
             snapshot.fieldSpans[fieldID] = spans
             if spans.contains(where: \.hasFormatting) { spanEditingFields.insert(fieldID) }
-        case let .number(number): snapshot.fieldText[fieldID] = String(number)
+        case let .number(number): snapshot.fieldText[fieldID] = ItemEditorState.numberText(number, locale: locale)
         case let .studyExercise(exercise): snapshot.fieldText[fieldID] = exercise.editorText
         case let .cloze(text, blanks):
             snapshot.fieldText[fieldID] = text
@@ -317,10 +392,39 @@ public struct ItemEditorDraft: Sendable, Equatable {
         }
     }
 
+    /// A description typed before or after the media is kept on the attachment.
+    public mutating func setMediaDescription(_ description: String, for fieldID: UUID) {
+        snapshot.fieldMediaAltText[fieldID] = description
+        if var reference = snapshot.fieldMedia[fieldID] {
+            reference.altText = Self.altText(description)
+            snapshot.fieldMedia[fieldID] = reference
+        }
+    }
+
+    /// Attaches newly reserved media, carrying over any description already entered.
+    public mutating func attachMedia(_ reference: MediaRef, for fieldID: UUID) {
+        var reference = reference
+        reference.altText = Self.altText(snapshot.fieldMediaAltText[fieldID, default: ""])
+        snapshot.fieldMedia[fieldID] = reference
+    }
+
+    /// Removes the attachment. The description stays for a replacement.
+    public mutating func removeMedia(for fieldID: UUID) {
+        snapshot.fieldMedia[fieldID] = nil
+    }
+
+    private static func altText(_ description: String) -> String? {
+        description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : description
+    }
+
+    /// The message an editor shows under a field. A new draft does not flag
+    /// required fields that are simply not filled in yet: Save stays disabled
+    /// and the field is already marked Required.
     public func issue(for fieldID: UUID) -> String? {
         guard let issue = issues.first(where: {
             switch $0 {
-            case .missingRequiredField(let id), .missingMediaDescription(let id), .invalidCloze(let id), .invalidOcclusion(let id), .invalidValue(let id): id == fieldID
+            case .missingRequiredField(let id): !isNew && id == fieldID
+            case .missingMediaDescription(let id), .invalidCloze(let id), .invalidOcclusion(let id), .invalidValue(let id): id == fieldID
             }
         }) else { return nil }
         switch issue {
@@ -328,7 +432,9 @@ public struct ItemEditorDraft: Sendable, Equatable {
         case .missingMediaDescription: return "Add a description."
         case .invalidCloze: return "Mark valid, non-overlapping blanks in the cloze text."
         case .invalidOcclusion: return "Draw valid image masks before saving."
-        case .invalidValue: return "Enter a valid value for this field."
+        case .invalidValue:
+            let isNumber = itemType.fields.first { $0.id == fieldID }?.type == .number
+            return isNumber ? "Enter a valid number." : "Enter a valid value for this field."
         }
     }
 }

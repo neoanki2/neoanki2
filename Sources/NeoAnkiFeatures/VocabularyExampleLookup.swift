@@ -35,9 +35,9 @@ public actor VocabularyExampleLookup {
         let packs = try await InstalledVocabularyPackStore(rootURL: root).installedPacks()
         let installedURLs = Set(packs.map(\.packageURL))
         openedPacks = openedPacks.filter { installedURLs.contains($0.key) }
-        let primary = Self.primaryLanguage(language)
+        let primary = VocabularyTerm.primaryLanguage(language)
         var opened: [VocabularyPack] = []
-        for installed in packs where installed.languages.contains(where: { Self.primaryLanguage($0) == primary }) {
+        for installed in packs where installed.languages.contains(where: { VocabularyTerm.primaryLanguage($0) == primary }) {
             try Task.checkCancellation()
             let url = installed.packageURL
             // Managed replacements install at a new URL. Reuse each validated handle
@@ -67,23 +67,23 @@ public actor VocabularyExampleLookup {
     }
 
     public func meanings(for expression: String, language: String, meaningLanguage: String, root: URL) async throws -> [Meaning] {
-        let primary = Self.primaryLanguage(language)
+        let primary = VocabularyTerm.primaryLanguage(language)
         var choices: [Meaning] = []
         for pack in try await packs(language: language, root: root) {
             try Task.checkCancellation()
             for entry in try await pack.search(query: expression, mode: .exact, limit: 20)
-            where Self.primaryLanguage(entry.language) == primary {
+            where VocabularyTerm.primaryLanguage(entry.language) == primary {
                 let lemma = entry.canonicalForm.text.value
                 let forms = entry.forms.map(\.text.value)
                 for sense in entry.senses {
                     guard let definition = sense.definitions.first(where: {
                         !$0.text.value.isEmpty &&
-                            Self.primaryLanguage($0.text.language ?? meaningLanguage) == Self.primaryLanguage(meaningLanguage)
+                            VocabularyTerm.primaryLanguage($0.text.language ?? meaningLanguage) == VocabularyTerm.primaryLanguage(meaningLanguage)
                     }) else { continue }
                     let text = definition.text.value
                     let id = VocabularyTerm.matchKey(lemma, language: primary) + "\u{1F}" + text
                     let examples = sense.examples.filter {
-                        Self.primaryLanguage($0.text.language ?? language) == primary
+                        VocabularyTerm.primaryLanguage($0.text.language ?? language) == primary
                     }.enumerated().map { index, example in
                         let sentence = example.text.value
                         let form = example.target?.exactText
@@ -110,7 +110,7 @@ public actor VocabularyExampleLookup {
 
     public func generate(target: ContextTarget) async throws -> ContextExample? {
         try await generator.examples(for: target, count: 1, excluding: [], simpler: false).first {
-            $0.language.map { Self.primaryLanguage($0) == Self.primaryLanguage(target.language) } ?? true
+            $0.language.map { VocabularyTerm.primaryLanguage($0) == VocabularyTerm.primaryLanguage(target.language) } ?? true
         }
     }
 
@@ -118,9 +118,5 @@ public actor VocabularyExampleLookup {
         guard let provenance else { return nil }
         return [provenance.sourceName ?? provenance.sourceID, provenance.attribution, provenance.sourceURL]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    private static func primaryLanguage(_ code: String) -> String {
-        String(VocabularyTerm.languageCode(code).split(separator: "-").first ?? "")
     }
 }

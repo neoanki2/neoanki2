@@ -2,6 +2,7 @@ import AVFoundation
 import AppKit
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import Observation
 import SwiftUI

@@ -7,8 +7,8 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
     public static let zoneName = "NeoAnkiVocabulary"
     public static let packResourceKind = "vocabularyPack"
     public static let chunkResourceKind = "vocabularyPackChunk"
-    static let catalogKeys = ["resourceKind", "payload"]
-    static let chunkMetadataKeys = ["resourceKind", "assetHash", "assetByteSize"]
+    static let catalogKeys = [LibraryResourceField.resourceKind, .payload].map(\.rawValue)
+    static let chunkMetadataKeys = [LibraryResourceField.resourceKind, .assetHash, .assetByteSize].map(\.rawValue)
     private let zoneID = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
     private var preparedAccount: String?
     private var catalogToken: CKServerChangeToken?
@@ -65,8 +65,8 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
             }
             for (_, result) in page.modificationResultsByID {
                 let record = try result.get().record
-                guard record.recordType == "LibraryResource", record["resourceKind"] as? String == Self.packResourceKind else { continue }
-                guard let data = record["payload"] as? Data, data.count <= CloudVocabularyPack.maximumCatalogEntryBytes else {
+                guard record.recordType == LibraryResourceField.recordType, record[.resourceKind] as? String == Self.packResourceKind else { continue }
+                guard let data = record[.payload] as? Data, data.count <= CloudVocabularyPack.maximumCatalogEntryBytes else {
                     throw VocabularyPackError.invalidPackage("Invalid iCloud dictionary catalog entry.")
                 }
                 let pack = try JSONDecoder().decode(CloudVocabularyPack.self, from: data)
@@ -105,8 +105,8 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         if let result = existing[recordID] {
             switch result {
             case let .success(record):
-                guard record.recordType == "LibraryResource", record["resourceKind"] as? String == Self.chunkResourceKind,
-                      record["assetHash"] as? String == hash, (record["assetByteSize"] as? NSNumber)?.intValue == data.count else {
+                guard record.recordType == LibraryResourceField.recordType, record[.resourceKind] as? String == Self.chunkResourceKind,
+                      record[.assetHash] as? String == hash, (record[.assetByteSize] as? NSNumber)?.intValue == data.count else {
                     throw VocabularyPackError.invalidPackage("An iCloud dictionary chunk has conflicting content.")
                 }
                 return // Deterministic chunk records allow interrupted uploads to resume.
@@ -131,14 +131,14 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         }
         let database = try await prepare()
         let record = try await database.record(for: CKRecord.ID(recordName: id, zoneID: zoneID))
-        guard record.recordType == "LibraryResource", record["resourceKind"] as? String == Self.chunkResourceKind,
-              let asset = record["asset"] as? CKAsset, let url = asset.fileURL,
+        guard record.recordType == LibraryResourceField.recordType, record[.resourceKind] as? String == Self.chunkResourceKind,
+              let asset = record[.asset] as? CKAsset, let url = asset.fileURL,
               let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size == maximumBytes else {
             throw VocabularyPackError.invalidPackage("Incomplete iCloud dictionary chunk.")
         }
         let bytes = try Data(contentsOf: url)
-        guard record["assetHash"] as? String == CloudVocabularyPack.digest(bytes) else {
+        guard record[.assetHash] as? String == CloudVocabularyPack.digest(bytes) else {
             throw VocabularyPackError.invalidPackage("iCloud dictionary chunk failed its checksum.")
         }
         return bytes
@@ -147,20 +147,20 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
     // Reuse the production LibraryResource field types, isolated by zone and kind.
     // This does not require new record types, fields, or query indexes in CloudKit.
     static func catalogRecord(_ pack: CloudVocabularyPack, id: CKRecord.ID) throws -> CKRecord {
-        let record = CKRecord(recordType: "LibraryResource", recordID: id)
-        record["resourceID"] = pack.id as NSString
-        record["resourceKind"] = Self.packResourceKind as NSString
-        record["payload"] = try JSONEncoder().encode(pack) as NSData
+        let record = CKRecord(recordType: LibraryResourceField.recordType, recordID: id)
+        record[.resourceID] = pack.id as NSString
+        record[.resourceKind] = Self.packResourceKind as NSString
+        record[.payload] = try JSONEncoder().encode(pack) as NSData
         return record
     }
 
     static func chunkRecord(id: CKRecord.ID, data: Data, fileURL: URL) -> CKRecord {
-        let record = CKRecord(recordType: "LibraryResource", recordID: id)
-        record["resourceID"] = id.recordName as NSString
-        record["resourceKind"] = Self.chunkResourceKind as NSString
-        record["asset"] = CKAsset(fileURL: fileURL)
-        record["assetHash"] = CloudVocabularyPack.digest(data) as NSString
-        record["assetByteSize"] = NSNumber(value: data.count)
+        let record = CKRecord(recordType: LibraryResourceField.recordType, recordID: id)
+        record[.resourceID] = id.recordName as NSString
+        record[.resourceKind] = Self.chunkResourceKind as NSString
+        record[.asset] = CKAsset(fileURL: fileURL)
+        record[.assetHash] = CloudVocabularyPack.digest(data) as NSString
+        record[.assetByteSize] = NSNumber(value: data.count)
         return record
     }
 }

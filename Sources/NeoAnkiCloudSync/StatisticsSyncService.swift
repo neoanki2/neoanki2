@@ -27,7 +27,7 @@ public actor StatisticsSyncService {
     public static func make(repository: any LibraryStatistics, directory: URL) async throws
         -> StatisticsSyncService
     {
-        let metadata = SyncMetadataStore(statisticsDirectory: directory)
+        let metadata = SyncMetadataStore(directory: directory)
         let transport = try await CKSyncEngineTransport.make(
             metadataStore: metadata, zoneName: CKSyncEngineTransport.statisticsZoneName)
         return StatisticsSyncService(repository: repository, transport: transport, metadataStore: metadata)
@@ -94,7 +94,7 @@ public actor StatisticsSyncService {
         // upload. Save their progress together instead of rewriting the baseline per page.
         if scannedCursor > committedCursor {
             try check(generation)
-            try await metadataStore.advanceStatisticsCursor(to: scannedCursor)
+            try await metadataStore.advanceCursor(to: scannedCursor)
         }
         let applied = appliedSinceLastSync
         appliedSinceLastSync = false
@@ -137,10 +137,10 @@ public actor StatisticsSyncService {
 
     private func send(_ records: [SyncRecordEnvelope], generation: Int, through cursor: Int64? = nil) async throws {
         try check(generation)
-        try await metadataStore.stageStatisticsUpload(records)
+        try await metadataStore.stageUpload(records)
         try await transport.enqueue(records)
         try check(generation)
-        try await metadataStore.finishStatisticsUpload(records, through: cursor)
+        try await metadataStore.finishUpload(records, through: cursor)
     }
     private func check(_ generation: Int) throws {
         guard generation == lifecycle, !Task.isCancelled else { throw CancellationError() }

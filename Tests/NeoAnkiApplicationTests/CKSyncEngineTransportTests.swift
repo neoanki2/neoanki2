@@ -21,6 +21,14 @@ struct CKSyncEngineTransportTests {
         #expect(!CKSyncEngineTransport.isLibraryNotification([:]))
     }
 
+    @Test func libraryResourceFieldNamesMatchTheDeployedSchema() {
+        #expect(LibraryResourceField.recordType == "LibraryResource")
+        #expect(LibraryResourceField.allCases.map(\.rawValue) == ["resourceID", "resourceKind", "revision", "deviceID",
+            "order", "payload", "assetHash", "assetByteSize", "assetSignature", "assetExtension", "assetContentType", "asset"])
+        #expect(CKSyncEngineTransport.libraryMetadataKeys == ["resourceID", "resourceKind", "revision", "deviceID", "order",
+            "payload", "assetHash", "assetByteSize", "assetSignature", "assetExtension", "assetContentType"])
+    }
+
     @Test func malformedCloudRecordsArePreservedInsteadOfSilentlyDiscarded() {
         let malformed = CKRecord(recordType: "LibraryResource", recordID: .init(recordName: "deck__malformed"))
         malformed["resourceKind"] = "deck" as CKRecordValue

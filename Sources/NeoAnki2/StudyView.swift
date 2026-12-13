@@ -1,5 +1,6 @@
 import NeoAnkiCore
 import NeoAnkiApplication
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import NeoAnkiTextEditing
 import SwiftUI
@@ -163,12 +164,7 @@ struct StudyView: View {
         StudySurfacePresentation(
             model: model,
             isEditingCard: isEditingCard,
-            recording: .init(
-                state: recording.state,
-                hasRecording: recording.hasRecording,
-                isReadyForComparison: recording.isReadyForComparison,
-                hasSubmissionDraft: model.currentCard.map { recording.submissionDraft(cardID: $0.id) != nil } ?? false
-            ),
+            recording: .init(recording, cardID: model.currentCard?.id),
             gradingMode: gradingMode
         )
     }
@@ -247,7 +243,7 @@ struct StudyView: View {
 
     private var finishedView: some View {
         ContentUnavailableView {
-            Label(model.session.isExtraStudy ? "Extra Session Complete" : "Session Complete", systemImage: "checkmark.circle")
+            Label(surface.session.completionTitle, systemImage: "checkmark.circle")
         } description: {
             LearningTimeSaveStatusView()
         } actions: {
@@ -258,7 +254,7 @@ struct StudyView: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("studySessionDone")
 
-                if case .deck = scope.filter, !model.session.isExtraStudy {
+                if surface.session.offersExtraStudy {
                     ExtraStudyAction(availability: { try await model.session.extraStudyAvailability() },
                                      prepare: prepareExtraStudy)
                         .buttonStyle(.bordered)
@@ -684,13 +680,13 @@ struct StudyView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("primaryStudyAction")
-            case .requestingPermission:
+            case .practiceRecording(.requestingPermission), .audioSubmission(.requestingPermission):
                 ProgressView("Requesting microphone access…")
                     .frame(minHeight: 44)
-            case .startRecording, .stopRecording, .revealAndCompare:
-                recordingStudyFooter
-            case .savingSubmission, .startAudioSubmission, .stopAudioSubmission, .saveAudioSubmission:
-                audioSubmissionFooter(for: card)
+            case let .practiceRecording(step):
+                recordingStudyFooter(step)
+            case let .audioSubmission(step):
+                audioSubmissionFooter(step, for: card)
             case .exerciseOwnsControls, nil:
                 EmptyView()
             }
@@ -702,12 +698,12 @@ struct StudyView: View {
     }
 
     @ViewBuilder
-    private func audioSubmissionFooter(for card: DueCard) -> some View {
-        switch surface.footer {
-        case .savingSubmission:
+    private func audioSubmissionFooter(_ step: StudySessionPresentation.AudioSubmissionStep, for card: DueCard) -> some View {
+        switch step {
+        case .saving:
             ProgressView("Saving response…")
                 .frame(minHeight: 44)
-        case .stopAudioSubmission:
+        case .stop:
             Button("Stop Recording", systemImage: "stop.circle.fill") {
                 recording.stop()
             }
@@ -715,7 +711,7 @@ struct StudyView: View {
             .controlSize(.large)
             .accessibilityHint("Stops the current private-response recording")
             .accessibilityIdentifier("stopAudioSubmission")
-        case .saveAudioSubmission:
+        case .save:
             HStack(spacing: DesignSystem.Spacing.sm) {
                 Button("Save & Complete", systemImage: "checkmark.circle.fill") {
                     saveAudioSubmission(for: card)
@@ -729,7 +725,7 @@ struct StudyView: View {
 
                 audioSubmissionActionsMenu
             }
-        default:
+        case .start, .requestingPermission:
             Button("Start Recording", systemImage: "mic.fill") {
                 Task { await recording.start(persistentSubmission: true) }
             }
@@ -769,18 +765,18 @@ struct StudyView: View {
         .accessibilityIdentifier("audioSubmissionActions")
     }
 
-    private var recordingStudyFooter: some View {
+    private func recordingStudyFooter(_ step: StudySessionPresentation.PracticeRecordingStep) -> some View {
         HStack(spacing: DesignSystem.Spacing.sm) {
-            switch surface.footer {
-            case .stopRecording:
+            switch step {
+            case .stop:
                 Button("Stop Recording", systemImage: "stop.circle.fill") {
                     recording.stop()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityIdentifier("stopRecording")
-            case .revealAndCompare:
-                Button("Reveal & Compare", systemImage: "arrow.right.circle.fill") {
+            case .compare:
+                Button(StudySessionPresentation.primaryActionTitle(for: .record), systemImage: "arrow.right.circle.fill") {
                     StudyAnimation.revealAnswer(reduceMotion: reduceMotion) {
                         model.performPrimaryAction()
                     }
@@ -791,7 +787,7 @@ struct StudyView: View {
                 .accessibilityIdentifier("primaryStudyAction")
 
                 recordingActionsMenu
-            default:
+            case .start, .requestingPermission:
                 Button("Start Recording", systemImage: "mic.fill") {
                     Task { await recording.start() }
                 }
@@ -832,10 +828,7 @@ struct StudyView: View {
     }
 
     private func saveAudioSubmission(for card: DueCard) {
-        guard let draft = recording.submissionDraft(cardID: card.id) else { return }
-        if recording.state == .playing {
-            recording.togglePlayback()
-        }
+        guard let draft = recording.takeSubmissionDraft(cardID: card.id) else { return }
         Task {
             if await model.completeAudioSubmission(draft) { recording.reset() }
         }
@@ -956,13 +949,10 @@ struct StudyView: View {
         Task { await model.skipCurrentCard() }
     }
 
-    private var recordingDurationText: String {
-        ResponseDurationText.text(seconds: recording.elapsedSeconds)
-    }
+    private var recordingDurationText: String { recording.durationText }
 
     private var recordingHasError: Bool {
-        if case .failed = recording.state { return true }
-        return false
+        recording.failureMessage != nil
     }
 
     private var audioSubmissionStatusText: String {

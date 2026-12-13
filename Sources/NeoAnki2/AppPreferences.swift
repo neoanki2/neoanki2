@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 
 /// The keys behind `@AppStorage`, in one place so a UI test launch can start

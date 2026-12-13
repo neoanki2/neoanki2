@@ -9,8 +9,8 @@ import Testing
 
 /// Headless coverage of the iOS navigation, deck, Library, and New Item
 /// journeys in `Platforms/iOSUITests/NeoAnki2MobileUITests.swift`. The tests
-/// use the mobile hub inventories, the New Item draft, the shared item editor
-/// draft, and the feature models against a real SQLite library. Native
+/// use the mobile hub inventories, the shared item editor draft behind New
+/// Item and Edit Item, and the feature models against a real SQLite library. Native
 /// pickers, the platform accessibility audit, keyboard focus, and audio
 /// playback need a window and are noted where they occur.
 @MainActor
@@ -24,8 +24,8 @@ struct IOSNavigationAuthoringJourneyTests {
     /// A one-pixel PNG, standing in for a photo chosen in the Photos picker.
     private static let photo = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE1sAAAAASUVORK5CYII=")!
 
-    private func fieldValues(_ draft: MobileNewItemDraft, _ type: ItemType) throws -> [UUID: ContentValue] {
-        Dictionary(uniqueKeysWithValues: try draft.fields(for: type).map { ($0.fieldID, $0.value) })
+    private func fieldValues(_ draft: ItemEditorDraft) throws -> [UUID: ContentValue] {
+        Dictionary(uniqueKeysWithValues: try draft.item().fields.map { ($0.fieldID, $0.value) })
     }
 
     private func revealedStudyText(_ library: IOSJourneyLibrary, scope: DeckScope) async throws -> [String] {
@@ -244,11 +244,11 @@ struct IOSNavigationAuthoringJourneyTests {
         let words = try library.deck(named: "Words")
         let front = try #require(basic.fields.first { $0.name == "Front" })
         let back = try #require(basic.fields.first { $0.name == "Back" })
-        var draft = MobileNewItemDraft()
-        draft.values[front.id] = "swift"
-        draft.values[back.id] = "Moving quickly and smoothly."
-        #expect(draft.canSave(for: basic))
-        try await library.model.createItem(itemType: basic, deckID: words.id, values: try fieldValues(draft, basic))
+        var draft = ItemEditorDraft(newItemOf: basic)
+        draft.setText("swift", for: front.id)
+        draft.setText("Moving quickly and smoothly.", for: back.id)
+        #expect(draft.canSave)
+        try await library.model.createItem(itemType: basic, deckID: words.id, values: try fieldValues(draft))
 
         let rows = try await library.model.loadBrowse(scope: .deck(words.id))
         #expect(rows.contains { $0.title.contains("swift") })
@@ -264,13 +264,13 @@ struct IOSNavigationAuthoringJourneyTests {
         let type = try await library.itemType(named: "Наголос")
         let deck = try library.deck(named: "Наголоси")
         let fields = Dictionary(uniqueKeysWithValues: type.fields.map { ($0.name.lowercased(), $0.id) })
-        var draft = MobileNewItemDraft()
-        draft.values[try #require(fields["слово без наголосу"])] = "начинка"
-        #expect(!draft.canSave(for: type), "Every field of Наголос is required")
-        draft.values[try #require(fields["форма з наголосом"])] = "НАЧИНКА"
-        draft.values[try #require(fields["фраза"])] = "Начинка для пирога."
-        #expect(draft.canSave(for: type))
-        try await library.model.createItem(itemType: type, deckID: deck.id, values: try fieldValues(draft, type))
+        var draft = ItemEditorDraft(newItemOf: type)
+        draft.setText("начинка", for: try #require(fields["слово без наголосу"]))
+        #expect(!draft.canSave, "Every field of Наголос is required")
+        draft.setText("НАЧИНКА", for: try #require(fields["форма з наголосом"]))
+        draft.setText("Начинка для пирога.", for: try #require(fields["фраза"]))
+        #expect(draft.canSave)
+        try await library.model.createItem(itemType: type, deckID: deck.id, values: try fieldValues(draft))
 
         let row = try #require(try await library.model.loadBrowse(scope: .deck(deck.id)).first { $0.title.contains("начинка") })
         let saved = try #require(try await library.repository.item(id: row.id)?.item)
@@ -289,11 +289,11 @@ struct IOSNavigationAuthoringJourneyTests {
         let oversized = try MobileImageAttachmentUITestFixture.makeOversizedPNG()
         #expect(oversized.count > MediaValidation.maxBytes(for: .image))
 
-        var draft = MobileNewItemDraft()
+        var draft = ItemEditorDraft(newItemOf: type)
         draft.attachMedia(try await library.model.reserveMedia(data: oversized, kind: .image, altText: ""), for: photo.id)
-        draft.values[name.id] = "Pasted photo"
-        #expect(draft.canSave(for: type), "An image must save without a visual description")
-        try await library.model.createItem(itemType: type, deckID: nil, values: try fieldValues(draft, type))
+        draft.setText("Pasted photo", for: name.id)
+        #expect(draft.canSave, "An image must save without a visual description")
+        try await library.model.createItem(itemType: type, deckID: nil, values: try fieldValues(draft))
 
         // Edit › paste again replaces the image.
         let row = try #require(try await library.model.loadBrowse(scope: .allDecks).first { $0.itemTypeName == "Photo Names" })
@@ -321,14 +321,14 @@ struct IOSNavigationAuthoringJourneyTests {
         let photo = try #require(type.fields.first { $0.name == "Photo" })
         let name = try #require(type.fields.first { $0.name == "Name" })
 
-        var draft = MobileNewItemDraft()
+        var draft = ItemEditorDraft(newItemOf: type)
         draft.attachMedia(try await library.model.reserveMedia(data: Self.photo, kind: .image, altText: ""), for: photo.id)
-        draft.values[name.id] = "Oak"
-        #expect(draft.canSave(for: type), "Visual descriptions are optional")
+        draft.setText("Oak", for: name.id)
+        #expect(draft.canSave, "Visual descriptions are optional")
         draft.setMediaDescription("A tree with lobed leaves", for: photo.id)
-        #expect(draft.canSave(for: type))
+        #expect(draft.canSave)
         draft.setMediaDescription("A tree with lobed leaves updated", for: photo.id)
-        try await library.model.createItem(itemType: type, deckID: words.id, values: try fieldValues(draft, type))
+        try await library.model.createItem(itemType: type, deckID: words.id, values: try fieldValues(draft))
 
         // Edit shows the saved description.
         let row = try #require(try await library.model.loadBrowse(scope: .deck(words.id)).first { $0.itemTypeName == "Photo Names" })

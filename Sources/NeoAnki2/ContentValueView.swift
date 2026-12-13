@@ -105,33 +105,6 @@ struct ConcealedContentPlaceholder: View {
     }
 }
 
-enum LanguageMetadata {
-    static func attributedString(_ text: String, language: String?) -> AttributedString {
-        var attributed = AttributedString(text)
-        attributed.languageIdentifier = accessibilityTag(from: language)
-        return attributed
-    }
-
-    static func accessibilityTag(from language: String?) -> String? {
-        guard let language else { return nil }
-        let tag = language
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "_", with: "-")
-        guard !tag.isEmpty, tag.count <= 35 else { return nil }
-
-        let parts = tag.split(separator: "-", omittingEmptySubsequences: false)
-        guard let primary = parts.first,
-              (2 ... 8).contains(primary.count),
-              primary.allSatisfy(\.isLetter),
-              parts.dropFirst().allSatisfy({
-                  (1 ... 8).contains($0.count) && $0.allSatisfy { $0.isLetter || $0.isNumber }
-              }) else {
-            return nil
-        }
-        return tag
-    }
-}
-
 struct SideContentView: View {
     let side: Side
     let item: Item

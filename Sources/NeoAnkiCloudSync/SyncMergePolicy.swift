@@ -24,21 +24,21 @@ public enum SyncMergePolicy {
         var conflicts: [SyncConflictCopy] = []
 
         for record in local where immutableKinds.contains(record.resourceKind) {
-            let key = immutableKey(record)
+            let key = record.syncKey
             acceptedByKey[key] = acceptedByKey[key].map { deterministicWinner($0, record) } ?? record
         }
         let immutableServer = Dictionary(
-            server.filter { immutableKinds.contains($0.resourceKind) }.map { (immutableKey($0), $0) },
+            server.filter { immutableKinds.contains($0.resourceKind) }.map { ($0.syncKey, $0) },
             uniquingKeysWith: deterministicWinner
         )
         acceptedByKey.merge(immutableServer, uniquingKeysWith: { _, server in server })
 
         let mutableLocal = Dictionary(
-            local.filter { !immutableKinds.contains($0.resourceKind) }.map { (mutableKey($0), $0) },
+            local.filter { !immutableKinds.contains($0.resourceKind) }.map { ($0.syncKey, $0) },
             uniquingKeysWith: deterministicWinner
         )
         let mutableServer = Dictionary(
-            server.filter { !immutableKinds.contains($0.resourceKind) }.map { (mutableKey($0), $0) },
+            server.filter { !immutableKinds.contains($0.resourceKind) }.map { ($0.syncKey, $0) },
             uniquingKeysWith: deterministicWinner
         )
 
@@ -68,14 +68,6 @@ public enum SyncMergePolicy {
                 < ($1.resourceKind, $1.id, $1.deviceID, $1.order)
         }
         return SyncMergeResult(accepted: accepted, conflictCopies: conflicts)
-    }
-
-    private static func immutableKey(_ value: SyncRecordEnvelope) -> String {
-        "\(value.resourceKind):\(value.id)"
-    }
-
-    private static func mutableKey(_ value: SyncRecordEnvelope) -> String {
-        "\(value.resourceKind):\(value.id)"
     }
 
     private static func deterministicWinner(

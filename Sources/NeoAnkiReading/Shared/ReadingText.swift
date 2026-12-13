@@ -16,13 +16,11 @@ public enum ReadingText {
         VocabularyTerm.matchKey(text, language: language)
     }
 
-    private static let stressMarked: Set<String> = ["uk", "ru", "be"]
-
     /// Dictionaries mark stress in uk/ru/be (кни́жка); text and match keys leave it out. Case is kept.
+    /// The language is read with this type's `primaryLanguage`, not `VocabularyTerm`'s.
     public static func withoutStress(_ text: String, language: String) -> String {
-        guard stressMarked.contains(primaryLanguage(language)) else { return text }
-        let scalars = text.decomposedStringWithCanonicalMapping.unicodeScalars.filter { $0.value != 0x300 && $0.value != 0x301 }
-        return String(String.UnicodeScalarView(scalars)).precomposedStringWithCanonicalMapping
+        guard VocabularyTerm.stressMarkedLanguages.contains(primaryLanguage(language)) else { return text }
+        return VocabularyTerm.withoutStressMarks(text)
     }
 
     /// JavaScript's `\s` (and `trim`): WhiteSpace and LineTerminator, with U+FEFF and without U+0085.
