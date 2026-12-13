@@ -46,6 +46,16 @@ visible screen first, several requests at once, each answer drawn as it
 arrives), the panel, and retries. An older app gets "Update NeoAnki2 to use Reading Mode." There is no
 JavaScript fallback.
 
+The worker (`reading-worker.js`, an ES module with `core.js`) is the only
+boundary to the app: it holds the token, makes page text well formed, derives
+each batch's Idempotency-Key, and builds card sets and their sources. The page
+side is classic scripts the worker injects in order, each publishing one
+global: `reading-model.js` (pure state rules, unit-tested), `reading-text.js`
+(text blocks, offsets, mutations), `reading-panel.js` (panel elements and
+styles), `video-page.js`, `reading-rest.js` (Mark the rest as known),
+`reading-composer.js` (Mine sentence), and `reading-page.js`, which ties them
+together.
+
 `node tests/reading-speed.mjs` times Reading Mode on a 150,000-character
 Japanese page against a release build of the fixture with the corpus's JMdict
 extract (`swift build -c release --product neoanki-chrome-fixture` first).

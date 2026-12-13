@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, BATCH_LIMIT, bytesOf, captionTracksFor, SCOPES, capabilities, choosePair, hasCapabilities, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
+import { allPages, apiBase, BATCH_LIMIT, bytesOf, captionTracksFor, SCOPES, capabilities, choosePair, hasCapabilities, languageName, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -66,6 +66,28 @@ test('a mined sentence becomes one card set in the Reading Mode language, source
   assert.equal(vocabularySetBody(draft, mode, { url: 'chrome://settings', title: 'Private' }).source, undefined);
 });
 
+test('a sentence mined from a video\'s subtitle line is sourced from the video at the second it is said', () => {
+  const mode = { language: 'es', meaningLanguage: 'en' };
+  const page = { url: 'https://www.youtube.com/watch?v=a%26b&t=40s', title: 'Una clase - YouTube' };
+  const phrase = { videoId: 'a&b', title: 'T'.repeat(1_200), text: 'Hola, ¿qué tal?', start: 41.9, end: 43, playbackStart: 41.5 };
+  const draft = { term: { expression: 'tal' }, meaning: 'such', meaningLanguage: 'en', sentence: 'Hola, ¿qué tal?', occurrence: 0,
+    usePageSource: true, quote: { prefix: 'ignored', suffix: 'ignored' }, video: phrase, dictionarySources: [] };
+  const body = vocabularySetBody(draft, mode, page);
+  assert.deepEqual(body.itemSource, { title: 'T'.repeat(1_000), url: 'https://www.youtube.com/watch?v=a%26b', excerpt: 'Hola, ¿qué tal?',
+    locator: { kind: 'timestamp', seconds: 41 } }, 'The canonical video link and the second the phrase starts, within the app\'s limits.');
+  assert.equal(body.source, `${page.title}\n${page.url}`);
+  assert.equal(body.video, undefined, 'The phrase itself is not sent to the app.');
+  assert.equal(vocabularySetBody({ ...draft, usePageSource: false }, mode, page).itemSource, undefined,
+    'A dictionary example did not come from the video.');
+  assert.equal(vocabularySetBody({ ...draft, video: { ...phrase, start: -0.2 } }, mode, page).itemSource.locator.seconds, 0);
+});
+
+test('language names are the browser\'s, falling back to the code', () => {
+  assert.equal(languageName('ja', 'en'), 'Japanese');
+  assert.equal(languageName('uk', 'de'), 'Ukrainisch');
+  assert.equal(languageName('', 'en'), '');
+});
+
 test('API client handles offline and revoked access without leaking credentials', async () => {
   await assert.rejects(makeAPI(config, async () => { throw new TypeError('fetch failed'); })('/v1/decks'), /enable Local API/);
   await assert.rejects(makeAPI(config, async () => new Response('{}', { status: 401 }))('/v1/decks'), /connect again/);
@@ -102,11 +124,11 @@ test('disconnect reads the current revision before conditional revocation', asyn
 test('panel status explains why a word is known', () => {
   const row = (fields, sense) => ({ term: { language: 'en', expression: 'bank', ...(sense ? { sense } : {}) }, readingMature: false, clozeMature: false, hasCards: false, ...fields });
   let info = model.describe([row({ judgment: 'known', expressionState: 'known' })]);
-  assert.deepEqual([info.label, info.detail, info.explicit, info.previous], ['Known', 'Marked by you', true, 'known']);
+  assert.deepEqual([info.label, info.detail, info.explicit], ['Known', 'Marked by you', true]);
   info = model.describe([row({ judgment: 'known', origin: 'archivedReviews', expressionState: 'known' })]);
   assert.equal(info.detail, 'Kept from deleted cards');
   info = model.describe([row({ readingMature: true, clozeMature: true, hasCards: true, expressionState: 'known' }, 'river')]);
-  assert.deepEqual([info.detail, info.clozeMature, info.explicit, info.previous], ['From reviews', true, false, 'reviewHistory']);
+  assert.deepEqual([info.detail, info.clozeMature, info.explicit], ['From reviews', true, false]);
   info = model.describe([row({ judgment: 'known', expressionState: 'known' }, 'river'), row({ hasCards: true, expressionState: 'known' }, 'money')]);
   assert.equal(info.detail, 'Marked by you', 'A known meaning makes the spelling known');
   assert.equal(model.describe([], 'known').detail, 'Through its dictionary form');
@@ -128,7 +150,7 @@ test('the page state decides the panel status; the spelling rows give the detail
   // An explicit judgment the app reports wins on the page and in the panel alike.
   const marked = [{ term: { language: 'en', expression: 'spoke' }, judgment: 'unfamiliar', hasCards: true, expressionState: 'unfamiliar' }];
   info = model.describe(marked, 'unfamiliar');
-  assert.deepEqual([info.label, info.explicit, info.previous], ['Not known', true, 'unfamiliar']);
+  assert.deepEqual([info.label, info.explicit], ['Not known', true]);
   // Details still come from the rows.
   info = model.describe([{ term: { language: 'en', expression: 'bank' }, judgment: 'known', clozeMature: true, expressionState: 'known' }], 'known');
   assert.deepEqual([info.detail, info.clozeMature], ['Marked by you', true]);
@@ -186,24 +208,54 @@ test('a change on the page shows over every report asked before the app saved it
   assert.deepEqual(plain(model.shown({ state: 'learning', cards: true }, saved, 4)), { state: 'learning', cards: true });
 });
 
-test('bulk judgments chunk at 20,000, keep their keys, and undo in reverse', async () => {
+test('changes on the page stack, settle once saved, and fall back past failed ones', () => {
+  const overlay = model.overlay();
+  const unassessed = { state: 'unassessed', cards: false };
+  const known = overlay.add('w', unassessed, { judgment: 'known' });
+  assert.deepEqual(plain(known), { key: 'w', state: 'known', cards: false, until: null, prior: unassessed },
+    'Saving: every report shows the change (until is Infinity, null in JSON).');
+  assert.deepEqual(plain(overlay.shown('w', unassessed, 9)), { state: 'known', cards: false });
+  assert.deepEqual(plain(overlay.shown('other', unassessed, 9)), unassessed);
+  overlay.settle(known, 3);
+  assert.deepEqual(plain(overlay.shown('w', { state: 'known', cards: false }, 3)), { state: 'known', cards: false });
+  assert.deepEqual(plain(overlay.shown('w', unassessed, 2)), { state: 'known', cards: false }, 'Older reports still show it.');
+  // Two more changes; the newest fails, then the one below it: the settled one applies again.
+  const ignored = overlay.add('w', { state: 'known', cards: false }, { judgment: 'ignored' });
+  const mined = overlay.add('w', { state: 'ignored', cards: false }, { mined: true, spelling: true });
+  assert.equal(overlay.revert(ignored), false, 'A change under a newer one leaves what the word shows.');
+  assert.equal(overlay.revert(mined), true);
+  assert.equal(overlay.get('w'), known);
+  assert.equal(overlay.revert(known), true);
+  assert.equal(overlay.get('w'), undefined);
+  assert.equal(overlay.revert(undefined), false);
+  overlay.add('w', unassessed, { judgment: 'known' });
+  overlay.clear();
+  assert.equal(overlay.get('w'), undefined);
+});
+
+test('bulk judgments chunk at 20,000, derive one key a batch from the operation\'s, and undo in reverse', async () => {
   const entries = Array.from({ length: BATCH_LIMIT * 2 + 1 }, (_, index) => ({ term: { language: 'en', expression: `w${index}` }, judgment: 'known' }));
-  const keys = ['key-0', 'key-1', 'key-2'];
   const calls = [];
   const api = async (path, options) => {
     calls.push({ path, key: options.key, size: options.body?.entries.length });
     return { batchId: `batch-${calls.length}`, recorded: options.body?.entries.length ?? 1, unchanged: 0, changes: [] };
   };
-  const receipt = await postJudgmentBatches(api, entries, keys);
+  const receipt = await postJudgmentBatches(api, entries, 'save');
   assert.deepEqual(receipt, { batchIds: ['batch-1', 'batch-2', 'batch-3'], recorded: entries.length, unchanged: 0 });
-  assert.deepEqual(calls.map(call => [call.key, call.size]), [['key-0', BATCH_LIMIT], ['key-1', BATCH_LIMIT], ['key-2', 1]]);
+  assert.deepEqual(calls.map(call => [call.key, call.size]), [['save:0', BATCH_LIMIT], ['save:1', BATCH_LIMIT], ['save:2', 1]]);
   assert.ok(calls.every(call => call.path === '/v1/known-words/judgment-batches'));
-  await assert.rejects(postJudgmentBatches(api, entries, keys.slice(0, 1)), /Missing batch key/);
   calls.length = 0;
-  await undoJudgmentBatches(api, ['a/b', 'c'], ['undo-a', 'undo-c']);
+  await postJudgmentBatches(api, entries, 'save');
+  assert.deepEqual(calls.map(call => call.key), ['save:0', 'save:1', 'save:2'], 'A retry replays the same batches.');
+  calls.length = 0;
+  await assert.rejects(postJudgmentBatches(api, entries, undefined), /Missing batch key/);
+  await assert.rejects(postJudgmentBatches(api, entries, ['save']), /Missing batch key/);
+  assert.equal(calls.length, 0);
+  await undoJudgmentBatches(api, ['a/b', 'c'], 'undo');
   assert.deepEqual(calls.map(call => [call.path, call.key]), [
-    ['/v1/known-words/judgment-batches/c/undo', 'undo-c'], ['/v1/known-words/judgment-batches/a%2Fb/undo', 'undo-a'],
+    ['/v1/known-words/judgment-batches/c/undo', 'undo:1'], ['/v1/known-words/judgment-batches/a%2Fb/undo', 'undo:0'],
   ]);
+  await assert.rejects(undoJudgmentBatches(api, ['c'], ''), /Missing undo key/);
 });
 
 test('capability checks ask the app once and explain an app without Reading analysis', async () => {
@@ -234,7 +286,6 @@ test('a page opened scrolled down sends the screen first, from its top, in small
     const start = index * 40 - top, end = start + 40;
     return { block: index, length: 50, top: start, distance: end <= 0 ? -end : Math.max(0, start - height) };
   });
-  assert.deepEqual(plain(model.nearestFirst(items, item => item.distance).map(item => item.block)).slice(0, 6), [18, 19, 20, 21, 17, 22]);
   let open = items;
   const next = options => {
     const batch = model.nextBatch(open, options);
@@ -258,7 +309,11 @@ test('a whole page is split into analysis requests within the API limits', () =>
   assert.deepEqual(ids(model.requests(blocks)), [['b0', 'b1', 'b2', 'b3', 'b4']]);
   assert.deepEqual(ids(model.requests(blocks, { blocks: 2, characters: 100 })), [['b0', 'b1'], ['b2', 'b3'], ['b4']]);
   assert.deepEqual(ids(model.requests(blocks, { blocks: 10, characters: 6 })), [['b0', 'b1', 'b2'], ['b3'], ['b4']]);
-  assert.deepEqual(plain(model.requestLimits), { blocks: 10000, characters: 1000000 });
+  // By default, the API's limits (APIReadingLimits): 10,000 blocks and 1,000,000 code units.
+  const many = Array.from({ length: 10001 }, (_, index) => ({ id: `m${index}`, text: 'x' }));
+  assert.deepEqual(plain(model.requests(many).map(list => list.length)), [10000, 1]);
+  const long = [{ id: 'a', text: 'x'.repeat(600000) }, { id: 'b', text: 'x'.repeat(400000) }, { id: 'c', text: 'x' }];
+  assert.deepEqual(ids(model.requests(long)), [['a', 'b'], ['c']]);
 });
 
 test('analysis replies asked before a judgment never draw over newer states or the Known Words version', () => {

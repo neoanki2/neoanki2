@@ -5,11 +5,14 @@
   // Reading Mode on the page: collects text blocks, sends them to NeoAnki2 for analysis
   // (POST /v1/reading/analysis, through the worker), and underlines the units it returns by
   // their UTF-16 offsets. Segmentation, dictionary forms, and Known Words states are the app's.
+  // The worker injects its helpers first: the model (reading-model.js), page text
+  // (reading-text.js), panel elements (reading-panel.js), video mining (video-page.js), Mark the
+  // rest (reading-rest.js), and the composer (reading-composer.js).
   const model = globalThis.NeoAnkiReadingModel;
+  const text = globalThis.NeoAnkiReadingText;
+  const { button, node, css } = globalThis.NeoAnkiReadingPanel;
   // On a video page, Reading Mode reads the subtitle line video-page.js draws (video mining).
   const video = globalThis.NeoAnkiVideo;
-  const excluded = 'a,button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),nav,script,style,noscript,svg,code,pre,[aria-hidden="true"],[hidden],[data-neoanki-ui]';
-  const blocks = 'p,li,td,dd,dt,blockquote,h1,h2,h3,h4,h5,h6,article,section,div,main,body';
   // Underline highlights (`model.underline`), named `neoanki-new` and `neoanki-cards` and styled in
   // reading.css. Known and ignored words appear as ordinary text.
   const underlines = ['new', 'cards'];
@@ -18,8 +21,6 @@
   // once nothing on screen is waiting. Japanese costs the app about 0.3 ms a character, so a page
   // batch stays near 2 s: a screen scrolled into view never waits behind a long request.
   const SCREEN_CHARACTERS = 600, PAGE_CHARACTERS = 6000, SCREEN_REQUESTS = 4, PAGE_REQUESTS = 2;
-  // The lookup endpoint takes at most 100,000 UTF-16 code units of block context.
-  const CONTEXT_CHARACTERS = 100000;
   // The height a word panel usually reaches once its meanings and details arrive (two meanings, a
   // definition, and the word's status), kept free for it when it opens above the word.
   const WORD_PANEL_HEIGHT = 300;
@@ -32,7 +33,7 @@
   };
 
   let mode, host, panel, live, toast, toastUndo, summary, restButton, observer, timer, retryTimer, scrollTimer, statusTimer, selection;
-  let languageName, root;
+  let root;
   // `offline`: the last analysis could not reach NeoAnki2. Analysis then pauses until
   // `retryAt`, doubling up to 5 minutes; underlines already shown stay.
   let offline = false, retryAt = 0, backoff = 0, screenRequests = 0, pageRequests = 0;
@@ -49,12 +50,10 @@
   const blockData = new Map(), dirty = new Set(), queue = new Map();
   // Expressions opened on this page; "Mark the rest as known" leaves them out.
   const touched = new Set();
-  // Changes shown before NeoAnki2 has saved them, by match key (`change`): every occurrence of the
-  // word shows its new underline at once. Each entry `{ key, state, cards, until, prior, previous }`
-  // applies to units the app reported at an epoch before `until`, Infinity while it is saved; the
-  // first analysis asked after the save reports the app's own state. `prior` is what the word showed
-  // before, for Undo; `previous` the entry it replaced, restored if this one fails.
-  const expected = new Map();
+  // Changes shown before NeoAnki2 has saved them, by match key (`change`, `model.overlay`): every
+  // occurrence of the word shows its new underline at once; the first analysis asked after the
+  // save reports the app's own state.
+  const expected = model.overlay();
   // What each word showed while it followed your reviews, by match key, as the panel last saw it
   // with no judgment of yours: Use review history goes back to it at once.
   const baselines = new Map();
@@ -69,51 +68,6 @@
   function idOf(block) {
     if (!ids.has(block)) ids.set(block, `b${++nextId}`);
     return ids.get(block);
-  }
-
-  function blockOf(element) {
-    const nearest = element.closest(blocks);
-    return nearest && root.contains(nearest) ? nearest : root;
-  }
-
-  // Visible text in the learning language, grouped by its nearest block element.
-  function collect(scope) {
-    const byBlock = new Map();
-    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const parent = node.parentElement;
-      if (!parent || !node.data || parent.closest(excluded)) continue;
-      const declared = parent.closest('[lang]');
-      if (declared && declared !== document.documentElement
-          && declared.lang.toLowerCase().split('-')[0] !== mode.language.split('-')[0]) continue;
-      if (!parent.getClientRects().length || getComputedStyle(parent).visibility === 'hidden') continue;
-      const block = blockOf(parent);
-      const group = byBlock.get(block) || { text: '', parts: [] };
-      group.parts.push({ node, start: group.text.length });
-      group.text += node.data;
-      byBlock.set(block, group);
-    }
-    return byBlock;
-  }
-
-  function point(group, offset, end = false) {
-    const { parts } = group;
-    let low = 0, high = parts.length - 1;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      const limit = parts[middle].start + parts[middle].node.length;
-      if (offset < limit || (end && offset === limit)) high = middle;
-      else low = middle + 1;
-    }
-    const part = parts[low];
-    return [part.node, Math.max(0, Math.min(part.node.length, offset - part.start))];
-  }
-
-  function makeRange(group, start, end) {
-    const range = document.createRange();
-    range.setStart(...point(group, start));
-    range.setEnd(...point(group, end, true));
-    return range;
   }
 
   function clearWords(data) {
@@ -138,8 +92,8 @@
     for (const unit of units) {
       const { start, end } = unit;
       if (!unit.countable || !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= group.text.length)) continue;
-      const word = { key: unit.key, text: unit.text, phrase: unit.kind === 'phrase', lemma: unit.judgmentLemma,
-        reported: { state: unit.state, cards: unit.cards }, sent, underline: null, range: makeRange(group, start, end) };
+      const word = { key: unit.key, lemma: unit.judgmentLemma, reported: { state: unit.state, cards: unit.cards }, sent,
+        underline: null, range: text.makeRange(group, start, end) };
       show(word);
       data.words.push(word);
       while (first < group.parts.length && group.parts[first].start + group.parts[first].node.length <= start) first++;
@@ -152,7 +106,7 @@
 
   // Shows `word` as the app reported it, or as a change on the page made it (`expected`).
   function show(word) {
-    const { state, cards } = model.shown(word.reported, expected.get(word.key), word.sent);
+    const { state, cards } = expected.shown(word.key, word.reported, word.sent);
     const next = model.underline({ state, cards });
     if (next !== word.underline) {
       highlights[word.underline]?.delete(word.range);
@@ -182,26 +136,19 @@
   function change(key, value) {
     const now = showing(key);
     if (!now) return undefined;
-    const entry = { key, ...model.anticipate(now, value), until: Infinity, prior: now, previous: expected.get(key) };
-    expected.set(key, entry);
+    const entry = expected.add(key, now, value);
     restyle(key);
     return entry;
   }
 
   // The change is saved: analyses asked from now on report it (call after `judged`).
   function settle(entry) {
-    if (entry) entry.until = epoch;
+    expected.settle(entry, epoch);
   }
 
   // The change wasn't saved: the word shows what it showed before at once.
   function revert(entry) {
-    if (!entry) return;
-    entry.failed = true;
-    if (expected.get(entry.key) !== entry) return;
-    let previous = entry.previous;
-    while (previous?.failed) previous = previous.previous;
-    if (previous) expected.set(entry.key, previous); else expected.delete(entry.key);
-    restyle(entry.key);
+    if (expected.revert(entry)) restyle(entry.key);
   }
 
   // Before a judgment: when the panel's rows show no judgment of yours and the word shows what the
@@ -212,29 +159,6 @@
     const entry = word && expected.get(word.key);
     if (!word || !picked.rows || model.describe(picked.rows, picked.state).explicit || (entry && word.sent < entry.until)) return;
     baselines.set(word.key, { state: word.state, cards: word.cards });
-  }
-
-  // Whether a collected block reads exactly as when it was last collected, so its units still stand.
-  // Attribute changes often collect a block again without changing what it shows.
-  function unchanged(block, group) {
-    const prior = blockData.get(block)?.group;
-    return prior?.text === group.text && prior.parts.length === group.parts.length
-      && prior.parts.every((part, index) => part.node === group.parts[index].node && part.start === group.parts[index].start);
-  }
-
-  // Whether `block` is inside one of `scopes`.
-  function within(block, scopes) {
-    for (let element = block; element && element !== root.parentElement; element = element.parentElement) {
-      if (scopes.has(element)) return true;
-    }
-    return false;
-  }
-
-  function hasDirtyAncestor(scope) {
-    for (let parent = scope.parentElement; parent && parent !== root.parentElement; parent = parent.parentElement) {
-      if (dirty.has(parent)) return true;
-    }
-    return false;
   }
 
   function schedule(delay = 0) {
@@ -256,12 +180,12 @@
     }
     const seen = new Set();
     for (const scope of dirty) {
-      if (!scope.isConnected || hasDirtyAncestor(scope)) continue;
-      const collected = collect(scope);
+      if (!scope.isConnected || text.within(scope.parentElement, dirty, root)) continue;
+      const collected = text.collect(scope, root, mode.language);
       if (!collected.has(scope)) forget(scope);
       for (const [block, group] of collected) {
         seen.add(block);
-        if (unchanged(block, group)) continue;
+        if (text.unchanged(blockData.get(block)?.group, group)) continue;
         forget(block);
         for (const part of group.parts) groups.set(part.node, group);
         blockData.set(block, { id: idOf(block), group, words: [], epoch: -1 });
@@ -270,18 +194,13 @@
     }
     // A block hidden by an attribute change is still connected but no longer collected.
     if (restyled) {
-      for (const block of [...blockData.keys()]) if (!seen.has(block) && within(block, dirty)) forget(block);
+      for (const block of [...blockData.keys()]) if (!seen.has(block) && text.within(block, dirty, root)) forget(block);
       restyled = false;
     }
     dirty.clear();
     for (const block of [...blockData.keys()]) if (!block.isConnected) forget(block);
     updateBadge();
     pump();
-  }
-
-  // How far `block` is from the viewport: 0 on screen, otherwise pixels above or below it.
-  function viewportDistance(rect) {
-    return rect.bottom < 0 ? -rect.bottom : Math.max(0, rect.top - innerHeight);
   }
 
   // Sends the next batches while fewer than the allowed requests are on their way: the screen
@@ -293,7 +212,7 @@
       for (const [block, priority] of queue) {
         if (!block.isConnected || !blockData.has(block)) { queue.delete(block); continue; }
         const rect = block.getBoundingClientRect();
-        items.push({ block, priority, top: rect.top, distance: viewportDistance(rect), length: blockData.get(block).group.text.length });
+        items.push({ block, priority, top: rect.top, distance: text.viewportDistance(rect), length: blockData.get(block).group.text.length });
       }
       const batch = model.nextBatch(items, { screen: SCREEN_CHARACTERS, page: PAGE_CHARACTERS });
       if (!batch.items.length || (!batch.screen && (screenRequests || pageRequests >= PAGE_REQUESTS))) return;
@@ -323,7 +242,7 @@
     const sent = list.map(block => ({ block, data: blockData.get(block) }));
     if (screen) screenRequests++; else pageRequests++;
     try {
-      const result = await send('Analyze', { blocks: sent.map(({ data }) => ({ id: data.id, text: data.group.text.toWellFormed() })) });
+      const result = await send('Analyze', { blocks: sent.map(({ data }) => ({ id: data.id, text: data.group.text })) });
       if (requested !== session) return;
       offline = false;
       backoff = 0;
@@ -362,34 +281,15 @@
     }
   }
 
-  // Collect only the blocks a mutation touched. Removed blocks are dropped in the next pass.
-  // Attribute changes (hidden, class, style, open, aria-hidden) can show or hide text, so they
-  // collect the element's block again; blocks whose text didn't change keep their words.
+  // Collect only the blocks a mutation touched (`text.touch`). Removed blocks are dropped in the
+  // next pass; blocks whose text didn't change keep their words.
   function changed(records) {
     if (!root) return;
     if (rootMoved()) { schedule(120); return; }
-    let removedBlock = false;
-    const mark = node => {
-      const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-      if (element && root.contains(element)) dirty.add(blockOf(element));
-    };
-    for (const record of records) {
-      if (record.type === 'attributes') {
-        const target = record.target;
-        if (host?.contains(target) || record.oldValue === target.getAttribute(record.attributeName)) continue;
-        if (root.contains(target)) { dirty.add(blockOf(target)); restyled = true; }
-        else if (target.contains(root)) { dirty.add(root); restyled = true; }
-        continue;
-      }
-      if (record.type !== 'childList') { mark(record.target); continue; }
-      for (const added of record.addedNodes) mark(added.nodeType === Node.ELEMENT_NODE && added.matches(blocks) ? added : record.target);
-      for (const removed of record.removedNodes) {
-        if (removed.nodeType !== Node.ELEMENT_NODE || !removed.matches(blocks)) mark(record.target);
-        else removedBlock ||= root.contains(record.target);
-      }
-    }
+    const result = text.touch(records, root, host, dirty);
+    restyled ||= result.restyled;
     if (dirty.size > 500) { dirty.clear(); dirty.add(root); }
-    if (dirty.size || removedBlock) schedule(120);
+    if (dirty.size || result.removedBlock) schedule(120);
   }
 
   // Page coverage from the units the app returned: known occurrences of countable units, without
@@ -410,48 +310,27 @@
   function updateBadge() {
     if (!summary) return;
     const result = coverage();
-    const parts = [`Reading · ${languageName}`];
+    const parts = [`Reading · ${mode.name}`];
     if (result.percent !== null) parts.push(`${result.percent}% known`, `${result.newWords.toLocaleString()} new`);
     if (offline) parts.push('NeoAnki2 is not running — showing words already read');
     summary.textContent = parts.join(' · ');
     restButton.disabled = offline || !result.newWords || Boolean(selection?.pending);
   }
 
-  function groupOffset(group, node, offset) {
-    if (node.nodeType !== Node.TEXT_NODE) return undefined;
-    const part = group.parts.find(value => value.node === node);
-    return part ? part.start + offset : undefined;
-  }
-
-  // The block around a selection, as UTF-16 offsets, for the app to find its sentence. A very long
-  // block is cut to a window around the selection.
-  function blockContext(group, start, end) {
-    if (!group || start === undefined || end === undefined || start > end) return undefined;
-    let text = group.text, offset = 0;
-    if (text.length > CONTEXT_CHARACTERS) {
-      const margin = Math.max(0, Math.floor((CONTEXT_CHARACTERS - (end - start)) / 2));
-      offset = Math.max(0, start - margin);
-      text = text.slice(offset, Math.min(text.length, end + margin));
-      if (text.length > CONTEXT_CHARACTERS) return undefined;
-    }
-    // Well formed, as the app requires; a window's cut through a surrogate pair included.
-    return { text: text.toWellFormed(), start: start - offset, end: end - offset };
-  }
-
   function captureFrom(range, unit) {
     const group = groups.get(range.startContainer);
     const expression = range.toString().trim();
     if (!expression || expression.length > 250) return null;
-    const start = group && groupOffset(group, range.startContainer, range.startOffset);
-    const end = group && groupOffset(group, range.endContainer, range.endOffset);
-    return { expression, block: blockContext(group, start, end), unit, rect: range.getBoundingClientRect() };
+    const start = group && text.groupOffset(group, range.startContainer, range.startOffset);
+    const end = group && text.groupOffset(group, range.endContainer, range.endOffset);
+    return { expression, block: text.blockContext(group, start, end), unit, rect: range.getBoundingClientRect() };
   }
 
   // Click an underlined word to open it. Known and ignored words open with Option/Alt-click,
   // so an ordinary click on them still selects text.
   function findSelection(event) {
     if (!event.isTrusted || !mode || host?.contains(event.target) || event.composedPath().includes(host)
-      || event.target.closest?.(excluded)) return;
+      || event.target.closest?.(text.excluded)) return;
     const picked = document.getSelection();
     if (picked && !picked.isCollapsed && picked.rangeCount > 0) {
       const capture = captureFrom(picked.getRangeAt(0));
@@ -471,27 +350,7 @@
     } else { close(); }
   }
 
-  function node(tag, text, parent, attributes = {}) {
-    const element = document.createElement(tag);
-    if (text) element.textContent = text;
-    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
-    parent.append(element);
-    return element;
-  }
-
-  function button(parent, title, action) {
-    const control = node('button', title, parent, { type: 'button' });
-    control.addEventListener('click', action);
-    return control;
-  }
-
-  function closeButton(parent) {
-    const control = button(parent, '×', () => close(true));
-    control.className = 'close';
-    control.title = 'Close';
-    control.setAttribute('aria-label', 'Close');
-    return control;
-  }
+  const closeButton = parent => globalThis.NeoAnkiReadingPanel.closeButton(parent, () => close(true));
 
   function errorText(error) {
     clearTimeout(statusTimer);
@@ -525,7 +384,7 @@
     clearTimeout(retryTimer);
     if (rootMoved()) schedule();
     for (const [block] of blockData) {
-      if (!queue.has(block) && viewportDistance(block.getBoundingClientRect()) === 0) queue.set(block, false);
+      if (!queue.has(block) && text.viewportDistance(block.getBoundingClientRect()) === 0) queue.set(block, false);
     }
     pump();
   }
@@ -545,6 +404,17 @@
     if (restoreFocus) before?.focus?.({ preventScroll: true });
   }
 
+  // Shows the panel for `picked`, a word or Mark the rest.
+  function showPanel(picked) {
+    selection = picked;
+    shown = true;
+    panel.hidden = false;
+    renderPanel();
+  }
+
+  // The app's lookup of the word in its block: meanings, note, dictionary form, state, and sentence.
+  const lookup = picked => send('Lookup', { expression: picked.expression, ...(picked.block ? { block: picked.block } : {}) });
+
   async function open(capture) {
     if (selection?.pending) return;
     // A judgment's Undo stays while the next word opens, so marking words one after another keeps it.
@@ -556,14 +426,10 @@
     const picked = { ...capture, phrase, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
       prefix: '', suffix: '', focus: document.activeElement, session,
       undo: undefined, options: null, rows: null, pending: false, key: crypto.randomUUID() };
-    selection = picked;
-    shown = true;
-    panel.hidden = false;
-    renderPanel();
+    showPanel(picked);
     void loadDetails(picked);
-    picked.optionsRequest = send('Options', { expression: picked.expression.toWellFormed(), ...(picked.block ? { block: picked.block } : {}) });
     try {
-      const options = await picked.optionsRequest;
+      const options = await lookup(picked);
       picked.options = options;
       picked.match ??= options.key;
       picked.state ??= options.state;
@@ -572,7 +438,7 @@
         Object.assign(picked, { sentence, occurrence, prefix, suffix });
       }
     } catch (error) {
-      picked.options = { decks: [], meanings: [] };
+      picked.options = { meanings: [] };
       if (selection === picked) errorText(error);
     }
     if (selection === picked && !picked.pending && !picked.composing) renderPanel();
@@ -625,7 +491,7 @@
     const picked = selection;
     if (!picked) return;
     panel.classList.toggle('bulk-panel', picked.kind === 'rest');
-    if (picked.kind === 'rest') { renderRest(focus); return; }
+    if (picked.kind === 'rest') { rest.renderRest(focus); return; }
     // Keep action buttons mounted while background results arrive so a click or keyboard focus isn't lost.
     let built = false;
     if (!picked.controls?.mark.isConnected) {
@@ -636,7 +502,7 @@
       // The buttons come first and keep their places from the moment the panel opens; everything
       // that arrives later (meanings, definition, status details) appears below them.
       // Sentence mining leads; judgments apply to the word as a whole, so only mining needs a meaning.
-      const create = button(node('div', '', panel, { class: 'actions' }), 'Mine sentence', () => { void showComposer(); });
+      const create = button(node('div', '', panel, { class: 'actions' }), 'Mine sentence', () => { void composer.showComposer(); });
       create.classList.add('primary');
       const actions = node('div', '', panel, { class: 'actions judgments' });
       const mark = button(actions, 'Remove from Known', () => { void markAndClose(); });
@@ -715,6 +581,18 @@
     return { expression: picked.expression, ...(sense ? { sense } : {}), ...(lemma ? { lemma } : {}) };
   }
 
+  // The term a judgment saves: as `termOf`, else the dictionary form the spelling's rows name.
+  function judgedTerm(picked) {
+    const term = termOf(picked);
+    term.lemma ??= picked.rows?.find(row => !row.term.sense && row.term.lemma)?.term.lemma;
+    return term;
+  }
+
+  // The state a judgment gives the word: removed from Known, a word with reviewed cards is learning.
+  function stateAfter(picked, judgment) {
+    return judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards) ? 'learning' : judgment;
+  }
+
   const judgedMessage = {
     known: expression => `${expression} marked as known.`,
     unfamiliar: expression => `${expression} removed from Known.`,
@@ -729,8 +607,7 @@
 
   // The change a judgment makes to the word's underline (`model.anticipate`).
   function judgmentChange(picked, judgment) {
-    return { judgment, learning: judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards),
-      cards: picked.rows?.some(row => row.hasCards) };
+    return { judgment, learning: stateAfter(picked, judgment) === 'learning', cards: picked.rows?.some(row => row.hasCards) };
   }
 
   // I know this (or Remove from Known) closes the panel at once and changes the word's underline
@@ -740,18 +617,17 @@
     const picked = selection;
     if (!picked || picked.pending) return;
     const judgment = picked.controls.known ? 'unfamiliar' : 'known';
-    const term = termOf(picked);
-    term.lemma ??= picked.rows?.find(row => !row.term.sense && row.term.lemma)?.term.lemma;
-    const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
+    const term = judgedTerm(picked);
+    const state = stateAfter(picked, judgment);
     const previousState = picked.state;
     noteBaseline(picked);
     const shown = change(picked.match, judgmentChange(picked, judgment));
     close(true);
     try {
-      const receipt = await send('Batch', { entries: [{ term, judgment }], keys: [crypto.randomUUID()] });
+      const receipt = await send('Batch', { entries: [{ term, judgment }], key: crypto.randomUUID() });
       if (!current(picked)) return;
-      const undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()] } : undefined;
-      saved(picked, learning ? 'learning' : judgment);
+      const undo = receipt.recorded ? { batchIds: receipt.batchIds, key: crypto.randomUUID() } : undefined;
+      saved(picked, state);
       settle(shown);
       announce(judgedMessage[judgment](picked.expression), undo && (() => { void undoMark(picked, undo, previousState, shown?.prior); }));
     } catch (error) {
@@ -761,10 +637,10 @@
   }
 
   // Undo in the corner: the word's underline goes back at once.
-  async function undoMark(picked, { batchIds, keys }, previousState, prior) {
+  async function undoMark(picked, { batchIds, key }, previousState, prior) {
     const shown = prior && change(picked.match, { restore: prior });
     try {
-      const result = await send('UndoBatches', { batchIds, keys });
+      const result = await send('UndoBatches', { batchIds, key });
       if (!current(picked)) return;
       if (result.recorded) {
         saved(picked, previousState);
@@ -797,7 +673,7 @@
     const before = picked.state;
     let state;
     try {
-      state = (await send('Options', { expression: picked.expression.toWellFormed(), ...(picked.block ? { block: picked.block } : {}) }))?.state;
+      state = (await lookup(picked))?.state;
     } catch {}
     if (selection !== picked || picked.state !== before) return;
     picked.state = state;
@@ -825,27 +701,24 @@
       if (judgment) {
         // A one-word batch gives Undo the server's previous judgment even if panel details are still loading.
         if (picked.retryJudgment?.entry.judgment !== judgment) {
-          const term = termOf(picked);
-          term.lemma ??= picked.rows?.find(row => !row.term.sense && row.term.lemma)?.term.lemma;
-          picked.retryJudgment = { entry: { term, judgment }, key: crypto.randomUUID() };
+          picked.retryJudgment = { entry: { term: judgedTerm(picked), judgment }, key: crypto.randomUUID() };
         }
         const { entry, key } = picked.retryJudgment;
-        const receipt = await send('Batch', { entries: [entry], keys: [key] });
+        const receipt = await send('Batch', { entries: [entry], key });
         if (current(picked)) {
           judged(picked.match);
           settle(shown);
         }
         if (selection !== picked) return;
         picked.retryJudgment = undefined;
-        picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, keys: [crypto.randomUUID()], previousState: picked.state, prior } : undefined;
+        picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, key: crypto.randomUUID(), previousState: picked.state, prior } : undefined;
         // The panel shows the new status; after Use review history the app reports it again.
-        const learning = judgment === 'unfamiliar' && picked.rows?.some(row => row.hasReviewedCards);
-        if (judgment !== 'reviewHistory') picked.state = learning ? 'learning' : judgment;
+        if (judgment !== 'reviewHistory') picked.state = stateAfter(picked, judgment);
         else void refreshState(picked);
         announce(judgedMessage[judgment](picked.expression));
       } else {
-        const { batchIds, keys, previousState } = picked.undo;
-        const result = await send('UndoBatches', { batchIds, keys });
+        const { batchIds, key, previousState } = picked.undo;
+        const result = await send('UndoBatches', { batchIds, key });
         if (current(picked)) {
           judged(picked.match);
           if (result.recorded) settle(shown); else revert(shown);
@@ -870,295 +743,6 @@
     }
   }
 
-  // "Mark the rest as known": every unassessed word on the page that you didn't open. The app
-  // analyzes the whole page again and lists them (`restOfPage`); this page only shows the list.
-  async function offerRest() {
-    if (selection?.pending || !mode) return;
-    const picked = { kind: 'rest', focus: document.activeElement, pending: true, session };
-    selection = picked;
-    shown = true;
-    panel.hidden = false;
-    renderPanel();
-    work();
-    const sent = [...blockData].filter(([block]) => block.isConnected);
-    const byId = new Map(sent.map(([block, data]) => [data.id, data]));
-    const chosen = new Map();
-    try {
-      for (const list of model.requests(sent.map(([, data]) => ({ id: data.id, text: data.group.text.toWellFormed() })))) {
-        const asked = epoch;
-        const result = await send('Analyze', { blocks: list, restOfPage: { touched: [...touched].slice(-10000).map(value => value.toWellFormed()) } });
-        if (selection !== picked || !current(picked)) return;
-        for (const value of result.blocks || []) {
-          const data = byId.get(value.id);
-          if (data && [...blockData.values()].includes(data)) render(data, value.units || [], asked);
-        }
-        for (const entry of result.restOfPage || []) if (!chosen.has(entry.key)) chosen.set(entry.key, entry);
-      }
-    } catch (error) {
-      if (selection === picked) { errorText(error); close(true); }
-      return;
-    } finally { updateBadge(); }
-    picked.entries = [...chosen.values()].map(({ key, expression, lemma, judgment }) =>
-      ({ key, term: { expression, ...(lemma ? { lemma } : {}) }, judgment: judgment || 'known' }));
-    // One key per batch of 20,000 judgments, kept with the entries so a retry replays them.
-    picked.keys = Array.from({ length: Math.ceil(picked.entries.length / 20000) }, () => crypto.randomUUID());
-    picked.pending = false;
-    renderPanel({ focus: true });
-  }
-
-  function renderRest(focus) {
-    const picked = selection;
-    panel.replaceChildren();
-    const top = node('div', '', panel, { class: 'top' });
-    node('strong', 'Mark the rest as known', top);
-    closeButton(top);
-    let primary;
-    const actions = () => node('div', '', panel, { class: 'actions' });
-    if (!picked.entries) {
-      node('p', 'Collecting the words on this page…', panel, { class: 'status' });
-    } else if (picked.receipt) {
-      node('p', picked.resultMessage, panel, { class: 'status' });
-      if (picked.receipt.recorded) {
-        primary = button(actions(), 'Undo', () => { void undoRest(); });
-        primary.disabled = picked.pending;
-      }
-    } else if (!picked.entries.length) {
-      node('p', 'Every word on this page already has a status, or you opened it.', panel, { class: 'status' });
-    } else {
-      const count = picked.entries.length;
-      let ignoredCount = picked.entries.filter(entry => entry.judgment === 'ignored').length;
-      const status = node('p', '', panel, { class: 'status', 'aria-live': 'polite' });
-      const words = node('div', '', panel, { class: 'word-preview', tabindex: '0',
-        role: 'region', 'aria-label': 'Words in this batch' });
-      for (const entry of picked.entries) {
-        const { expression } = entry.term;
-        const word = node('div', '', words, { class: 'word-entry' });
-        node('span', expression, word, { lang: mode.language });
-        const toggle = button(word, '', () => {
-          const ignore = entry.judgment === 'known';
-          entry.judgment = ignore ? 'ignored' : 'known';
-          ignoredCount += ignore ? 1 : -1;
-          updateToggle();
-          updateSummary();
-        });
-        function updateToggle() {
-          const ignored = entry.judgment === 'ignored';
-          const action = ignored ? 'Keep' : 'Ignore';
-          toggle.textContent = ignored ? '↶' : '×';
-          toggle.title = action;
-          toggle.setAttribute('aria-label', `${action} ${expression}`);
-          word.classList.toggle('word-ignored', ignored);
-        }
-        // Keep the submitted choices and keys together if the response is lost and the user retries.
-        toggle.disabled = Boolean(picked.submitted);
-        updateToggle();
-      }
-      node('p', 'Words you opened here, words you’re learning, and words marked not known or ignored are left out.', panel, { class: 'hint' });
-      const row = actions();
-      primary = button(row, '', () => { void markRest(); });
-      primary.disabled = picked.pending;
-      button(row, 'Cancel', () => close(true)).disabled = picked.pending;
-      function updateSummary() {
-        const knownCount = count - ignoredCount;
-        status.textContent = ignoredCount
-          ? `Mark as known: ${knownCount.toLocaleString()}. Ignore: ${ignoredCount.toLocaleString()}.`
-          : `Mark ${count.toLocaleString()} ${count === 1 ? 'word' : 'words'} on this page as known?`;
-        primary.textContent = picked.pending ? 'Saving…' : picked.submitted ? 'Retry save' : ignoredCount ? 'Apply changes' : 'Mark as known';
-      }
-      updateSummary();
-    }
-    positionPanel();
-    if (focus) primary?.focus();
-  }
-
-  async function markRest() {
-    const picked = selection;
-    if (picked?.kind !== 'rest' || picked.pending) return;
-    picked.pending = true;
-    picked.submitted = true;
-    renderPanel();
-    try {
-      const receipt = await send('Batch', { entries: picked.entries.map(({ term, judgment }) => ({ term, judgment })), keys: picked.keys });
-      picked.receipt = receipt;
-      picked.undoKeys = receipt.batchIds.map(() => crypto.randomUUID());
-      if (!current(picked)) return;
-      const changedCount = `${receipt.recorded.toLocaleString()} ${receipt.recorded === 1 ? 'word' : 'words'}`;
-      picked.resultMessage = picked.entries.some(entry => entry.judgment === 'ignored')
-        ? `Updated ${changedCount}.` : `Marked ${changedCount} as known.`;
-      judged();
-      announce(picked.resultMessage);
-    } catch (error) { if (current(picked)) errorText(error); }
-    finally {
-      picked.pending = false;
-      if (selection === picked) renderPanel({ focus: true });
-    }
-  }
-
-  async function undoRest() {
-    const picked = selection;
-    if (!picked?.receipt || picked.pending) return;
-    picked.pending = true;
-    renderPanel();
-    try {
-      await send('UndoBatches', { batchIds: picked.receipt.batchIds, keys: picked.undoKeys });
-      if (!current(picked)) return;
-      judged();
-      announce('Undone. Those words are unassessed again.');
-      picked.pending = false;
-      close(true);
-    } catch (error) { errorText(error); }
-    finally {
-      picked.pending = false;
-      if (selection === picked) renderPanel({ focus: true });
-    }
-  }
-
-  // The same sentence, ignoring case and spacing: a dictionary example equal to the page's is
-  // not offered again.
-  const sameSentence = (left, right) => {
-    const plain = value => String(value || '').normalize('NFC').toLocaleLowerCase(mode.language).replace(/\s+/gu, ' ').trim();
-    return plain(left) === plain(right);
-  };
-
-  async function showComposer() {
-    const picked = selection;
-    if (!picked || picked.pending) return;
-    picked.composing = true;
-    panel.replaceChildren();
-    const top = node('div', '', panel, { class: 'top' });
-    node('strong', 'Mine sentence', top);
-    const back = button(top, 'Back', () => { picked.composing = false; renderPanel(); });
-    const form = node('form', '', panel);
-    const gloss = chosenGloss(picked);
-    const examples = (gloss?.examples || []).filter(example =>
-      example.sentence.toLocaleLowerCase(mode.language).split(example.form.toLocaleLowerCase(mode.language)).length === 2 &&
-      /\p{L}/u.test(example.sentence.replace(example.form, '')) &&
-      !sameSentence(example.sentence, picked.sentence));
-    const pageSentence = /\p{L}/u.test(picked.sentence.replace(picked.expression, '')) ? picked.sentence : '';
-    let readingExample = pageSentence ? null : examples[0];
-    // The sentence leads: it is what is mined. The Cloze preview sits right under it.
-    const sentence = node('textarea', '', node('label', 'Example sentence', form), { rows: '3', required: '', maxlength: '2000', lang: mode.language });
-    sentence.value = pageSentence || readingExample?.sentence || picked.sentence || '';
-    let dictionaryChoice;
-    if (examples.length) {
-      const label = pageSentence ? 'Dictionary example for Cloze' : 'Dictionary example';
-      dictionaryChoice = node('select', '', node('label', label, form));
-      dictionaryChoice.add(new Option(pageSentence ? 'Use the reading sentence' : 'Enter a sentence', ''));
-      for (const [index, example] of examples.entries()) {
-        dictionaryChoice.add(new Option([example.sentence, example.source].filter(Boolean).join(' — '), String(index)));
-      }
-      if (readingExample) dictionaryChoice.value = '0';
-      dictionaryChoice.addEventListener('change', () => {
-        if (!pageSentence) {
-          readingExample = chosenExample();
-          sentence.value = readingExample?.sentence || '';
-        }
-        picked.key = crypto.randomUUID();
-        previewText();
-      });
-    }
-    const preview = node('p', '', form, { class: 'preview', 'aria-live': 'polite' });
-    const meaning = node('input', '', node('label', 'Meaning', form), { required: '', maxlength: '1000' });
-    meaning.value = gloss?.meaning || '';
-    const hint = node('p', '', form, { class: 'hint' });
-    const row = node('div', '', form, { class: 'row' });
-    const deck = node('select', '', node('label', 'Deck', row));
-    const decks = picked.options?.decks || [];
-    deck.add(new Option('Unassigned', ''));
-    for (const value of decks) deck.add(new Option(value.name, value.id));
-    if (decks.some(value => value.id === picked.options.lastDeck)) deck.value = picked.options.lastDeck;
-    deck.addEventListener('change', () => {
-      picked.options.lastDeck = deck.value;
-      void send('RememberDeck', { deckID: deck.value }).catch(errorText);
-    });
-    const meaningLanguage = node('input', '', node('label', 'Meaning in', row, { class: 'narrow' }), { required: '' });
-    meaningLanguage.value = gloss?.language || mode.meaningLanguage;
-    // A phrase from a video can bring the video's frame and its audio.
-    let withMedia;
-    if (picked.phrase) {
-      const label = node('label', '', form, { class: 'check' });
-      withMedia = node('input', '', label, { type: 'checkbox' });
-      withMedia.checked = true;
-      label.append(' Screenshot and audio');
-    }
-    node('button', 'Save cards', node('div', '', form, { class: 'actions end' }), { type: 'submit', class: 'primary' });
-    const chosenExample = () => dictionaryChoice?.value ? examples[Number(dictionaryChoice.value)] : null;
-    const secondExample = () => pageSentence ? chosenExample() : null;
-    const previewText = () => {
-      const second = secondExample();
-      const text = second?.sentence || sentence.value;
-      const target = second?.form || readingExample?.form || picked.expression;
-      const index = text.toLowerCase().indexOf(target.toLowerCase());
-      preview.textContent = index < 0 ? 'Use an example containing the selected word or phrase.'
-        : `Cloze preview: ${text.slice(0, index)}[…]${text.slice(index + target.length)}`;
-      const definition = meaning.value.trim();
-      hint.hidden = !definition;
-      hint.textContent = `Cloze hint · ${definition}`;
-    };
-    previewText();
-    for (const field of [meaning, meaningLanguage, sentence, deck]) field.addEventListener('input', () => {
-      if (field === sentence && readingExample?.sentence !== sentence.value) {
-        readingExample = null;
-        if (!pageSentence && dictionaryChoice) dictionaryChoice.value = '';
-      }
-      picked.key = crypto.randomUUID();
-      previewText();
-    });
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (picked.pending) return;
-      picked.pending = true;
-      const second = secondExample();
-      const sense = picked.choice === undefined ? undefined : picked.options.meanings[picked.choice].meaning;
-      const term = termOf(picked, sense);
-      if (readingExample) {
-        term.lemma ??= picked.expression;
-        term.expression = readingExample.form;
-      }
-      const draft = { term, meaning: meaning.value, meaningLanguage: meaningLanguage.value,
-        sentence: sentence.value, occurrence: sentence.value === picked.sentence ? picked.occurrence : 0,
-        deckID: deck.value, productionSentence: second?.sentence, productionForm: second?.form,
-        usePageSource: Boolean(pageSentence && sentence.value === pageSentence),
-        quote: { prefix: picked.prefix || '', suffix: picked.suffix || '' },
-        ...(picked.phrase && pageSentence && sentence.value === pageSentence ? { itemSource: video.source(picked.phrase) } : {}),
-        dictionarySources: [...new Set([readingExample?.source, second?.source].filter(Boolean))] };
-      back.disabled = true;
-      for (const field of form.elements) field.disabled = true;
-      // Saving gives the word the cards underline everywhere on the page at once; it goes back if
-      // the cards weren't saved.
-      const shown = change(picked.match, { mined: true, spelling: !readingExample });
-      try {
-        // The phrase is played once to record it; a retry sends the same recording.
-        if (withMedia?.checked && draft.itemSource) {
-          announce('Recording the phrase…');
-          picked.media ??= await video.capture(picked.phrase);
-        }
-        const media = withMedia?.checked && draft.itemSource && (picked.media.screenshot || picked.media.audio) ? picked.media : undefined;
-        const saved = await send('Create', { draft, key: picked.key, ...(media ? { media } : {}) });
-        if (current(picked)) {
-          judged(picked.match);
-          settle(shown);
-          // The word now has cards: what it showed before no longer follows from your reviews alone.
-          baselines.delete(picked.match);
-        }
-        announce(saved?.notice || (withMedia?.checked && picked.media?.problem)
-          || (media ? 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.' : 'Sentence mined: its cards are in NeoAnki2.'));
-        picked.pending = false;
-        if (selection === picked) close(true);
-      } catch (error) {
-        revert(shown);
-        errorText(error);
-      }
-      finally {
-        picked.pending = false;
-        back.disabled = false;
-        for (const field of form.elements) field.disabled = false;
-      }
-    });
-    positionPanel();
-    meaning.focus();
-  }
-
   function start(next) {
     if (mode) { refresh(); return; }
     mode = next;
@@ -1175,74 +759,11 @@
     }
     const shadow = host.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(`
-      :host { all: initial; color-scheme: light dark;
-        --text: light-dark(#1f2328, #ecedef); --muted: light-dark(#5f6670, #a4a9b2);
-        --surface: light-dark(#ffffff, #23252a); --raised: light-dark(#f3f4f6, #2e3137);
-        --line: light-dark(#dfe1e5, #3b3f46); --accent: light-dark(#2f6fe4, #8ab4ff);
-        --on-accent: light-dark(#ffffff, #0d1b33); --danger: light-dark(#b42318, #ff9e94); }
-      * { box-sizing: border-box; }
-      #badge, section, .toast { position: fixed; z-index: 2147483647; color: var(--text); background: var(--surface);
-        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-        border: 1px solid var(--line); box-shadow: 0 8px 28px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .08); }
-      #badge { right: 14px; top: 14px; max-width: min(620px, calc(100vw - 28px)); display: flex; flex-wrap: wrap;
-        gap: 4px 6px; align-items: center; padding: 4px 4px 4px 12px; border-radius: 18px; }
-      #badge > span { font-weight: 550; margin-right: 4px; }
-      #badge button { border-radius: 999px; }
-      section { width: min(340px, calc(100vw - 16px)); max-height: min(72vh, 480px); overflow: auto; padding: 14px 16px 16px; border-radius: 12px; }
-      section.bulk-panel { width: min(640px, calc(100vw - 16px)); max-height: min(84vh, 620px); }
-      section.bulk-panel:not([hidden]) { display: flex; flex-direction: column; }
-      .bulk-panel > :not(.word-preview) { flex: none; }
-      [hidden], .toast:has(output:empty) { display: none !important; }
-      .reserved { visibility: hidden; }
-      .top, .actions, .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-      .top { justify-content: space-between; flex-wrap: nowrap; gap: 12px; overflow-wrap: anywhere; margin-bottom: 4px; }
-      .top strong { font-size: 15px; font-weight: 650; }
-      .top .word { font-size: 20px; line-height: 1.3; }
-      .actions { margin-top: 10px; }
-      .actions.end { justify-content: flex-end; }
-      .row { flex-wrap: nowrap; align-items: flex-end; gap: 8px; }
-      .row > label { flex: 1; min-width: 0; }
-      .row > label.narrow { flex: 0 0 30%; }
-      .status { margin: 6px 0; color: var(--muted); white-space: pre-wrap; }
-      .definition { margin: 6px 0 8px; font-size: 14px; overflow-wrap: anywhere; }
-      .preview { margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--raised); overflow-wrap: anywhere; }
-      .hint { margin: 6px 0; color: var(--muted); font-size: 12px; }
-      .word-preview { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px 8px;
-        min-height: 0; max-height: min(52vh, 26rem); overflow: auto; overflow-wrap: anywhere;
-        margin-block: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
-      .word-entry { display: inline-flex; align-items: center; gap: 2px; max-inline-size: 100%; }
-      .word-entry > span { min-inline-size: 0; }
-      .word-entry button { display: grid; place-items: center; flex: none; inline-size: 1.5rem; min-height: 1.5rem;
-        padding: 0; border: 0; border-radius: 4px; background: transparent; font-size: 1.2em; line-height: 1; }
-      .word-entry button:not(:disabled):hover { background: var(--raised); }
-      .word-ignored > span { text-decoration: line-through; color: var(--muted); }
-      button, input, select, textarea { font: inherit; color: inherit; }
-      button { padding: 5px 11px; min-height: 30px; cursor: pointer; border-radius: 7px; border: 1px solid var(--line);
-        background: var(--surface); font-weight: 500; }
-      button:not(:disabled):hover { background: var(--raised); }
-      button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-      button.primary:not(:disabled):hover { background: var(--accent); filter: brightness(1.08); }
-      .actions > button.primary:only-child { flex: 1; min-height: 34px; }
-      button.close { flex: none; inline-size: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 50%;
-        background: transparent; color: var(--muted); font-size: 18px; line-height: 1; }
-      button:disabled { cursor: default; opacity: .55; }
-      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      label { display: block; margin-block: 8px; color: var(--muted); font-size: 12px; font-weight: 550; }
-      label.check { display: flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; font-weight: 400; }
-      label.check input { display: inline; width: auto; margin: 0; }
-      input, select, textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line);
-        border-radius: 7px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400; }
-      textarea { resize: vertical; }
-      .toast { right: 14px; bottom: 14px; display: flex; gap: 10px; align-items: center; padding: 9px 14px; border-radius: 10px;
-        max-width: min(360px, calc(100vw - 28px)); }
-      .toast button { flex: none; }
-    `);
+    sheet.replaceSync(css);
     shadow.adoptedStyleSheets = [sheet];
-    languageName = new Intl.DisplayNames([navigator.language], { type: 'language' }).of(mode.language);
     const badge = node('div', '', shadow, { id: 'badge' });
-    summary = node('span', `Reading · ${languageName}`, badge);
-    restButton = button(badge, 'Mark the rest as known', () => { void offerRest(); });
+    summary = node('span', `Reading · ${mode.name}`, badge);
+    restButton = button(badge, 'Mark the rest as known', () => { void rest.offerRest(); });
     restButton.disabled = true;
     button(badge, 'Stop', async () => { try { await send('Stop'); } catch (error) { errorText(error); } });
     panel = node('section', '', shadow, { role: 'dialog', 'aria-label': 'Vocabulary', hidden: '' });
@@ -1313,8 +834,18 @@
     shown = false;
     host?.remove();
     host = panel = live = toast = toastUndo = summary = restButton = undefined;
-    languageName = undefined;
   }
+
+  // What Mark the rest (reading-rest.js) and the composer (reading-composer.js) use of this page.
+  const page = {
+    model, video, send, node, button, closeButton, blockData, touched, baselines,
+    get mode() { return mode; }, get session() { return session; }, get epoch() { return epoch; },
+    get selection() { return selection; }, get panel() { return panel; },
+    showPanel, close, renderPanel, positionPanel, errorText, announce, current, work, render, updateBadge, judged,
+    change, settle, revert, chosenGloss, termOf,
+  };
+  const rest = globalThis.NeoAnkiReadingRest(page);
+  const composer = globalThis.NeoAnkiReadingComposer(page);
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;

@@ -68,10 +68,21 @@ export const READING_UPDATE = 'Update NeoAnki2 to use Reading Mode.';
 export const VIDEO_MINING = 'video.mining';
 export const BROWSER_CAPTURES = 'media.browser-captures';
 export const VIDEO_UPDATE = 'Update NeoAnki2 to mine sentences from videos.';
+// Settings asks for Known Words access (Reading Mode's judgments) only from an app that has it.
+export const KNOWN_WORDS = 'vocabulary.known-words';
+// The learner's language pairs (`GET /v1/language-pairs`), which pick Reading Mode's languages.
+export const LANGUAGE_PAIRS = 'vocabulary.language-pairs';
+
+// A language's name, such as "Japanese" for `ja`, in `locale` (the browser's language unless
+// given); the code itself when Chrome has no name for it.
+export function languageName(code, locale = globalThis.navigator?.language || 'en') {
+  try { return new Intl.DisplayNames([locale], { type: 'language' }).of(code) || code; } catch { return code; }
+}
 
 // The caption tracks of a video to send to the app: those in the learning language, matching the
-// primary language subtag (`pt` for `pt-BR`), human captions before recognized speech. The app
-// chooses among them.
+// primary language subtag (`pt` for `pt-BR`), at most four. The app chooses among them and
+// prefers human captions itself; they are put first here too so the cap never drops them, and so
+// they are read first.
 export function captionTracksFor(tracks, language) {
   const primary = value => languageTag(value).split('-')[0];
   const wanted = primary(language);
@@ -132,15 +143,16 @@ export async function allPages(api, path) {
   return values;
 }
 
-// Bulk judgments go out in batches of at most 20,000 entries, one Idempotency-Key each.
-// Keep the keys with the entries so a retry replays the same batches instead of adding new ones.
+// Bulk judgments go out in batches of at most 20,000 entries. One key names the whole operation;
+// each batch's Idempotency-Key derives from it (`key:0`, `key:1`, …). Keep the key with the
+// entries so a retry replays the same batches instead of adding new ones.
 export const BATCH_LIMIT = 20000;
 
-export async function postJudgmentBatches(api, entries, keys) {
+export async function postJudgmentBatches(api, entries, key) {
+  if (typeof key !== 'string' || !key) throw new Error('Missing batch key.');
   const receipts = [];
   for (let index = 0; index * BATCH_LIMIT < entries.length; index++) {
-    if (!keys[index]) throw new Error('Missing batch key.');
-    receipts.push(await api('/v1/known-words/judgment-batches', { method: 'POST', key: keys[index], timeout: 60000,
+    receipts.push(await api('/v1/known-words/judgment-batches', { method: 'POST', key: `${key}:${index}`, timeout: 60000,
       body: { entries: entries.slice(index * BATCH_LIMIT, (index + 1) * BATCH_LIMIT) } }));
   }
   return { batchIds: receipts.map(receipt => receipt.batchId ?? receipt.batchID),
@@ -148,12 +160,13 @@ export async function postJudgmentBatches(api, entries, keys) {
     unchanged: receipts.reduce((sum, receipt) => sum + (receipt.unchanged || 0), 0) };
 }
 
-export async function undoJudgmentBatches(api, batchIds, keys) {
+// Undoes batches newest first, each with an Idempotency-Key derived from `key` as above.
+export async function undoJudgmentBatches(api, batchIds, key) {
+  if (typeof key !== 'string' || !key) throw new Error('Missing undo key.');
   let recorded = 0;
   for (let index = batchIds.length - 1; index >= 0; index--) {
-    if (!keys[index]) throw new Error('Missing undo key.');
     const receipt = await api(`/v1/known-words/judgment-batches/${encodeURIComponent(batchIds[index])}/undo`,
-      { method: 'POST', key: keys[index], timeout: 60000 });
+      { method: 'POST', key: `${key}:${index}`, timeout: 60000 });
     recorded += receipt?.recorded || 0;
   }
   return { recorded };
@@ -167,15 +180,25 @@ export function safeSource(source) {
   } catch { return null; }
 }
 
-// The item source NeoAnki2 keeps with a sentence from a page (ADR 0011): the page, the sentence,
-// and the text around it, so the quote can be found again. Limits are the app's; a link longer
-// than the app keeps is left out rather than refused.
+// The item source NeoAnki2 keeps with a mined sentence (ADR 0011). From a page: the page, the
+// sentence, and the text around it, so the quote can be found again. From a video (`video`
+// `{ videoId, title, start, text }`, the subtitle phrase): the video's canonical link, the
+// phrase, and the second its text starts. Limits are the app's; a link longer than the app keeps
+// is left out rather than refused.
 const SOURCE_LIMITS = { title: 1_000, url: 2_048, excerpt: 10_000, context: 256 };
-export function itemSourceOf(page, sentence, { prefix = '', suffix = '' } = {}) {
+export function itemSourceOf(page, sentence, { prefix = '', suffix = '' } = {}, video) {
+  const title = value => String(value || '').slice(0, SOURCE_LIMITS.title) || undefined;
+  if (video) {
+    return {
+      title: title(video.title), url: `https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}`,
+      excerpt: String(video.text || '').slice(0, SOURCE_LIMITS.excerpt),
+      locator: { kind: 'timestamp', seconds: Math.max(0, Math.floor(Number(video.start) || 0)) },
+    };
+  }
   if (!page || page.url.length > SOURCE_LIMITS.url || !sentence) return null;
   const exact = String(sentence).slice(0, SOURCE_LIMITS.excerpt);
   return {
-    title: String(page.title || '').slice(0, SOURCE_LIMITS.title) || undefined, url: page.url, excerpt: exact,
+    title: title(page.title), url: page.url, excerpt: exact,
     locator: { kind: 'textQuote', prefix: String(prefix).slice(-SOURCE_LIMITS.context), exact,
       suffix: String(suffix).slice(0, SOURCE_LIMITS.context) },
   };
@@ -185,11 +208,12 @@ export function itemSourceOf(page, sentence, { prefix = '', suffix = '' } = {}) 
 // card and one Cloze card. The term's language comes from the tab's Reading Mode, and the page
 // (`{ url, title }`, from the tab, never from the page) is a source only while its own sentence
 // is used: as text on the card and as the item's source, with the text around the sentence
-// (`draft.quote`). Dictionary examples name their sources.
+// (`draft.quote`), or the subtitle phrase it came from on a video (`draft.video`). Dictionary
+// examples name their sources.
 export function vocabularySetBody(draft, mode, page) {
   const pageSource = draft.usePageSource !== false ? safeSource(page || {}) : null;
   const source = [pageSource?.title, pageSource?.url, ...(draft.dictionarySources || [])].filter(Boolean).join('\n');
-  const itemSource = draft.itemSource || itemSourceOf(pageSource, draft.sentence, draft.quote);
+  const itemSource = pageSource ? itemSourceOf(pageSource, draft.sentence, draft.quote, draft.video) : null;
   return {
     term: { ...draft.term, language: mode.language }, meaning: draft.meaning,
     meaningLanguage: draft.meaningLanguage || mode.meaningLanguage, sentence: draft.sentence,

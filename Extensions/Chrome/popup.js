@@ -1,13 +1,10 @@
-import { choosePair, hasCapabilities, languageTag, makeAPI } from './core.js';
+import { choosePair, hasCapabilities, LANGUAGE_PAIRS, languageName as nameOf, languageTag, makeAPI } from './core.js';
 import { readState } from './storage.js';
 
 // The toolbar popup: Reading Mode on or off for the active tab. The languages come from the
 // learner's pairs in NeoAnki2 (Known Words → Languages) and the page's own language; the popup asks
 // only when the page has no pair. Everything else happens on the page or in Settings.
 const $ = id => document.getElementById(id);
-const PAIRS = 'vocabulary.language-pairs';
-const names = new Intl.DisplayNames([navigator.language], { type: 'language' });
-const nameOf = code => { try { return names.of(code) || code; } catch { return code; } };
 let tab, mode, pair, busy = false;
 
 function status(message, kind = '') {
@@ -113,7 +110,7 @@ async function init() {
   // An app without language pairs reads the page's language with meanings in the browser's.
   const [current, pairs, languages] = await Promise.all([
     send('neoankiReadingStatus'),
-    hasCapabilities(config, [PAIRS]).then(supported => supported ? api('/v1/language-pairs').then(value => value.data) : [])
+    hasCapabilities(config, [LANGUAGE_PAIRS]).then(supported => supported ? api('/v1/language-pairs').then(value => value.data) : [])
       .catch(() => []),
     pageLanguages(),
   ]);

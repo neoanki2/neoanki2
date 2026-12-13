@@ -1,12 +1,14 @@
-import { allPages, APIError, BROWSER_CAPTURES, bytesOf, captionTracksFor, hasCapabilities, makeAPI, wellFormed,
-  postJudgmentBatches, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, undoJudgmentBatches, VIDEO_MINING,
-  VIDEO_UPDATE, vocabularySetBody } from './core.js';
+import { allPages, APIError, BROWSER_CAPTURES, bytesOf, captionTracksFor, hasCapabilities, languageName, languageTag,
+  makeAPI, postJudgmentBatches, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, undoJudgmentBatches,
+  VIDEO_MINING, VIDEO_UPDATE, vocabularySetBody, wellFormed } from './core.js';
 import { readState, writeState } from './storage.js';
 
 const recordable = ['known', 'unfamiliar', 'ignored', 'reviewHistory'];
 const keyFor = tabId => `reading-mode:${tabId}`;
 const deckKeyFor = language => `card-set-deck:${language}`;
-const languageCode = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
+// Reading Mode's page scripts, in order: each publishes one global the next ones use.
+const PAGE_SCRIPTS = ['reading-model.js', 'reading-text.js', 'reading-panel.js', 'video-page.js',
+  'reading-rest.js', 'reading-composer.js', 'reading-page.js'];
 function originOf(url) {
   try {
     const parsed = new URL(url);
@@ -22,8 +24,10 @@ async function modeFor(tabId) {
 async function inject(tabId, mode) {
   const target = { tabId };
   await chrome.scripting.insertCSS({ target, files: ['reading.css'] });
-  await chrome.scripting.executeScript({ target, files: ['reading-model.js', 'video-page.js', 'reading-page.js'] });
-  await chrome.tabs.sendMessage(tabId, { type: 'neoankiReadingStart', mode }, { frameId: 0 });
+  await chrome.scripting.executeScript({ target, files: PAGE_SCRIPTS });
+  // The page names the language in its badge, in the browser's language.
+  await chrome.tabs.sendMessage(tabId, { type: 'neoankiReadingStart', mode: { ...mode, name: languageName(mode.language) } },
+    { frameId: 0 });
 }
 
 async function stop(tabId) {
@@ -40,8 +44,7 @@ async function details(message, mode) {
   return allPages(makeAPI(config), `/v1/known-words?${query}`);
 }
 
-const textOf = wellFormed;
-
+// Page text is made well formed here, at the boundary to the app, and nowhere on the page.
 // Units, states, and coverage for blocks of page text (POST /v1/reading/analysis). The app picks
 // the packs for dictionary forms, starting with the selected one, and keeps them cached.
 async function analysis(message, mode) {
@@ -62,21 +65,26 @@ async function analysis(message, mode) {
 const termFor = (term, mode) => ({ language: mode.language, expression: wellFormed(String(term?.expression || '')),
   ...(term?.lemma ? { lemma: wellFormed(String(term.lemma)) } : {}) });
 
-// The word panel: the app's meanings, note, lemma, and the word's sentence in its block
-// (POST /v1/reading/lookups), with the decks for a card set.
-async function captureOptions(message, mode) {
+// The word panel: the app's meanings, note, lemma, state, and the word's sentence in its block
+// (POST /v1/reading/lookups).
+async function lookup(message, mode) {
   const { config } = await readState();
-  const api = makeAPI(config);
   const block = message.block;
   const context = block && typeof block.text === 'string' && Number.isInteger(block.start) && Number.isInteger(block.end)
     ? { block: { text: wellFormed(block.text), start: block.start, end: block.end } } : undefined;
-  const [decks, lookup] = await Promise.all([allPages(api, '/v1/decks'), api('/v1/reading/lookups', { method: 'POST', body: {
-    text: textOf(message.expression), language: mode.language, meaningLanguage: mode.meaningLanguage,
+  return makeAPI(config)('/v1/reading/lookups', { method: 'POST', body: {
+    text: wellFormed(message.expression), language: mode.language, meaningLanguage: mode.meaningLanguage,
     ...(config.packId ? { packId: config.packId } : {}), ...(context ? { context } : {}),
-  } })]);
+  } });
+}
+
+// The decks for a card set, and the one last used for this language, when the composer opens.
+async function decks(mode) {
+  const { config } = await readState();
   const deckKey = deckKeyFor(mode.language);
-  const { [deckKey]: lastDeck = '' } = await chrome.storage.local.get(deckKey);
-  return { decks, lastDeck, ...lookup };
+  const [values, { [deckKey]: lastDeck = '' }] = await Promise.all([allPages(makeAPI(config), '/v1/decks'),
+    chrome.storage.local.get(deckKey)]);
+  return { decks: values, lastDeck };
 }
 
 // Runs in the page (world MAIN), where the player's own data is: read fresh each time, since the
@@ -140,7 +148,6 @@ async function captionBodies(videoId, tracks) {
   return bodies;
 }
 
-const languageName = code => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; } };
 const notReady = message => Object.assign(new Error(message), { status: 503 });
 
 // The video's subtitle phrases: the page hands over the raw caption tracks in the learning
@@ -153,7 +160,7 @@ async function captions(tabId, mode) {
   if (!player) throw notReady('Waiting for the video player…');
   if (player.live) throw new Error('Subtitles for live streams are not available yet.');
   const chosen = captionTracksFor(player.tracks, mode.language);
-  if (!chosen.length) throw new Error(`This video has no captions in ${languageName(mode.language)}.`);
+  if (!chosen.length) throw new Error(`This video has no captions in ${languageName(mode.language, 'en')}.`);
   const [{ result: bodies = [] } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: captionBodies,
     args: [player.videoId, chosen.map(({ baseUrl, languageCode, kind }) => ({ baseUrl, languageCode, kind }))] });
   const tracks = chosen.map((track, index) => ({ language: track.languageCode, kind: track.kind,
@@ -203,7 +210,7 @@ async function handle(message, sender) {
     const tab = await chrome.tabs.get(tabId);
     const origin = originOf(tab.url);
     if (!origin) throw new Error('Reading Mode works on ordinary web pages.');
-    const next = { origin, language: languageCode(message.language), meaningLanguage: languageCode(message.meaningLanguage) };
+    const next = { origin, language: languageTag(message.language), meaningLanguage: languageTag(message.meaningLanguage) };
     if (!next.language || !next.meaningLanguage) throw new Error('Choose the learning and meaning languages.');
     const { config } = await readState();
     await requireCapabilities(config, READING_CAPABILITIES, READING_UPDATE);
@@ -223,7 +230,8 @@ async function handle(message, sender) {
   if (message.type === 'neoankiReadingStop') { await stop(tabId); return null; }
   if (message.type === 'neoankiReadingAnalyze') return analysis(message, mode);
   if (message.type === 'neoankiReadingDetails') return details(message, mode);
-  if (message.type === 'neoankiReadingOptions') return captureOptions(message, mode);
+  if (message.type === 'neoankiReadingLookup') return lookup(message, mode);
+  if (message.type === 'neoankiReadingDecks') return decks(mode);
   if (message.type === 'neoankiReadingCaptions') return captions(tabId, mode);
   if (message.type === 'neoankiReadingCaptureTab') {
     return chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 92 });
@@ -238,20 +246,14 @@ async function handle(message, sender) {
   }
   const { config } = await readState();
   const api = makeAPI(config);
-  if (['neoankiReadingJudge', 'neoankiReadingBatch'].includes(message.type)
-      && ![message.judgment, ...(message.entries || []).map(entry => entry.judgment)].filter(Boolean).every(value => recordable.includes(value))) {
-    throw new Error('Unknown vocabulary judgment.');
-  }
-  // Reading judgments apply to the word as a whole, never to one meaning.
-  if (message.type === 'neoankiReadingJudge') {
-    return api('/v1/known-words/judgments', { method: 'POST', key: message.key,
-      body: { term: termFor(message.term, mode), judgment: message.judgment } });
-  }
+  // Reading judgments apply to the word as a whole, never to one meaning: a one-word judgment is
+  // a batch of one, so its Undo has the app's previous judgment.
   if (message.type === 'neoankiReadingBatch') {
+    if (!(message.entries || []).every(entry => recordable.includes(entry?.judgment))) throw new Error('Unknown vocabulary judgment.');
     const entries = message.entries.map(entry => ({ term: termFor(entry.term, mode), judgment: entry.judgment }));
-    return postJudgmentBatches(api, entries, message.keys);
+    return postJudgmentBatches(api, entries, message.key);
   }
-  if (message.type === 'neoankiReadingUndoBatches') return undoJudgmentBatches(api, message.batchIds, message.keys);
+  if (message.type === 'neoankiReadingUndoBatches') return undoJudgmentBatches(api, message.batchIds, message.key);
   if (message.type !== 'neoankiReadingCreate') throw new Error('Unknown Reading Mode action.');
   // Sentence mining: one meaning-recall card and one Cloze card for the word, from its sentence,
   // with a video's frame and audio when the phrase was mined from one.
