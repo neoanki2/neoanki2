@@ -9,7 +9,7 @@ struct KnownWordsLanguageTests {
         let english = VocabularyStatus(term: .init(language: "en", expression: "word"), judgment: .known)
         let japanese = VocabularyStatus(term: .init(language: "ja", expression: "学生"), hasCards: true)
         let ignored = VocabularyStatus(term: .init(language: "fr", expression: "Paris"), judgment: .ignored)
-        var catalog = KnownWordsView.WordCatalog(statuses: [english, japanese, ignored])
+        var catalog = KnownWordCatalog(statuses: [english, japanese, ignored])
 
         #expect(Set(catalog.languages) == ["en", "ja"])
         #expect(catalog.language(preferred: "ja") == "ja")
@@ -33,22 +33,22 @@ struct KnownWordsLanguageTests {
         let ignored = VocabularyStatus(term: .init(language: "fr", expression: "Paris"), judgment: .ignored)
 
         let knownRows = await index.groups(for: [known], language: known.term.language, packRoot: nil)
-        let knownList = KnownWordsView.WordList(statuses: [known], rows: knownRows)
+        let knownList = KnownWordList(statuses: [known], rows: knownRows)
         #expect(knownList?.counts == [.known: 1])
 
         let spanish = [learning, unfamiliar]
         let spanishRows = await index.groups(for: spanish, language: "es", packRoot: nil)
-        let spanishList = KnownWordsView.WordList(statuses: spanish, rows: spanishRows)
+        let spanishList = KnownWordList(statuses: spanish, rows: spanishRows)
         #expect(spanishList?.counts == [.learning: 1, .unfamiliar: 1])
         #expect(spanishList?.statuses == spanish)
 
         let unreviewed = VocabularyStatus(term: .init(language: "ja", expression: "学生"), hasCards: true)
         let japaneseRows = await index.groups(for: [unreviewed], language: "ja", packRoot: nil)
-        #expect(KnownWordsView.WordList(statuses: [unreviewed], rows: japaneseRows)?.counts == [.unfamiliar: 1])
+        #expect(KnownWordList(statuses: [unreviewed], rows: japaneseRows)?.counts == [.unfamiliar: 1])
 
         let ignoredRows = await index.groups(for: [ignored], language: "fr", packRoot: nil)
-        #expect(KnownWordsView.WordList(statuses: [ignored], rows: ignoredRows) == nil)
-        #expect(KnownWordsView.WordList(statuses: [], rows: []) == nil)
+        #expect(KnownWordList(statuses: [ignored], rows: ignoredRows) == nil)
+        #expect(KnownWordList(statuses: [], rows: []) == nil)
     }
 
     @Test func composerPreviewBoldsTheWordsTheSentenceUses() throws {

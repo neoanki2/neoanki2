@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
@@ -6,14 +5,9 @@ import NeoAnkiFeatures
 import SwiftUI
 import UniformTypeIdentifiers
 
-func languageName(_ code: String) -> String {
-    Locale.current.localizedString(forIdentifier: code) ?? code
-}
+func languageName(_ code: String) -> String { VocabularyLanguageNames.name(code) }
 
-func languagesByName(_ lhs: String, _ rhs: String) -> Bool {
-    let order = languageName(lhs).localizedStandardCompare(languageName(rhs))
-    return order == .orderedSame ? lhs < rhs : order == .orderedAscending
-}
+func languagesByName(_ lhs: String, _ rhs: String) -> Bool { VocabularyLanguageNames.areInIncreasingOrder(lhs, rhs) }
 
 struct VocabularyLanguagePicker: View {
     let title: LocalizedStringKey
@@ -92,62 +86,6 @@ public struct KnownWordsView: View {
     private static let filters: [VocabularyReadingState] = [.known, .learning, .unfamiliar, .ignored]
     private struct Undo { let batchID: UUID; let undoID = UUID(); let message: String }
     private struct ImportRequest: Identifiable { let id = UUID(); let language: String; let text: String; let fromFile: Bool }
-    struct WordList {
-        let statuses: [VocabularyStatus]
-        let rowsByState: [VocabularyReadingState: [KnownWordGroup]]
-        let counts: [VocabularyReadingState: Int]
-
-        init?(statuses: [VocabularyStatus], rows: [KnownWordGroup]) {
-            let rowsByState = Dictionary(grouping: rows, by: \.state)
-            let counts = rowsByState.mapValues(\.count)
-            guard counts[.known] != nil || counts[.learning] != nil || counts[.unfamiliar] != nil else { return nil }
-            self.statuses = statuses
-            self.rowsByState = rowsByState
-            self.counts = counts
-        }
-    }
-
-    struct WordCatalog {
-        enum LoadedList {
-            case resolving(WordList?)
-            case ready(WordList)
-
-            var list: WordList? {
-                switch self {
-                case let .resolving(list): list
-                case let .ready(list): list
-                }
-            }
-        }
-
-        let id = UUID()
-        let statusesByLanguage: [String: [VocabularyStatus]]
-        private(set) var languages: [String]
-        private(set) var lists: [String: LoadedList] = [:]
-
-        init(statuses: [VocabularyStatus]) {
-            let byLanguage = Dictionary(grouping: statuses, by: \.term.language)
-            statusesByLanguage = byLanguage
-            languages = VocabularyComposerView.knownWordLanguages(statuses)
-        }
-
-        func language(preferred: String) -> String {
-            languages.contains(preferred) ? preferred : languages.first ?? ""
-        }
-
-        mutating func store(_ rows: [KnownWordGroup], for language: String, needsLookup: Bool = false) {
-            let list = WordList(statuses: statusesByLanguage[language, default: []], rows: rows)
-            if needsLookup {
-                lists[language] = .resolving(list)
-            } else if let list {
-                lists[language] = .ready(list)
-            } else {
-                lists[language] = nil
-                languages.removeAll { $0 == language }
-            }
-        }
-    }
-
     private struct ListRequest: Equatable {
         let catalogID: UUID
         let language: String
@@ -162,7 +100,7 @@ public struct KnownWordsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 #endif
     @AppStorage("vocabularyLearningLanguage") private var preferredLanguage = ""
-    @State private var catalog: WordCatalog?
+    @State private var catalog: KnownWordCatalog?
     @State private var index = KnownWordsIndex()
     @State private var filter = VocabularyReadingState.known
     @State private var query = ""
@@ -197,7 +135,7 @@ public struct KnownWordsView: View {
     }
 
     private var language: String { catalog?.language(preferred: preferredLanguage) ?? "" }
-    private var wordList: WordList? { catalog?.lists[language]?.list }
+    private var wordList: KnownWordList? { catalog?.lists[language]?.list }
     private var isResolvingDictionaryForms: Bool {
         if case .resolving = catalog?.lists[language] { return true }
         return false
@@ -404,7 +342,7 @@ public struct KnownWordsView: View {
     }
 
     /// A filter choice with the number of words it shows, such as "Known (3)".
-    static func filterLabel(_ state: VocabularyReadingState, in list: WordList?) -> String {
+    static func filterLabel(_ state: VocabularyReadingState, in list: KnownWordList?) -> String {
         "\(title(of: state)) (\((list?.counts[state] ?? 0).formatted()))"
     }
 
@@ -491,7 +429,7 @@ public struct KnownWordsView: View {
         let generation = refreshGeneration
         do {
             let statuses = try await vocabulary.vocabularyStatuses(language: nil)
-            var updated = WordCatalog(statuses: statuses)
+            var updated = KnownWordCatalog(statuses: statuses)
             var rows: [KnownWordGroup] = []
             if let requestedLanguage {
                 rows = await index.groups(for: updated.statusesByLanguage[requestedLanguage, default: []],
@@ -742,15 +680,6 @@ private struct KnownWordsImportView: View {
     }
 }
 
-// Keep reading unfinished drafts left by the original context authoring flow.
-private struct LegacyContextDraft: Decodable {
-    let target: ContextTarget
-    let sourceSentence: String
-    let deckID: UUID?
-    let examples: [ContextExample]
-    let groupID: UUID
-}
-
 public struct VocabularyComposerView: View {
     private let vocabulary: any PersonalVocabulary
     private let deckManager: any LibraryDeckManaging
@@ -782,7 +711,7 @@ public struct VocabularyComposerView: View {
     /// How the sentence writes the word or phrase, found as the learner types.
     @State private var placement: VocabularySentenceForms.Placement?
     /// The input `placement` was found for; saving waits until it is the current one.
-    @State private var placedInput: PlacementInput?
+    @State private var placedInput: VocabularyComposerRules.PlacementInput?
     /// What installed packs resolve the sentence's words to, for inflected forms Apple's lemmatizer misses.
     @State private var packForms: [String: [String]] = [:]
     @State private var sourcedSentence: String?
@@ -958,20 +887,13 @@ public struct VocabularyComposerView: View {
             .task {
                 await loadLanguageChoices()
                 if language.isEmpty {
-                    let paired = languagePairs.map(\.learningLanguage)
-                    let offered = learningLanguageChoices
-                    language = if !paired.isEmpty {
-                        paired.contains(activeLanguage) ? activeLanguage : paired[0]
-                    } else {
-                        activeLanguage.isEmpty ? offered.first ?? "" : activeLanguage
-                    }
+                    language = VocabularyComposerRules.initialLearningLanguage(
+                        pairs: languagePairs, knownWordLanguages: knownWordLanguages, lastUsed: activeLanguage)
                 }
-                // Known Words → Languages decides first; then the last meaning language used here.
                 if draft.meaningLanguage.isEmpty {
-                    draft.meaningLanguage = LanguagePair.meaningLanguage(for: language, in: languagePairs)
-                        ?? (preferredMeaningLanguage.isEmpty
-                            ? (language.isEmpty ? Locale.current.language.languageCode?.identifier ?? "en" : language)
-                            : preferredMeaningLanguage)
+                    draft.meaningLanguage = VocabularyComposerRules.initialMeaningLanguage(
+                        learningLanguage: language, pairs: languagePairs, lastUsed: preferredMeaningLanguage,
+                        systemLanguage: VocabularyComposerRules.systemLanguage)
                 }
             }
             .task(id: makingCards) {
@@ -983,12 +905,12 @@ public struct VocabularyComposerView: View {
             .onChange(of: word) { previous, next in
                 saveID = UUID()
                 resetLookup()
-                if sourcedWord != next, !previous.isEmpty {
-                    exactForm = ""
-                    if draft.sentence == sourcedSentence {
-                        draft.sentence = ""
-                        draft.source = nil
-                    }
+                let reset = VocabularyComposerRules.reset(changingWordFrom: previous, to: next, sourcedWord: sourcedWord,
+                                                          sentence: draft.sentence, sourcedSentence: sourcedSentence)
+                if reset.clearsForm { exactForm = "" }
+                if reset.clearsSourcedSentence {
+                    draft.sentence = ""
+                    draft.source = nil
                 }
             }
             .onChange(of: draft) { _, _ in saveID = UUID() }
@@ -1002,11 +924,10 @@ public struct VocabularyComposerView: View {
             .onChange(of: language) { previous, next in
                 saveID = UUID()
                 resetLookup()
-                if draft.meaning.isEmpty, let paired = LanguagePair.meaningLanguage(for: next, in: languagePairs) {
-                    draft.meaningLanguage = paired
-                } else if draft.meaning.isEmpty, preferredMeaningLanguage.isEmpty, !next.isEmpty,
-                   previous.isEmpty || draft.meaningLanguage == previous {
-                    draft.meaningLanguage = next
+                if let meaningLanguage = VocabularyComposerRules.meaningLanguage(
+                    changingLanguageFrom: previous, to: next, meaning: draft.meaning,
+                    meaningLanguage: draft.meaningLanguage, pairs: languagePairs, lastUsed: preferredMeaningLanguage) {
+                    draft.meaningLanguage = meaningLanguage
                 }
             }
             .task(id: matchingInput) {
@@ -1032,26 +953,19 @@ public struct VocabularyComposerView: View {
         meaningChoices.first { $0.id == meaningID }
     }
 
-    private struct PlacementInput: Equatable {
-        let word: String, sentence: String, language: String, exactForm: String, forms: [String]
-    }
-
     private var canFindExamples: Bool {
         makingCards && VocabularyExampleLookupPresentation.canFindExamples(
             word: word, language: language, meaningLanguage: draft.meaningLanguage, isSearching: lookupStatus != nil)
     }
 
-    private var hasSentence: Bool { !draft.sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasSentence: Bool { VocabularyComposerRules.hasSentence(draft.sentence) }
 
-    /// The sentence the cards use. Without one, the word or phrase stands alone, which suits set
-    /// phrases that are sentences by themselves (ごちそうさまでした, Thank you).
-    private var sentence: String { hasSentence ? draft.sentence : word }
+    /// The sentence the cards use: the word or phrase itself when no sentence is entered.
+    private var sentence: String { VocabularyComposerRules.cardSentence(sentence: draft.sentence, word: word) }
 
-    /// The form field appears only when it matters: the sentence uses another form, or none was found.
     private var showsFormField: Bool {
-        guard hasSentence else { return false }
-        guard exactForm.isEmpty, let placement else { return true }
-        return VocabularyTerm.normalized(placement.display) != VocabularyTerm.normalized(word)
+        VocabularyComposerRules.showsFormField(sentence: draft.sentence, exactForm: exactForm, word: word,
+                                               placement: placement)
     }
 
     private enum CardsChoice: Hashable { case both, recognition, cloze }
@@ -1073,28 +987,15 @@ public struct VocabularyComposerView: View {
         }
     }
 
-    private var placementInput: PlacementInput {
-        PlacementInput(word: word, sentence: sentence, language: language, exactForm: exactForm,
-                       forms: selectedMeaning.map { [$0.lemma] + $0.forms } ?? [])
-    }
-
-    private static func placement(for input: PlacementInput, packForms: [String: [String]]) -> VocabularySentenceForms.Placement? {
-        let typed = input.exactForm.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty else {
-            return VocabularySentenceForms.locate(input.word, in: input.sentence, language: input.language,
-                                                  forms: input.forms, dictionaryForms: packForms)
-        }
-        // A typed form is what the sentence writes, even when it is also the word itself.
-        guard let found = VocabularySentenceForms.locate(typed, in: input.sentence, language: input.language,
-                                                         dictionaryForms: packForms) else { return nil }
-        return .init(sentenceForm: found.sentenceForm ?? typed, occurrence: found.occurrence,
-                     count: found.count, display: found.display)
+    private var placementInput: VocabularyComposerRules.PlacementInput {
+        .init(word: word, sentence: sentence, language: language, exactForm: exactForm,
+              forms: VocabularyComposerRules.forms(of: selectedMeaning))
     }
 
     /// Finds the word in the sentence at once, then again with what installed packs know about
     /// the sentence's words when Apple's lemmatizer alone does not find it.
-    private func locateInSentence(_ input: PlacementInput) async {
-        placement = Self.placement(for: input, packForms: packForms)
+    private func locateInSentence(_ input: VocabularyComposerRules.PlacementInput) async {
+        placement = VocabularyComposerRules.placement(for: input, packForms: packForms)
         placedInput = input
         guard makingCards, placement == nil, !input.sentence.isEmpty, !input.word.isEmpty,
               let root = explicitPackRoot ?? packRoot else { return }
@@ -1104,31 +1005,19 @@ public struct VocabularyComposerView: View {
             let resolved = try await lookup.dictionaryForms(of: words, language: input.language, root: root)
             try Task.checkCancellation()
             packForms = resolved
-            placement = Self.placement(for: input, packForms: resolved)
+            placement = VocabularyComposerRules.placement(for: input, packForms: resolved)
         } catch {}
     }
 
     /// The draft the cards would be made from.
     private var candidate: VocabularySetDraft {
-        var candidate = draft
-        candidate.term = term
-        candidate.sentence = sentence
-        candidate.sentenceForm = placement?.sentenceForm
-        candidate.occurrence = placement?.occurrence ?? 0
-        candidate.productionSentence = nil
-        candidate.productionForm = nil
-        candidate.productionOccurrence = nil
-        return candidate
+        VocabularyComposerRules.candidate(draft: draft, term: term, sentence: sentence, placement: placement)
     }
 
-    /// The cards' preview, or why the sentence cannot make them. Nothing until there is a sentence.
+    /// The cards' preview, or why the sentence cannot make them.
     private var previewResult: Result<VocabularySetPreview, Error>? {
-        guard makingCards, !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !language.isEmpty else { return nil }
-        var checked = candidate
-        // The meaning is checked once entered; until then, check only the sentence.
-        if checked.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { checked.meaning = "…" }
-        if !VocabularyTerm.isLanguageCode(checked.meaningLanguage) { checked.meaningLanguage = language }
-        return Result { try VocabularySet.preview(checked, cloze: addCloze) }
+        guard makingCards else { return nil }
+        return VocabularyComposerRules.preview(of: candidate, word: word, language: language, cloze: addCloze)
     }
 
     private var previewIsValid: Bool {
@@ -1187,15 +1076,9 @@ public struct VocabularyComposerView: View {
     }
 
     private func firstUsableExample(for choice: VocabularyExampleLookup.Meaning) -> VocabularyExampleLookup.Example? {
-        choice.examples.first { example in
-            let input = PlacementInput(word: word, sentence: example.sentence, language: language,
-                                       exactForm: example.form ?? "", forms: [choice.lemma] + choice.forms)
-            guard let found = Self.placement(for: input, packForms: packForms) else { return false }
-            let candidate = VocabularySetDraft(term: .init(language: language, expression: word),
-                meaning: choice.text, meaningLanguage: draft.meaningLanguage, sentence: example.sentence,
-                occurrence: found.occurrence, sentenceForm: found.sentenceForm)
-            return (try? VocabularySet.preview(candidate, cloze: addCloze)) != nil
-        }
+        VocabularyComposerRules.firstUsableExample(for: choice, word: word, language: language,
+                                                   meaningLanguage: draft.meaningLanguage, packForms: packForms,
+                                                   cloze: addCloze)
     }
 
     private func cancelLookup() {
@@ -1207,24 +1090,7 @@ public struct VocabularyComposerView: View {
     private var pairsLibrary: (any LibraryLanguagePairs)? { deckManager as? any LibraryLanguagePairs }
 
     private var learningLanguageChoices: [String] {
-        Self.learningLanguageChoices(pairs: languagePairs, knownWordLanguages: knownWordLanguages)
-    }
-
-    /// The learning languages Add Word offers: the paired ones from Known Words → Languages, or,
-    /// with no pairs, the languages that already have words in Known Words. With neither, the
-    /// picker offers every language.
-    nonisolated static func learningLanguageChoices(pairs: [LanguagePair], knownWordLanguages: [String]) -> [String] {
-        pairs.isEmpty ? knownWordLanguages : pairs.map(\.learningLanguage)
-    }
-
-    /// Languages with a known, learning, or unfamiliar word, by name.
-    nonisolated static func knownWordLanguages(_ statuses: [VocabularyStatus]) -> [String] {
-        Set(statuses.compactMap { status -> String? in
-            switch status.state {
-            case .known, .learning, .unfamiliar: status.term.language
-            case .ignored, .unassessed: nil
-            }
-        }).sorted(by: languagesByName)
+        VocabularyComposerRules.learningLanguageChoices(pairs: languagePairs, knownWordLanguages: knownWordLanguages)
     }
 
     private func loadLanguageChoices() async {
@@ -1232,7 +1098,7 @@ public struct VocabularyComposerView: View {
         // Statuses are cached by the library, so this is cheap after Known Words or Reading Mode used them.
         if languagePairs.isEmpty, knownWordLanguages.isEmpty,
            let statuses = try? await vocabulary.vocabularyStatuses(language: nil) {
-            knownWordLanguages = Self.knownWordLanguages(statuses)
+            knownWordLanguages = KnownWordCatalog.languages(of: statuses)
         }
     }
 
@@ -1313,7 +1179,7 @@ public struct VocabularyComposerView: View {
     private func generateExample() {
         let choice = selectedMeaning
         let target = ContextTarget(expression: word, language: language, meaning: draft.meaning,
-                                   forms: choice.map { [$0.lemma] + $0.forms } ?? [])
+                                   forms: VocabularyComposerRules.forms(of: choice))
         let originalSentence = draft.sentence
         lookupMessage = nil
         lookupStatus = "Generating example…"
@@ -1349,38 +1215,27 @@ public struct VocabularyComposerView: View {
 
     private func restoreLegacyDraft() async {
         let startedWith = word
-        guard startedWith.isEmpty || startedWith == editorDraftSeed?.term.expression else { return }
-        let name: String
-        if let seed = editorDraftSeed, !startedWith.isEmpty {
-            let key = "\(seed.term.expression)||\(seed.deckID?.uuidString ?? "")"
-            let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-            name = "draft-\(digest).json"
-        } else {
-            name = "draft.json"
-        }
-        guard let root = explicitPackRoot ?? packRoot,
+        guard let name = VocabularyComposerRules.legacyDraftFileName(word: startedWith, editorDraft: editorDraftSeed),
+              let root = explicitPackRoot ?? packRoot,
               let browsing = deckManager as? any LibraryBrowsing,
               let libraryID = try? await browsing.libraryID(),
               let data = try? Data(contentsOf: root.appendingPathComponent(".learn-in-context/\(libraryID)/\(name)")),
-              let saved = try? JSONDecoder().decode(LegacyContextDraft.self, from: data),
-              !saved.target.expression.isEmpty, word == startedWith, !Task.isCancelled,
-              !UserDefaults.standard.bool(forKey: "recovered-context-draft-\(saved.groupID)") else { return }
+              let saved = try? JSONDecoder().decode(VocabularyComposerRules.LegacyContextDraft.self, from: data),
+              word == startedWith, !Task.isCancelled,
+              !UserDefaults.standard.bool(forKey: "recovered-context-draft-\(saved.groupID)"),
+              let restored = VocabularyComposerRules.restoration(of: saved, deckIDs: Set(deckOptions.map(\.id)))
+        else { return }
         recoveredDraftID = saved.groupID
-        word = saved.target.expression
-        language = saved.target.language
-        if let deckID = saved.deckID, deckOptions.contains(where: { $0.id == deckID }) { draft.deckID = deckID }
-        if let example = saved.examples.first(where: { $0.isSelected && !$0.needsMeaningCheck }) {
-            let form = VocabularySentenceForms.locate(word, in: example.sentence, language: language,
-                                                      forms: saved.target.forms)?.sentenceForm
-            let source = [example.provenance.sourceName, example.provenance.attribution, example.provenance.sourceURL]
-                .compactMap { $0 }.joined(separator: " · ")
-            applyExample(sentence: example.sentence, form: form, source: source)
-            draft.meaning = example.meaning ?? saved.target.meaning
+        word = restored.word
+        language = restored.language
+        if let deckID = restored.deckID { draft.deckID = deckID }
+        if let example = restored.example {
+            applyExample(sentence: example.sentence, form: example.form, source: example.source)
         } else {
-            draft.meaning = saved.target.meaning
-            draft.sentence = saved.sourceSentence
+            draft.sentence = restored.sentence
         }
-        if !draft.meaning.isEmpty { draft.meaningLanguage = language }
+        draft.meaning = restored.meaning
+        if let meaningLanguage = restored.meaningLanguage { draft.meaningLanguage = meaningLanguage }
     }
 
     private var intentionPicker: some View {
@@ -1392,14 +1247,9 @@ public struct VocabularyComposerView: View {
         .accessibilityIdentifier("vocabulary-set-mode")
     }
 
-    /// The word or phrase as entered: the set is about *take off*, even when its sentence says "took … off".
     private var term: VocabularyTerm {
-        let sameTerm = language == draft.term.language
-            && VocabularyTerm.normalized(word) == VocabularyTerm.normalized(draft.term.expression)
-        return .init(language: language, expression: word,
-                     sense: selectedMeaning.flatMap { meaningChoices.count > 1 ? $0.text : nil }
-                        ?? (sameTerm ? draft.term.sense : nil),
-                     lemma: selectedMeaning?.lemma ?? (sameTerm ? draft.term.lemma : nil))
+        VocabularyComposerRules.term(word: word, language: language, draftTerm: draft.term,
+                                     selectedMeaning: selectedMeaning, meaningChoiceCount: meaningChoices.count)
     }
 
     private var matchingInput: VocabularySetDraft? {

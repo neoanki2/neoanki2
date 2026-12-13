@@ -87,7 +87,7 @@ import Testing
     _ = try await vocabulary.setVocabularyJudgment(
         .known, for: VocabularyTerm(language: "uk", expression: "книга").withoutSense, changeID: UUID())
     let statuses = try await vocabulary.vocabularyStatuses(language: nil, expression: nil)
-    var catalog = KnownWordsView.WordCatalog(statuses: statuses)
+    var catalog = KnownWordCatalog(statuses: statuses)
     #expect(catalog.languages == ["uk"], "The language picker offers Ukrainian and not English")
     let language = catalog.language(preferred: "uk")
     let rows = await KnownWordsIndex().groups(for: catalog.statusesByLanguage[language, default: []],
@@ -131,13 +131,13 @@ private func compileUkrainianFixturePack(in root: URL) throws -> URL {
 
 @Test func addWordWithoutPairsOffersTheLanguagesInKnownWords() {
     let pairs = [LanguagePair(learningLanguage: "ja", meaningLanguage: "en")]
-    #expect(VocabularyComposerView.learningLanguageChoices(pairs: pairs, knownWordLanguages: ["en", "uk"]) == ["ja"],
+    #expect(VocabularyComposerRules.learningLanguageChoices(pairs: pairs, knownWordLanguages: ["en", "uk"]) == ["ja"],
             "Pairs decide when they are set.")
-    #expect(VocabularyComposerView.learningLanguageChoices(pairs: [], knownWordLanguages: ["en", "uk"]) == ["en", "uk"])
+    #expect(VocabularyComposerRules.learningLanguageChoices(pairs: [], knownWordLanguages: ["en", "uk"]) == ["en", "uk"])
     func status(_ language: String, _ judgment: VocabularyJudgment?) -> VocabularyStatus {
         .init(term: .init(language: language, expression: "w\(language)"), judgment: judgment)
     }
-    let languages = VocabularyComposerView.knownWordLanguages([
+    let languages = KnownWordCatalog.languages(of: [
         status("uk", .known), status("en", .unfamiliar), status("uk", .unfamiliar), status("de", .ignored), status("fr", nil),
     ])
     #expect(languages == ["en", "uk"], "Languages with only ignored or unassessed words are left out.")
