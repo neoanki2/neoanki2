@@ -737,10 +737,7 @@ actor APIVocabularyLibrary {
 }
 
 extension NeoAnkiAPIService {
-    func listVocabularyPacks(_ request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Vocabulary pack listing does not accept a body.")
-        }
+    func listVocabularyPacks() async throws -> APIResponse {
         return try .json(APIVocabularyPackCollection(data: try await vocabularyLibrary.listPacks()))
     }
 

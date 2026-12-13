@@ -81,8 +81,7 @@ public typealias ReadingFormsResolver = @Sendable (_ keys: [String]) async throw
 /// across analyses so that analyzing again after a judgment asks the packs nothing new.
 ///
 /// A cache holds at most `limit` keys; the oldest answers go first, so one long Japanese page,
-/// which asks about tens of thousands of spans, does not empty it (reading-worker.js keeps
-/// 200,000 per pack).
+/// which asks about tens of thousands of spans, does not empty it.
 public final class ReadingFormsCache: @unchecked Sendable {
     private let lock = NSLock()
     private var forms: [String: [String]] = [:]
@@ -125,8 +124,8 @@ public final class ReadingFormsCache: @unchecked Sendable {
     }
 }
 
-/// Reading Mode's analysis of page text, ported from the Chrome companion (reading-model.js and
-/// reading-page.js): ICU word segmentation, Japanese pieces joined into dictionary words, hyphenated
+/// Reading Mode's analysis of page text, ported from the Chrome companion's former JavaScript
+/// (ReadingParityTests holds it to that JavaScript's frozen goldens): ICU word segmentation, Japanese pieces joined into dictionary words, hyphenated
 /// compounds the dictionary knows, tracked phrases, each unit's dictionary forms and Known Words
 /// state, and coverage. Each block is analyzed on its own, so a page can be analyzed in
 /// screen-sized batches, the visible blocks first, with the same result as all at once.
@@ -285,7 +284,8 @@ public struct ReadingAnalyzer: Sendable {
         var countable: Bool
     }
 
-    /// reading-model.js `readingUnits`, keeping the tokens Reading Mode does not count as well.
+    /// The tokens as reading units, the longest Known Words phrase starting at a token joined into
+    /// one, keeping the tokens Reading Mode does not count as well.
     private func phraseUnits(_ tokens: [Token], block: UTF16Text) -> [PhraseUnit] {
         var units: [PhraseUnit] = []
         units.reserveCapacity(tokens.count)
@@ -330,7 +330,7 @@ public struct ReadingAnalyzer: Sendable {
         forms.count == 1 || (japanese && !forms.isEmpty) ? forms[0] : nil
     }
 
-    /// reading-page.js `lemmaFor`: a form that is the word itself in other capitals (it: IT) is not a lemma.
+    /// The lemma a judgment saves: a form that is the word itself in other capitals (it: IT) is not a lemma.
     public static func judgmentLemma(_ lemma: String?, key: String, language: String) -> String? {
         guard let lemma else { return nil }
         return ReadingText.matchKey(lemma, language: language) == key && !lemma.jsEquals(lemma.lowercased()) ? nil : lemma
@@ -367,7 +367,7 @@ public struct ReadingAnalyzer: Sendable {
 /// joined by exactly one hyphen (U+002D, U+2010, U+2011); "--" and dashes separate words.
 enum ReadingCompounds {
     /// Runs of 2 to `EnglishMorphology.compoundParts` word pieces joined by single hyphens, with
-    /// indexes into `pieces` (reading-model.js `hyphenChains`).
+    /// indexes into `pieces`.
     static func hyphenChains(_ pieces: [ReadingSegment], block: UTF16Text) -> [(first: Int, last: Int, text: String)] {
         var chains: [(first: Int, last: Int, text: String)] = []
         func hyphenBetween(_ left: ReadingSegment, _ right: ReadingSegment) -> Bool {

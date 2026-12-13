@@ -56,8 +56,8 @@ public struct ReadingLookupResult: Codable, Hashable, Sendable {
 }
 
 /// Meanings for an expression a reader selected, from the installed dictionaries: the port of the
-/// Chrome companion's word-panel lookup (`readingDictionary` in reading-worker.js), which Reading
-/// Mode's word panel and Mine sentence use.
+/// Chrome companion's former word-panel lookup (LookupParityTests holds it to that JavaScript's
+/// frozen goldens), which Reading Mode's word panel and Mine sentence use.
 ///
 /// `selected` is the dictionary the reader chose. The panel looks there first, then in the other
 /// `installed` dictionaries for the language, in their order. Dictionary forms come from the packs

@@ -132,26 +132,25 @@ public actor NeoAnkiAPIService {
     }
 
     public func handle(_ request: APIRequest) async -> APIResponse {
-        // Reading analysis and lookups only read, and can take a while on a long page.
-        let serializedMutation = request.path != "/v1/pairings" && !request.path.hasPrefix("/v1/reading/")
-            && [.delete, .patch, .post, .put].contains(request.method)
-        if serializedMutation {
+        let endpoint = APIOpenAPI.endpoint(for: request.path, method: request.method)
+        if endpoint?.changesLibrary == true {
             return await store.withAPIMutation { [self] in
-                await handle(request, serializedMutation: true)
+                await handle(request, endpoint: endpoint, serializedMutation: true)
             }
         }
-        return await handle(request, serializedMutation: false)
+        return await handle(request, endpoint: endpoint, serializedMutation: false)
     }
 
     private func handle(
         _ request: APIRequest,
+        endpoint: APIEndpointDefinition?,
         serializedMutation: Bool
     ) async -> APIResponse {
         let requestID = UUID().uuidString.lowercased()
         let cursorBefore = serializedMutation ? try? await store.currentChangeCursor() : nil
         let finalResponse: APIResponse
         do {
-            var response = try await route(request)
+            var response = try await route(request, endpoint: endpoint)
             if (200 ..< 300).contains(response.status),
                let cursorBefore,
                let cursorAfter = try? await store.currentChangeCursor(),
@@ -176,8 +175,11 @@ public actor NeoAnkiAPIService {
         return finalResponse
     }
 
+    /// Admits a request and checks everything its endpoint declares (scope,
+    /// body, query) before ``dispatch(_:endpoint:grant:)`` runs the handler.
     private func route(
         _ request: APIRequest,
+        endpoint: APIEndpointDefinition?,
         bypassGenericIdempotency: Bool = false
     ) async throws -> APIResponse {
         guard request.isLoopback else {
@@ -196,15 +198,7 @@ public actor NeoAnkiAPIService {
                 detail: "The Host header does not match the configured API authority."
             )
         }
-        let pathComponents = request.path.split(separator: "/")
-        // Transcripts check their own, larger limit: a long video's caption tracks.
-        let usesLargeByteBody = request.method == .post && ["/v1/media", "/v1/reading/transcripts"].contains(request.path)
-            || request.method == .put
-                && pathComponents.count == 5
-                && pathComponents[0] == "v1"
-                && ["imports", "vocabulary-pack-imports"].contains(String(pathComponents[1]))
-                && pathComponents[3] == "files"
-        guard usesLargeByteBody || request.body.count <= Self.maximumJSONBodyBytes else {
+        guard endpoint?.acceptsLargeBody == true || request.body.count <= Self.maximumJSONBodyBytes else {
             throw APIServiceError.problem(
                 status: 413,
                 code: "payload_too_large",
@@ -216,183 +210,204 @@ public actor NeoAnkiAPIService {
         if request.method == .options {
             return try await preflight(request)
         }
-        guard let endpoint = APIOpenAPI.endpoint(
-            for: request.path,
-            method: request.method
-        ) else {
-            throw APIServiceError.notFound(
-                "No version-1 operation matches this method and path."
-            )
-        }
+        guard let endpoint else { throw noOperation() }
         if endpoint.requiredScope == nil {
-            try rejectUndocumentedBody(request)
-            try validateQuery(
-                request.query,
-                allowed: endpoint.queryParameters
-            )
-        }
-
-        switch (request.method, request.path) {
-        case (.get, "/health"):
-            guard request.body.isEmpty else {
-                throw APIServiceError.validation("GET /health does not accept a body.")
-            }
-            return try .json(APIHealth(status: "ok"))
-        case (.get, "/v1/meta"):
-            return try .json(
-                APIMeta(
-                    apiVersion: 1,
-                    applicationVersion: applicationVersion,
-                    serverInstanceId: serverInstanceID.uuidString.lowercased(),
-                    pairingAvailable: true,
-                    capabilities: [
-                        "auth.pairing",
-                        "changes.durable",
-                        "decks.read",
-                        "decks.write",
-                        "idempotency.durable",
-                        "study.reservations",
-                        "study.reviews",
-                        "study.responses",
-                        "vocabulary.lookup",
-                        "vocabulary.known-words",
-                        "vocabulary.known-words.snapshot",
-                        "vocabulary.known-words.batches",
-                        "vocabulary.dictionary-forms",
-                        "vocabulary.frequency-bands",
-                        "vocabulary.card-sets",
-                        "vocabulary.pack-lifecycle",
-                        "reading.analysis",
-                        "vocabulary.language-pairs",
-                        "video.mining",
-                        "media.browser-captures",
-                    ]
+            try rejectUndocumentedBody(request, endpoint: endpoint)
+            try validateQuery(request.query, allowed: endpoint.queryParameters)
+            switch endpoint.handler {
+            case .health:
+                return try .json(APIHealth(status: "ok"))
+            case .meta:
+                return try .json(
+                    APIMeta(
+                        apiVersion: 1,
+                        applicationVersion: applicationVersion,
+                        serverInstanceId: serverInstanceID.uuidString.lowercased(),
+                        pairingAvailable: true,
+                        capabilities: [
+                            "auth.pairing",
+                            "changes.durable",
+                            "decks.read",
+                            "decks.write",
+                            "idempotency.durable",
+                            "study.reservations",
+                            "study.reviews",
+                            "study.responses",
+                            "vocabulary.lookup",
+                            "vocabulary.known-words",
+                            "vocabulary.known-words.snapshot",
+                            "vocabulary.known-words.batches",
+                            "vocabulary.dictionary-forms",
+                            "vocabulary.frequency-bands",
+                            "vocabulary.card-sets",
+                            "vocabulary.pack-lifecycle",
+                            "reading.analysis",
+                            "vocabulary.language-pairs",
+                            "video.mining",
+                            "media.browser-captures",
+                        ]
+                    )
                 )
-            )
-        case (.get, "/v1/openapi.json"):
-            return APIResponse(
-                status: 200,
-                headers: [
-                    "Content-Type": "application/json; charset=utf-8",
-                    "ETag": "\"\(APIOpenAPI.contractDigest)\"",
-                    "X-NeoAnki-Contract-Digest": APIOpenAPI.contractDigest,
-                ],
-                body: APIOpenAPI.document
-            )
-        case (.post, "/v1/pairings"):
-            return try await pair(request)
-        default:
-            break
+            case .openapi:
+                return APIResponse(
+                    status: 200,
+                    headers: [
+                        "Content-Type": "application/json; charset=utf-8",
+                        "ETag": "\"\(APIOpenAPI.contractDigest)\"",
+                        "X-NeoAnki-Contract-Digest": APIOpenAPI.contractDigest,
+                    ],
+                    body: APIOpenAPI.document
+                )
+            case .pair:
+                return try await pair(request)
+            default:
+                break
+            }
         }
 
         let grant = try await authenticate(request)
         try require(grant, endpoint: endpoint)
-        try rejectUndocumentedBody(request)
+        try rejectUndocumentedBody(request, endpoint: endpoint)
         try validateQuery(request.query, allowed: endpoint.queryParameters)
         if !bypassGenericIdempotency,
-           shouldUseGenericIdempotency(for: request),
+           shouldUseGenericIdempotency(for: endpoint),
            let key = try optionalIdempotencyKey(request)
         {
             return try await genericallyIdempotentResponse(
                 request: request,
+                endpoint: endpoint,
                 grant: grant,
                 key: key
             )
         }
+        return try await dispatch(request, endpoint: endpoint, grant: grant)
+    }
 
-        switch (request.method, request.path) {
-        case (.get, "/v1/clients/current"):
+    /// Runs the handler of an admitted, authorized request. Path parameters
+    /// are the raw segments the endpoint's template names; each handler
+    /// decodes its own and reports errors at `/<parameter name>`.
+    private func dispatch(
+        _ request: APIRequest,
+        endpoint: APIEndpointDefinition,
+        grant: APIClientGrant
+    ) async throws -> APIResponse {
+        let path = endpoint.pathParameters(in: request.path) ?? [:]
+        // An empty segment (a trailing slash) names no resource.
+        guard !path.values.contains(where: \.isEmpty) else { throw noOperation() }
+        func segment(_ name: String) -> String { path[name] ?? "" }
+        func uuid(_ name: String = "id") throws -> UUID {
+            try parseUUID(segment(name), pointer: "/\(name)")
+        }
+        func packID() throws -> String {
+            try decodeVocabularyPathSegment(segment("id"), pointer: "/id")
+        }
+
+        switch endpoint.handler {
+        case .health, .meta, .openapi, .pair:
+            break // Public: answered before authentication.
+
+        case .currentClient:
             return try .json(
                 APIClient(grant),
                 headers: ["ETag": etag(grant.revision)]
             )
-        case (.delete, "/v1/clients/current"):
+        case .revokeCurrentClient:
             try requireIfMatch(request, revision: grant.revision)
             _ = try await authorization.revoke(clientID: grant.id)
             return APIResponse(status: 204)
-        case (.get, "/v1/decks"):
-            try require(grant, scope: .libraryRead)
-            return try await listDecks(request)
-        case (.post, "/v1/decks"):
-            try require(grant, scope: .decksWrite)
-            return try await createDeck(request, grant: grant)
-        case (.post, "/v1/deck-deletion-plans"):
-            try require(grant, scope: .decksWrite)
-            return try await createDeckDeletionPlan(request)
-        case (.post, "/v1/deck-reset-plans"):
-            try require(grant, scope: .studyReview)
-            return try await createDeckResetPlan(request)
-        case (.get, "/v1/changes"):
-            try requireChangeRead(grant)
-            return try await listChanges(request, grant: grant)
-        case (.get, "/v1/events"):
-            try requireChangeRead(grant)
-            return try await listEvents(request, grant: grant)
-        case (.post, "/v1/study-sessions"):
-            try require(grant, scope: .studyReview)
-            return try await createStudySession(request, grant: grant)
-        case (.post, "/v1/reviews"):
-            try require(grant, scope: .studyReview)
-            return try await submitReview(request, grant: grant)
-        case (.get, "/v1/study-responses"):
-            try require(grant, scope: .studyResponsesRead)
-            return try await listStudyResponses(request)
-        case (.get, "/v1/items"):
-            try require(grant, scope: .libraryRead)
-            return try await listItems(request)
-        case (.post, "/v1/items"):
-            try require(grant, scope: .itemsWrite)
-            return try await createItem(request, grant: grant)
-        case (.post, "/v1/items/validate"):
-            try require(grant, scope: .itemsWrite)
-            return try await validateItem(request)
-        case (.post, "/v1/items/bulk"):
-            try require(grant, scope: .itemsWrite)
-            return try await bulkItems(request, grant: grant)
-        case (.post, "/v1/item-duplicate-checks"):
-            try require(grant, scope: .libraryRead)
-            return try await candidateDuplicateChecks(request)
-        case (.get, "/v1/tags"):
-            try require(grant, scope: .libraryRead)
-            return try await listTags(request)
-        case (.post, "/v1/tag-renames"):
-            try require(grant, scope: .itemsWrite)
-            return try await renameTag(request)
-        case (.get, "/v1/cards"):
-            try require(grant, scope: .libraryRead)
-            return try await listCards(request)
-        case (.get, "/v1/scheduling/health"):
-            try require(grant, scope: .libraryRead)
-            return try await schedulingHealth(request)
-        case (.get, "/v1/scheduling/parameter-sets"):
-            try require(grant, scope: .libraryRead)
-            return try await schedulingParameterSets(request)
-        case (.get, "/v1/scheduling/optimization-runs"):
-            try require(grant, scope: .libraryRead)
-            return try await schedulingOptimizationRuns(request)
-        case (.get, "/v1/item-types"):
-            try require(grant, scope: .libraryRead)
-            return try await listItemTypes(request)
-        case (.post, "/v1/item-types"):
-            try require(grant, scope: .schemasWrite)
-            return try await createItemType(request)
-        case (.post, "/v1/item-types/validate"):
-            try require(grant, scope: .schemasWrite)
-            return try await validateItemType(request)
-        case (.post, "/v1/media"):
-            try require(grant, scope: .mediaWrite)
-            return try await uploadMedia(request, grant: grant)
-        case (.post, "/v1/imports"):
-            try require(grant, scope: .libraryImport)
-            return try await createImportJob(request)
-        case (.post, "/v1/exports"):
-            try require(grant, scope: .libraryExport)
-            return try await createExportJob(request, grant: grant)
-        case (.get, "/v1/known-words"):
-            return try await listKnownWords(request)
-        case (.get, "/v1/known-words/snapshot"):
-            return try await knownWordsSnapshot(request)
-        case (.post, "/v1/known-words/judgments"):
+
+        case .listDecks: return try await listDecks(request)
+        case .createDeck: return try await createDeck(request, grant: grant)
+        case .getDeck: return try await getDeck(segment("id"))
+        case .updateDeck: return try await updateDeck(segment("id"), request: request)
+        case .createDeckDeletionPlan: return try await createDeckDeletionPlan(request)
+        case .commitDeckDeletionPlan:
+            return try await commitDeckDeletionPlan(try uuid(), request: request, grant: grant)
+        case .createDeckResetPlan: return try await createDeckResetPlan(request)
+        case .commitDeckResetPlan:
+            return try await commitDeckResetPlan(try uuid(), request: request, grant: grant)
+        case .deckItemTypePolicy: return try await deckItemTypePolicy(try uuid())
+        case .setDeckItemTypePolicy:
+            let deckID = try uuid()
+            let input = try APIJSON.decodeStrict(DeckItemTypePolicyInput.self, from: request.body, allowedKeys: ["inherits", "itemTypeIds", "defaultItemTypeId"])
+            let ids = try input.itemTypeIds.map { try parseUUID($0, pointer: "/itemTypeIds") }
+            try await store.setDeckItemTypes(.init(deckID: deckID, inherits: input.inherits, itemTypeIDs: ids, defaultItemTypeID: try input.defaultItemTypeId.map { try parseUUID($0, pointer: "/defaultItemTypeId") }))
+            return try await deckItemTypePolicy(deckID)
+        case .setItemTypeAvailability:
+            let itemTypeID = try uuid()
+            let input = try APIJSON.decodeStrict(ItemTypeAvailabilityInput.self, from: request.body, allowedKeys: ["availableEverywhere"])
+            try await store.setItemTypeAvailability(id: itemTypeID, availableEverywhere: input.availableEverywhere)
+            return try await getItemType(itemTypeID)
+
+        case .listItemTypes: return try await listItemTypes(request)
+        case .createItemType: return try await createItemType(request)
+        case .validateItemType: return try await validateItemType(request)
+        case .getItemType: return try await getItemType(try uuid())
+        case .replaceItemType: return try await updateItemType(try uuid(), request: request)
+        case .deleteItemType: return try await deleteItemType(try uuid(), request: request)
+        case .duplicateItemType: return try await duplicateItemType(try uuid(), request: request)
+
+        case .listItems: return try await listItems(request)
+        case .createItem: return try await createItem(request, grant: grant)
+        case .validateItem: return try await validateItem(request)
+        case .bulkItems: return try await bulkItems(request, grant: grant)
+        case .getItem: return try await getItem(try uuid())
+        case .replaceItem: return try await updateItem(try uuid(), request: request)
+        case .deleteItem: return try await deleteItem(try uuid(), request: request)
+        case .duplicateChecks: return try await duplicateChecks(try uuid(), request: request)
+        case .candidateDuplicateChecks: return try await candidateDuplicateChecks(request)
+        case .listTags: return try await listTags(request)
+        case .renameTag: return try await renameTag(request)
+        case .removeTag:
+            guard let tag = segment("encodedTag").removingPercentEncoding else {
+                throw APIServiceError.validation("The tag path is invalid.")
+            }
+            return try await removeTag(tag, request: request)
+
+        case .listCards: return try await listCards(request)
+        case .getCard: return try await getCard(try uuid())
+        case .patchCard: return try await patchCard(try uuid(), request: request)
+        case .cardContent: return try await cardContent(try uuid())
+        case .reviewPreview: return try await cardReviewPreview(try uuid())
+        case .schedulingExplanation: return try await cardSchedulingExplanation(try uuid())
+        case .resetCard: return try await resetCard(try uuid(), request: request, grant: grant)
+        case .schedulingHealth: return try await schedulingHealth()
+        case .listSchedulingParameterSets: return try await schedulingParameterSets()
+        case .listSchedulingOptimizationRuns: return try await schedulingOptimizationRuns(request)
+
+        case .createStudySession: return try await createStudySession(request, grant: grant)
+        case .getStudySession: return try await getStudySession(try uuid(), grant: grant)
+        case .endStudySession:
+            return try await endStudySession(try uuid(), request: request, grant: grant)
+        case .nextStudyCard: return try await nextStudyCard(try uuid(), grant: grant)
+        case .skipStudyCard:
+            return try await skipStudyCard(try uuid(), request: request, grant: grant)
+        case .submitReview: return try await submitReview(request, grant: grant)
+        case .revertReview: return try await revertReview(try uuid("reviewLogId"), request: request)
+
+        case .listStudyResponses: return try await listStudyResponses(request)
+        case .getStudyResponse: return try await getStudyResponse(try uuid())
+        case .deleteStudyResponse:
+            return try await deleteStudyResponse(try uuid(), request: request, grant: grant)
+        case .downloadStudyResponse, .headStudyResponse:
+            return try await studyResponseContent(
+                try uuid(),
+                headOnly: request.method == .head,
+                request: request
+            )
+
+        case .uploadMedia: return try await uploadMedia(request, grant: grant)
+        case .downloadMedia, .headMedia:
+            return try await downloadMedia(
+                try validateMediaHash(segment("sha256")),
+                headOnly: request.method == .head,
+                request: request
+            )
+        case .mediaMetadata: return try await mediaMetadata(try validateMediaHash(segment("sha256")))
+
+        case .listKnownWords: return try await listKnownWords(request)
+        case .getKnownWordsSnapshot: return try await knownWordsSnapshot(request)
+        case .recordVocabularyJudgment:
             let input = try decodeVocabularyInput(VocabularyJudgmentInput.self, request: request)
             try requireRecordable(input.judgment, pointer: "/judgment")
             let changeID = try vocabularyMutationID(request, grant: grant)
@@ -400,7 +415,7 @@ public actor NeoAnkiAPIService {
                 let result = try await personalVocabulary().setVocabularyJudgment(input.judgment, for: input.term, changeID: changeID)
                 return try .json(VocabularyJudgmentReceipt(result))
             }
-        case (.post, "/v1/known-words/judgment-batches"):
+        case .recordVocabularyJudgmentBatch:
             let input = try decodeVocabularyInput(VocabularyJudgmentBatchInput.self, request: request)
             guard (1 ... maximumVocabularyBatchSize).contains(input.entries.count) else {
                 throw APIServiceError.validation(
@@ -416,385 +431,84 @@ public actor NeoAnkiAPIService {
                 let receipt = try await personalVocabulary().setVocabularyJudgments(entries, batchID: batchID)
                 return try .json(status: 201, VocabularyBatchReceiptBody(receipt))
             }
-        case (.post, "/v1/vocabulary-sets"):
+        case .undoVocabularyJudgmentBatch:
+            let batchID = try uuid()
+            let undoID = try vocabularyMutationID(request, grant: grant)
+            return try await mapVocabularyErrors {
+                let receipt = try await personalVocabulary().undoVocabularyBatch(batchID, undoID: undoID)
+                return try .json(VocabularyBatchReceiptBody(receipt))
+            }
+        case .createVocabularySet:
             let input = try decodeVocabularyInput(VocabularySetDraft.self, request: request)
             let attachments = try decodeVocabularySetAttachments(request)
+            // Attaching uploads also needs the scope that uploaded them.
             if attachments.hasMedia { try require(grant, scope: .mediaWrite) }
             let itemID = try vocabularyMutationID(request, grant: grant)
             return try await mapVocabularyErrors {
                 let result = try await personalVocabulary().createVocabularySet(input, id: itemID, attachments: attachments)
                 return try .json(status: 201, VocabularySetReceipt(itemId: result.uuidString.lowercased(), cardCount: 2))
             }
-        case (.get, "/v1/vocabulary-packs"):
-            try require(grant, scope: .vocabularyRead)
-            return try await listVocabularyPacks(request)
-        case (.get, "/v1/language-pairs"):
-            try require(grant, scope: .vocabularyRead)
-            guard request.body.isEmpty else {
-                throw APIServiceError.validation("GET /v1/language-pairs does not accept a body.")
-            }
+
+        case .listVocabularyPacks: return try await listVocabularyPacks()
+        case .getVocabularyPack: return try await getVocabularyPack(try packID())
+        case .deleteVocabularyPack: return try await deleteVocabularyPack(try packID(), request: request)
+        case .searchVocabularyEntries:
+            return try await searchVocabularyEntries(packID: try packID(), request: request)
+        case .getVocabularyEntry:
+            let packID = try packID()
+            return try await getVocabularyEntry(
+                packID: packID,
+                entryID: try decodeVocabularyPathSegment(segment("entryId"), pointer: "/entryId")
+            )
+        case .resolveDictionaryForms:
+            return try await resolveDictionaryForms(packID: try packID(), request: request)
+        case .getVocabularyFrequencyBand:
+            return try await vocabularyFrequencyBand(packID: try packID(), request: request)
+        case .downloadVocabularyMedia, .headVocabularyMedia:
+            return try await vocabularyMedia(
+                packID: try packID(), request: request, headOnly: request.method == .head
+            )
+        case .listLanguagePairs:
             let pairs = try await (store as? any LibraryLanguagePairs)?.languagePairs() ?? []
             return try .json(APILanguagePairCollection(data: pairs))
-        case (.post, "/v1/reading/analysis"):
-            try require(grant, scope: .knownWordsRead)
-            return try await readingAnalysis(request)
-        case (.post, "/v1/reading/lookups"):
-            try require(grant, scope: .vocabularyRead)
-            return try await readingLookup(request, grant: grant)
-        case (.post, "/v1/reading/transcripts"):
-            return try await readingTranscript(request)
-        case (.post, "/v1/vocabulary-pack-imports"):
-            try require(grant, scope: .vocabularyWrite)
-            return try await createVocabularyImport(request)
-        default:
-            break
-        }
+        case .analyzeReading: return try await readingAnalysis(request)
+        case .lookUpReading: return try await readingLookup(request, grant: grant)
+        case .planReadingTranscript: return try await readingTranscript(request)
 
-        let components = request.path.split(separator: "/").map(String.init)
-        if components.count == 5, components[0] == "v1", components[1] == "known-words",
-           components[2] == "judgment-batches", components[4] == "undo", request.method == .post
-        {
-            let batchID = try parseUUID(components[3], pointer: "/id")
-            let undoID = try vocabularyMutationID(request, grant: grant)
-            return try await mapVocabularyErrors {
-                let receipt = try await personalVocabulary().undoVocabularyBatch(batchID, undoID: undoID)
-                return try .json(VocabularyBatchReceiptBody(receipt))
-            }
-        }
-        if components.count >= 3, components[0] == "v1", components[1] == "vocabulary-packs" {
-            let packID = try decodeVocabularyPathSegment(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .vocabularyRead)
-                    return try await getVocabularyPack(packID)
-                case .delete:
-                    try require(grant, scope: .vocabularyWrite)
-                    return try await deleteVocabularyPack(packID, request: request)
-                default: break
-                }
-            } else if components.count == 4, components[3] == "entries", request.method == .get {
-                try require(grant, scope: .vocabularyRead)
-                return try await searchVocabularyEntries(packID: packID, request: request)
-            } else if components.count == 4, components[3] == "dictionary-forms", request.method == .post {
-                try require(grant, scope: .vocabularyRead)
-                return try await resolveDictionaryForms(packID: packID, request: request)
-            } else if components.count == 4, components[3] == "frequency-band", request.method == .get {
-                try require(grant, scope: .vocabularyRead)
-                return try await vocabularyFrequencyBand(packID: packID, request: request)
-            } else if components.count == 4, components[3] == "media",
-                      request.method == .get || request.method == .head {
-                try require(grant, scope: .vocabularyRead)
-                return try await vocabularyMedia(
-                    packID: packID, request: request, headOnly: request.method == .head
-                )
-            } else if components.count == 5, components[3] == "entries", request.method == .get {
-                try require(grant, scope: .vocabularyRead)
-                return try await getVocabularyEntry(
-                    packID: packID,
-                    entryID: try decodeVocabularyPathSegment(components[4], pointer: "/entryId")
-                )
-            }
-        }
-        if components.count >= 3, components[0] == "v1",
-           components[1] == "vocabulary-pack-imports"
-        {
-            let jobID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .vocabularyWrite)
-                    return try await getVocabularyImport(jobID)
-                case .delete:
-                    try require(grant, scope: .vocabularyWrite)
-                    return try await deleteVocabularyImport(jobID, request: request)
-                default: break
-                }
-            } else if components.count == 4, request.method == .post {
-                try require(grant, scope: .vocabularyWrite)
-                switch components[3] {
-                case "validations":
-                    return try await validateVocabularyImport(jobID)
-                case "commits":
-                    return try await commitVocabularyImport(jobID, request: request)
-                default: break
-                }
-            } else if components.count == 5, components[3] == "files", request.method == .put {
-                try require(grant, scope: .vocabularyWrite)
-                return try await uploadVocabularyImportFile(
-                    jobID: jobID,
-                    fileID: try parseUUID(components[4], pointer: "/fileId"),
-                    request: request
-                )
-            }
-        }
-        if components.count >= 3, components[0] == "v1", components[1] == "imports" {
-            let jobID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .libraryImport)
-                    return try await getImportJob(jobID)
-                case .delete:
-                    try require(grant, scope: .libraryImport)
-                    return try await deleteImportJob(jobID, request: request)
-                default: break
-                }
-            } else if components.count == 4, request.method == .post {
-                try require(grant, scope: .libraryImport)
-                switch components[3] {
-                case "validations": return try await validateImportJob(jobID)
-                case "commits": return try await commitImportJob(jobID, request: request, grant: grant)
-                default: break
-                }
-            } else if components.count == 5, components[3] == "files", request.method == .put {
-                try require(grant, scope: .libraryImport)
-                return try await putImportFile(
-                    jobID: jobID,
-                    fileID: try parseUUID(components[4], pointer: "/fileId"),
-                    request: request
-                )
-            }
-        }
-        if components.count >= 3, components[0] == "v1", components[1] == "exports" {
-            let jobID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .libraryExport)
-                    return try await getExportJob(jobID)
-                case .delete:
-                    try require(grant, scope: .libraryExport)
-                    return try await deleteExportJob(jobID, request: request)
-                default: break
-                }
-            } else if components.count == 4, components[3] == "content", request.method == .get {
-                try require(grant, scope: .libraryExport)
-                return try await getExportContent(jobID)
-            }
-        }
-        if components.count == 4, components[0] == "v1",
-           components[1] == "deck-deletion-plans", components[3] == "commits",
-           request.method == .post
-        {
-            try require(grant, scope: .decksWrite)
-            return try await commitDeckDeletionPlan(
-                try parseUUID(components[2], pointer: "/id"),
-                request: request,
-                grant: grant
+        case .createVocabularyPackImport: return try await createVocabularyImport(request)
+        case .getVocabularyPackImport: return try await getVocabularyImport(try uuid())
+        case .deleteVocabularyPackImport:
+            return try await deleteVocabularyImport(try uuid(), request: request)
+        case .uploadVocabularyPackFile:
+            let jobID = try uuid()
+            return try await uploadVocabularyImportFile(
+                jobID: jobID, fileID: try uuid("fileId"), request: request
             )
-        }
-        if components.count == 4, components[0] == "v1",
-           components[1] == "deck-reset-plans", components[3] == "commits",
-           request.method == .post
-        {
-            try require(grant, scope: .studyReview)
-            return try await commitDeckResetPlan(
-                try parseUUID(components[2], pointer: "/id"),
-                request: request,
-                grant: grant
-            )
-        }
-        if components.count >= 3, components[0] == "v1", components[1] == "study-sessions" {
-            let sessionID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .studyReview)
-                    return try await getStudySession(sessionID, grant: grant)
-                case .delete:
-                    try require(grant, scope: .studyReview)
-                    return try await endStudySession(sessionID, request: request, grant: grant)
-                default:
-                    break
-                }
-            } else if components.count == 4, request.method == .post {
-                try require(grant, scope: .studyReview)
-                switch components[3] {
-                case "next":
-                    return try await nextStudyCard(sessionID, request: request, grant: grant)
-                case "skips":
-                    return try await skipStudyCard(sessionID, request: request, grant: grant)
-                default:
-                    break
-                }
-            }
-        }
+        case .validateVocabularyPackImport: return try await validateVocabularyImport(try uuid())
+        case .commitVocabularyPackImport:
+            return try await commitVocabularyImport(try uuid(), request: request)
 
-        if components.count == 4,
-           components[0] == "v1", components[1] == "reviews",
-           components[3] == "reverts", request.method == .post
-        {
-            try require(grant, scope: .studyReview)
-            let reviewID = try parseUUID(components[2], pointer: "/reviewLogId")
-            return try await revertReview(reviewID, request: request)
-        }
+        case .createImport: return try await createImportJob(request)
+        case .getImport: return try await getImportJob(try uuid())
+        case .deleteImport: return try await deleteImportJob(try uuid(), request: request)
+        case .uploadImportFile:
+            let jobID = try uuid()
+            return try await putImportFile(jobID: jobID, fileID: try uuid("fileId"), request: request)
+        case .validateImport: return try await validateImportJob(try uuid())
+        case .commitImport: return try await commitImportJob(try uuid(), request: request, grant: grant)
+        case .createExport: return try await createExportJob(request, grant: grant)
+        case .getExport: return try await getExportJob(try uuid())
+        case .deleteExport: return try await deleteExportJob(try uuid(), request: request)
+        case .exportContent: return try await getExportContent(try uuid())
 
-        if components.count >= 3, components[0] == "v1", components[1] == "study-responses" {
-            let responseID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .studyResponsesRead)
-                    return try await getStudyResponse(responseID)
-                case .delete:
-                    try require(grant, scope: .studyResponsesDelete)
-                    return try await deleteStudyResponse(responseID, request: request, grant: grant)
-                default: break
-                }
-            } else if components.count == 4, components[3] == "content",
-                      request.method == .get || request.method == .head {
-                try require(grant, scope: .studyResponsesRead)
-                return try await studyResponseContent(
-                    responseID,
-                    headOnly: request.method == .head,
-                    request: request
-                )
-            }
+        case .changes: return try await listChanges(request, grant: grant)
+        case .events: return try await listEvents(request, grant: grant)
         }
+        throw noOperation()
+    }
 
-        if components.count >= 3, components[0] == "v1", components[1] == "items" {
-            let itemID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .libraryRead)
-                    return try await getItem(itemID)
-                case .put:
-                    try require(grant, scope: .itemsWrite)
-                    return try await updateItem(itemID, request: request)
-                case .delete:
-                    try require(grant, scope: .itemsWrite)
-                    return try await deleteItem(itemID, request: request)
-                default:
-                    break
-                }
-            } else if components.count == 4, components[3] == "duplicate-checks",
-                      request.method == .post {
-                try require(grant, scope: .libraryRead)
-                return try await duplicateChecks(itemID, request: request)
-            }
-        }
-
-        if components.count >= 3, components[0] == "v1", components[1] == "item-types" {
-            let itemTypeID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .libraryRead)
-                    return try await getItemType(itemTypeID)
-                case .put:
-                    try require(grant, scope: .schemasWrite)
-                    return try await updateItemType(itemTypeID, request: request)
-                case .delete:
-                    try require(grant, scope: .schemasWrite)
-                    return try await deleteItemType(itemTypeID, request: request)
-                default:
-                    break
-                }
-            } else if components.count == 4, components[3] == "availability", request.method == .put {
-                try require(grant, scope: .schemasWrite)
-                let input = try APIJSON.decodeStrict(ItemTypeAvailabilityInput.self, from: request.body, allowedKeys: ["availableEverywhere"])
-                try await store.setItemTypeAvailability(id: itemTypeID, availableEverywhere: input.availableEverywhere)
-                return try await getItemType(itemTypeID)
-            } else if components.count == 4, components[3] == "duplicate",
-                      request.method == .post {
-                try require(grant, scope: .schemasWrite)
-                return try await duplicateItemType(itemTypeID, request: request)
-            }
-        }
-
-        if components.count == 4, components[0] == "v1", components[1] == "decks",
-           components[3] == "item-type-policy", request.method == .put {
-            try require(grant, scope: .schemasWrite)
-            let deckID = try parseUUID(components[2], pointer: "/id")
-            let input = try APIJSON.decodeStrict(DeckItemTypePolicyInput.self, from: request.body, allowedKeys: ["inherits", "itemTypeIds", "defaultItemTypeId"])
-            let ids = try input.itemTypeIds.map { try parseUUID($0, pointer: "/itemTypeIds") }
-            try await store.setDeckItemTypes(.init(deckID: deckID, inherits: input.inherits, itemTypeIDs: ids, defaultItemTypeID: try input.defaultItemTypeId.map { try parseUUID($0, pointer: "/defaultItemTypeId") }))
-            return try await deckItemTypePolicy(deckID)
-        }
-
-        if components.count == 4, components[0] == "v1", components[1] == "decks",
-           components[3] == "item-type-policy", request.method == .get
-        {
-            try require(grant, scope: .libraryRead)
-            let deckID = try parseUUID(components[2], pointer: "/id")
-            return try await deckItemTypePolicy(deckID)
-        }
-
-        if components.count >= 3, components[0] == "v1", components[1] == "cards" {
-            let cardID = try parseUUID(components[2], pointer: "/id")
-            if components.count == 3 {
-                switch request.method {
-                case .get:
-                    try require(grant, scope: .libraryRead)
-                    return try await getCard(cardID)
-                case .patch:
-                    try require(grant, scope: .studyReview)
-                    return try await patchCard(cardID, request: request)
-                default:
-                    break
-                }
-            } else if components.count == 4 {
-                switch (request.method, components[3]) {
-                case (.get, "content"):
-                    try require(grant, scope: .libraryRead)
-                    return try await cardContent(cardID)
-                case (.get, "review-preview"):
-                    try require(grant, scope: .libraryRead)
-                    return try await cardReviewPreview(cardID, request: request)
-                case (.get, "scheduling-explanation"):
-                    try require(grant, scope: .libraryRead)
-                    return try await cardSchedulingExplanation(cardID, request: request)
-                case (.post, "resets"):
-                    try require(grant, scope: .studyReview)
-                    return try await resetCard(cardID, request: request, grant: grant)
-                default:
-                    break
-                }
-            }
-        }
-
-        if components.count == 3, components[0] == "v1", components[1] == "tags",
-           request.method == .delete
-        {
-            try require(grant, scope: .itemsWrite)
-            guard let tag = components[2].removingPercentEncoding else {
-                throw APIServiceError.validation("The tag path is invalid.")
-            }
-            return try await removeTag(tag, request: request)
-        }
-
-        if components.count >= 3, components[0] == "v1", components[1] == "media" {
-            let hash = try validateMediaHash(components[2])
-            if components.count == 3, request.method == .get || request.method == .head {
-                try require(grant, scope: .libraryRead)
-                return try await downloadMedia(
-                    hash,
-                    headOnly: request.method == .head,
-                    request: request
-                )
-            }
-            if components.count == 4, components[3] == "metadata", request.method == .get {
-                try require(grant, scope: .libraryRead)
-                return try await mediaMetadata(hash)
-            }
-        }
-
-        if let deckID = resourceID(in: request.path, prefix: "/v1/decks/") {
-            switch request.method {
-            case .get:
-                try require(grant, scope: .libraryRead)
-                return try await getDeck(deckID)
-            case .patch:
-                try require(grant, scope: .decksWrite)
-                return try await updateDeck(deckID, request: request)
-            default:
-                break
-            }
-        }
-
-        throw APIServiceError.notFound("No version-1 operation matches this method and path.")
+    private func noOperation() -> APIServiceError {
+        .notFound("No version-1 operation matches this method and path.")
     }
 
     /// Supplies the common replay contract for mutations whose domain command
@@ -802,6 +516,7 @@ public actor NeoAnkiAPIService {
     /// Commands with specialized recovery keep their own idempotency handling.
     private func genericallyIdempotentResponse(
         request: APIRequest,
+        endpoint: APIEndpointDefinition,
         grant: APIClientGrant,
         key: String
     ) async throws -> APIResponse {
@@ -829,6 +544,7 @@ public actor NeoAnkiAPIService {
 
         let response = try await self.route(
             request,
+            endpoint: endpoint,
             bypassGenericIdempotency: true
         )
         guard (200 ..< 300).contains(response.status) else { return response }
@@ -859,32 +575,16 @@ public actor NeoAnkiAPIService {
         return key
     }
 
-    private func shouldUseGenericIdempotency(for request: APIRequest) -> Bool {
-        guard [.delete, .patch, .post, .put].contains(request.method) else {
+    private func shouldUseGenericIdempotency(for endpoint: APIEndpointDefinition) -> Bool {
+        guard endpoint.changesLibrary else { return false }
+        switch endpoint.handler {
+        // These recover their own replays, keyed by the resource they create or commit.
+        case .createDeck, .createItem, .bulkItems, .submitReview, .uploadMedia, .createExport,
+             .commitDeckDeletionPlan, .commitDeckResetPlan, .resetCard, .commitImport:
             return false
+        default:
+            return true
         }
-        let path = request.path
-        // Reading Mode only reads; its answers are never stored for replay.
-        if path.hasPrefix("/v1/reading/") { return false }
-        if request.method == .post,
-           path == "/v1/decks"
-            || path == "/v1/items"
-            || path == "/v1/items/bulk"
-            || path == "/v1/reviews"
-            || path == "/v1/media"
-            || path == "/v1/exports"
-        {
-            return false
-        }
-        if request.method == .post,
-           path.hasPrefix("/v1/deck-deletion-plans/") && path.hasSuffix("/commits")
-            || path.hasPrefix("/v1/deck-reset-plans/") && path.hasSuffix("/commits")
-            || path.hasPrefix("/v1/cards/") && path.hasSuffix("/resets")
-            || path.hasPrefix("/v1/imports/") && path.hasSuffix("/commits")
-        {
-            return false
-        }
-        return true
     }
 
     private func pair(_ request: APIRequest) async throws -> APIResponse {
@@ -1045,22 +745,14 @@ public actor NeoAnkiAPIService {
     }
 
     private func listDecks(_ request: APIRequest) async throws -> APIResponse {
-        try validateQuery(request.query, allowed: ["cursor", "limit"])
         let limit = try pageLimit(request.query)
         let routeKey = "/v1/decks"
-        let offset: Int
-        if let cursor = request.query["cursor"]?.first {
-            offset = try await decodeCursor(cursor, route: routeKey)
-        } else { offset = 0 }
-        let decks = try await deckRepresentations()
-        guard offset <= decks.count else {
-            throw invalidCursor()
-        }
-        let end = min(offset + limit, decks.count)
-        let page = Array(decks[offset ..< end])
-        let next = end < decks.count ? try await encodedCursor(route: routeKey, offset: end) : nil
+        let offset = try await cursorOffset(request.query, route: routeKey)
+        let page = try await offsetPage(
+            of: try await deckRepresentations(), offset: offset, limit: limit, route: routeKey
+        )
         return try .json(
-            APICollection(data: page, page: APIPageInfo(nextCursor: next, limit: limit))
+            APICollection(data: Array(page.elements), page: APIPageInfo(nextCursor: page.nextCursor, limit: limit))
         )
     }
 
@@ -1463,10 +1155,6 @@ public actor NeoAnkiAPIService {
     }
 
     private func listStudyResponses(_ request: APIRequest) async throws -> APIResponse {
-        try validateQuery(
-            request.query,
-            allowed: ["cursor", "limit", "cardId", "itemId", "tag", "createdAfter"]
-        )
         let limit = try pageLimit(request.query)
         let routeKey = collectionRouteKey(path: "/v1/study-responses", query: request.query)
         let submittedBefore: Date?
@@ -1597,7 +1285,6 @@ public actor NeoAnkiAPIService {
         _ request: APIRequest,
         grant: APIClientGrant
     ) async throws -> APIResponse {
-        try validateQuery(request.query, allowed: ["after", "limit"])
         let after: Int64
         if let value = request.query["after"]?.first {
             guard let parsed = Int64(value), parsed >= 0 else { throw invalidCursor() }
@@ -1620,7 +1307,6 @@ public actor NeoAnkiAPIService {
         _ request: APIRequest,
         grant: APIClientGrant
     ) async throws -> APIResponse {
-        try validateQuery(request.query, allowed: ["after"])
         let queryCursor = try request.query["after"]?.first.map { value -> Int64 in
             guard let cursor = Int64(value), cursor >= 0 else { throw invalidCursor() }
             return cursor
@@ -1774,14 +1460,7 @@ public actor NeoAnkiAPIService {
         )
     }
 
-    private func nextStudyCard(
-        _ id: UUID,
-        request: APIRequest,
-        grant: APIClientGrant
-    ) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Study next does not accept a request body.")
-        }
+    private func nextStudyCard(_ id: UUID, grant: APIClientGrant) async throws -> APIResponse {
         _ = try await ownedStudySession(id, grant: grant)
         guard let due = try await store.reserveNextStudyCard(sessionID: id) else {
             return APIResponse(status: 204)
@@ -1944,9 +1623,6 @@ public actor NeoAnkiAPIService {
     }
 
     private func revertReview(_ id: UUID, request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Review revert does not accept a request body.")
-        }
         let revision = try await revision(resourceType: "review", resourceID: id.uuidString)
         try requireIfMatch(request, revision: revision)
         try await store.revertReview(id: id, asOf: .now)
@@ -2289,19 +1965,9 @@ public actor NeoAnkiAPIService {
     }
 
     private func listItems(_ request: APIRequest) async throws -> APIResponse {
-        let allowed: Set<String> = [
-            "cursor", "limit", "deckId", "includeDescendants", "itemTypeId",
-            "tag", "text", "schedulePhase", "dueBefore", "createdAfter", "updatedAfter",
-        ]
-        try validateQuery(request.query, allowed: allowed)
         let limit = try pageLimit(request.query)
         let routeKey = collectionRouteKey(path: request.path, query: request.query)
-        let offset: Int
-        if let cursor = request.query["cursor"]?.first {
-            offset = try await decodeCursor(cursor, route: routeKey)
-        } else {
-            offset = 0
-        }
+        let offset = try await cursorOffset(request.query, route: routeKey)
         if Set(request.query.keys).isSubset(of: ["cursor", "limit"]) {
             let records = try await store.itemRecordsPage(
                 offset: offset,
@@ -2386,17 +2052,15 @@ public actor NeoAnkiAPIService {
                 ? $0.id.uuidString < $1.id.uuidString
                 : $0.createdAt < $1.createdAt
         }
-        guard offset <= records.count else { throw invalidCursor() }
-        let end = min(offset + limit, records.count)
+        let page = try await offsetPage(of: records, offset: offset, limit: limit, route: routeKey)
         var data: [APIItem] = []
-        for record in records[offset ..< end] {
+        for record in page.elements {
             data.append(APIItem(
                 record,
                 revision: try await revision(resourceType: "item", resourceID: record.id.uuidString)
             ))
         }
-        let next = end < records.count ? try await encodedCursor(route: routeKey, offset: end) : nil
-        return try .json(APICollection(data: data, page: .init(nextCursor: next, limit: limit)))
+        return try .json(APICollection(data: data, page: .init(nextCursor: page.nextCursor, limit: limit)))
     }
 
     private func createItem(_ request: APIRequest, grant: APIClientGrant) async throws -> APIResponse {
@@ -2770,7 +2434,6 @@ public actor NeoAnkiAPIService {
     }
 
     private func listTags(_ request: APIRequest) async throws -> APIResponse {
-        try validateQuery(request.query, allowed: ["cursor", "limit"])
         let limit = try pageLimit(request.query)
         var counts: [String: Int] = [:]
         for record in try await store.itemRecords() {
@@ -2786,17 +2449,12 @@ public actor NeoAnkiAPIService {
         }
         tags.sort { lhs, rhs in lhs.name < rhs.name }
         let routeKey = "/v1/tags"
-        let offset: Int
-        if let cursor = request.query["cursor"]?.first {
-            offset = try await decodeCursor(cursor, route: routeKey)
-        } else { offset = 0 }
-        guard offset <= tags.count else { throw invalidCursor() }
-        let end = min(offset + limit, tags.count)
-        let next = end < tags.count ? try await encodedCursor(route: routeKey, offset: end) : nil
+        let offset = try await cursorOffset(request.query, route: routeKey)
+        let page = try await offsetPage(of: tags, offset: offset, limit: limit, route: routeKey)
         return try .json(
             APICollection(
-                data: Array(tags[offset ..< end]),
-                page: .init(nextCursor: next, limit: limit)
+                data: Array(page.elements),
+                page: .init(nextCursor: page.nextCursor, limit: limit)
             ),
             headers: ["ETag": etag(aggregateRevision)]
         )
@@ -2804,7 +2462,7 @@ public actor NeoAnkiAPIService {
 
     private func renameTag(_ request: APIRequest) async throws -> APIResponse {
         let aggregateRevision = try await store.currentChangeCursor()
-        try requireIfMatch(request, revision: aggregateRevision)
+        try requireIfMatch(request, changeCursor: aggregateRevision)
         let input = try APIJSON.decodeStrict(
             RenameTagInput.self,
             from: request.body,
@@ -2815,20 +2473,12 @@ public actor NeoAnkiAPIService {
     }
 
     private func removeTag(_ tag: String, request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Tag removal does not accept a body.")
-        }
-        try requireIfMatch(request, revision: try await store.currentChangeCursor())
+        try requireIfMatch(request, changeCursor: try await store.currentChangeCursor())
         _ = try await store.removeTag(tag)
         return APIResponse(status: 204)
     }
 
     private func listCards(_ request: APIRequest) async throws -> APIResponse {
-        let allowed: Set<String> = [
-            "cursor", "limit", "itemId", "deckId", "includeDescendants", "templateId",
-            "phase", "isSuspended", "dueBefore",
-        ]
-        try validateQuery(request.query, allowed: allowed)
         let limit = try pageLimit(request.query)
         var cards = try await store.cards()
         if let value = request.query["itemId"]?.first {
@@ -2864,14 +2514,10 @@ public actor NeoAnkiAPIService {
         }
         cards.sort { $0.id.uuidString < $1.id.uuidString }
         let routeKey = collectionRouteKey(path: request.path, query: request.query)
-        let offset: Int
-        if let cursor = request.query["cursor"]?.first {
-            offset = try await decodeCursor(cursor, route: routeKey)
-        } else { offset = 0 }
-        guard offset <= cards.count else { throw invalidCursor() }
-        let end = min(offset + limit, cards.count)
+        let offset = try await cursorOffset(request.query, route: routeKey)
+        let page = try await offsetPage(of: cards, offset: offset, limit: limit, route: routeKey)
         var data: [APICard] = []
-        let pageCards = Array(cards[offset ..< end])
+        let pageCards = Array(page.elements)
         let maturityStatuses = try await store.cardMaturityStatuses(ids: pageCards.map(\.id))
         for card in pageCards {
             data.append(APICard(
@@ -2880,8 +2526,7 @@ public actor NeoAnkiAPIService {
                 maturityStatus: maturityStatuses[card.id] ?? .notStarted
             ))
         }
-        let next = end < cards.count ? try await encodedCursor(route: routeKey, offset: end) : nil
-        return try .json(APICollection(data: data, page: .init(nextCursor: next, limit: limit)))
+        return try .json(APICollection(data: data, page: .init(nextCursor: page.nextCursor, limit: limit)))
     }
 
     private func getCard(_ id: UUID) async throws -> APIResponse {
@@ -2899,10 +2544,7 @@ public actor NeoAnkiAPIService {
         return try .json(APIStudyCard(card, revision: revision), headers: ["ETag": etag(revision)])
     }
 
-    private func cardReviewPreview(_ id: UUID, request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Review preview does not accept a body.")
-        }
+    private func cardReviewPreview(_ id: UUID) async throws -> APIResponse {
         let reviewedAt = Date.now
         let previews = try await store.reviewSchedulePreviews(cardID: id, asOf: reviewedAt)
         let names: [(ReviewRating, String)] = [
@@ -2913,13 +2555,7 @@ public actor NeoAnkiAPIService {
         })
     }
 
-    private func cardSchedulingExplanation(
-        _ id: UUID,
-        request: APIRequest
-    ) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Scheduling explanation does not accept a body.")
-        }
+    private func cardSchedulingExplanation(_ id: UUID) async throws -> APIResponse {
         let reviewedAt = Date.now
         let card = try await store.card(id: id)
         let previews = try await store.reviewSchedulePreviews(cardID: id, asOf: reviewedAt)
@@ -2953,25 +2589,16 @@ public actor NeoAnkiAPIService {
         ))
     }
 
-    private func schedulingHealth(_ request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Scheduling health does not accept a body.")
-        }
+    private func schedulingHealth() async throws -> APIResponse {
         return try .json(APISchedulingHealth(try await store.schedulingHealthSnapshot()))
     }
 
-    private func schedulingParameterSets(_ request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Parameter-set history does not accept a body.")
-        }
+    private func schedulingParameterSets() async throws -> APIResponse {
         let values = try await store.fsrsParameterSetHistory()
         return try .json(values.map(APIFSRSParameterSet.init))
     }
 
     private func schedulingOptimizationRuns(_ request: APIRequest) async throws -> APIResponse {
-        guard request.body.isEmpty else {
-            throw APIServiceError.validation("Optimization-run history does not accept a body.")
-        }
         let limit = try pageLimit(request.query)
         let values = try await store.fsrsOptimizationRunHistory(limit: limit)
         return try .json(values.map(APIFSRSOptimizationRun.init))
@@ -3149,9 +2776,7 @@ public actor NeoAnkiAPIService {
     private func listKnownWords(_ request: APIRequest) async throws -> APIResponse {
         let limit = try pageLimit(request.query)
         let route = collectionRouteKey(path: request.path, query: request.query)
-        let offset = if let cursor = request.query["cursor"]?.first {
-            try await decodeCursor(cursor, route: route)
-        } else { 0 }
+        let offset = try await cursorOffset(request.query, route: route)
         let language = request.query["language"]?.first
         if let language {
             guard VocabularyTerm.isLanguageCode(language) else {
@@ -3172,10 +2797,11 @@ public actor NeoAnkiAPIService {
             }
         }
         let statuses = try await personalVocabulary().vocabularyStatuses(language: language, expression: expression)
-        let values = Array(statuses.dropFirst(offset).prefix(limit))
-        let next = offset + values.count
-        let cursor = next < statuses.count ? try await encodedCursor(route: route, offset: next) : nil
-        return try .json(APICollection(data: values, page: .init(nextCursor: cursor, limit: limit)))
+        // A cursor past the end (Known Words changed since) reads as the last, empty page.
+        let page = try await offsetPage(
+            of: statuses, offset: offset, limit: limit, route: route, rejectsCursorPastEnd: false
+        )
+        return try .json(APICollection(data: Array(page.elements), page: .init(nextCursor: page.nextCursor, limit: limit)))
     }
 
     private func knownWordsSnapshot(_ request: APIRequest) async throws -> APIResponse {
@@ -3272,17 +2898,37 @@ public actor NeoAnkiAPIService {
         ).encoded(secret: cursorSecret)
     }
 
-    private func decodeCursor(_ value: String, route: String) async throws -> Int {
-        try APICursor.decode(
-            value,
+    /// The offset a collection's `cursor` query parameter resumes at, or 0.
+    private func cursorOffset(_ query: [String: [String]], route: String) async throws -> Int {
+        guard let cursor = query["cursor"]?.first else { return 0 }
+        return try APICursor.decode(
+            cursor,
             route: route,
             libraryId: (try await store.libraryID()).uuidString.lowercased(),
             secret: cursorSecret
         ).offset
     }
 
+    /// The `limit` elements at `offset` and the cursor for the rest, if any.
+    /// A cursor past the end is invalid unless `rejectsCursorPastEnd` is false,
+    /// when it reads as an empty last page.
+    private func offsetPage<Element>(
+        of elements: [Element],
+        offset: Int,
+        limit: Int,
+        route: String,
+        rejectsCursorPastEnd: Bool = true
+    ) async throws -> (elements: ArraySlice<Element>, nextCursor: String?) {
+        guard offset <= elements.count else {
+            if rejectsCursorPastEnd { throw invalidCursor() }
+            return (elements[elements.endIndex...], nil)
+        }
+        let end = min(offset + limit, elements.count)
+        let next = end < elements.count ? try await encodedCursor(route: route, offset: end) : nil
+        return (elements[offset ..< end], next)
+    }
+
     private func listItemTypes(_ request: APIRequest) async throws -> APIResponse {
-        try validateQuery(request.query, allowed: ["cursor", "limit", "deckId", "scope"])
         let limit = try pageLimit(request.query)
         let catalog = try await store.loadItemTypeCatalog()
         var provenance: [UUID: String] = [:]
@@ -3308,23 +2954,16 @@ public actor NeoAnkiAPIService {
         let types = scoped.sorted {
             $0.name == $1.name ? $0.id.uuidString < $1.id.uuidString : $0.name < $1.name
         }
-        let offset: Int
-        if let cursor = request.query["cursor"]?.first {
-            offset = try await decodeCursor(cursor, route: cursorRoute)
-        } else { offset = 0 }
-        guard offset <= types.count else { throw invalidCursor() }
-        let end = min(offset + limit, types.count)
+        let offset = try await cursorOffset(request.query, route: cursorRoute)
+        let page = try await offsetPage(of: types, offset: offset, limit: limit, route: cursorRoute)
         var data: [APIItemType] = []
-        for itemType in types[offset ..< end] {
+        for itemType in page.elements {
             data.append(try await itemTypeRepresentation(
                 itemType,
                 provenance: provenance[itemType.id] ?? "needsOrganization"
             ))
         }
-        let next = end < types.count
-            ? try await encodedCursor(route: cursorRoute, offset: end)
-            : nil
-        return try .json(APICollection(data: data, page: .init(nextCursor: next, limit: limit)))
+        return try .json(APICollection(data: data, page: .init(nextCursor: page.nextCursor, limit: limit)))
     }
 
     private func createItemType(_ request: APIRequest) async throws -> APIResponse {
@@ -4581,60 +4220,51 @@ public actor NeoAnkiAPIService {
         }
     }
 
-    private func requireChangeRead(_ grant: APIClientGrant) throws {
-        guard grant.scopes.contains(.libraryRead)
-                || grant.scopes.contains(.studyResponsesRead)
-        else {
-            throw APIServiceError.problem(
-                status: 403,
-                code: "insufficient_scope",
-                title: "Insufficient scope",
-                detail: "This operation requires library.read or study.responses.read.",
-                requiredScope: "library.read or study.responses.read"
-            )
-        }
-    }
-
     func requireIfMatch(_ request: APIRequest, revision: Int) throws {
+        try requireIfMatch(
+            request,
+            etag: etag(revision),
+            missingDetail: "If-Match is required for this operation.",
+            conflictDetail: "The resource changed after the client read it."
+        )
+    }
+
+    /// Tags are revisioned by the library's change cursor, and word their
+    /// problems differently.
+    private func requireIfMatch(_ request: APIRequest, changeCursor: Int64) throws {
+        try requireIfMatch(
+            request,
+            etag: etag(changeCursor),
+            missingDetail: "This operation requires an If-Match revision.",
+            conflictDetail: "The resource changed after it was read."
+        )
+    }
+
+    private func requireIfMatch(
+        _ request: APIRequest,
+        etag expected: String,
+        missingDetail: String,
+        conflictDetail: String
+    ) throws {
         guard let value = request.header("if-match") else {
             throw APIServiceError.problem(
                 status: 428,
                 code: "precondition_required",
                 title: "Precondition required",
-                detail: "If-Match is required for this operation."
+                detail: missingDetail
             )
         }
-        guard value == etag(revision) else {
+        guard value == expected else {
             throw APIServiceError.problem(
                 status: 412,
                 code: "revision_conflict",
                 title: "Revision conflict",
-                detail: "The resource changed after the client read it."
+                detail: conflictDetail
             )
         }
     }
 
-    private func requireIfMatch(_ request: APIRequest, revision: Int64) throws {
-        guard let value = request.header("if-match") else {
-            throw APIServiceError.problem(
-                status: 428,
-                code: "precondition_required",
-                title: "Precondition required",
-                detail: "This operation requires an If-Match revision."
-            )
-        }
-        guard value == etag(revision) else {
-            throw APIServiceError.problem(
-                status: 412,
-                code: "revision_conflict",
-                title: "Revision conflict",
-                detail: "The resource changed after it was read."
-            )
-        }
-    }
-
-    func etag(_ revision: Int) -> String { "\"revision-\(revision)\"" }
-    private func etag(_ revision: Int64) -> String { "\"revision-\(revision)\"" }
+    func etag(_ revision: some BinaryInteger) -> String { "\"revision-\(revision)\"" }
 
     private func pageLimit(_ query: [String: [String]]) throws -> Int {
         guard let value = query["limit"]?.first else { return 50 }
@@ -4671,11 +4301,8 @@ public actor NeoAnkiAPIService {
         }
     }
 
-    private func rejectUndocumentedBody(_ request: APIRequest) throws {
-        guard request.body.isEmpty || APIOpenAPI.acceptsRequestBody(
-            for: request.path,
-            method: request.method
-        ) else {
+    private func rejectUndocumentedBody(_ request: APIRequest, endpoint: APIEndpointDefinition) throws {
+        guard request.body.isEmpty || endpoint.acceptsRequestBody else {
             throw APIServiceError.validation(
                 "This operation does not accept a request body.",
                 pointer: "/body"
@@ -4722,13 +4349,6 @@ public actor NeoAnkiAPIService {
         else {
             throw APIServiceError.validation("Origin is invalid.", pointer: "/origin")
         }
-    }
-
-    private func resourceID(in path: String, prefix: String) -> String? {
-        guard path.hasPrefix(prefix) else { return nil }
-        let suffix = String(path.dropFirst(prefix.count))
-        guard !suffix.isEmpty, !suffix.contains("/") else { return nil }
-        return suffix
     }
 
     private func replayDeckResponse(status: Int, body: Data) -> APIResponse {

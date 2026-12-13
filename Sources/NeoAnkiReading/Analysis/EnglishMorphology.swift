@@ -1,7 +1,7 @@
 import Foundation
 
-/// English inflection bases, contractions, and the spellings of hyphenated compounds, as
-/// reading-model.js `englishBases` and `compoundSpellings` give them.
+/// English inflection bases, contractions, and the spellings of hyphenated compounds, as the
+/// Chrome companion's former JavaScript gave them (pinned by ReadingParityTests' goldens).
 public enum EnglishMorphology {
     /// Words whose endings look inflected but are not, and whose stripped stem is a common word
     /// (news → new, its → it, evening → even, number → numb, forest → for).

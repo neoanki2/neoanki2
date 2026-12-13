@@ -310,17 +310,16 @@ final class HTTPConnectionHandler: @unchecked Sendable {
 
     private func sendTransportProblem(status: Int, code: String, detail: String) {
         let requestID = UUID().uuidString.lowercased()
-        let body = (try? JSONSerialization.data(
-            withJSONObject: [
-                "type": "https://neoanki.example/problems/\(code.replacingOccurrences(of: "_", with: "-"))",
-                "title": HTTPStatus.reason(status),
-                "status": status,
-                "code": code,
-                "detail": detail,
-                "requestId": requestID,
-            ],
-            options: [.sortedKeys]
-        )) ?? Data()
+        // Unlike APIJSON.encoder this escapes slashes, as transport problems always have.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let body = (try? encoder.encode(APIProblem(
+            status: status,
+            code: code,
+            title: HTTPStatus.reason(status),
+            detail: detail,
+            requestID: requestID
+        ))) ?? Data()
         send(
             APIResponse(
                 status: status,

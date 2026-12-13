@@ -2,7 +2,7 @@ import Foundation
 import NeoAnkiCore
 
 /// Share of word occurrences that are known. Ignored words are left out; `newWords` counts
-/// distinct unassessed words (reading-model.js `coverage`).
+/// distinct unassessed words.
 public struct ReadingCoverage: Codable, Equatable, Sendable {
     public var counted: Int
     public var known: Int
@@ -62,7 +62,8 @@ public struct ReadingDescription: Equatable, Sendable {
     public var previous: String
 }
 
-/// The pure Reading Mode rules of reading-model.js that do not segment text.
+/// The pure Reading Mode rules that do not segment text, ported from the Chrome companion's
+/// former JavaScript.
 public enum ReadingRules {
     static let labels: [VocabularyReadingState: String] = [
         .known: "Known", .learning: "Learning", .unfamiliar: "Not known", .unassessed: "Unassessed", .ignored: "Ignored",

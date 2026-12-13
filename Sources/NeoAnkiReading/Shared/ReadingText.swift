@@ -2,7 +2,7 @@ import Foundation
 import NeoAnkiCore
 
 /// Text rules Reading Mode shares between analysis and lookup, written to give the answers the
-/// Chrome companion's JavaScript gave (reading-model.js): UTF-16 lengths and offsets, JavaScript's
+/// Chrome companion's JavaScript gave: UTF-16 lengths and offsets, JavaScript's
 /// `\s`, and Unicode property tests such as `\p{L}` and `\p{scx=Han}`.
 public enum ReadingText {
     /// The primary language subtag: "en-GB", "en_GB" and " EN " are "en".
