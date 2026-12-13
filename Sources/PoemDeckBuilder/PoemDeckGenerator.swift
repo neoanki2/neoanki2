@@ -90,16 +90,7 @@ public enum PoemDeckGenerator {
     }
 
     public static func parse(_ text: String) -> ParsedPoem {
-        let normalized = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-            .map {
-                $0.trimmingCharacters(in: .whitespaces)
-                    .precomposedStringWithCanonicalMapping
-            }
-
+        let normalized = PoemText.normalizedLines(text)
         var stanzas: [[String]] = []
         var current: [String] = []
         for line in normalized {

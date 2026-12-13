@@ -79,7 +79,7 @@ final class MobileJourneyLibrary {
 /// and StudyAnswerReview compose it.
 @MainActor
 struct MobileStudyScreen {
-    let chrome: StudySessionChrome
+    let chrome: StudySessionPresentation
     /// Card composition text, including prompt context after reveal.
     let prompt: [String]
     let verdict: String?
@@ -92,7 +92,7 @@ struct MobileStudyScreen {
     let explanation: [String]
 
     init(_ session: StudyFeatureModel, gradingMode: StudyGradingMode = .standard) throws {
-        chrome = StudySessionChrome(session: session, gradingMode: gradingMode)
+        chrome = StudySessionPresentation(session: session, gradingMode: gradingMode)
         let card = try #require(session.currentCard)
         let revealed = session.isAnswerRevealed
         if let exercise = card.standaloneStudyExercise {
@@ -155,7 +155,7 @@ struct MobileStudyScreen {
     }
 }
 
-@MainActor private func gradeTitles(_ chrome: StudySessionChrome) -> [String] {
+@MainActor private func gradeTitles(_ chrome: StudySessionPresentation) -> [String] {
     if case let .grades(choices) = chrome.footer { return choices.map(\.title) }
     return []
 }
@@ -188,7 +188,7 @@ struct MobileStudyScreen {
         #expect(try await journey.dueNow(.allDecks).showsStudyButton)
         let session = try await journey.study()
         var screen = try MobileStudyScreen(session)
-        #expect(screen.chrome.footer == .primaryAction("Show Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"))
         #expect(screen.chrome.showsCardToolbar, "More → Edit Current Item must be available")
 
         // More → Edit Current Item loads the item; the answer field gains "corrected".
@@ -204,7 +204,7 @@ struct MobileStudyScreen {
         await session.reloadCurrentItem()
 
         screen = try MobileStudyScreen(session)
-        #expect(screen.chrome.footer == .primaryAction("Show Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"))
         session.revealAnswer()
         screen = try MobileStudyScreen(session)
         #expect(screen.answer == [corrected])
@@ -242,7 +242,7 @@ struct MobileStudyScreen {
         #expect(try await journey.dueNow(.allDecks).showsStudyButton)
         let session = try await journey.study()
         var screen = try MobileStudyScreen(session)
-        #expect(screen.chrome.footer == .primaryAction("Show Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"))
         #expect(!screen.visibleText.contains("Paris"))
         session.revealAnswer()
         screen = try MobileStudyScreen(session)
@@ -250,7 +250,7 @@ struct MobileStudyScreen {
         #expect(gradeTitles(screen.chrome).contains("Good"))
         await session.grade(.good)
 
-        var chrome = StudySessionChrome(session: session, gradingMode: .standard)
+        var chrome = StudySessionPresentation(session: session, gradingMode: .standard)
         #expect(session.isComplete)
         #expect(chrome.completionTitle == "Session Complete")
         #expect(!chrome.showsEndButton)
@@ -260,7 +260,7 @@ struct MobileStudyScreen {
         #expect(!session.isComplete)
         #expect(gradeTitles(screen.chrome).contains("Good"))
         await session.grade(.good)
-        chrome = StudySessionChrome(session: session, gradingMode: .standard)
+        chrome = StudySessionPresentation(session: session, gradingMode: .standard)
         #expect(session.isComplete && chrome.completionTitle == "Session Complete")
 
         await model.endStudy()
@@ -317,7 +317,7 @@ struct MobileStudyScreen {
         #expect(try await model.item(id: row.id)?.itemType.name == "Basic")
 
         let session = try await journey.study()
-        #expect(try MobileStudyScreen(session).chrome.footer == .primaryAction("Show Answer"))
+        #expect(try MobileStudyScreen(session).chrome.footer == .primaryAction(title: "Show Answer"))
         session.revealAnswer()
         #expect(gradeTitles(try MobileStudyScreen(session).chrome).contains("Good"))
         await session.grade(.good)
@@ -349,7 +349,7 @@ struct MobileStudyScreen {
 
         var lesson = try #require(session.currentLesson)
         #expect(session.currentCard == nil, "A lesson replaces the card and its Show Answer action")
-        #expect(StudySessionChrome(session: session, gradingMode: .standard).navigationTitle == "Lesson")
+        #expect(StudySessionPresentation(session: session, gradingMode: .standard).navigationTitle == "Lesson")
         var content = try await session.loadLesson(lesson.id)
         #expect(content.title == "Lesson 1.1: Nouns")
         #expect(content.blocks.contains(.rich([Span("Lesson reading about nouns.")])))
@@ -367,7 +367,7 @@ struct MobileStudyScreen {
         #expect(screen.prompt == ["学校", "学校です。"])
         #expect(!screen.visibleText.contains("It is a school."))
         #expect(!screen.visibleText.contains("Lesson reading about nouns."))
-        #expect(screen.chrome.footer == .primaryAction("Show Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"))
         session.revealAnswer()
         screen = try MobileStudyScreen(session)
         #expect(screen.answer == ["It is a school."])
@@ -397,7 +397,7 @@ struct MobileStudyScreen {
         regular.revealAnswer()
         await regular.grade(.easy)
         #expect(regular.isComplete)
-        var chrome = StudySessionChrome(session: regular, gradingMode: .standard)
+        var chrome = StudySessionPresentation(session: regular, gradingMode: .standard)
         #expect(chrome.completionTitle == "Session Complete")
         #expect(chrome.offersExtraStudy)
         let available = try await regular.extraStudyAvailability()
@@ -415,7 +415,7 @@ struct MobileStudyScreen {
         #expect(screen.chrome.navigationTitle == "Extra Study · 1 left")
         extra.revealAnswer()
         await extra.grade(.easy)
-        chrome = StudySessionChrome(session: extra, gradingMode: .standard)
+        chrome = StudySessionPresentation(session: extra, gradingMode: .standard)
         #expect(extra.isComplete)
         #expect(chrome.completionTitle == "Extra Session Complete")
         #expect(!chrome.offersExtraStudy)
@@ -446,7 +446,7 @@ struct MobileStudyScreen {
         var screen = try MobileStudyScreen(session)
         let prompt = screen.prompt
         #expect(prompt.first?.hasPrefix(opening) == true)
-        #expect(screen.chrome.footer == .primaryAction("Show Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"))
         #expect(!screen.visibleText.contains { $0.contains("І день і ніч плачу") })
         let before = screen.prompt
 
@@ -462,7 +462,7 @@ struct MobileStudyScreen {
         let deck = try journey.deck(named: "Answer Review")
         let session = try await journey.study(.deck(deck.id), title: deck.name)
         var screen = try MobileStudyScreen(session)
-        #expect(screen.chrome.footer == .primaryAction("Check Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Check Answer"))
         #expect(!screen.visibleText.contains("They canceled the meeting."))
 
         // Check Answer with nothing typed reveals for self-grading without a verdict.
@@ -475,7 +475,7 @@ struct MobileStudyScreen {
 
         screen = try MobileStudyScreen(session)
         #expect(!session.isAnswerRevealed)
-        #expect(screen.chrome.footer == .primaryAction("Check Answer"))
+        #expect(screen.chrome.footer == .primaryAction(title: "Check Answer"))
         session.updateTypedAnswer("They canceled the meeting.")
         session.performPrimaryAction()
         screen = try MobileStudyScreen(session)
@@ -523,33 +523,30 @@ struct MobileStudyScreen {
             #expect(screen.chrome.showsEndButton, "\(mode) must offer End")
             switch mode {
             case "type":
-                #expect(screen.chrome.footer == .primaryAction("Check Answer"))
+                #expect(screen.chrome.footer == .primaryAction(title: "Check Answer"))
                 session.updateTypedAnswer("Paris")
                 session.performPrimaryAction()
             case "choose":
-                #expect(screen.chrome.footer == .primaryAction("Check Choice"))
+                #expect(screen.chrome.footer == .primaryAction(title: "Check Choice"))
                 session.selectChoice("Paris")
                 session.performPrimaryAction()
             case "arrange":
-                #expect(screen.chrome.footer == .primaryAction("Check Order"))
+                #expect(screen.chrome.footer == .primaryAction(title: "Check Order"))
                 session.selectArrangementItem(at: 0)
                 session.moveSelectedArrangementItem(by: 1)
                 session.performPrimaryAction()
             case "record":
-                #expect(screen.chrome.footer == .practiceRecording)
-                let actions = PracticeRecordingActions(isRequestingPermission: false, isRecording: false, hasRecording: false)
-                #expect(actions.titles == ["Record Answer", "Reveal & Self-Grade"])
-                #expect(!actions.titles.contains("Compare Recording"))
+                #expect(screen.chrome.footer == .practiceRecording(.start))
                 session.revealAnswer()
             case "audioSubmission":
                 // Save & Complete stays disabled until the recorder has a draft;
                 // a denied microphone explains how to allow recording.
-                #expect(screen.chrome.footer == .audioSubmission)
+                #expect(screen.chrome.footer == .audioSubmission(.start))
                 #expect(StudyRecordingPermission.deniedMessage(persistentSubmission: true)
                     == "Microphone access was denied. Allow it in Settings to record this response.")
             default:
                 #expect(!screen.visibleText.contains("Paris"))
-                #expect(screen.chrome.footer == .primaryAction("Show Answer"))
+                #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"))
                 session.performPrimaryAction()
             }
             if mode != "audioSubmission" {
@@ -615,7 +612,7 @@ struct MobileStudyScreen {
         let current = try #require(try MobileStudyScreen(session).prompt.first)
         session.revealAnswer()
         await session.grade(.good)
-        #expect(StudySessionChrome(session: session, gradingMode: .standard).showsCardToolbar)
+        #expect(StudySessionPresentation(session: session, gradingMode: .standard).showsCardToolbar)
         #expect(session.canUndo)
         await session.undoLastGrade()
         #expect(try MobileStudyScreen(session).prompt.first == current)
@@ -679,7 +676,7 @@ struct MobileStudyScreen {
 
         let session = try await journey.study(.allDecks, title: "Image Occlusion")
         let card = try #require(session.currentCard)
-        #expect(StudySessionChrome(session: session, gradingMode: .standard).footer == .primaryAction("Show Answer"))
+        #expect(StudySessionPresentation(session: session, gradingMode: .standard).footer == .primaryAction(title: "Show Answer"))
         #expect(grouped.revealedAnswerText(group: try #require(card.card.occlusionGroup), revealed: false).isEmpty)
         #expect(!(try MobileStudyScreen(session).visibleText.contains { $0.contains("Region answer") }))
         session.revealAnswer()
@@ -699,7 +696,7 @@ struct MobileStudyScreen {
             #expect(exercise.mode.title == title)
             var screen = try MobileStudyScreen(session)
             #expect(!screen.chrome.showsFooter, "Grades stay hidden until the exercise is checked")
-            #expect(screen.chrome.footer == .none)
+            #expect(screen.chrome.footer == .exerciseOwnsControls)
             switch mode {
             case "target":
                 #expect(exercise.targets.first?.allowsOmission == true, "No word must be offered")
@@ -741,7 +738,7 @@ struct MobileStudyScreen {
         var screen = try MobileStudyScreen(session)
         #expect(screen.prompt == ["日"])
         #expect(screen.chrome.fitsPrompt)
-        #expect(screen.chrome.footer == .primaryAction("Show Answer"), "Show Answer stays in the fixed footer")
+        #expect(screen.chrome.footer == .primaryAction(title: "Show Answer"), "Show Answer stays in the fixed footer")
         for stage in [CGSize(width: 390, height: 560), CGSize(width: 844, height: 250)] {
             #expect(StudyAreaFittedPrompt<EmptyView>.pointSize(referencePointSize: 100, bounds: stage) > 60)
         }
@@ -751,6 +748,6 @@ struct MobileStudyScreen {
         #expect(!screen.chrome.fitsPrompt, "The revealed card scrolls at reading size")
         #expect(screen.answer == ["day; sun"])
         #expect(screen.inlineSupport == ["The sun crossing the horizon.", "Read as nichi or jitsu."])
-        #expect(!(screen.chrome.footer == .primaryAction("Show Answer")))
+        #expect(!(screen.chrome.footer == .primaryAction(title: "Show Answer")))
     }
 }

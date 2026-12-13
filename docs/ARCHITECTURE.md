@@ -68,11 +68,12 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 | `NeoAnkiReading` | Reading Mode language analysis (vendored ICU segmentation) and dictionary lookup | UI, Application or API types |
 | `NeoAnkiTimedMedia` | Caption parsing, phrase planning, and browser audio/image decoding for mining videos | UI, persistence |
 | `NeoAnkiTextEditing` | Native plain-text editor, editing commands and policy, draft-dismissal protection | Library or domain access |
-| `NeoAnkiApplication` | Repository capabilities, `AppSession` and routes, editor drafts, sync-facing types, deck-builder contracts and `GeneratedDeckCreationController` | SwiftUI/AppKit/UIKit/CloudKit |
+| `NeoAnkiApplication` | Repository capabilities, `AppSession` and routes, editor drafts, sync-facing types, deck-builder contracts and `GeneratedDeckCreationController`, and each platform's persisted `LibraryStorageLayout` | SwiftUI/AppKit/UIKit/CloudKit |
+| `NeoAnkiWidgetContract` | Foundation-only due-widget snapshot, App Group identifiers, and `neoanki2://` link builder shared by the iOS app and widget | Any other module |
 | `NeoAnkiFeatures` | Observable library, authoring, study, transfer, reminder, and sync workflows plus shared wording such as `SyncStatusPresentation` | UI frameworks and direct SQLite access |
 | `PoemDeckBuilder`, `ProseDeckBuilder` | Bundled builders: SwiftUI forms that prepare a `GeneratedDeckCreation` | Persistence; registration |
 | `NeoAnkiSharedUI` | Adaptive SwiftUI screens and components for both shells, including the bundled `DeckBuilderRegistry` and `DeckBuilderImportHost` | File panels, Mac tables, menu commands, platform views, database access |
-| `NeoAnkiCloudSync` | CKSyncEngine transport, separate engine metadata, merge/conflict policy | Domain-table ownership, blocking startup, UI |
+| `NeoAnkiCloudSync` | CKSyncEngine transport, separate engine metadata, merge/conflict policy, the per-layout service factory and lazily prepared `LazySyncCoordinator` | Domain-table ownership, blocking startup, UI |
 | `NeoAnkiAPI` | Local HTTP API for companions over `LocalAPILibrary` | SQLite persistence, UI |
 | `NeoAnkiMobile` | iPhone/iPad navigation, screens, and iOS media/playback/pasteboard adapters | App identity, entitlements, CloudKit |
 | `NeoAnkiiOS` (Xcode, `Platforms/iOS`) | iOS lifecycle composition, capabilities, CloudKit and device services | Screens and reusable business rules |
@@ -91,8 +92,8 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 
 The Xcode-managed `NeoAnkiiOS` target contains only lifecycle composition,
 capabilities, and device services. The `NeoAnki2Widget` extension reads a
-privacy-limited App Group snapshot; it never opens the domain database and never
-receives prompts or answers.
+privacy-limited App Group snapshot; it links only `NeoAnkiWidgetContract`, never
+opens the domain database, and never receives prompts or answers.
 
 ### Typed native deck creation
 
@@ -427,8 +428,13 @@ cancelling an operation is never treated as proof that its write stopped.
 Ordinary Mac and iOS card editors share `ItemEditorDraft`, the
 `ItemEditorSnapshot` codec, and `EditorSaveOperation`. Identity, untouched field
 representations, language metadata, cloze rebasing, validation, duplicate-save
-exclusion, and failed-draft retention therefore have one implementation. Native
-views own focus, media pickers, and presentation. Save failures remain separate
+exclusion, and failed-draft retention therefore have one implementation. The
+same draft starts a new item (`ItemEditorDraft(newItemOf:)`), and
+`AddItemDraftPolicy` decides type and deck changes and the duplicate lookup for
+both New Item forms. Numbers are read and shown in the editor's locale. On iOS,
+New Item and Edit Item use one field editor and one media importer
+(`MobileItemFieldEditor.swift`). Native views own focus, media pickers, and
+presentation. Save failures remain separate
 from warnings about refreshing an already committed change. Owner notification
 callbacks are optional effects; destination setup callbacks remain essential
 work and are not detached indiscriminately.

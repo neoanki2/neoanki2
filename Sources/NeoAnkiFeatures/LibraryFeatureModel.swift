@@ -37,9 +37,12 @@ public final class LibraryFeatureModel {
     public private(set) var itemTypes: [ItemType] = []
     public private(set) var includedItemTypeGroups: [IncludedItemTypeGroup] = []
     public private(set) var isRefreshing = false
-    public private(set) var syncStatus: SyncStatus = .offline
-    public private(set) var syncIssues: [SyncIssue] = []
-    public private(set) var syncMediaProgress: SyncMediaProgress = .none
+    /// Shared sync status, issues, and attachment progress. It samples after
+    /// library changes and actions rather than polling.
+    public let syncState: SyncStatusFeatureModel
+    public var syncStatus: SyncStatus { syncState.status }
+    public var syncIssues: [SyncIssue] { syncState.issues }
+    public var syncMediaProgress: SyncMediaProgress { syncState.mediaProgress }
     public private(set) var mediaStore: MediaStore?
     public private(set) var isStartingStudy = false
     public var activeStudy: StudyFeatureModel?
@@ -94,7 +97,6 @@ public final class LibraryFeatureModel {
     private let badgePublisher: (any AppIconBadgePublishing)?
     private let settingsStore: (any MobileSettingsStoring)?
     private let errorMapper: any UserFacingErrorMapping
-    @ObservationIgnored private var syncChangesTask: Task<Void, Never>?
     @ObservationIgnored private var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored private var studyMutationRevision: UInt64 = 0
     @ObservationIgnored private var refreshWorker: LatestAsyncWork<Void>?
@@ -107,24 +109,15 @@ public final class LibraryFeatureModel {
     }
 
     deinit {
-        libraryChangesTask?.cancel(); syncChangesTask?.cancel(); bootstrapTask?.cancel()
+        libraryChangesTask?.cancel(); bootstrapTask?.cancel()
         let workers = (refreshWorker, publicationWorker)
         Task { @MainActor in
             workers.0?.cancel(); workers.1?.cancel()
         }
     }
 
-    private func observeSyncChanges() async {
-        syncChangesTask?.cancel()
-        let changes = await syncService.libraryChanges()
-        syncChangesTask = Task { [weak self] in
-            for await _ in changes {
-                guard !Task.isCancelled, let self else { return }
-                await self.refresh()
-                await self.refreshSyncStatus()
-            }
-        }
-    }
+    /// Sync-committed changes refresh the library, then the sync status.
+    private func observeSyncChanges() async { await syncState.observeChanges() }
 
     public init(
         library: any LibraryRepository,
@@ -148,6 +141,8 @@ public final class LibraryFeatureModel {
         self.badgePublisher = badgePublisher
         self.settingsStore = settingsStore
         self.errorMapper = errorMapper
+        self.syncState = SyncStatusFeatureModel(service: syncService, pollingInterval: nil)
+        syncState.onLibraryChange = { [weak self] in await self?.refresh() }
         dueCounts.onSnapshot = { [weak self] snapshot in
             self?.requestDevicePublication(asOf: snapshot.calculatedAt,
                 availability: StudyAvailability(dueNow: snapshot.total, nextStudyAt: snapshot.nextStudyAt),
@@ -385,7 +380,7 @@ public final class LibraryFeatureModel {
 
     public func synchronize() async {
         guard loadState == .ready, syncEnabled, !Task.isCancelled else { return }
-        if syncChangesTask == nil { await observeSyncChanges() }
+        if !syncState.isObservingChanges { await observeSyncChanges() }
         await syncService.synchronizeAndWait()
         await refreshSyncStatus()
         await refresh()
@@ -398,7 +393,7 @@ public final class LibraryFeatureModel {
     public func synchronizeInBackground(includeMedia: Bool) async -> Bool {
         guard loadState == .ready, !Task.isCancelled else { return false }
         guard syncEnabled else { return true }
-        if syncChangesTask == nil { await observeSyncChanges() }
+        if !syncState.isObservingChanges { await observeSyncChanges() }
         guard syncEnabled, !Task.isCancelled else { return false }
         let success = await syncService.synchronizeInBackground(includeMedia: includeMedia)
         if !Task.isCancelled { await refreshSyncStatus() }
@@ -410,7 +405,7 @@ public final class LibraryFeatureModel {
     public func finishLocalChangesInBackground() async -> Bool {
         guard loadState == .ready, !Task.isCancelled else { return false }
         guard syncEnabled else { return true }
-        if syncChangesTask == nil { await observeSyncChanges() }
+        if !syncState.isObservingChanges { await observeSyncChanges() }
         guard syncEnabled, !Task.isCancelled else { return false }
         let success = await syncService.finishLocalChanges()
         if !Task.isCancelled { await refreshSyncStatus() }
@@ -427,7 +422,7 @@ public final class LibraryFeatureModel {
 
     public func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
         guard loadState == .ready, syncEnabled, !Task.isCancelled else { return .noData }
-        if syncChangesTask == nil { await observeSyncChanges() }
+        if !syncState.isObservingChanges { await observeSyncChanges() }
         let result = await syncService.receiveRemoteChanges(scope)
         await refreshSyncStatus()
         return result
@@ -445,8 +440,7 @@ public final class LibraryFeatureModel {
             await observeSyncChanges()
             await syncService.start()
         } else {
-            syncChangesTask?.cancel()
-            syncChangesTask = nil
+            syncState.stopObservingChanges()
             await syncService.stop()
         }
         await refreshSyncStatus()
@@ -471,28 +465,22 @@ public final class LibraryFeatureModel {
         requestDevicePublication(asOf: .now)
     }
 
-    public func refreshSyncStatus() async {
-        syncStatus = await syncService.status()
-        syncIssues = await syncService.issues()
-        syncMediaProgress = await syncService.mediaProgress()
-    }
+    public func refreshSyncStatus() async { await syncState.refresh() }
 
     public func syncMediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
         guard syncEnabled else { return Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) }) }
-        return await syncService.mediaAvailability(hashes: hashes)
+        return await syncState.mediaAvailability(hashes: hashes)
     }
 
     public func requestSyncMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
         guard syncEnabled else { return SyncMediaRequestReport(unavailable: hashes) }
-        let report = await syncService.requestMedia(hashes: hashes)
-        await refreshSyncStatus()
-        return report
+        return await syncState.requestMedia(hashes: hashes)
     }
 
     /// Aggregate sync transfer details for **Copy Sync Details**.
     public func syncDiagnosticsReport() async -> String? {
         guard syncEnabled else { return nil }
-        return await syncService.diagnosticsReport()
+        return await syncState.diagnosticsReport()
     }
 
     public func makeMissingMediaCheck() -> MissingMediaCheckModel {
@@ -506,21 +494,15 @@ public final class LibraryFeatureModel {
     }
 
     public func retrySyncIssue(id: UUID) async {
-        await syncService.retryIssue(id: id)
-        await refreshSyncStatus()
+        await syncState.retryIssue(id: id)
         await refresh()
     }
 
-    public func dismissSyncIssue(id: UUID) async {
-        await syncService.dismissIssue(id: id)
-        await refreshSyncStatus()
-    }
+    public func dismissSyncIssue(id: UUID) async { await syncState.dismissIssue(id: id) }
 
-    public func restoreSyncConflict(id: UUID) async throws {
-        try await syncService.restoreConflictCopy(forIssueID: id)
-        await refreshSyncStatus()
-        try await reload()
-    }
+    /// The restored copy is a local commit; the shared model refreshes the
+    /// status and then the library projections.
+    public func restoreSyncConflict(id: UUID) async throws { try await syncState.restoreConflict(id: id) }
 
     public func handle(url: URL) -> Bool {
         guard let link = AppDeepLink(url: url) else { return false }
@@ -532,14 +514,19 @@ public final class LibraryFeatureModel {
         case .item: section = .library
         case let .study(scope):
             section = .home
-            let title: String = switch scope {
-            case .allDecks: "All Decks"
-            case .unassigned: "Unassigned"
-            case let .deck(id, _): decks.first(where: { $0.id == id })?.name ?? "Deck"
-            }
+            let title = scopeTitle(scope)
             Task { [weak self] in await self?.beginStudy(scope: scope, title: title) }
         }
         return true
+    }
+
+    /// The navigation and study title for a scope.
+    public func scopeTitle(_ scope: DeckScope) -> String {
+        switch scope {
+        case .allDecks: "All Decks"
+        case .unassigned: "Unassigned"
+        case let .deck(id, _): decks.first(where: { $0.id == id })?.name ?? "Deck"
+        }
     }
 
     public func scopeSummary(for scope: DeckScope, asOf now: Date = .now) async throws -> ScopeSummary {
@@ -677,89 +664,69 @@ public final class LibraryFeatureModel {
 
     public func moveItems(_ ids: Set<UUID>, to deckID: UUID?, rows: [SavedItemSummary]? = nil) async throws {
         let selection = try NativeLibraryCommands.selection(ids, rows: rows ?? items)
-        if library is any LibraryItemOrganizing {
-            try await organize("move", ids: ids, extra: deckID?.uuidString ?? "unassigned") {
-                try await $0.moveItemsInBatch(selection, to: deckID)
+        if organizer.isSupported {
+            try await organizer.move(selection, ids: ids, to: deckID)
+        } else {
+            _ = try await command("move", input: Data(ids.sorted { $0.uuidString < $1.uuidString }.description.utf8), count: ids.count) {
+                try await NativeLibraryCommands.move(on: library, selection: selection, to: deckID)
             }
-            return
-        }
-        _ = try await command("move", input: Data(ids.sorted { $0.uuidString < $1.uuidString }.description.utf8), count: ids.count) {
-            try await NativeLibraryCommands.move(on: library, selection: selection, to: deckID)
         }
         didMutate()
     }
 
     // MARK: - Bulk organization and undo
 
+    /// Shared batch commands and undo token; recovery warnings join the
+    /// library's recovery message.
+    @ObservationIgnored public private(set) lazy var organizer = LibraryItemOrganizer(library: library,
+        commandFinished: { [weak self] receipt, warnings in
+            self?.lastCommandReceipt = receipt
+            if let warning = warnings.first { self?.recoveryMessage = warning }
+        })
+
     /// The most recent organization batch, offered for undo until another
     /// batch replaces it or the learner dismisses it.
-    public private(set) var lastOrganizationBatch: ItemBatchReceipt?
-    public private(set) var organizationMessage: String?
-
-    public var supportsItemOrganization: Bool { library is any LibraryItemOrganizing }
+    public var lastOrganizationBatch: ItemBatchReceipt? { organizer.lastBatch }
+    public var organizationMessage: String? { organizer.message }
+    public var supportsItemOrganization: Bool { organizer.isSupported }
 
     public func changeTag(_ tag: String, adding: Bool, itemIDs: Set<UUID>) async throws {
-        try await organize(adding ? "add-tag" : "remove-tag", ids: itemIDs, extra: tag) {
-            try await $0.changeTag(tag, adding: adding, itemIDs: itemIDs, asOf: .now)
-        }
+        try await organizer.changeTag(tag, adding: adding, itemIDs: itemIDs)
+        didMutate()
     }
 
     public func setItemsSuspended(_ itemIDs: Set<UUID>, isSuspended: Bool) async throws {
-        try await organize(isSuspended ? "suspend" : "unsuspend", ids: itemIDs) {
-            try await $0.setItemsSuspended(itemIDs, isSuspended: isSuspended, asOf: .now)
-        }
+        try await organizer.setSuspended(itemIDs, isSuspended: isSuspended)
+        didMutate()
     }
 
     public func forgetImpact(_ itemIDs: Set<UUID>) async throws -> ItemForgetImpact {
-        try await NativeLibraryCommands.organizer(library).forgetImpact(itemIDs)
+        try await organizer.forgetImpact(itemIDs)
     }
 
     public func forgetItems(_ itemIDs: Set<UUID>) async throws {
-        try await organize("forget", ids: itemIDs) { try await $0.forgetItems(itemIDs, asOf: .now) }
+        try await organizer.forget(itemIDs)
+        didMutate()
     }
 
-    public func tagUsage() async throws -> [TagUsage] {
-        guard let organizer = library as? any LibraryItemOrganizing else { return [] }
-        return try await organizer.tagUsage()
-    }
+    public func tagUsage() async throws -> [TagUsage] { try await organizer.tagUsage() }
 
     /// Renaming onto an existing tag merges the two.
     public func renameTag(_ source: String, to destination: String) async throws {
-        try await organize("rename-tag", ids: [], extra: source + "\u{0}" + destination) {
-            try await $0.renameTagInBatch(from: source, to: destination, asOf: .now)
-        }
+        try await organizer.renameTag(source, to: destination)
+        didMutate()
     }
 
     public func removeTag(_ tag: String) async throws {
-        try await organize("remove-tag-everywhere", ids: [], extra: tag) {
-            try await $0.removeTagInBatch(tag, asOf: .now)
-        }
+        try await organizer.removeTag(tag)
+        didMutate()
     }
 
     public func undoLastOrganizationBatch() async throws {
-        guard let batch = lastOrganizationBatch else { return }
-        let result = try await NativeLibraryCommands.organizer(library).undoItemBatch(batch, asOf: .now)
-        lastOrganizationBatch = nil
-        organizationMessage = ItemBatchPresentation.message(for: result)
-        didMutate()
+        if try await organizer.undoLastBatch() { didMutate() }
     }
 
-    public func dismissOrganizationMessage() {
-        lastOrganizationBatch = nil
-        organizationMessage = nil
-    }
-
-    private func organize(_ name: String, ids: Set<UUID>, extra: String = "",
-                          _ operation: (any LibraryItemOrganizing) async throws -> ItemBatchReceipt) async throws {
-        let input = Data((ids.map(\.uuidString).sorted().joined(separator: ",") + "\u{0}" + extra).utf8)
-        let context = NativeCommandContext(operation: name, input: input, expectedCount: max(ids.count, 1))
-        let (receipt, command, warnings) = try await NativeLibraryCommands.organize(on: library, context: context, operation)
-        lastCommandReceipt = command
-        if let warning = warnings.first { recoveryMessage = warning }
-        lastOrganizationBatch = receipt.isEmpty ? nil : receipt
-        organizationMessage = ItemBatchPresentation.message(for: receipt)
-        didMutate()
-    }
+    public func dismissOrganizationMessage() { organizer.dismissMessage() }
 
     /// Removes an item's source; fields, cards, and schedules are unchanged.
     public func removeItemSource(itemID: UUID) async throws {

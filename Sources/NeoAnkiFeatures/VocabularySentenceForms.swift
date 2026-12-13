@@ -97,7 +97,7 @@ public enum VocabularySentenceForms {
     ]
 
     static func separableVerbPhrases(_ expression: String, language: String) -> [String] {
-        let primary = String(VocabularyTerm.languageCode(language).split(separator: "-").first ?? "")
+        let primary = VocabularyTerm.primaryLanguage(language)
         guard let prefixes = separablePrefixes[primary], !expression.contains(where: \.isWhitespace) else { return [] }
         let lower = expression.lowercased()
         guard let prefix = prefixes.first(where: { lower.hasPrefix($0) && lower.count - $0.count >= 3 }) else { return [] }

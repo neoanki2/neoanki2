@@ -142,8 +142,7 @@ actor TransportBuffers {
 public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTransport, CKSyncEngineDelegate {
     static let latencyLog = Logger(subsystem: "com.neoanki2.sync", category: "Latency")
     static let confirmationBatchLimit = 200
-    static let libraryMetadataKeys = ["resourceID", "resourceKind", "revision", "deviceID", "order", "payload",
-        "assetHash", "assetByteSize", "assetSignature", "assetExtension", "assetContentType"]
+    static let libraryMetadataKeys = LibraryResourceField.allCases.filter { $0 != .asset }.map(\.rawValue)
     public static let containerIdentifier = "iCloud.com.neoanki2.app"
     public static let zoneName = "NeoAnkiLibrary"
     public static let librarySubscriptionID = "neoanki-library-changes-v1"
@@ -346,7 +345,7 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTrans
         for envelope in records {
             let id = recordID(for: envelope, in: zoneID)
             let server = await buffers.serverRecord(for: id).flatMap { Self.envelope(from: $0) }
-            if let prior = baseline["\(envelope.resourceKind):\(envelope.id)"],
+            if let prior = baseline[envelope.syncKey],
                let conflict = Self.conflictingVersion(local: envelope, baseline: prior,
                     server: server, knownAbsent: await buffers.isAbsent(id)) {
                 let local = SyncMetadataStore.sameContent(prior, envelope) ? nil : envelope
@@ -672,26 +671,24 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTrans
         id: CKRecord.ID,
         serverRecord: CKRecord? = nil
     ) -> CKRecord {
-        let record = serverRecord ?? CKRecord(recordType: "LibraryResource", recordID: id)
-        record["resourceID"] = envelope.id as CKRecordValue
-        record["resourceKind"] = envelope.resourceKind as CKRecordValue
-        record["revision"] = envelope.revision as CKRecordValue
-        record["deviceID"] = envelope.deviceID as CKRecordValue
-        record["order"] = envelope.order as CKRecordValue
-        record["payload"] = envelope.payload as CKRecordValue
+        let record = serverRecord ?? CKRecord(recordType: LibraryResourceField.recordType, recordID: id)
+        record[.resourceID] = envelope.id as CKRecordValue
+        record[.resourceKind] = envelope.resourceKind as CKRecordValue
+        record[.revision] = envelope.revision as CKRecordValue
+        record[.deviceID] = envelope.deviceID as CKRecordValue
+        record[.order] = envelope.order as CKRecordValue
+        record[.payload] = envelope.payload as CKRecordValue
         if let asset = envelope.asset {
-            record["assetHash"] = asset.hash as CKRecordValue
-            record["assetByteSize"] = asset.byteSize as CKRecordValue
-            record["assetSignature"] = asset.signature as CKRecordValue
-            record["assetExtension"] = asset.fileExtension as CKRecordValue
-            record["assetContentType"] = asset.contentType as CKRecordValue
+            record[.assetHash] = asset.hash as CKRecordValue
+            record[.assetByteSize] = asset.byteSize as CKRecordValue
+            record[.assetSignature] = asset.signature as CKRecordValue
+            record[.assetExtension] = asset.fileExtension as CKRecordValue
+            record[.assetContentType] = asset.contentType as CKRecordValue
             if let fileURL = envelope.stagedFileURL {
-                record["asset"] = CKAsset(fileURL: fileURL)
+                record[.asset] = CKAsset(fileURL: fileURL)
             }
         } else {
-            for key in ["assetHash", "assetByteSize", "assetSignature", "assetExtension", "assetContentType", "asset"] {
-                record[key] = nil
-            }
+            for field in LibraryResourceField.assetFields { record[field] = nil }
         }
         return record
     }
@@ -708,20 +705,20 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTrans
     }
 
     private static func envelope(from record: CKRecord) -> SyncRecordEnvelope? {
-        guard record.recordType == "LibraryResource",
-            let resourceID = record["resourceID"] as? String,
-            let resourceKind = record["resourceKind"] as? String,
-            let revision = record["revision"] as? Int,
-            let deviceID = record["deviceID"] as? String,
-            let order = record["order"] as? Int64,
-            let payload = record["payload"] as? Data
+        guard record.recordType == LibraryResourceField.recordType,
+            let resourceID = record[.resourceID] as? String,
+            let resourceKind = record[.resourceKind] as? String,
+            let revision = record[.revision] as? Int,
+            let deviceID = record[.deviceID] as? String,
+            let order = record[.order] as? Int64,
+            let payload = record[.payload] as? Data
         else { return nil }
         let asset: SyncAssetDescriptor?
-        if let hash = record["assetHash"] as? String,
-           let byteSize = record["assetByteSize"] as? Int64,
-           let signature = record["assetSignature"] as? String,
-           let fileExtension = record["assetExtension"] as? String,
-           let contentType = record["assetContentType"] as? String {
+        if let hash = record[.assetHash] as? String,
+           let byteSize = record[.assetByteSize] as? Int64,
+           let signature = record[.assetSignature] as? String,
+           let fileExtension = record[.assetExtension] as? String,
+           let contentType = record[.assetContentType] as? String {
             asset = SyncAssetDescriptor(
                 hash: hash,
                 byteSize: byteSize,
@@ -741,7 +738,7 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTrans
             isTombstone: false,
             payload: payload,
             asset: asset,
-            stagedFileURL: (record["asset"] as? CKAsset)?.fileURL
+            stagedFileURL: (record[.asset] as? CKAsset)?.fileURL
         )
     }
 
@@ -766,5 +763,23 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTrans
             isTombstone: true,
             payload: Data()
         )
+    }
+}
+
+/// Fields of CloudKit's production `LibraryResource` record type. The raw values are the
+/// deployed schema's field names; renaming a case would orphan every stored record.
+enum LibraryResourceField: String, CaseIterable {
+    case resourceID, resourceKind, revision, deviceID, order, payload
+    case assetHash, assetByteSize, assetSignature, assetExtension, assetContentType, asset
+
+    static let recordType = "LibraryResource"
+    /// Fields set only on records that carry a file.
+    static let assetFields: [Self] = [.assetHash, .assetByteSize, .assetSignature, .assetExtension, .assetContentType, .asset]
+}
+
+extension CKRecord {
+    subscript(field: LibraryResourceField) -> (any CKRecordValue)? {
+        get { self[field.rawValue] }
+        set { self[field.rawValue] = newValue }
     }
 }

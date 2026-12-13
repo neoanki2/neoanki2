@@ -79,7 +79,8 @@ import Testing
         case .imageOcclusion: value = .imageOcclusion(try #require(expected.fieldOcclusions[field.id]))
         }
         let item = Item(itemTypeID: type.id, fields: [.init(fieldID: field.id, value: value)])
-        let hydrated = ItemEditorState.hydrated(from: item, itemType: type)
+        // Pinned: numbers hydrate in the editor locale (see ItemEditorDraftTests).
+        let hydrated = ItemEditorState.hydrated(from: item, itemType: type, locale: Locale(identifier: "en_US_POSIX"))
         #expect(ItemEditorState.canSave(hydrated, itemType: type))
         switch kind {
         case .text: #expect(hydrated.fieldSpans[field.id] == [Span("A 🧠 e\u{301}")])

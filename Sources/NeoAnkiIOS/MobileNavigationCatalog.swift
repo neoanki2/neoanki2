@@ -1,5 +1,6 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 
 // Which destinations and actions each mobile hub offers. The views render

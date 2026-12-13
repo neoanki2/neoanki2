@@ -459,7 +459,7 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     let journey = try await MacStudyJourney(scenario: "study-record")
     await journey.startStudy()
 
-    #expect(journey.surface.footer == .startRecording)
+    #expect(journey.surface.footer == .practiceRecording(.start))
     #expect(journey.footerButtons == ["startRecording"])
     #expect(!journey.surface.primaryActionEnabled)
     // Reveal & Self-Grade lives in the actions menu, not as a button.
@@ -480,7 +480,7 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     let journey = try await MacStudyJourney(scenario: "study-audio-submission")
     await journey.startStudy()
 
-    #expect(journey.surface.footer == .startAudioSubmission)
+    #expect(journey.surface.footer == .audioSubmission(.start))
     #expect(journey.footerButtons == ["startAudioSubmission"])
     #expect(!journey.footerButtons.contains("saveAudioSubmission"))
     #expect(journey.surface.showsFooter)

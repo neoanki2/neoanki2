@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import Foundation
+import NeoAnkiFeatures
 import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiSharedUI

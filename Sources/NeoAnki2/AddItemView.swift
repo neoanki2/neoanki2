@@ -462,11 +462,8 @@ struct AddItemView: View {
 
     /// The draft a new item would save, used only to look for duplicates.
     private var duplicateDraft: Item? {
-        guard !isEditing, let itemType,
-              let fields = try? ItemEditorState.fields(from: snapshot, itemType: itemType, preserving: nil)
-        else { return nil }
-        let item = Item(id: itemType.id, itemTypeID: itemType.id, fields: fields)
-        return ItemSearchIndexEntry.firstFieldKey(of: item, in: itemType) == nil ? nil : item
+        guard !isEditing, let itemType else { return nil }
+        return AddItemDraftPolicy.duplicateCandidate(snapshot, itemType: itemType)
     }
 
     private func save() async {

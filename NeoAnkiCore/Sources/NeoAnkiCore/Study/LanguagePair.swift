@@ -65,7 +65,8 @@ public struct LanguagePair: Codable, Sendable, Hashable, Identifiable {
     public static func meaningLanguage(for learningLanguage: String, in pairs: [LanguagePair]) -> String? {
         let tag = normalized(learningLanguage)
         if let exact = pairs.first(where: { $0.learningLanguage == tag }) { return exact.meaningLanguage }
-        let primary = tag.split(separator: "-").first.map(String.init) ?? tag
+        let primary = VocabularyTerm.primaryLanguage(tag)
+        guard !primary.isEmpty else { return nil }
         return pairs.first { $0.learningLanguage == primary }?.meaningLanguage
     }
 

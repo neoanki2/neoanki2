@@ -1,52 +1,16 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 
-/// The controls and keyboard shortcuts the study surface offers at one moment of
-/// a session. `StudyView` renders exactly this, so the decisions — which footer
-/// control stands in for the answer, which shortcuts are live, what the actions
-/// menu holds, which completion actions appear — can be checked without a window.
+/// The Mac study surface at one moment of a session: the shared
+/// `StudySessionPresentation` (footer, completion actions) plus the Mac-only
+/// keyboard shortcuts and header actions menu. `StudyView` renders exactly
+/// this, so the decisions can be checked without a window.
 @MainActor
 struct StudySurfacePresentation {
-    /// The recording state that decides recording and audio-submission controls.
-    struct Recording: Equatable {
-        var state: StudyRecordingController.State = .idle
-        var hasRecording = false
-        var isReadyForComparison = false
-        var hasSubmissionDraft = false
-    }
-
-    /// The single control set the footer shows for the current card.
-    enum Footer: Equatable {
-        /// Revealed: the grade buttons, one per grading-mode choice.
-        case grades([ReviewRating])
-        /// The one button that reveals or checks the answer.
-        case primaryAction(title: String)
-        case startRecording
-        case stopRecording
-        case revealAndCompare
-        case requestingPermission
-        case startAudioSubmission
-        case stopAudioSubmission
-        case saveAudioSubmission
-        case savingSubmission
-        /// A standalone exercise carries its own check control in the card.
-        case exerciseOwnsControls
-
-        /// Identifiers of the footer's buttons, in on-screen order.
-        var buttonIdentifiers: [String] {
-            switch self {
-            case let .grades(ratings): ratings.map(\.gradeAccessibilityIdentifier)
-            case .primaryAction, .revealAndCompare: ["primaryStudyAction"]
-            case .startRecording: ["startRecording"]
-            case .stopRecording: ["stopRecording"]
-            case .startAudioSubmission: ["startAudioSubmission"]
-            case .stopAudioSubmission: ["stopAudioSubmission"]
-            case .saveAudioSubmission: ["saveAudioSubmission"]
-            case .requestingPermission, .savingSubmission, .exerciseOwnsControls: []
-            }
-        }
-    }
+    typealias Recording = StudySessionPresentation.Recording
+    typealias Footer = StudySessionPresentation.Footer
 
     /// Entries of the header's "More" actions menu.
     enum ActionsMenuItem: Equatable {
@@ -82,8 +46,10 @@ struct StudySurfacePresentation {
         }
     }
 
+    let session: StudySessionPresentation
     /// Nil when no card is in front of the learner.
-    let footer: Footer?
+    var footer: Footer? { session.footer }
+    /// The footer also carries the save-error banner on the Mac.
     let showsFooter: Bool
     let actionsMenu: [ActionsMenuItem]
     let primaryActionEnabled: Bool
@@ -109,13 +75,12 @@ struct StudySurfacePresentation {
         recording: Recording = Recording(),
         gradingMode: StudyGradingMode = .standard
     ) {
+        session = StudySessionPresentation(session: model.session, recording: recording, gradingMode: gradingMode)
         let card = model.currentCard
         let interaction = card?.response
         let revealed = model.isAnswerRevealed
-        let recordingIsReady = interaction != .record || recording.isReadyForComparison
 
-        primaryActionEnabled = model.canShowAnswer && recordingIsReady
-            && interaction != .audioSubmission && !isEditingCard
+        primaryActionEnabled = session.canPerformPrimaryAction && !isEditingCard
         canUseGradeShortcuts = model.canGrade && !isEditingCard
         if isEditingCard {
             spaceAction = nil
@@ -137,7 +102,7 @@ struct StudySurfacePresentation {
         canSkip = model.canSkip && !isEditingCard
         showsUndoBanner = model.showsUndoBanner && model.pendingGradeUndo != nil
 
-        if let card {
+        if card != nil {
             var menu: [ActionsMenuItem] = []
             if model.supportsRevealWithoutChecking && !revealed {
                 menu.append(.revealAndSelfGrade(isEnabled: canRevealWithoutChecking))
@@ -145,60 +110,34 @@ struct StudySurfacePresentation {
             menu.append(.editCard(isEnabled: !(model.isGrading || model.isPreparingQueue)))
             menu.append(.gradeHelp)
             actionsMenu = menu
-            showsFooter = card.standaloneStudyExercise == nil || revealed || model.errorMessage != nil
-            footer = Self.footer(
-                for: card, revealed: revealed, recording: recording,
-                isCompletingSubmission: model.isCompletingSubmission, gradingMode: gradingMode
-            )
+            showsFooter = session.showsFooter || model.errorMessage != nil
         } else {
             actionsMenu = []
             showsFooter = false
-            footer = nil
         }
 
         var secondary: [FinishedSecondaryAction] = [.statistics]
-        if model.pendingGradeUndo != nil {
+        if session.offersUndoLastGrade {
             secondary.append(.undoLastGrade(isEnabled: model.canUndoLastGrade))
         }
         finishedSecondaryActions = secondary
     }
+}
 
-    static func primaryActionTitle(for interaction: ResponseMode) -> String {
-        switch interaction {
-        case .onYourOwn: "Show Answer"
-        case .type: "Check Answer"
-        case .choose: "Check Choice"
-        case .record: "Reveal & Compare"
-        case .audioSubmission: "Save & Complete"
-        case .arrange: "Check Order"
+extension StudySessionPresentation.Footer {
+    /// Identifiers of the Mac footer's buttons, in on-screen order.
+    var buttonIdentifiers: [String] {
+        switch self {
+        case let .grades(choices): choices.map(\.rating.gradeAccessibilityIdentifier)
+        case .primaryAction, .practiceRecording(.compare): ["primaryStudyAction"]
+        case .practiceRecording(.start): ["startRecording"]
+        case .practiceRecording(.stop): ["stopRecording"]
+        case .audioSubmission(.start): ["startAudioSubmission"]
+        case .audioSubmission(.stop): ["stopAudioSubmission"]
+        case .audioSubmission(.save): ["saveAudioSubmission"]
+        case .practiceRecording(.requestingPermission), .audioSubmission(.requestingPermission),
+             .audioSubmission(.saving), .exerciseOwnsControls: []
         }
-    }
-
-    private static func footer(
-        for card: DueCard,
-        revealed: Bool,
-        recording: Recording,
-        isCompletingSubmission: Bool,
-        gradingMode: StudyGradingMode
-    ) -> Footer {
-        if card.response == .audioSubmission {
-            if isCompletingSubmission { return .savingSubmission }
-            switch recording.state {
-            case .requestingPermission: return .requestingPermission
-            case .recording: return .stopAudioSubmission
-            default: return recording.hasSubmissionDraft ? .saveAudioSubmission : .startAudioSubmission
-            }
-        }
-        if revealed { return .grades(gradingMode.choices.map(\.rating)) }
-        if card.response == .record {
-            if recording.state == .requestingPermission { return .requestingPermission }
-            if recording.state == .recording { return .stopRecording }
-            return recording.isReadyForComparison ? .revealAndCompare : .startRecording
-        }
-        if card.standaloneStudyExercise == nil {
-            return .primaryAction(title: primaryActionTitle(for: card.response))
-        }
-        return .exerciseOwnsControls
     }
 }
 

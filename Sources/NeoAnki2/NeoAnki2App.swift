@@ -88,8 +88,7 @@ struct NeoAnki2App: App {
                     library: library,
                     mediaStore: await library.mediaStore(),
                     snapshot: snapshot,
-                    vocabularyRootURL: databaseURL.deletingLastPathComponent()
-                        .appendingPathComponent("Vocabulary Packs", isDirectory: true)
+                    vocabularyRootURL: LibraryStorageLayout.mac(databaseURL: databaseURL).vocabularyPacksDirectory
                 )
             }
         }
@@ -350,23 +349,11 @@ struct NeoAnki2App: App {
             return
         }
         do {
-            let root = AppDatabase.defaultURL.deletingLastPathComponent()
-            let metadata = SyncMetadataStore(directory: root.appendingPathComponent("Cloud Sync", isDirectory: true))
-            let transport = try await CKSyncEngineTransport.make(metadataStore: metadata)
-            let service = OfflineFirstSyncService(
+            let service = try await OfflineFirstSyncService.make(
                 repository: library,
-                adapter: SQLiteLibrarySyncAdapter(repository: library),
-                transport: transport,
-                metadataStore: metadata,
-                learningTime: try await LearningTimeSyncService.make(repository: library,
-                    directory: root.appendingPathComponent("Learning Time Sync", isDirectory: true)),
-                statistics: try await StatisticsSyncService.make(repository: library,
-                    directory: root.appendingPathComponent("Statistics Sync", isDirectory: true)),
-                knownWords: try await VocabularyJudgmentSyncService.make(repository: library,
-                    directory: root.appendingPathComponent("Known Words Sync", isDirectory: true)),
+                layout: .mac(databaseURL: AppDatabase.defaultURL),
                 // The Dock badge needs incoming reviews while another app has focus.
-                inactiveRecoveryPollInterval: .seconds(10),
-                backupURL: { root.appendingPathComponent("pre-cloud-merge.sqlite") }
+                inactiveRecoveryPollInterval: .seconds(10)
             )
             syncService = service
             appDelegate.cloudSyncActivationChanged = { [weak service] in
@@ -422,8 +409,7 @@ struct NeoAnki2App: App {
             library: library,
             mediaStore: await library.mediaStore(),
             snapshot: snapshot,
-            vocabularyRootURL: databaseURL.deletingLastPathComponent()
-                .appendingPathComponent("Vocabulary Packs", isDirectory: true)
+            vocabularyRootURL: LibraryStorageLayout.mac(databaseURL: databaseURL).vocabularyPacksDirectory
         )
     }
 

@@ -81,7 +81,7 @@ struct TransferToolsView: View {
         .disabled(review.isWorking)
         .navigationTitle(MobileLibraryTool.importExport.destinationTitle)
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .commaSeparatedText, .neoDeck]) { result in
-            Task { await review.prepare(result) }
+            Task { await review.select(result) }
         }
         .sheet(item: $review.pending, onDismiss: { review.cleanup() }) { preview in
             NavigationStack {
@@ -89,7 +89,7 @@ struct TransferToolsView: View {
                     Section("Source") {
                         LabeledContent("File", value: preview.sourceName)
                         LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: preview.bytes, countStyle: .file))
-                        LabeledContent("Format", value: preview.url.pathExtension.uppercased())
+                        LabeledContent("Format", value: preview.format.title)
                     }
                     if let payload = preview.payload {
                         Section("Destination") {
@@ -107,7 +107,7 @@ struct TransferToolsView: View {
                         }
                         Section {
                             Toggle("Skip items that already exist", isOn: $review.skipsExistingItems)
-                                .disabled(preview.skipped != nil)
+                                .disabled(review.skippedReport != nil)
                                 .accessibilityIdentifier("mobileImportSkipExisting")
                         } header: {
                             Text("Duplicates")
@@ -116,13 +116,13 @@ struct TransferToolsView: View {
                                  ? "Rows whose content matches an item of the same type are left out and listed after the import."
                                  : "Every row is added as a new item. Importing the same file again creates duplicates.")
                         }
-                        if let skipped = preview.skipped {
+                        if let skipped = review.skippedReport {
                             Section("Skipped Rows") { ImportSkippedRowList(report: skipped) }
                         }
                         Section("Preview") {
                             LabeledContent("Item Type", value: payload.itemTypeName)
                             LabeledContent("Items", value: payload.rows.count.formatted())
-                            ForEach(Array(MobileImportPreview.previewRows(of: payload).enumerated()), id: \.offset) { index, values in
+                            ForEach(Array(ImportReviewSelection.previewRows(of: payload).enumerated()), id: \.offset) { index, values in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Item \(index + 1)").font(.caption).foregroundStyle(.secondary)
                                     ForEach(Array(values.enumerated()), id: \.offset) { _, value in
@@ -134,7 +134,7 @@ struct TransferToolsView: View {
                     } else {
                         Section { Text("This package includes its decks, item types, and media. It will be checked before importing into your library.") }
                     }
-                    if let issues = preview.issues {
+                    if let issues = review.rowFailure {
                         Section {
                             ImportIssueList(failure: issues)
                         } header: {
@@ -151,7 +151,7 @@ struct TransferToolsView: View {
                 }
                 .navigationTitle("Review Import").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if preview.skipped != nil {
+                    if review.skippedReport != nil {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { review.finish() }
                                 .accessibilityIdentifier("finishMobileImport")
@@ -160,7 +160,7 @@ struct TransferToolsView: View {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { review.cancel() }.disabled(review.isWorking) }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Import") { Task { await review.importPending() } }
-                                .disabled(review.isWorking || !preview.canImport)
+                                .disabled(!review.canImport)
                                 .accessibilityIdentifier("confirmMobileImport")
                         }
                     }
@@ -182,9 +182,9 @@ struct TransferToolsView: View {
             if process.arguments.contains("-NeoAnkiUITestingReset"), ["mobile-transfer", "mobile-transfer-error"].contains(scenario) {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sample.json")
                 do {
-                    let source = scenario == "mobile-transfer-error" ? MobileImportReview.Fixture.invalidJSON : MobileImportReview.Fixture.sampleJSON
+                    let source = scenario == "mobile-transfer-error" ? MobileImportUITestFixture.invalidJSON : MobileImportUITestFixture.sampleJSON
                     try Data(source.utf8).write(to: file)
-                    await review.prepare(.success(file))
+                    await review.select(file)
                     try? FileManager.default.removeItem(at: file)
                 } catch { review.errorMessage = MobileAppModel.message(for: error) }
             }
@@ -203,7 +203,7 @@ struct TransferToolsView: View {
     private func loadRowErrorFixture(fixed: Bool) async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Rows.json")
         do {
-            try Data(MobileImportReview.Fixture.rowsJSON(fixed: fixed).utf8).write(to: file)
+            try Data(MobileImportUITestFixture.rowsJSON(fixed: fixed).utf8).write(to: file)
             await review.replace(with: file)
             try? FileManager.default.removeItem(at: file)
         } catch { review.errorMessage = MobileAppModel.message(for: error) }

@@ -55,7 +55,7 @@ public enum PoemDeckReconciler {
         let sourceLines = sequence.sourceLines
         let ordered = sequence.orderedRecords
         let itemType = ordered[0].itemType
-        let front = try requiredTextField(named: "Front", in: itemType)
+        let front = try PoemText.requiredTextField(named: "Front", in: itemType)
         var sourceParts: [String] = []
         for index in sourceLines.indices {
             if index > 0, sequence.startsStanza[index - 1] {
@@ -67,8 +67,8 @@ public enum PoemDeckReconciler {
         let expectedPrompts = PoemPromptPlanner.prompts(for: PoemDeckGenerator.parse(sourceText))
         let mismatches = try ordered.enumerated().compactMap { index, candidate -> PoemSequenceMismatch? in
             let expected = expectedPrompts[index]
-            let actual = try text(candidate.item.value(for: front.id), fieldName: front.name)
-            guard normalizeMultiline(actual) != normalizeMultiline(expected) else { return nil }
+            let actual = try PoemText.text(candidate.item.value(for: front.id), fieldName: front.name)
+            guard PoemText.normalizeMultiline(actual) != PoemText.normalizeMultiline(expected) else { return nil }
             return .init(itemID: candidate.item.id, expectedPrompt: expected, actualPrompt: actual)
         }
         return PoemDeckSnapshot(
@@ -100,9 +100,9 @@ public enum PoemDeckReconciler {
         // Legacy stanza components remain in the schema so learned card identities
         // survive reconciliation. An empty marker value is not rendered.
         let updatedType = originalType
-        let front = try requiredTextField(named: "Front", in: updatedType)
-        let back = try requiredTextField(named: "Back", in: updatedType)
-        let marker = field(named: stanzaBreakFieldName, in: updatedType)
+        let front = try PoemText.requiredTextField(named: "Front", in: updatedType)
+        let back = try PoemText.requiredTextField(named: "Back", in: updatedType)
+        let marker = PoemText.field(named: stanzaBreakFieldName, in: updatedType)
         let plannedPrompts = PoemPromptPlanner.prompts(for: poem)
 
         var replacements: [Item] = []
@@ -113,10 +113,10 @@ public enum PoemDeckReconciler {
             let stanzaStarts = proposedLines[answerIndex].startsStanza
             let newAnswer = (stanzaStarts ? "\n" : "") + proposedLines[answerIndex].text
             let needsStanzaSpacing = proposedLines[answerIndex].startsStanza
-            let oldPrompt = try text(record.item.value(for: front.id), fieldName: front.name)
-            let oldAnswer = try text(record.item.value(for: back.id), fieldName: back.name)
+            let oldPrompt = try PoemText.text(record.item.value(for: front.id), fieldName: front.name)
+            let oldAnswer = try PoemText.text(record.item.value(for: back.id), fieldName: back.name)
             let hadLegacyMarker = try marker.map {
-                !(try text(
+                !(try PoemText.text(
                     record.item.value(for: $0.id),
                     fieldName: $0.name,
                     permitsMissing: true
@@ -125,10 +125,10 @@ public enum PoemDeckReconciler {
             let hadStanzaBreak = hadLegacyMarker || oldAnswer.hasPrefix("\n")
 
             var replacement = record.item
-            setText(newPrompt, field: front, in: &replacement)
-            setText(newAnswer, field: back, in: &replacement)
+            replacement.setText(newPrompt, for: front)
+            replacement.setText(newAnswer, for: back)
             if let marker {
-                setText("", field: marker, in: &replacement)
+                replacement.setText("", for: marker)
             }
             replacements.append(replacement)
 
@@ -163,18 +163,18 @@ public enum PoemDeckReconciler {
                 tags: snapshot.orderedRecords[0].item.tags + [PoemCardPlanner.openingTag],
                 deckID: deckID ?? snapshot.orderedRecords[0].item.deckID
             )
-            setText(PoemCardPlanner.openingPrompt, field: front, in: &opening)
-            setText(proposedLines[0].text, field: back, in: &opening)
-            if let marker { setText("", field: marker, in: &opening) }
+            opening.setText(PoemCardPlanner.openingPrompt, for: front)
+            opening.setText(proposedLines[0].text, for: back)
+            if let marker { opening.setText("", for: marker) }
             openingCard = opening
             if let old = snapshot.openingRecord?.item {
                 if old != opening {
                     operations.append(.init(operationID: "opening-replace", action: .replace(opening)))
                     changes.append(.init(
                         itemID: old.id,
-                        oldPrompt: try text(old.value(for: front.id), fieldName: front.name),
+                        oldPrompt: try PoemText.text(old.value(for: front.id), fieldName: front.name),
                         newPrompt: PoemCardPlanner.openingPrompt,
-                        oldAnswer: try text(old.value(for: back.id), fieldName: back.name),
+                        oldAnswer: try PoemText.text(old.value(for: back.id), fieldName: back.name),
                         newAnswer: proposedLines[0].text,
                         addsStanzaBreak: false, removesStanzaBreak: false
                     ))
@@ -216,21 +216,21 @@ public enum PoemDeckReconciler {
         let openings = items.filter { $0.tags.contains(PoemCardPlanner.openingTag) }
         guard openings.count <= 1 else { throw PoemDeckReconciliationError.invalidOpeningCard }
         let items = items.filter { !$0.tags.contains(PoemCardPlanner.openingTag) }
-        let front = try requiredTextField(named: "Front", in: itemType)
-        let back = try requiredTextField(named: "Back", in: itemType)
+        let front = try PoemText.requiredTextField(named: "Front", in: itemType)
+        let back = try PoemText.requiredTextField(named: "Back", in: itemType)
         guard !items.isEmpty else { throw PoemDeckReconciliationError.emptyDeck }
-        var source = [normalize(try text(items[0].value(for: front.id), fieldName: front.name))]
+        var source = [PoemText.normalize(try PoemText.text(items[0].value(for: front.id), fieldName: front.name))]
         guard !source[0].contains("\n") else { throw PoemDeckReconciliationError.brokenChain }
         if let opening = openings.first {
-            guard try text(opening.value(for: front.id), fieldName: front.name) == PoemCardPlanner.openingPrompt,
-                  try text(opening.value(for: back.id), fieldName: back.name) == source[0] else {
+            guard try PoemText.text(opening.value(for: front.id), fieldName: front.name) == PoemCardPlanner.openingPrompt,
+                  try PoemText.text(opening.value(for: back.id), fieldName: back.name) == source[0] else {
                 throw PoemDeckReconciliationError.invalidOpeningCard
             }
         }
         var stanzaStarts = [false]
         for item in items {
-            let rawAnswer = try text(item.value(for: back.id), fieldName: back.name)
-            let answer = normalizeAnswer(rawAnswer)
+            let rawAnswer = try PoemText.text(item.value(for: back.id), fieldName: back.name)
+            let answer = PoemText.normalizeAnswer(rawAnswer)
             guard !answer.isEmpty, !answer.contains("\n") else {
                 throw PoemDeckReconciliationError.brokenChain
             }
@@ -246,74 +246,10 @@ public enum PoemDeckReconciler {
             for: PoemDeckGenerator.parse(sourceParts.joined(separator: "\n"))
         )
         for (index, item) in items.enumerated() {
-            let actual = try text(item.value(for: front.id), fieldName: front.name)
-            guard normalizeMultiline(actual) == normalizeMultiline(expected[index]) else {
+            let actual = try PoemText.text(item.value(for: front.id), fieldName: front.name)
+            guard PoemText.normalizeMultiline(actual) == PoemText.normalizeMultiline(expected[index]) else {
                 throw PoemDeckReconciliationError.brokenChain
             }
         }
-    }
-
-    private static func field(named name: String, in itemType: ItemType) -> FieldDef? {
-        itemType.fields.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-    }
-
-    private static func requiredTextField(named name: String, in itemType: ItemType) throws -> FieldDef {
-        guard let field = field(named: name, in: itemType) else {
-            throw PoemDeckReconciliationError.missingField(name)
-        }
-        guard field.type == .text else { throw PoemDeckReconciliationError.nonTextField(name) }
-        return field
-    }
-
-    private static func text(
-        _ value: ContentValue?,
-        fieldName: String,
-        permitsMissing: Bool = false
-    ) throws -> String {
-        guard let value else {
-            if permitsMissing { return "" }
-            throw PoemDeckReconciliationError.missingField(fieldName)
-        }
-        guard case let .text(value, _) = value else {
-            throw PoemDeckReconciliationError.nonTextField(fieldName)
-        }
-        return value
-    }
-
-    private static func setText(_ value: String, field: FieldDef, in item: inout Item) {
-        let language: String?
-        if case let .text(_, existingLanguage) = item.value(for: field.id) {
-            language = existingLanguage
-        } else {
-            language = nil
-        }
-        item.fields.removeAll { $0.fieldID == field.id }
-        if !value.isEmpty {
-            item.fields.append(FieldValue(fieldID: field.id, value: .text(value, lang: language)))
-        }
-    }
-
-    private static func normalize(_ value: String) -> String {
-        value.trimmingCharacters(in: .whitespaces)
-            .precomposedStringWithCanonicalMapping
-    }
-
-    private static func normalizeAnswer(_ value: String) -> String {
-        normalize(value.hasPrefix("\n") ? String(value.dropFirst()) : value)
-    }
-
-    private static func normalizeMultiline(_ value: String) -> String {
-        value.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map { normalize(String($0)) }
-            .joined(separator: "\n")
-    }
-
-    private static func requiredLast(_ lines: [String]) throws -> String {
-        guard let line = lines.last, !line.isEmpty else {
-            throw PoemDeckReconciliationError.brokenChain
-        }
-        return line
     }
 }

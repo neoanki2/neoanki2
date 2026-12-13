@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiApplication
 import NeoAnkiCore
 
 /// Opt-in fresh-process launch tracing for isolated performance tests. Normal
@@ -53,10 +54,7 @@ enum AppDatabase {
     }
 
     static var productionURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport
-            .appendingPathComponent("neoanki2", isDirectory: true)
-            .appendingPathComponent("neoanki2.sqlite")
+        LibraryStorageLayout.mac(libraryDirectory: LibraryStorageLayout.standardLibraryDirectory()).databaseURL
     }
 
     static func testURL() -> URL {

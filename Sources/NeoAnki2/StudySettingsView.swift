@@ -1,3 +1,4 @@
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import SwiftUI
 

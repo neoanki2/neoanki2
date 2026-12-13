@@ -13,6 +13,7 @@ struct NeoAnkiIOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: LibraryFeatureModel
     private let fixtures: MobileUITestFixtures
+    private let storage: LibraryStorageLayout
     private var packCloudTransport: (any VocabularyPackCloudTransport)? {
         if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") {
             return MobileVocabularyCloudUITestTransport.makeIfRequested()
@@ -33,7 +34,10 @@ struct NeoAnkiIOSApp: App {
     }
 
     init() {
-        let paths = MobilePaths()
+        let libraryDirectory = LibraryStorageLayout.standardLibraryDirectory()
+        try! FileManager.default.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
+        let storage = LibraryStorageLayout.iOS(libraryDirectory: libraryDirectory)
+        self.storage = storage
         let usesAccessibilityUITestEnvironment = ProcessInfo.processInfo.arguments.contains(
             "-NeoAnkiUITestingAccessibility"
         )
@@ -44,32 +48,31 @@ struct NeoAnkiIOSApp: App {
             UIView.setAnimationsEnabled(usesAccessibilityUITestEnvironment)
             let fileManager = FileManager.default
             for url in [
-                paths.databaseURL,
-                URL(fileURLWithPath: paths.databaseURL.path + "-wal"),
-                URL(fileURLWithPath: paths.databaseURL.path + "-shm"),
-                paths.syncMetadataDirectory,
-                paths.backupURL,
-                paths.vocabularyPacksURL,
-                paths.applicationSupport.appendingPathComponent("Restore Safety Copies", isDirectory: true),
+                storage.databaseURL,
+                URL(fileURLWithPath: storage.databaseURL.path + "-wal"),
+                URL(fileURLWithPath: storage.databaseURL.path + "-shm"),
+                storage.vocabularyPacksDirectory,
+                storage.restorePlan.safetyDirectory,
                 fileManager.temporaryDirectory.appendingPathComponent("ui-test-backups", isDirectory: true),
-            ] {
+            ] + storage.restorePlan.syncStateDirectories {
                 try? fileManager.removeItem(at: url)
             }
             UserDefaults.standard.removeObject(forKey: "mobile-conceals-answers")
             UserDefaults.standard.removeObject(forKey: "usesPassFailGrades")
-            UserDefaults.standard.removeObject(forKey: IOSMobileSettingsStore.syncKey)
-            UserDefaults.standard.removeObject(forKey: "reminder-settings-v1")
+            UserDefaultsMobileSettingsStore.reset()
         }
-        let repository = try! SQLiteLibraryRepository(databaseURL: paths.databaseURL)
+        let repository = try! SQLiteLibraryRepository(databaseURL: storage.databaseURL)
         let usesSyncFixture = ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
             && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-sync-recovery"
         let usesPackFixture = ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
             && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-vocabulary-cloud"
-        if usesSyncFixture || usesPackFixture { UserDefaults.standard.set(true, forKey: IOSMobileSettingsStore.syncKey) }
+        if usesSyncFixture || usesPackFixture {
+            UserDefaults.standard.set(true, forKey: UserDefaultsMobileSettingsStore.Key.syncEnabled)
+        }
         let syncService: any SyncService
         if usesPackFixture { syncService = DisabledSyncService() }
         else if usesSyncFixture { syncService = MobileSyncRecoveryUITestService(repository: repository) }
-        else { syncService = MobileSyncCoordinator(repository: repository, paths: paths) }
+        else { syncService = LazySyncCoordinator(repository: repository, layout: storage) }
         let badgePublisher: any AppIconBadgePublishing
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset"),
@@ -89,10 +92,9 @@ struct NeoAnkiIOSApp: App {
             notifier: IOSNotificationScheduler(),
             widgetPublisher: AppGroupWidgetPublisher(),
             badgePublisher: badgePublisher,
-            settingsStore: IOSMobileSettingsStore()
+            settingsStore: UserDefaultsMobileSettingsStore()
         )
-        model.libraryRestorePlan = .beside(libraryDirectory: paths.applicationSupport,
-            syncStateNames: [paths.syncMetadataDirectory.lastPathComponent, paths.backupURL.lastPathComponent])
+        model.libraryRestorePlan = storage.restorePlan
         _model = State(initialValue: model)
         fixtures = MobileUITestFixtures(library: repository)
         IOSBackgroundRefresh.shared.model = model
@@ -108,17 +110,17 @@ struct NeoAnkiIOSApp: App {
                     .dynamicTypeSize(.accessibility5)
                     .environment(\.neoAnkiAccessibilityReduceMotionOverride, true)
             } else if usesAccessibilityUITestEnvironment {
-                NeoAnkiMobileScene(model: model, vocabularyRootURL: MobilePaths().vocabularyPacksURL, packCloudTransport: packCloudTransport, fixtures: fixtures)
+                NeoAnkiMobileScene(model: model, vocabularyRootURL: storage.vocabularyPacksDirectory, packCloudTransport: packCloudTransport, fixtures: fixtures)
                     .preferredColorScheme(.dark)
                     .dynamicTypeSize(.accessibility5)
                     .environment(\.neoAnkiAccessibilityReduceMotionOverride, true)
             } else if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
                         && ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingLargeText") {
-                NeoAnkiMobileScene(model: model, vocabularyRootURL: MobilePaths().vocabularyPacksURL, packCloudTransport: packCloudTransport, fixtures: fixtures)
+                NeoAnkiMobileScene(model: model, vocabularyRootURL: storage.vocabularyPacksDirectory, packCloudTransport: packCloudTransport, fixtures: fixtures)
                     .preferredColorScheme(.dark)
                     .dynamicTypeSize(.xxxLarge)
             } else {
-                NeoAnkiMobileScene(model: model, vocabularyRootURL: MobilePaths().vocabularyPacksURL, packCloudTransport: packCloudTransport, fixtures: fixtures)
+                NeoAnkiMobileScene(model: model, vocabularyRootURL: storage.vocabularyPacksDirectory, packCloudTransport: packCloudTransport, fixtures: fixtures)
             }
         }
         .onChange(of: scenePhase, initial: true) { previous, phase in
@@ -163,7 +165,7 @@ final class IOSCloudSyncAppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         IOSBackgroundRefresh.shared.register()
-        if UserDefaults.standard.bool(forKey: IOSMobileSettingsStore.syncKey) {
+        if UserDefaultsMobileSettingsStore.syncEnabled() {
             registerForCloudNotifications(application)
         }
         return true

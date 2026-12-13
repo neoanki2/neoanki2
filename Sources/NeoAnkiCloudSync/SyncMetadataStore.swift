@@ -167,11 +167,6 @@ public actor SyncMetadataStore {
         self.init(directory: directory, format: .indexed)
     }
 
-    /// Kept for the statistics service; every store is indexed now.
-    init(statisticsDirectory directory: URL) {
-        self.init(directory: directory, format: .indexed)
-    }
-
     init(directory: URL, format: Format = .indexed,
          writeMetadata: @escaping @Sendable (Data, URL) throws -> Void = { data, url in
              try data.write(to: url, options: .atomic)
@@ -720,8 +715,8 @@ public actor SyncMetadataStore {
             // An undo names its review. Find the review's card in this pass,
             // the queue, or the copy iCloud already accepted.
             let review = try queuedReviews[reviewID]
-                ?? acknowledged("\(LibraryResourceKind.review.rawValue):\(reviewID.uppercased())")
-                ?? acknowledged("\(LibraryResourceKind.review.rawValue):\(reviewID)")
+                ?? acknowledged(SyncRecordEnvelope.syncKey(LibraryResourceKind.review.rawValue, reviewID.uppercased()))
+                ?? acknowledged(SyncRecordEnvelope.syncKey(LibraryResourceKind.review.rawValue, reviewID))
             if let review, let cardID = SQLiteLibrarySyncAdapter.reviewHistoryTarget(review, decoder: decoder).cardID {
                 cardIDs.insert(cardID)
             }
@@ -855,7 +850,7 @@ public actor SyncMetadataStore {
         let archived = metadata.issues.filter { issue in
             guard let copy = issue.conflictCopy, !copy.isRestorable,
                   LibraryResourceKind(rawValue: copy.resourceKind) != nil else { return false }
-            return completed.contains("\(copy.resourceKind):\(copy.originalResourceID)")
+            return completed.contains(SyncRecordEnvelope.syncKey(copy.resourceKind, copy.originalResourceID))
         }
         if !archived.isEmpty { archiveConflicts(archived, in: &metadata) }
         _ = try completeIncoming(records, metadata: metadata)
@@ -896,11 +891,10 @@ public actor SyncMetadataStore {
         // ones follow in delivery order, so a page only writes its own rows.
         var order: [String] = []
         for record in metadata.stagedInbound {
-            let key = "\(record.resourceKind):\(record.id)"
+            let key = record.syncKey
             if latest.updateValue(record, forKey: key) == nil { order.append(key) }
         }
-        let delivered = Dictionary(records.map { ("\($0.resourceKind):\($0.id)", $0) },
-            uniquingKeysWith: { _, newest in newest })
+        let delivered = Dictionary(records.map { ($0.syncKey, $0) }, uniquingKeysWith: { _, newest in newest })
         if token != nil {
             let overlap = activeUploads.union(uploadsDuringRead).intersection(delivered.keys)
             if !overlap.isEmpty {
@@ -911,7 +905,7 @@ public actor SyncMetadataStore {
         var unstaged: [SyncRecordEnvelope] = []
         var visited = Set<String>()
         for record in records.reversed() {
-            let key = "\(record.resourceKind):\(record.id)"
+            let key = record.syncKey
             guard visited.insert(key).inserted, let record = delivered[key] else { continue }
             if record.asset == nil, latest[key] == record { continue }
             if !recoveringMedia, let existing = latest[key], let asset = existing.asset,
@@ -926,11 +920,11 @@ public actor SyncMetadataStore {
         if unstaged.isEmpty, token == nil, metadata.issues.count == issueCount { return }
         let staged = unstaged.isEmpty ? [] : try stageAssets(in: unstaged)
         for record in staged {
-            let key = "\(record.resourceKind):\(record.id)"
+            let key = record.syncKey
             if latest.updateValue(record, forKey: key) == nil { order.append(key) }
         }
         let obsolete = (metadata.stagedInbound + staged).filter { old in
-            latest["\(old.resourceKind):\(old.id)"]?.stagedFileURL != old.stagedFileURL
+            latest[old.syncKey]?.stagedFileURL != old.stagedFileURL
         }
         metadata.stagedInbound = order.compactMap { latest[$0] }
         if let token { metadata.libraryZoneChangeToken = token }
@@ -943,9 +937,9 @@ public actor SyncMetadataStore {
         let current = try load()
         committed.engineState = current.engineState
         committed.libraryZoneChangeToken = current.libraryZoneChangeToken
-        let consumedByResource = Dictionary(grouping: consumed) { "\($0.resourceKind):\($0.id)" }
+        let consumedByResource = Dictionary(grouping: consumed, by: \.syncKey)
         committed.stagedInbound = current.stagedInbound.filter { record in
-            consumedByResource["\(record.resourceKind):\(record.id)"]?.contains(record) != true
+            consumedByResource[record.syncKey]?.contains(record) != true
         }
         committed.serverBaseline = current.serverBaseline
         committed.prioritizedCardKeys = current.prioritizedCardKeys
@@ -1000,14 +994,6 @@ public actor SyncMetadataStore {
         metadata.outboundCursor = cursor
         try persist(metadata)
     }
-
-    func finishStatisticsUpload(_ records: [SyncRecordEnvelope], through cursor: Int64?) throws {
-        try finishUpload(records, through: cursor)
-    }
-
-    func stageStatisticsUpload(_ records: [SyncRecordEnvelope]) throws { try stageUpload(records) }
-
-    func advanceStatisticsCursor(to cursor: Int64) throws { try advanceCursor(to: cursor) }
 
     /// Only the property-list format keeps history inside the metadata. The
     /// indexed format writes `acknowledging` rows in `persist` instead.
@@ -1394,7 +1380,9 @@ enum RowDiff {
 }
 
 extension SyncRecordEnvelope {
-    var syncKey: String { "\(resourceKind):\(id)" }
+    /// The one key a resource version is tracked by in the inbox, queue, and baseline.
+    static func syncKey(_ resourceKind: String, _ id: String) -> String { "\(resourceKind):\(id)" }
+    var syncKey: String { Self.syncKey(resourceKind, id) }
     var isMedia: Bool { resourceKind == LibraryResourceKind.media.rawValue }
     var isCardUpdate: Bool {
         resourceKind == LibraryResourceKind.card.rawValue && !isTombstone && asset == nil && stagedFileURL == nil

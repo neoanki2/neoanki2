@@ -235,7 +235,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     }
     let transport = StatisticsTransport()
     await transport.receive(envelopes)
-    let metadata = SyncMetadataStore(statisticsDirectory: folder.appendingPathComponent("stats-sync"))
+    let metadata = SyncMetadataStore(directory: folder.appendingPathComponent("stats-sync"))
     let sync = StatisticsSyncService(repository: library, transport: transport, metadataStore: metadata)
     try await sync.synchronize()
 
@@ -260,7 +260,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     try await library.recordStatisticsEvents([event])
     let transport = StatisticsTransport()
     let directory = folder.appendingPathComponent("stats-sync")
-    let metadata = SyncMetadataStore(statisticsDirectory: directory)
+    let metadata = SyncMetadataStore(directory: directory)
     let sync = StatisticsSyncService(repository: library, transport: transport, metadataStore: metadata)
     await transport.setFailing(true)
     await #expect(throws: StatisticsSyncFailure.self) { try await sync.synchronize() }
@@ -269,7 +269,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
 
     await transport.setFailing(false)
     await transport.receive([queued])
-    let reopenedMetadata = SyncMetadataStore(statisticsDirectory: directory)
+    let reopenedMetadata = SyncMetadataStore(directory: directory)
     let restarted = StatisticsSyncService(repository: library, transport: transport, metadataStore: reopenedMetadata)
     try await restarted.synchronize()
 
@@ -289,12 +289,12 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
             order: Int64(number), isTombstone: false, payload: try JSONEncoder().encode(event))
     }
     let directory = folder.appendingPathComponent("stats-sync")
-    let metadata = SyncMetadataStore(statisticsDirectory: directory)
+    let metadata = SyncMetadataStore(directory: directory)
     let transport = PagedStatisticsTransport(metadata: metadata, records: records)
     let sync = StatisticsSyncService(repository: library, transport: transport, metadataStore: metadata)
 
     await #expect(throws: StatisticsSyncFailure.self) { try await sync.synchronize() }
-    let checkpoint = try await SyncMetadataStore(statisticsDirectory: directory).load()
+    let checkpoint = try await SyncMetadataStore(directory: directory).load()
     #expect(checkpoint.libraryZoneChangeToken == Data([2]))
     #expect(checkpoint.stagedInbound.isEmpty)
     #expect(try await library.statisticsEvents(after: 0, limit: 3).map(\.event.id) == records.prefix(2).map(\.id))
@@ -319,7 +319,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
         serverBaseline: Dictionary(uniqueKeysWithValues: records.dropLast().map { ($0.syncKey, $0) }))
     try SyncMetadataStore.writeLegacyPropertyList(checkpoint, in: directory)
 
-    let indexed = SyncMetadataStore(statisticsDirectory: directory)
+    let indexed = SyncMetadataStore(directory: directory)
     let migrated = try await indexed.load()
     #expect(migrated.libraryZoneChangeToken == checkpoint.libraryZoneChangeToken)
     #expect(migrated.deviceID == checkpoint.deviceID)
@@ -330,8 +330,8 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("cloud-sync-metadata.plist").path))
     #expect(try await indexed.baseline(for: [staged.syncKey, pending.syncKey]) == [staged.syncKey: staged])
 
-    try await indexed.finishStatisticsUpload([pending], through: 1_000)
-    let reopened = SyncMetadataStore(statisticsDirectory: directory)
+    try await indexed.finishUpload([pending], through: 1_000)
+    let reopened = SyncMetadataStore(directory: directory)
     #expect(try await reopened.baseline(for: [staged.syncKey, pending.syncKey]) == [
         staged.syncKey: staged, pending.syncKey: pending,
     ])
@@ -348,7 +348,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     let legacyURL = directory.appendingPathComponent("cloud-sync-metadata.plist")
     let invalid = Data("invalid plist".utf8)
     try invalid.write(to: legacyURL)
-    let indexed = SyncMetadataStore(statisticsDirectory: directory)
+    let indexed = SyncMetadataStore(directory: directory)
     await #expect(throws: DecodingError.self) { try await indexed.load() }
     #expect(try Data(contentsOf: legacyURL) == invalid)
 
@@ -400,13 +400,13 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
 @Test func statisticsCheckpointStaysSmallAsAcknowledgedHistoryGrows() async throws {
     let (_, folder) = try await statisticsSyncFixture()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let store = SyncMetadataStore(statisticsDirectory: folder.appendingPathComponent("stats-sync"))
+    let store = SyncMetadataStore(directory: folder.appendingPathComponent("stats-sync"))
     let records = (1...5_000).map { n in
         SyncRecordEnvelope(id: "review:\(n)", resourceKind: "statistics", revision: 1, deviceID: "d",
             order: Int64(n), isTombstone: false, payload: Data(repeating: 1, count: 512))
     }
     for page in stride(from: 0, to: records.count, by: 500) {
-        try await store.finishStatisticsUpload(Array(records[page..<page + 500]), through: Int64(page + 500))
+        try await store.finishUpload(Array(records[page..<page + 500]), through: Int64(page + 500))
     }
     let checkpoint = try await store.load()
     // The acknowledged history lives in the indexed table, not the rewritten checkpoint.

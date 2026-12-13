@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiCore
 import NeoAnkiVocabularyKit
 
 /// How exact-lookup entries are ordered and filtered for a word read on a page, ported from the
@@ -154,9 +155,7 @@ public enum ReadingEntryRanking {
     /// Whether `text` is a meaning and not a StarDict heading fragment, which older Ukrainian packs
     /// sometimes store as a definition ("а, е.", "па́ра² 1).").
     public static func isUkrainianDefinition(_ text: String) -> Bool {
-        let stripped = LookupText.trim(text).decomposedStringWithCanonicalMapping.unicodeScalars
-            .filter { $0.value != 0x300 && $0.value != 0x301 }
-        let plain = String(String.UnicodeScalarView(stripped)).precomposedStringWithCanonicalMapping
+        let plain = VocabularyTerm.withoutStressMarks(LookupText.trim(text))
         let range = NSRange(plain.startIndex..., in: plain)
         guard letterRun.firstMatch(in: plain, range: range) != nil else { return false }
         if numberedHeading.firstMatch(in: plain, range: range) != nil { return false }

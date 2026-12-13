@@ -263,3 +263,21 @@ private func rewriteAsVersionFortyOne(_ url: URL) throws {
     }
     #expect(try await store.fetchItem(id: item.id) != nil)
 }
+
+@Test func itemTextHelpersKeepLanguageAndRemoveEmptyText() {
+    let field = FieldDef(name: "Front", type: .text)
+    let count = FieldDef(name: "Count", type: .number)
+    var item = Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
+        FieldValue(fieldID: field.id, value: .text("old", lang: "uk")),
+        FieldValue(fieldID: count.id, value: .number(3)),
+    ])
+    item.setText("new", for: field)
+    #expect(item.value(for: field.id) == .text("new", lang: "uk"))
+    #expect(item.text(for: field.id) == "new")
+    #expect(item.text(for: count.id) == nil)
+    item.setText("", for: field)
+    #expect(item.value(for: field.id) == nil)
+    #expect(item.text(for: field.id) == nil)
+    item.setText("added", for: field)
+    #expect(item.value(for: field.id) == .text("added", lang: nil))
+}

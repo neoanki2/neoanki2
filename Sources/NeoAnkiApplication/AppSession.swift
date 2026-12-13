@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiWidgetContract
 import Observation
 
 /// The mutually exclusive content destination rendered by a platform shell.
@@ -104,6 +105,25 @@ public enum AppDeepLink: Sendable, Equatable {
         case let .scope(scope): .scope(scope)
         case let .item(id): .itemDetail(id)
         case let .study(scope): .study(scope)
+        }
+    }
+
+    /// The `neoanki2://` link that `init(url:)` reads back as this value.
+    public var url: URL {
+        switch self {
+        case let .item(id): NeoAnkiURL.make(host: "item", queryItems: [URLQueryItem(name: "id", value: id.uuidString)])
+        case let .scope(scope): NeoAnkiURL.make(host: "scope", queryItems: Self.queryItems(scope))
+        case let .study(scope): NeoAnkiURL.make(host: "study", queryItems: Self.queryItems(scope))
+        }
+    }
+
+    private static func queryItems(_ scope: DeckScope) -> [URLQueryItem] {
+        switch scope {
+        case .allDecks: [URLQueryItem(name: "kind", value: "all")]
+        case .unassigned: [URLQueryItem(name: "kind", value: "unassigned")]
+        case let .deck(id, includeDescendants):
+            [URLQueryItem(name: "kind", value: "deck"), URLQueryItem(name: "id", value: id.uuidString)]
+                + (includeDescendants ? [] : [URLQueryItem(name: "descendants", value: "false")])
         }
     }
 }

@@ -4,30 +4,11 @@ import NeoAnkiApplication
 import NeoAnkiCloudSync
 import NeoAnkiCore
 import NeoAnkiFeatures
+import NeoAnkiWidgetContract
 import OSLog
 import UIKit
 import UserNotifications
 import WidgetKit
-
-actor IOSMobileSettingsStore: MobileSettingsStoring {
-    static let syncKey = "cloud-sync-enabled-v1"
-    private let defaults: UserDefaults
-    private let reminderKey = "reminder-settings-v1"
-
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-
-    func loadSyncEnabled() async -> Bool { defaults.bool(forKey: Self.syncKey) }
-    func saveSyncEnabled(_ enabled: Bool) async { defaults.set(enabled, forKey: Self.syncKey) }
-    func loadReminderSettings() async -> ReminderSettings {
-        guard let data = defaults.data(forKey: reminderKey),
-              let settings = try? JSONDecoder().decode(ReminderSettings.self, from: data)
-        else { return ReminderSettings() }
-        return settings
-    }
-    func saveReminderSettings(_ settings: ReminderSettings) async {
-        defaults.set(try? JSONEncoder().encode(settings), forKey: reminderKey)
-    }
-}
 
 actor IOSNotificationScheduler: NotificationSchedulingService {
     private let center = UNUserNotificationCenter.current()
@@ -51,18 +32,12 @@ actor IOSNotificationScheduler: NotificationSchedulingService {
         content.title = "Cards are ready"
         content.body = "\(request.dueCount) \(request.dueCount == 1 ? "card is" : "cards are") due."
         content.sound = .default
-        content.userInfo["url"] = reminderURL(request.scope).absoluteString
+        content.userInfo["url"] = AppDeepLink.study(request.scope.deckScope).url.absoluteString
         let trigger = UNCalendarNotificationTrigger(
             dateMatching: DateComponents(hour: request.hour, minute: request.minute),
             repeats: true
         )
         try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-    }
-    private func reminderURL(_ scope: ReminderScope) -> URL {
-        switch scope {
-        case .allDecks: URL(string: "neoanki2://study?kind=all")!
-        case let .deck(id): URL(string: "neoanki2://study?kind=deck&id=\(id.uuidString)")!
-        }
     }
 }
 
@@ -150,7 +125,7 @@ actor IOSItemEditBadgeUITestGate: AppIconBadgePublishing {
 #endif
 
 actor AppGroupWidgetPublisher: WidgetSnapshotPublishing {
-    private let suite = UserDefaults(suiteName: "group.com.neoanki2.shared")
+    private let suite = UserDefaults(suiteName: DueWidgetContract.appGroupSuiteName)
     private var published: DueWidgetSnapshot?
     func publish(_ snapshot: DueWidgetSnapshot) async throws {
         // Every review and sync refresh republishes. The widget does not show
@@ -158,159 +133,9 @@ actor AppGroupWidgetPublisher: WidgetSnapshotPublishing {
         // write or timeline reload (each reload launches the extension and
         // spends WidgetKit's daily reload budget).
         if let published, published.hasSameDisplay(as: snapshot) { return }
-        suite?.set(try JSONEncoder().encode(snapshot), forKey: "due-widget-snapshot-v1")
-        WidgetCenter.shared.reloadTimelines(ofKind: "NeoAnkiDueWidget")
+        suite?.set(try DueWidgetContract.encode(snapshot), forKey: DueWidgetContract.snapshotKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: DueWidgetContract.widgetKind)
         published = snapshot
-    }
-}
-
-actor MobileSyncCoordinator: SyncService {
-    private let repository: SQLiteLibraryRepository
-    private let paths: MobilePaths
-    private var service: OfflineFirstSyncService?
-    private var preparation: Task<OfflineFirstSyncService?, Never>?
-    private var fallbackStatus: SyncStatus = .offline
-    private let libraryChangeEvents = SyncLibraryChanges()
-    private var changesMonitor: Task<Void, Never>?
-    private var mediaPriority: DeckScope?
-    private var foreground = false
-    private var lifecycle = 0
-
-    init(repository: SQLiteLibraryRepository, paths: MobilePaths) {
-        self.repository = repository
-        self.paths = paths
-    }
-
-    func start() async {
-        await prepareService()?.start()
-    }
-
-    private func prepareService() async -> OfflineFirstSyncService? {
-        let generation = lifecycle
-        let task: Task<OfflineFirstSyncService?, Never>
-        if let preparation {
-            task = preparation
-        } else if let service {
-            return service
-        } else {
-            task = Task {
-                let prepared = await makeService(generation: generation)
-                if generation == lifecycle { preparation = nil }
-                return prepared
-            }
-            preparation = task
-        }
-        let prepared = await task.value
-        return generation == lifecycle && !Task.isCancelled ? prepared : nil
-    }
-
-    private func makeService(generation: Int) async -> OfflineFirstSyncService? {
-        do {
-            let metadata = SyncMetadataStore(directory: paths.syncMetadataDirectory)
-            let transport = try await CKSyncEngineTransport.make(metadataStore: metadata)
-            let adapter = SQLiteLibrarySyncAdapter(repository: repository)
-            let service = OfflineFirstSyncService(
-                repository: repository,
-                adapter: adapter,
-                transport: transport,
-                metadataStore: metadata,
-                learningTime: try await LearningTimeSyncService.make(repository: repository,
-                    directory: paths.syncMetadataDirectory.appendingPathComponent("Learning Time", isDirectory: true)),
-                statistics: try await StatisticsSyncService.make(repository: repository,
-                    directory: paths.syncMetadataDirectory.appendingPathComponent("Statistics", isDirectory: true)),
-                knownWords: try await VocabularyJudgmentSyncService.make(repository: repository,
-                    directory: paths.syncMetadataDirectory.appendingPathComponent("Known Words", isDirectory: true)),
-                backupURL: { [paths] in paths.backupURL }
-            )
-            guard generation == lifecycle, !Task.isCancelled else { return nil }
-            await service.prioritizeMedia(in: mediaPriority)
-            let changes = await service.libraryChanges()
-            guard generation == lifecycle, !Task.isCancelled else { return nil }
-            self.service = service
-            changesMonitor = Task { [libraryChangeEvents] in
-                for await _ in changes {
-                    guard !Task.isCancelled else { return }
-                    await libraryChangeEvents.publish()
-                }
-            }
-            await service.setForeground(foreground)
-            return generation == lifecycle ? service : nil
-        } catch {
-            if generation == lifecycle, !Task.isCancelled { fallbackStatus = .accountUnavailable }
-            return nil
-        }
-    }
-    func synchronize() async { await service?.synchronize() }
-    func synchronizeAndWait() async {
-        _ = await synchronizeInBackground(includeMedia: true)
-    }
-    func synchronizeInBackground(includeMedia: Bool) async -> Bool {
-        guard !Task.isCancelled, let service = await prepareService() else { return false }
-        return await service.synchronizeInBackground(includeMedia: includeMedia)
-    }
-    func finishLocalChanges() async -> Bool {
-        guard !Task.isCancelled, let service = await prepareService() else { return false }
-        return await service.finishLocalChanges()
-    }
-    func setForeground(_ foreground: Bool) async {
-        self.foreground = foreground
-        await service?.setForeground(foreground)
-    }
-    func needsBackgroundProcessing() async -> Bool {
-        // A service not started yet may have a saved queue to resume.
-        guard let service else { return true }
-        return await service.needsBackgroundProcessing()
-    }
-    func receiveRemoteChanges(_ scope: SyncRemoteScope) async -> SyncRemoteResult {
-        guard let service = await prepareService() else { return .failed }
-        switch scope {
-        case .library, .statistics:
-            // iOS can coalesce pushes from the two zones. A review changes
-            // scheduling in the library and activity in the statistics zone.
-            async let library = service.receiveRemoteChanges(.library)
-            async let statistics = service.receiveRemoteChanges(.statistics)
-            switch await (library, statistics) {
-            case (.changed, _), (_, .changed): return .changed
-            case (.failed, _), (_, .failed): return .failed
-            default: return .noData
-            }
-        case .learningTime, .knownWords:
-            return await service.receiveRemoteChanges(scope)
-        }
-    }
-    func prioritizeMedia(in scope: DeckScope?) async {
-        mediaPriority = scope
-        await service?.prioritizeMedia(in: scope)
-    }
-    func stop() async {
-        lifecycle += 1
-        preparation?.cancel()
-        preparation = nil
-        let previous = service
-        changesMonitor?.cancel()
-        changesMonitor = nil
-        service = nil
-        fallbackStatus = .offline
-        await previous?.stop()
-    }
-    func libraryChanges() async -> AsyncStream<Void> { await libraryChangeEvents.stream() }
-    func status() async -> SyncStatus { if let service { return await service.status() }; return fallbackStatus }
-    func issues() async -> [SyncIssue] { await service?.issues() ?? [] }
-    func mediaProgress() async -> SyncMediaProgress { await service?.mediaProgress() ?? .none }
-    func mediaAvailability(hashes: Set<String>) async -> [String: SyncMediaAvailability] {
-        guard let service else { return Dictionary(uniqueKeysWithValues: hashes.map { ($0, .syncUnavailable) }) }
-        return await service.mediaAvailability(hashes: hashes)
-    }
-    func requestMedia(hashes: Set<String>) async -> SyncMediaRequestReport {
-        guard let service = await prepareService() else { return SyncMediaRequestReport(unavailable: hashes) }
-        return await service.requestMedia(hashes: hashes)
-    }
-    func diagnosticsReport() async -> String? { await service?.diagnosticsReport() }
-    func retryIssue(id: UUID) async { await service?.retryIssue(id: id) }
-    func dismissIssue(id: UUID) async { await service?.dismissIssue(id: id) }
-    func restoreConflictCopy(forIssueID id: UUID) async throws {
-        guard let service else { throw UserFacingError(title: "Sync Is Offline", message: "Reconnect to iCloud and try again.") }
-        try await service.restoreConflictCopy(forIssueID: id)
     }
 }
 

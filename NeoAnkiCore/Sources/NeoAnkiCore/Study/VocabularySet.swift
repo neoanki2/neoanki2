@@ -29,13 +29,32 @@ public struct VocabularyTerm: Codable, Hashable, Sendable, Identifiable {
         text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-").lowercased()
     }
 
+    /// The primary language subtag: "en-GB", "en_GB" and " EN " are "en". Empty subtags are
+    /// skipped, so "-en" is "en" (Reading Mode's JavaScript-compatible rule differs there).
+    public static func primaryLanguage(_ language: String) -> String {
+        languageCode(language).split(separator: "-").first.map(String.init) ?? ""
+    }
+
+    /// The text without combining grave and acute accents (U+0300, U+0301), which dictionaries use
+    /// to mark stress (кни́жка), in NFC. Case is kept.
+    public static func withoutStressMarks(_ text: String) -> String {
+        let scalars = text.decomposedStringWithCanonicalMapping.unicodeScalars
+            .filter { $0.value != 0x301 && $0.value != 0x300 }
+        return String(String.UnicodeScalarView(scalars)).precomposedStringWithCanonicalMapping
+    }
+
+    /// Stress marks removed for languages whose dictionaries mark stress; other text is unchanged.
+    public static func withoutStressMarks(_ text: String, language: String) -> String {
+        stressMarkedLanguages.contains(primaryLanguage(language)) ? withoutStressMarks(text) : text
+    }
+
     public static func normalized(_ text: String) -> String {
         text.precomposedStringWithCanonicalMapping.lowercased()
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Languages whose dictionaries mark stress with combining accents that ordinary text omits.
-    static let stressMarkedLanguages: Set<String> = ["uk", "ru", "be"]
+    public static let stressMarkedLanguages: Set<String> = ["uk", "ru", "be"]
     /// Languages that write the same apostrophe with several characters.
     static let apostropheLanguages: Set<String> = ["uk", "be"]
 
@@ -43,14 +62,10 @@ public struct VocabularyTerm: Codable, Hashable, Sendable, Identifiable {
     /// stress marks and apostrophe variants. Keep in sync with `VocabularyMatchKey` in
     /// NeoAnkiVocabularyKit and `matchKey` in the Chrome companion (`docs/vocabulary-match-keys.json`).
     public static func matchKey(_ text: String, language: String) -> String {
-        let primary = languageCode(language).split(separator: "-").first.map(String.init) ?? ""
+        let primary = primaryLanguage(language)
         // Lowercasing maps a final capital sigma to σ in Swift but to ς in JavaScript; use σ everywhere.
         var value = normalized(text).replacingOccurrences(of: "\u{3C2}", with: "\u{3C3}")
-        if stressMarkedLanguages.contains(primary) {
-            let scalars = value.decomposedStringWithCanonicalMapping.unicodeScalars
-                .filter { $0.value != 0x301 && $0.value != 0x300 }
-            value = String(String.UnicodeScalarView(scalars)).precomposedStringWithCanonicalMapping
-        }
+        if stressMarkedLanguages.contains(primary) { value = withoutStressMarks(value) }
         if apostropheLanguages.contains(primary) {
             value = value.replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: "\u{02BC}", with: "'")
         }

@@ -1,5 +1,6 @@
 import Charts
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 
 package struct StatisticsDeckActivityView: View {

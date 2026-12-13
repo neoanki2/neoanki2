@@ -234,9 +234,7 @@ public enum ProseDeckReconciler {
     }
 
     private static func text(_ item: Item, field: FieldDef) throws -> String {
-        guard case let .text(value, lang: _) = item.value(for: field.id) else {
-            throw ProseDeckEditError.invalidField(field.name)
-        }
+        guard let value = item.text(for: field.id) else { throw ProseDeckEditError.invalidField(field.name) }
         return value
     }
 }
