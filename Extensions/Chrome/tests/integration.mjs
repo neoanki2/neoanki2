@@ -323,11 +323,91 @@ try {
   assert.deepEqual(readingRequests.lookups.find(body => body.text === 'serendipity')?.context?.block,
     { text: 'serendipity', start: 0, end: 11 });
 
+  // The panel's layout, read from one of its buttons: the rects of its three main buttons and the
+  // panel's own, whether the late content has arrived, and whether it all follows the buttons.
+  const panelLayout = async objectId => (await sourceCDP.send('Runtime.callFunctionOn', {
+    objectId, returnByValue: true, functionDeclaration: `function () {
+      const panel = this.closest('section');
+      const rect = element => { const { left, top, width, height } = element.getBoundingClientRect(); return [left, top, width, height]; };
+      const buttons = Array.from(panel.querySelectorAll('button'));
+      const main = ['Mine sentence', 'I know this', 'Ignore'].map(name => buttons.find(button => button.textContent === name));
+      const late = [panel.querySelector('select'), panel.querySelector('.definition'), panel.querySelector('.status')];
+      return { hidden: panel.hidden, panel: rect(panel), buttons: main.map(button => button && rect(button)),
+        chooser: !late[0].closest('label').hidden, definition: !late[1].hidden,
+        below: late.every(element => main.every(button => button.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)) };
+    }` })).result.value;
+  // Opens a word's panel with its lookup and details held, and returns the panel's layout then and
+  // once `ready` says its content arrived, with the panel's I know this button.
+  async function fillingPanel(expression, open, ready) {
+    const reads = url => ['/v1/reading/lookups', '/v1/decks'].includes(url.pathname)
+      || (url.pathname === '/v1/known-words' && url.searchParams.get('expression') === expression);
+    const release = deferred();
+    const hold = async route => { await release.promise; await route.continue(); };
+    await context.route(reads, hold);
+    let objectId, held;
+    try {
+      const requested = Promise.all([
+        context.waitForEvent('request', request => new URL(request.url()).pathname === '/v1/reading/lookups'),
+        context.waitForEvent('request', request => request.url().startsWith(`${base}/v1/known-words?`)
+          && new URL(request.url()).searchParams.get('expression') === expression),
+      ]);
+      requested.catch(() => {});
+      await source.keyboard.press('Escape');
+      await open();
+      await requested;
+      ({ object: { objectId } } = await sourceCDP.send('DOM.resolveNode', { backendNodeId: await axElement('button', 'I know this') }));
+      held = await panelLayout(objectId);
+      assert.ok(!held.definition && !ready(held), 'The panel opens before its meanings and details arrive.');
+    } finally {
+      release.resolve();
+      await context.unroute(reads, hold);
+    }
+    let loaded = await panelLayout(objectId);
+    for (const end = Date.now() + 5000; !ready(loaded) && Date.now() < end;) {
+      await source.evaluate(() => new Promise(requestAnimationFrame));
+      loaded = await panelLayout(objectId);
+    }
+    assert.ok(ready(loaded), `The panel's content for ${expression} arrives.`);
+    assert.ok(held.buttons.every(Boolean), 'Mine sentence, I know this, and Ignore show as the panel opens.');
+    assert.deepEqual(loaded.buttons, held.buttons, 'The buttons stay in place as the panel fills in.');
+    assert.equal(loaded.panel[1], held.panel[1], 'The panel stays in place as it fills in.');
+    assert.ok(loaded.below, 'The meaning chooser, definition, and status follow the buttons.');
+    return { objectId, held, loaded };
+  }
+  // The word panel's buttons stay where they are while its meanings and details arrive: the
+  // late content appears below them and the panel doesn't move.
+  let { objectId: bankButton } = await fillingPanel('bank',
+    () => source.locator('#bank').click({ position: { x: 10, y: 10 } }), layout => layout.chooser && layout.definition);
+  await axElement('StaticText', 'Choose a meaning below to mine this sentence.');
+
   // A word with several meanings is known as a whole; choosing a meaning is only for mining.
-  await source.keyboard.press('Escape');
-  await source.locator('#bank').click({ position: { x: 10, y: 10 } });
-  await tap('button', 'I know this');
+  // I know this closes the panel at once and saves in the background; a failure still shows.
+  const batches = `${base}/v1/known-words/judgment-batches`;
+  const refuse = route => route.abort('connectionrefused');
+  await context.route(batches, refuse);
+  try {
+    await tap('button', 'I know this');
+    assert.equal((await panelLayout(bankButton)).hidden, true, 'I know this closes the panel at once.');
+    await axElement('StaticText', "bank wasn't marked as known. Could not reach NeoAnki2. Keep the app running, enable Local API, and check the port in Settings.");
+  } finally { await context.unroute(batches, refuse); }
+  await underlined('bank', true, ['neoanki-unassessed']);
+  const releaseJudgment = deferred();
+  const holdJudgment = async route => { await releaseJudgment.promise; await route.continue(); };
+  await context.route(batches, holdJudgment);
+  try {
+    const judging = context.waitForEvent('request', request => request.url() === batches);
+    judging.catch(() => {});
+    await source.locator('#bank').click({ position: { x: 10, y: 10 } });
+    ({ object: { objectId: bankButton } } = await sourceCDP.send('DOM.resolveNode', { backendNodeId: await axElement('button', 'I know this') }));
+    await tap('button', 'I know this');
+    await judging;
+    assert.equal((await panelLayout(bankButton)).hidden, true, 'The panel closes before the judgment is saved.');
+  } finally {
+    releaseJudgment.resolve();
+    await context.unroute(batches, holdJudgment);
+  }
   await underlined('bank', false);
+  await axElement('StaticText', 'bank marked as known.');
   known = (await apiCall(settings, '/v1/known-words?language=en&expression=bank')).data;
   assert.ok(known.some(row => !row.term.sense && row.judgment === 'known'), 'The judgment is saved without a meaning.');
   assert.ok(known.every(row => row.expressionState === 'known'));
@@ -539,7 +619,15 @@ try {
   await underlined('下人');
   await underlined('云った');
   for (const piece of ['下', '人', '云', 'っ', 'は']) await underlined(piece, false);
-  await source.locator('#japanese em').click();
+  // Near the bottom of the window the panel opens above the word at its filled-in height, so it
+  // neither moves nor covers the word as it fills in.
+  await source.locator('#japanese').evaluate(element => {
+    element.style.marginTop = '100vh';
+    element.scrollIntoView({ block: 'end' });
+  });
+  const word = await source.locator('#japanese em').boundingBox();
+  const { loaded: above } = await fillingPanel('云った', () => source.locator('#japanese em').click(), layout => layout.definition);
+  assert.ok(above.panel[1] + above.panel[3] <= word.y, 'The panel opens above a word near the bottom without covering it.');
   await axElement('StaticText', 'To say.');
   await tap('button', 'I know this');
   await underlined('云った', false);
