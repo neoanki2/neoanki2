@@ -246,7 +246,8 @@
     {
       "article": "user/getting-started.md",
       "contains": [
-        "Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app."
+        "Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.",
+        "Unit tests, not UI automation, verify both apps; the apps ship no test hooks."
       ]
     }
   ]
