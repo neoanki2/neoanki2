@@ -93,7 +93,12 @@ jobs:
   tooling-unit:
     name: Tooling unit tests
     runs-on: macos-26-intel
-    timeout-minutes: 5
+    # Passing runs on this runner have taken 66-223 s, but a slow runner on
+    # December 14, 2026 took 89 s just to check out and 248 s for the same
+    # passing tests, then crossed a 5-minute budget after every step had
+    # succeeded. The budget exists to catch hangs; the lane runs in about
+    # 1 minute locally, so 12 minutes still flags a hang quickly.
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
