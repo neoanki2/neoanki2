@@ -76,13 +76,16 @@ public actor VocabularyExampleLookup {
         return forms
     }
 
+    /// The meanings installed packs give `expression`: packs that fit the meaning language first,
+    /// each pack's entries in Reading Mode's order (`DictionaryEntryRanking`).
     public func meanings(for expression: String, language: String, meaningLanguage: String, root: URL) async throws -> [Meaning] {
         let primary = VocabularyTerm.primaryLanguage(language)
         var choices: [Meaning] = []
         for pack in try await packs(language: language, meaningLanguage: meaningLanguage, root: root) {
             try Task.checkCancellation()
-            for entry in try await pack.search(query: expression, mode: .exact, limit: 20)
-            where VocabularyTerm.primaryLanguage(entry.language) == primary {
+            // Each pack's entries in Reading Mode's order, so its default meaning comes first.
+            let entries = DictionaryEntryRanking.ranked(try await pack.search(query: expression, mode: .exact, limit: 20), for: expression)
+            for entry in entries where VocabularyTerm.primaryLanguage(entry.language) == primary {
                 let lemma = entry.canonicalForm.text.value
                 let forms = entry.forms.map(\.text.value)
                 for sense in entry.senses {
