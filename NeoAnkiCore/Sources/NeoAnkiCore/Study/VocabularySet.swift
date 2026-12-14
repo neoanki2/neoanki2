@@ -56,11 +56,11 @@ public struct VocabularyTerm: Codable, Hashable, Sendable, Identifiable {
     /// Languages whose dictionaries mark stress with combining accents that ordinary text omits.
     public static let stressMarkedLanguages: Set<String> = ["uk", "ru", "be"]
     /// Languages that write the same apostrophe with several characters.
-    static let apostropheLanguages: Set<String> = ["uk", "be"]
+    public static let apostropheLanguages: Set<String> = ["uk", "be"]
 
     /// Compare spellings as a reader would. Matching ignores case, spacing, and, for some languages,
-    /// stress marks and apostrophe variants. Keep in sync with `VocabularyMatchKey` in
-    /// NeoAnkiVocabularyKit and `matchKey` in the Chrome companion (`docs/vocabulary-match-keys.json`).
+    /// stress marks and apostrophe variants. NeoAnkiVocabularyKit keys packs with it; keep it in sync
+    /// with `matchKey` in the Chrome companion (`NeoAnkiCore/Tests/Fixtures/vocabulary-match-keys.json`).
     public static func matchKey(_ text: String, language: String) -> String {
         let primary = primaryLanguage(language)
         // Lowercasing maps a final capital sigma to σ in Swift but to ς in JavaScript; use σ everywhere.
@@ -990,7 +990,7 @@ public enum VocabularySet {
 
     private static func identity(in item: Item) -> Identity? {
         guard supportedItemTypeIDs.contains(item.itemTypeID),
-              case let .text(json, _)? = item.value(for: item.itemTypeID == legacyTypeID ? metadata.id : termField.id),
+              let json = item.text(for: item.itemTypeID == legacyTypeID ? metadata.id : termField.id),
               let identity = try? JSONDecoder().decode(Identity.self, from: Data(json.utf8)),
               identity.version == 1 else { return nil }
         return identity
@@ -1077,9 +1077,8 @@ public enum VocabularySet {
             let identityValue: ContentValue?
             if legacy { identityValue = bound.value(for: metadata.id) }
             else {
-                let originalTerm: VocabularyTerm? = if case let .text(json, _)? = bound.value(for: originalTermColumn.id) {
-                    (try? JSONDecoder().decode(Identity.self, from: Data(json.utf8)))?.term
-                } else { nil }
+                let originalTerm = bound.text(for: originalTermColumn.id)
+                    .flatMap { try? JSONDecoder().decode(Identity.self, from: Data($0.utf8)) }?.term
                 identityValue = (try? encodedIdentity(Identity(version: 1, term: originalTerm ?? term, acceptedVariants: acceptedAnswers(in: bound))))
                     .map { .text($0) }
             }
@@ -1091,7 +1090,7 @@ public enum VocabularySet {
     static func importedPrompt(for card: Card, item: Item, type: ItemType) -> String? {
         guard card.templateID == courseRecognitionTemplate(in: type)?.id,
               let bound = CardGenerator.boundItem(item, type: type, selections: card.rowSelections),
-              case let .text(prompt, _)? = bound.value(for: importedRecognitionPrompt.id) else { return nil }
+              let prompt = bound.text(for: importedRecognitionPrompt.id) else { return nil }
         if let migration = promptMigration(in: bound) { return migration.noFingerprintFallback }
         return prompt
     }
@@ -1103,7 +1102,7 @@ public enum VocabularySet {
     }
 
     private static func promptMigration(in bound: Item) -> CoursePromptMigration? {
-        guard case let .text(value, _)? = bound.value(for: importedRecognitionPrompt.id),
+        guard let value = bound.text(for: importedRecognitionPrompt.id),
               value.hasPrefix("{") else { return nil }
         return try? JSONDecoder().decode(CoursePromptMigration.self, from: Data(value.utf8))
     }

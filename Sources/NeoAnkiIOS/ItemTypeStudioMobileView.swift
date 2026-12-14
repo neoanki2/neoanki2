@@ -102,10 +102,10 @@ struct ItemTypeStudioCatalogMobileView: View {
                     ForEach(model.needsOrganization) { type in
                         itemTypeButton(type, owner: nil)
                             .contextMenu {
-                                Button("Make Available Everywhere") { model.selectItemType(id: type.id); Task { do { try await model.makeSelectedTypeAvailableEverywhere() } catch { errorMessage = error.localizedDescription } } }
+                                Button("Make Available Everywhere") { model.selectItemType(id: type.id); Task { do { try await model.makeSelectedTypeAvailableEverywhere() } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
                                 Menu("Attach to Deck") {
                                     ForEach(model.decks) { deck in
-                                        Button(deck.name) { model.selectItemType(id: type.id); Task { do { try await model.attachSelectedType(to: deck.id) } catch { errorMessage = error.localizedDescription } } }
+                                        Button(deck.name) { model.selectItemType(id: type.id); Task { do { try await model.attachSelectedType(to: deck.id) } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
                                     }
                                 }
                             }
@@ -289,7 +289,7 @@ struct ItemTypeStudioMobileView: View {
                 Task { await commit(preparation) }
             }
             if (pendingSave?.impact.linkedDeckPaths.count ?? 0) > 1 {
-                Button("Make an Independent Copy") { pendingSave = nil; Task { do { try await model.makeIndependentCopyForCurrentDeck() } catch { errorMessage = error.localizedDescription } } }
+                Button("Make an Independent Copy") { pendingSave = nil; Task { do { try await model.makeIndependentCopyForCurrentDeck() } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
             }
             Button("Keep Editing", role: .cancel) { pendingSave = nil }
         } message: {

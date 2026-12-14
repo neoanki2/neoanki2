@@ -131,7 +131,7 @@ public final class LibraryBackupFeatureModel {
                 isError: false)
         case let .failure(error):
             if (error as? CocoaError)?.code != .userCancelled {
-                notice = Notice(title: "Backup Not Saved", message: error.localizedDescription, isError: true)
+                notice = Notice(title: "Backup Not Saved", message: UserFacingErrorMessages.message(from: error), isError: true)
             }
         }
         discardPreparedBackup()

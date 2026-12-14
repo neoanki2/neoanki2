@@ -1,18 +1,8 @@
 import Foundation
+import NeoAnkiCore
 import NeoAnkiTestSupport
 @testable import NeoAnkiVocabularyKit
 import Testing
-
-@Test func matchKeysAgreeWithTheSharedVectors() throws {
-    struct Vectors: Decodable { struct Vector: Decodable { let language, input, key: String }; let vectors: [Vector] }
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("NeoAnkiCore/Tests/Fixtures/vocabulary-match-keys.json")
-    let vectors = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url)).vectors
-    #expect(!vectors.isEmpty)
-    for vector in vectors {
-        #expect(VocabularyMatchKey.make(vector.input, language: vector.language) == vector.key, "\(vector.input)")
-    }
-}
 
 @Test func inflectedAndUnstressedWordsResolveToTheirDictionaryForms() async throws {
     let workspace = try KnownWordsWorkspace()
@@ -159,7 +149,7 @@ import Testing
     #expect(VocabularyMatchKey.modernSpellings(of: "спираєть", language: "uk").contains("спирається"))
     #expect(VocabularyMatchKey.modernSpellings(of: "публикацією", language: "uk").contains("публікацією"))
     #expect(VocabularyMatchKey.modernSpellings(of: "осїннї", language: "ru").isEmpty)
-    #expect(VocabularyMatchKey.make("осїннї", language: "uk") == "осїннї", "Match keys keep the spelling as written.")
+    #expect(VocabularyTerm.matchKey("осїннї", language: "uk") == "осїннї", "Match keys keep the spelling as written.")
 
     let workspace = try KnownWordsWorkspace()
     defer { workspace.cleanup() }

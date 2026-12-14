@@ -51,8 +51,11 @@ let package = Package(
         .package(path: "NeoAnkiCore"),
     ],
     targets: [
-        .target(name: "NeoAnkiTextEditing"),
-        .testTarget(name: "NeoAnkiTextEditingTests", dependencies: ["NeoAnkiTextEditing"]),
+        .target(name: "NeoAnkiTextEditing", dependencies: [.product(name: "NeoAnkiCore", package: "NeoAnkiCore")]),
+        .testTarget(
+            name: "NeoAnkiTextEditingTests",
+            dependencies: ["NeoAnkiTextEditing", .product(name: "NeoAnkiCore", package: "NeoAnkiCore")]
+        ),
         .target(
             name: "NeoAnkiFeatures",
             dependencies: [
@@ -65,6 +68,7 @@ let package = Package(
         .target(
             name: "NeoAnkiMobile",
             dependencies: [
+                "NeoAnkiTextEditing",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 "NeoAnkiApplication",
                 "NeoAnkiFeatures",
@@ -140,6 +144,7 @@ let package = Package(
         ),
         .target(
             name: "NeoAnkiVocabularyKit",
+            dependencies: [.product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
             path: "Sources/NeoAnkiVocabularyKit",
             linkerSettings: [
                 .linkedLibrary("sqlite3"),
@@ -314,6 +319,7 @@ let package = Package(
             name: "NeoAnkiVocabularyKitTests",
             dependencies: [
                 "NeoAnkiVocabularyKit",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],
             path: "Tests/NeoAnkiVocabularyKitTests"

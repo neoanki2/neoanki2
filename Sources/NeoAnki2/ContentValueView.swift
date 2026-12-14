@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiCore
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
+import NeoAnkiTextEditing
 import SwiftUI
 
 struct ContentValueView: View {

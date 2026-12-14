@@ -2,6 +2,8 @@ import Foundation
 import NeoAnkiCore
 
 /// One token per native editor range. Adjacent equal readings remain distinct.
+/// Both native editors (AppKit and UIKit) store ruby and language on runs
+/// with these keys; `SpanAttributes` reads them back into spans.
 public final class RubyEditorRun: NSObject {
     public static let key = NSAttributedString.Key("NeoAnki.span.ruby")
     public static let languageKey = NSAttributedString.Key("NeoAnki.span.language")
@@ -43,7 +45,7 @@ public final class RubyEditorRun: NSObject {
     public static func target(
         in value: NSAttributedString,
         selection: NSRange,
-        spans: (NSAttributedString) -> [Span]
+        spans: (NSAttributedString) -> [Span] = SpanAttributes.spans(from:)
     ) -> Target? {
         guard selection.location <= value.length, selection.length <= value.length - selection.location,
               Range(selection, in: value.string) != nil else { return nil }

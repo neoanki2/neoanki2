@@ -57,8 +57,9 @@ struct NeoAnkiIOSApp: App {
             ] + storage.restorePlan.syncStateDirectories {
                 try? fileManager.removeItem(at: url)
             }
-            UserDefaults.standard.removeObject(forKey: "mobile-conceals-answers")
-            UserDefaults.standard.removeObject(forKey: "usesPassFailGrades")
+            for key in [MobilePreferences.concealsAnswers, StudyPreferences.usesPassFailGrades] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             UserDefaultsMobileSettingsStore.reset()
         }
         let repository = try! SQLiteLibraryRepository(databaseURL: storage.databaseURL)

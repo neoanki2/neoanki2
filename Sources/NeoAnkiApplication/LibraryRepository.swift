@@ -17,8 +17,9 @@ public extension LibraryBootstrapping {
     }
 }
 
-/// Read models needed by library, browse, and item-detail presentation.
-public protocol LibraryBrowsing: Sendable {
+/// Read models needed by library, browse, and item-detail presentation,
+/// including field-aware search (`LibrarySearching`).
+public protocol LibraryBrowsing: LibrarySearching {
     func libraryID() async throws -> UUID
     func loadItemTypes() async throws -> ItemTypeLoadResult
     func loadItemTypeCatalog() async throws -> ItemTypeCatalog

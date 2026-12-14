@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
 import NeoAnkiApplication
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2

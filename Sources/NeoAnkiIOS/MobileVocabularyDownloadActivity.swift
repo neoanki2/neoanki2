@@ -1,5 +1,6 @@
 #if os(iOS)
 import BackgroundTasks
+import NeoAnkiFeatures
 import NeoAnkiVocabularyKit
 import UIKit
 

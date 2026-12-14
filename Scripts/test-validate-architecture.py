@@ -44,14 +44,14 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_no_matches_checks_every_boundary_and_succeeds(self):
         result, scans = self.exercise(1)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(scans), 19)
+        self.assertEqual(len(scans), 21)
         self.assertIn("Architecture boundaries passed", result.stdout)
 
     def test_forbidden_matches_fail_and_preserve_all_boundary_checks(self):
         result, scans = self.exercise(0)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(len(scans), 19)
-        self.assertEqual(result.stderr.count("Architecture violation:"), 19)
+        self.assertEqual(len(scans), 21)
+        self.assertEqual(result.stderr.count("Architecture violation:"), 21)
         self.assertIn("source.swift:1:import SwiftUI", result.stderr)
         self.assertNotIn("boundaries passed", result.stdout)
 
@@ -65,7 +65,8 @@ class PresentationBoundaryTests(unittest.TestCase):
             script.write_text(SCRIPT.read_text())
             for name in ["NeoAnkiApplication", "NeoAnkiFeatures", "NeoAnkiSharedUI", "NeoAnkiCloudSync",
                          "NeoAnkiAPI", "NeoAnki2", "NeoAnkiIOS", "NeoAnkiTextEditing", "NeoAnkiReading",
-                         "NeoAnkiTimedMedia", "NeoAnkiVocabularyKit", "PoemDeckBuilder", "ProseDeckBuilder"]:
+                         "NeoAnkiTimedMedia", "NeoAnkiVocabularyKit", "NeoAnkiWidgetContract", "PoemDeckBuilder",
+                         "ProseDeckBuilder"]:
                 folder = root / "Sources" / name
                 folder.mkdir(parents=True)
                 (folder / "Empty.swift").write_text("// fixture\n")
@@ -126,6 +127,29 @@ class PresentationBoundaryTests(unittest.TestCase):
         rejected = self.exercise("Sources/ProseDeckBuilder/Draft.swift", "let store: ItemStore")
         self.assertEqual(rejected.returncode, 1)
         self.assertIn("host persists them", rejected.stderr)
+
+
+    def test_vocabulary_kit_holds_no_observable_models(self):
+        path = "Sources/NeoAnkiVocabularyKit/Pack.swift"
+        self.assertEqual(self.exercise(path, "public actor PackStore {}\n").returncode, 0)
+        for source in ["import Observation\n", "@Observable\npublic final class Model {}\n",
+                       "@MainActor @Observable public final class Model {}\n",
+                       "final class Model: ObservableObject {}\n"]:
+            rejected = self.exercise(path, source)
+            self.assertEqual(rejected.returncode, 1, source)
+            self.assertIn("observable models belong in NeoAnkiFeatures", rejected.stderr)
+
+    def test_widget_contract_imports_only_foundation(self):
+        path = "Sources/NeoAnkiWidgetContract/Contract.swift"
+        for source in ["import Foundation\n", "  import Foundation // dates\n", "import struct Foundation.Date\n",
+                       "/// Never import UIKit here.\n"]:
+            self.assertEqual(self.exercise(path, source).returncode, 0, source)
+        for source in ["import NeoAnkiCore\n", "import Foundation\nimport SwiftUI\n", "@_exported import WidgetKit\n",
+                       "@testable import NeoAnkiApplication\n", "import struct NeoAnkiCore.Item\n",
+                       "import FoundationNetworking\n"]:
+            rejected = self.exercise(path, source)
+            self.assertEqual(rejected.returncode, 1, source)
+            self.assertIn("must import only Foundation", rejected.stderr)
 
 
 if __name__ == "__main__": unittest.main()

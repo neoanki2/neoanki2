@@ -1,3 +1,4 @@
+import NeoAnkiTextEditing
 import SwiftUI
 
 enum DesignSystem {
@@ -84,7 +85,7 @@ enum DesignSystem {
         static let emptyMessage = Font.subheadline
 
         static var richTextPointSize: CGFloat {
-            NSFont.preferredFont(forTextStyle: .body).pointSize
+            AppKitSpanStyle.defaultPointSize
         }
 
         static var cardPromptPointSize: CGFloat {
@@ -97,10 +98,6 @@ enum DesignSystem {
 
         static var cardSecondaryPointSize: CGFloat {
             NSFont.preferredFont(forTextStyle: .title2).pointSize
-        }
-
-        static var richTextFont: NSFont {
-            NSFont.systemFont(ofSize: richTextPointSize)
         }
     }
 }

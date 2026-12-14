@@ -7,6 +7,13 @@ import SwiftUI
 
 #if os(iOS)
 import UIKit
+
+/// Device-local iPhone and iPad preferences in `UserDefaults`, never synchronized.
+public enum MobilePreferences {
+    /// Library rows hide answers while browsing.
+    public static let concealsAnswers = "mobile-conceals-answers"
+}
+
 private struct OpenWordCaptureKey: EnvironmentKey {
     static let defaultValue: @MainActor (UUID?) -> Void = { _ in }
 }
@@ -27,7 +34,7 @@ public struct MobileRootView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.mobileUITestFixtures) private var fixtures
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("mobile-conceals-answers") private var concealsAnswers = true
+    @AppStorage(MobilePreferences.concealsAnswers) private var concealsAnswers = true
     @State private var vocabularyLibrary: VocabularyPackLibraryModel
     @State private var navigation: MobileNavigationState
     private let vocabularyRootURL: URL

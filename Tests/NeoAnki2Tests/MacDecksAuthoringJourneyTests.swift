@@ -6,6 +6,7 @@ import NeoAnkiCore
 import Testing
 
 @testable import NeoAnki2
+@testable import NeoAnkiTextEditing
 
 // Headless counterparts of the deck and authoring UI journeys in
 // UITests/NeoAnki2UITests/DeckUITests.swift and AuthoringUITests.swift (see

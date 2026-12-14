@@ -138,7 +138,7 @@ public struct StudyLessonContent: Sendable {
 
     public init(item: Item, type: ItemType) throws {
         guard let heading = type.fields.first,
-              case let .text(title, _)? = item.value(for: heading.id), !title.isEmpty else {
+              let title = item.text(for: heading.id), !title.isEmpty else {
             throw DatabaseError.itemNotFound(item.id)
         }
         self.title = title

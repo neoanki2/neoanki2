@@ -5,6 +5,7 @@ import NeoAnkiCore
 import SwiftUI
 import Testing
 @testable import NeoAnki2
+@testable import NeoAnkiTextEditing
 
 /// The actual NSViewRepresentable lifecycle, with no window, app launch, or
 /// production database. A passing draft test alone cannot verify native text.

@@ -363,14 +363,14 @@ public struct TagManagementView: View {
 
     private func reload() async {
         do { usage = try await load(); isLoaded = true }
-        catch { errorMessage = error.localizedDescription }
+        catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
 
     private func perform(_ action: () async throws -> String) async {
         do {
             message = try await action()
             canUndo = true
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
         await reload()
     }
 }

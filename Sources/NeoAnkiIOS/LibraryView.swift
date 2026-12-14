@@ -533,7 +533,7 @@ struct AddItemView: View {
                             do {
                                 if let id = selectedTypeID, let deck = pendingDeckID { try await model.attachType(id: id, to: deck) }
                                 selectedDeckID = pendingDeckID; await loadChoices(resolve: false)
-                            } catch { errorMessage = error.localizedDescription }
+                            } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
                         }
                     }
                 }
@@ -620,7 +620,7 @@ struct AddItemView: View {
                     case let .apply(resolvesItemType):
                         selectedDeckID = id; await loadChoices(resolve: resolvesItemType)
                     }
-                } catch { errorMessage = error.localizedDescription }
+                } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
             }
         })
     }
@@ -637,7 +637,7 @@ struct AddItemView: View {
             if resolve {
                 selectedTypeID = AuthoringTypeMemory().selection(libraryID: libraryID, deckID: deckID, choices: choices)
             }
-        } catch { if generation == typeLoadGeneration { errorMessage = error.localizedDescription } }
+        } catch { if generation == typeLoadGeneration { errorMessage = UserFacingErrorMessages.message(from: error) } }
     }
 
     private func save() {

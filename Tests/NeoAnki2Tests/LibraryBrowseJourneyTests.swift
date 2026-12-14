@@ -7,6 +7,7 @@ import SwiftUI
 import Testing
 
 @testable import NeoAnki2
+@testable import NeoAnkiTextEditing
 
 // Headless versions of the Mac library and browse journeys
 // (UITests/NeoAnki2UITests/LibraryUITests.swift and

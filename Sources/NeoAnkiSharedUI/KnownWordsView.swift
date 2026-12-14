@@ -279,7 +279,7 @@ public struct KnownWordsView: View {
                       allowedContentTypes: [.plainText, .commaSeparatedText, .tabSeparatedText]) { result in
             switch result {
             case let .success(url): Task { await loadWordList(at: url) }
-            case let .failure(failure): error = failure.localizedDescription
+            case let .failure(failure): error = UserFacingErrorMessages.importMessage(from: failure)
             }
         }
         // Kept on a separate view: an importer and an exporter on the same view can block each other.
@@ -287,7 +287,7 @@ public struct KnownWordsView: View {
             Color.clear.fileExporter(isPresented: $isExporting, document: exportDocument,
                                      contentType: .commaSeparatedText,
                                      defaultFilename: "Known Words – \(languageName(language))") { result in
-                if case let .failure(failure) = result { error = failure.localizedDescription }
+                if case let .failure(failure) = result { error = UserFacingErrorMessages.message(from: failure) }
             }
         }
         .refreshable { await refresh() }
@@ -442,7 +442,7 @@ public struct KnownWordsView: View {
             }
             return rows
         } catch {
-            if generation == refreshGeneration, !Task.isCancelled { self.error = error.localizedDescription }
+            if generation == refreshGeneration, !Task.isCancelled { self.error = UserFacingErrorMessages.message(from: error) }
             return nil
         }
     }
@@ -483,7 +483,7 @@ public struct KnownWordsView: View {
             if receipt.recorded > 0, preferredLanguage == previousPreference {
                 undo = Undo(batchID: receipt.batchID, message: message)
             }
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
 
     private func revert(_ undo: Undo) async {
@@ -494,7 +494,7 @@ public struct KnownWordsView: View {
             _ = try await vocabulary.undoVocabularyBatch(undo.batchID, undoID: undo.undoID)
             self.undo = nil
             await refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
 
     private func undoImport(_ receipt: VocabularyBatchReceipt) async {
@@ -506,7 +506,7 @@ public struct KnownWordsView: View {
             _ = try await vocabulary.undoVocabularyBatch(receipt.batchID, undoID: UUID())
             lastImport = nil
             await refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
 
     /// Reads and decodes the file off the main actor before opening the import sheet.
@@ -517,7 +517,7 @@ public struct KnownWordsView: View {
                 try readWordListFile(at: url)
             }.value
             importRequest = .init(language: code, text: text, fromFile: true)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMessages.importMessage(from: error) }
     }
 }
 
@@ -665,7 +665,7 @@ private struct KnownWordsImportView: View {
             preview = result
             error = nil
         } catch {
-            if code == language, !Task.isCancelled { self.error = error.localizedDescription }
+            if code == language, !Task.isCancelled { self.error = UserFacingErrorMessages.message(from: error) }
         }
     }
 
@@ -676,7 +676,7 @@ private struct KnownWordsImportView: View {
             let receipt = try await vocabulary.setVocabularyJudgments(preview.entries, batchID: batchID)
             onImported(language, receipt)
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
 }
 
@@ -808,7 +808,7 @@ public struct VocabularyComposerView: View {
                                     .accessibilityIdentifier("vocabulary-set-preview")
                             }
                         case let .failure(problem)?:
-                            Text(problem.localizedDescription).font(.caption).foregroundStyle(.orange)
+                            Text(UserFacingErrorMessages.message(from: problem)).font(.caption).foregroundStyle(.orange)
                                 .accessibilityIdentifier("vocabulary-set-sentence-problem")
                         case nil:
                             EmptyView()
@@ -899,7 +899,7 @@ public struct VocabularyComposerView: View {
             .task(id: makingCards) {
                 guard makingCards else { return }
                 do { deckOptions = try await deckManager.deckSummaries(asOf: .now) }
-                catch { self.error = error.localizedDescription }
+                catch { self.error = UserFacingErrorMessages.message(from: error) }
                 await restoreLegacyDraft()
             }
             .onChange(of: word) { previous, next in
@@ -1132,7 +1132,7 @@ public struct VocabularyComposerView: View {
                 lookupStatus = nil
             } catch {
                 guard !Task.isCancelled else { return }
-                lookupMessage = error.localizedDescription
+                lookupMessage = UserFacingErrorMessages.message(from: error)
                 lookupStatus = nil
             }
         }
@@ -1207,7 +1207,7 @@ public struct VocabularyComposerView: View {
                 lookupStatus = nil
             } catch {
                 guard !Task.isCancelled else { return }
-                lookupMessage = error.localizedDescription
+                lookupMessage = UserFacingErrorMessages.message(from: error)
                 lookupStatus = nil
             }
         }
@@ -1282,6 +1282,6 @@ public struct VocabularyComposerView: View {
             activeLanguage = language
             await onSaved()
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
 }

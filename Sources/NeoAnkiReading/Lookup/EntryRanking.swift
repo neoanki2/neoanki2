@@ -169,6 +169,6 @@ public enum ReadingEntryRanking {
     /// The dictionary form of an exact pack search, when every entry agrees on one.
     public static func lemma(of entries: [LexicalEntry], language: String) -> String? {
         let forms = entries.map(\.lookupCanonical).filter { !$0.isEmpty }
-        return Set(forms.map { Array(VocabularyMatchKey.make($0, language: language).utf16) }).count == 1 ? forms[0] : nil
+        return Set(forms.map { Array(VocabularyTerm.matchKey($0, language: language).utf16) }).count == 1 ? forms[0] : nil
     }
 }

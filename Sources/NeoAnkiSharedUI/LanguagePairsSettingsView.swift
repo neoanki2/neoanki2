@@ -68,7 +68,7 @@ struct LanguagePairsSettingsSection: View {
         .task {
             do {
                 rows = try await load().map { Row(learning: $0.learningLanguage, meaning: $0.meaningLanguage) }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = UserFacingErrorMessages.message(from: error) }
             loaded = true
         }
         .onChange(of: rows) { _, _ in persist() }
@@ -94,7 +94,7 @@ struct LanguagePairsSettingsSection: View {
             do {
                 try await save(pairs)
                 error = nil
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = UserFacingErrorMessages.message(from: error) }
         }
     }
 }

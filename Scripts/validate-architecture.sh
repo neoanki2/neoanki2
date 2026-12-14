@@ -55,6 +55,33 @@ reject_matches "Headless libraries (API, timed media, vocabulary packs) cannot i
   "^import (SwiftUI|AppKit|UIKit|CloudKit)$" \
   "$ROOT/Sources/NeoAnkiAPI" "$ROOT/Sources/NeoAnkiTimedMedia" "$ROOT/Sources/NeoAnkiVocabularyKit"
 
+reject_matches "NeoAnkiVocabularyKit holds packs, not presentation state; observable models belong in NeoAnkiFeatures." \
+  "@Observable\\b|\\bObservableObject\\b|^import (Observation|Combine)$" \
+  "$ROOT/Sources/NeoAnkiVocabularyKit"
+# The widget extension links only this module, so any other import would ship in the widget.
+reject_widget_contract_imports() {
+  local matches status=0 line violations=""
+  matches=$(rg -n "^[[:space:]]*(@[[:alnum:]_]+[[:space:]]+)*import[[:space:]]" "$ROOT/Sources/NeoAnkiWidgetContract") || status=$?
+  case "$status" in
+    0 | 1) ;;
+    *)
+      echo "Architecture validation could not scan: NeoAnkiWidgetContract imports (rg exit $status)." >&2
+      exit "$status"
+      ;;
+  esac
+  # Bash's own matching: the gate must not depend on tools beyond rg.
+  while IFS= read -r line; do
+    [[ -z "$line" || "$line" =~ :[0-9]+:[[:space:]]*(@[[:alnum:]_]+[[:space:]]+)*import[[:space:]]+((typealias|struct|class|enum|protocol|let|var|func)[[:space:]]+)?Foundation(\.[[:alnum:]_.]+)?[[:space:]]*(//.*)?$ ]] \
+      || violations+="$line"$'\n'
+  done <<< "$matches"
+  if [ -n "$violations" ]; then
+    echo "Architecture violation: NeoAnkiWidgetContract must import only Foundation." >&2
+    printf '%s' "$violations" >&2
+    FAILURES=1
+  fi
+}
+reject_widget_contract_imports
+
 reject_matches "ContentView navigation must use AppSession." \
   "@State private var is(AddingItem|ManagingTemplates|Studying|Browsing|ShowingImport|ShowingDeckBuilder|ShowingVocabularyPacks|AddingFromVocabulary)" \
   "$ROOT/Sources/NeoAnki2/ContentView.swift"

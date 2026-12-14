@@ -129,7 +129,7 @@ public enum StudyQueueOrdering {
         if let work = relation.work {
             if card.itemType.name.caseInsensitiveCompare("Prose Unit") == .orderedSame,
                let field = card.itemType.field(named: "Order"),
-               case let .text(value, _)? = card.item.value(for: field.id), let ordinal = Int(value) {
+               let ordinal = card.item.text(for: field.id).flatMap({ Int($0) }) {
                 card.studyRelation = .init(family: relation.family, work: work, ordinal: ordinal)
             }
         } else {

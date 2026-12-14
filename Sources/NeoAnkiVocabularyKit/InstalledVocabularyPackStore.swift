@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiCore
 
 public struct InstalledVocabularyPack: Identifiable, Sendable, Equatable {
     public let id: String
@@ -99,7 +100,7 @@ public actor InstalledVocabularyPackStore {
     ) async throws -> (forms: [String: [String]], isComplete: Bool) {
         let words = Set(words.filter { !$0.isEmpty && $0.utf8.count <= 256 })
         guard !words.isEmpty else { return ([:], true) }
-        let primary = VocabularyMatchKey.primaryLanguage(language)
+        let primary = VocabularyTerm.primaryLanguage(language)
         let packs = try headwordPacks(language: primary)
         guard !packs.isEmpty else { return ([:], true) }
 
@@ -150,7 +151,7 @@ public actor InstalledVocabularyPackStore {
     private func headwordPacks(language: String) throws -> [HeadwordPack] {
         let limits = VocabularyPackLimits.default
         return try installedPacks()
-            .filter { $0.languages.contains { VocabularyMatchKey.primaryLanguage($0) == language } }
+            .filter { $0.languages.contains { VocabularyTerm.primaryLanguage($0) == language } }
             .compactMap { pack in
                 let url = pack.packageURL
                 guard let (manifest, _) = try? VocabularyPack.readManifest(in: url, limits: limits),

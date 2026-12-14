@@ -137,7 +137,8 @@ jobs:
           else
             editor_changes="$(git diff --name-only "$BASE_SHA" HEAD -- \
               'Sources/NeoAnkiTextEditing/NativeTextEditorPolicy.swift' \
-              'Sources/NeoAnki2/RichTextFieldEditor.swift' \
+              'Sources/NeoAnkiTextEditing/RichText/RichTextFieldEditor.swift' \
+              'Sources/NeoAnkiTextEditing/ClozeTextEditor.swift' \
               'Sources/NeoAnki2/ClozeFieldEditor.swift' \
               'Sources/NeoAnkiTextEditing/PlainTextEditor.swift' \
               'Sources/NeoAnkiApplication/LatestAsyncWork.swift' \

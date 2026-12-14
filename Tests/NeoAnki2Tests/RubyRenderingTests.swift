@@ -4,6 +4,7 @@ import NeoAnkiSharedUI
 import SwiftUI
 import Testing
 @testable import NeoAnki2
+@testable import NeoAnkiTextEditing
 
 @MainActor
 private final class RubyUndoTextView: NSTextView {

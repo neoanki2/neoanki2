@@ -1,4 +1,6 @@
+import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiVocabularyKit
 import SwiftUI
 
@@ -91,7 +93,7 @@ public struct DictionaryFieldLookupSection: View {
                     // Form rows can remount while scrolling. Preserve the
                     // user's selection and the autofill it owns on that path.
                     if packID == nil { packID = packs.first?.id }
-                } catch { loadingError = error.localizedDescription }
+                } catch { loadingError = UserFacingErrorMessages.message(from: error) }
             }
             .task(id: request) {
                 let new = request

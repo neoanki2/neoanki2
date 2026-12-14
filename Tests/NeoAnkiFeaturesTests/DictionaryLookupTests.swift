@@ -2,7 +2,8 @@ import Foundation
 import NeoAnkiTestSupport
 import Observation
 import Testing
-@testable import NeoAnkiVocabularyKit
+@testable import NeoAnkiFeatures
+import NeoAnkiVocabularyKit
 
 private func dictionaryEntry(_ word: String, id: String = "word") -> LexicalEntry {
     LexicalEntry(id: id, language: "uk", canonicalForm: .init(text: .init(word)),

@@ -2,6 +2,7 @@ import NeoAnkiCore
 import NeoAnkiApplication
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
+import NeoAnkiTextEditing
 import SwiftUI
 
 struct AddItemView: View {
@@ -175,7 +176,7 @@ struct AddItemView: View {
                             if let id = itemType?.id, let deck = pendingDeckID { try await model.attachType(id: id, to: deck) }
                             selectedDeckID = pendingDeckID; model.addItemDeckID = pendingDeckID
                             await model.configureAddItem(for: selectedDeckID, resolveSelection: false)
-                        } catch { actionError = error.localizedDescription }
+                        } catch { actionError = UserFacingErrorMessages.message(from: error) }
                     }
                 }
             }
@@ -300,7 +301,7 @@ struct AddItemView: View {
                         selectedDeckID = deckID; model.addItemDeckID = deckID
                         await model.configureAddItem(for: deckID, resolveSelection: resolvesItemType)
                     }
-                } catch { if generation == deckRequestGeneration { actionError = error.localizedDescription } }
+                } catch { if generation == deckRequestGeneration { actionError = UserFacingErrorMessages.message(from: error) } }
             }
         })
     }

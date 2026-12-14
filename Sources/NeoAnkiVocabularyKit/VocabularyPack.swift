@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NeoAnkiCore
 import SQLite3
 
 public struct VocabularyPackDescriptor: Codable, Hashable, Sendable {
@@ -377,7 +378,7 @@ public actor VocabularyPack {
         // A word in an older spelling that the pack does not know (осїннї) finds the entries of
         // the first modern spelling it knows (осінні), as dictionary forms do.
         if entries.isEmpty, mode == .exact, let language {
-            for modern in VocabularyMatchKey.modernSpellings(of: VocabularyMatchKey.make(query, language: language), language: language) {
+            for modern in VocabularyMatchKey.modernSpellings(of: VocabularyTerm.matchKey(query, language: language), language: language) {
                 for spelling in VocabularyMatchKey.dictionarySpellings(of: modern, language: language).map(VocabularySearchKey.make) {
                     for entry in try run(spelling) where seen.insert(entry.id).inserted { entries.append(entry) }
                 }
@@ -401,10 +402,10 @@ public actor VocabularyPack {
     /// Stressed and apostrophe spellings for an exact lookup in a language that has them.
     static func exactSpellings(of query: String, language: String?) -> [String] {
         guard let language else { return [] }
-        let primary = VocabularyMatchKey.primaryLanguage(language)
-        guard VocabularyMatchKey.stressMarkedLanguages.contains(primary)
-            || VocabularyMatchKey.apostropheLanguages.contains(primary) else { return [] }
-        return VocabularyMatchKey.dictionarySpellings(of: VocabularyMatchKey.make(query, language: language), language: language)
+        let primary = VocabularyTerm.primaryLanguage(language)
+        guard VocabularyTerm.stressMarkedLanguages.contains(primary)
+            || VocabularyTerm.apostropheLanguages.contains(primary) else { return [] }
+        return VocabularyMatchKey.dictionarySpellings(of: VocabularyTerm.matchKey(query, language: language), language: language)
     }
 
     public func entry(id: String) throws -> LexicalEntry? {

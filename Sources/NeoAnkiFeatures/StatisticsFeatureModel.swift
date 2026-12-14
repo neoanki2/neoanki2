@@ -127,7 +127,7 @@ public final class StatisticsFeatureModel {
             // View task teardown is not a failure of an already loaded report.
         } catch {
             if token == generation {
-                self.error = "Could not refresh statistics. \(error.localizedDescription)"
+                self.error = "Could not refresh statistics. \(UserFacingErrorMessages.message(from: error))"
             }
         }
     }
@@ -168,7 +168,7 @@ public final class StatisticsFeatureModel {
                 forecastError = nil
             }
         } catch is CancellationError {} catch {
-            if token == forecastGeneration { forecastError = error.localizedDescription }
+            if token == forecastGeneration { forecastError = UserFacingErrorMessages.message(from: error) }
         }
         if token == forecastGeneration {
             isForecasting = false

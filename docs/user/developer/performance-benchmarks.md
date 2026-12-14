@@ -9,9 +9,10 @@ permalink: /user/developer/performance-benchmarks/
 # Interaction performance benchmarks
 
 `Tests/NeoAnki2Tests/RealLibraryInteractionBenchmarkTests.swift` drives each
-user interaction through the code path its view uses: the Mac `ItemsModel`,
-`DecksModel`, and `StudyModel`, the iOS `LibraryFeatureModel`, and the shared
-feature, repository, and store layers. It is headless. No window, Simulator,
+user interaction through the code path its view uses: the Mac `ItemsModel`
+and `DecksModel` (the shell's names for the shared `ItemBrowserFeatureModel`
+and `DeckListFeatureModel`), the Mac `StudyModel`, the iOS
+`LibraryFeatureModel`, and the shared feature, repository, and store layers. It is headless. No window, Simulator,
 or UI automation is involved. Every interaction runs warm-up iterations and
 then timed iterations, and reports the median and the nearest-rank 95th
 percentile.

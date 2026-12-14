@@ -2,7 +2,8 @@ import Foundation
 import NeoAnkiTestSupport
 import Observation
 import Testing
-@testable import NeoAnkiVocabularyKit
+@testable import NeoAnkiFeatures
+import NeoAnkiVocabularyKit
 
 private actor MemoryPackCloud: VocabularyPackCloudTransport {
     var packs: [String: CloudVocabularyPack] = [:]
