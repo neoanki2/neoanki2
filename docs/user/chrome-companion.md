@@ -105,18 +105,19 @@ is treated as having no entry: *windows* shows the meaning of *window*, and
 *it* is not taken for the acronym *IT*. A capitalized word that is always
 written so, such as *Mr* or *Christmas*, keeps its meaning at the start of a
 sentence too. Function words such as *a*, *he*, *it*, *will*, and *cannot* show
-a short note instead, because an English WordNet pack covers little of their
+a short note instead, because an English dictionary covers little of their
 use. You can still choose one of those meanings. For words such as *as*,
 *up*, and *like*, the panel shows the meaning with a note that the dictionary
 covers only some of the word's uses. Capitals keep their meaning: *IT* is
-information technology, and *May* inside a sentence is the month. For
-the best results, rebuild an English WordNet pack with the current tools: it
-then ranks meanings by how often each is used. Older packs still work and rank
-by the number of meanings.
+information technology, and *May* inside a sentence is the month. The
+NeoAnki English Dictionary ranks meanings by how often each is used, so
+*wherefore* starts with "why"; packs without usage counts rank by the number
+of meanings. The **Create Cards** sheet in NeoAnki2 lists meanings in the same
+order, so a word's first meaning is the same in both places.
 
-For Ukrainian definitions and literary examples, install the СУМ-11 examples
-pack in NeoAnki2 and select it in the companion’s **Settings**. If the local
-dictionary has no result, enter a meaning yourself.
+For Ukrainian definitions, stress, and literary examples, install the NeoAnki
+Ukrainian Dictionary in NeoAnki2 and select it in the companion’s **Settings**.
+If the local dictionary has no result, enter a meaning yourself.
 
 - **I know this** marks the word known while reading and closes the panel at
   once. **Remove from Known** marks it not known again and closes the panel
