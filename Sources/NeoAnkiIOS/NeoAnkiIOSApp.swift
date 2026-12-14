@@ -9,19 +9,22 @@ import SwiftUI
 public struct NeoAnkiMobileScene: View {
     @State private var model: LibraryFeatureModel
     private let vocabularyRootURL: URL
-    private let fixtures: MobileUITestFixtures?
     private let packCloudTransport: (any VocabularyPackCloudTransport)?
 
-    public init(model: LibraryFeatureModel, vocabularyRootURL: URL, packCloudTransport: (any VocabularyPackCloudTransport)? = nil, fixtures: MobileUITestFixtures? = nil) {
+    public init(model: LibraryFeatureModel, vocabularyRootURL: URL, packCloudTransport: (any VocabularyPackCloudTransport)? = nil) {
         _model = State(initialValue: model)
         self.vocabularyRootURL = vocabularyRootURL
         self.packCloudTransport = packCloudTransport
-        self.fixtures = fixtures
+    }
+
+    /// The scene for an app composition.
+    public init(composition: MobileAppComposition) {
+        self.init(model: composition.model, vocabularyRootURL: composition.vocabularyRootURL,
+                  packCloudTransport: composition.services.packCloudTransport)
     }
 
     public var body: some View {
         MobileRootView(model: model, vocabularyRootURL: vocabularyRootURL, packCloudTransport: packCloudTransport)
-            .environment(\.mobileUITestFixtures, fixtures)
             .onOpenURL { _ = model.handle(url: $0) }
     }
 }

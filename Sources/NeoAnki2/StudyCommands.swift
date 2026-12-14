@@ -189,6 +189,11 @@ extension FocusedValues {
     }
 }
 
+/// Keyboard equivalents for the Study menu's commands.
+enum StudyCommandShortcut {
+    static let startStudy = KeyboardShortcut("s", modifiers: [.command, .shift])
+}
+
 struct StudyCommands: Commands {
     let schedulingModel: SchedulingModel?
     @FocusedValue(\.studyCommandHandlers) private var handlers
@@ -215,7 +220,7 @@ struct StudyCommands: Commands {
             Divider()
         case .startStudy:
             Button(item.title ?? "") { handlers?.startStudy?() }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .keyboardShortcut(StudyCommandShortcut.startStudy)
                 .disabled(!item.isEnabled)
         case .endSession:
             Button(item.title ?? "") { handlers?.endSession?() }

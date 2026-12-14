@@ -3,24 +3,22 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
+import NeoAnkiTextEditing
 import SwiftUI
 
 struct ItemTypeStudioCatalogMobileView: View {
     @Bindable var model: ItemTypesFeatureModel
     let reloadLibrary: () async throws -> Void
-    let prepareCatalog: () async -> Void
 
     @State private var presentsStudio = false
     @State private var errorMessage: String?
 
     init(
         model: ItemTypesFeatureModel,
-        reloadLibrary: @escaping () async throws -> Void,
-        prepareCatalog: @escaping () async -> Void = {}
+        reloadLibrary: @escaping () async throws -> Void
     ) {
         self.model = model
         self.reloadLibrary = reloadLibrary
-        self.prepareCatalog = prepareCatalog
     }
 
     var body: some View {
@@ -69,7 +67,6 @@ struct ItemTypeStudioCatalogMobileView: View {
         }
         .task {
             if case .loading = model.loadState {
-                await prepareCatalog()
                 await model.load()
             }
         }

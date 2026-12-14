@@ -14,8 +14,6 @@ struct LibraryShellState: Equatable {
     var selectedDeckID: UUID?
     /// A portable import or export is running.
     var isPortableTransferBusy = false
-    /// Test fixtures can hold the transfer indicator on without a transfer.
-    var forcesPortableTransferBusy = false
     var isCreatingGeneratedDeck = false
     var hasPendingFinderDeck = false
     var isVocabularyImporting = false
@@ -51,7 +49,7 @@ struct LibraryCommandAvailability: Equatable {
 
     /// The toolbar shows "Transferring deck…" while this is true.
     var showsPortableTransferBusy: Bool {
-        state.isPortableTransferBusy || state.forcesPortableTransferBusy
+        state.isPortableTransferBusy
     }
 
     /// Study, Item Types, Add Item, and every library sheet own the window.
@@ -134,7 +132,8 @@ enum AppLaunchPresentation: Equatable {
 
     static let failureTitle = "Could Not Start"
     static let failureIdentifier = "bootstrapError"
-    static let forcedTestingFailureMessage = "NeoAnki2 couldn’t open the test library."
+    /// The route a fresh library window opens on.
+    static let initialRoute: AppRoute = .scopeHome
 
     init(libraryReady: Bool, bootstrapError: String?) {
         if libraryReady {
@@ -149,18 +148,6 @@ enum AppLaunchPresentation: Equatable {
     /// Library commands and the toolbar exist only once a library is open; a
     /// failed start shows its explanation instead.
     var showsLibrary: Bool { self == .library }
-
-    /// The failure that test fixtures request through their launch
-    /// environment or arguments, if any.
-    static func forcedFailure(
-        isTesting: Bool,
-        environment: [String: String],
-        arguments: [String]
-    ) -> String? {
-        let requested = isTesting && environment["NEOANKI_TEST_BOOTSTRAP_FAILURE"] == "1"
-            || arguments.contains("-NeoAnkiBootstrapFailure")
-        return requested ? forcedTestingFailureMessage : nil
-    }
 }
 
 /// How a choice from the system file importer continues the import.

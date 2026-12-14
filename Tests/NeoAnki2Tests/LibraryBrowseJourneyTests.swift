@@ -9,9 +9,7 @@ import Testing
 @testable import NeoAnki2
 @testable import NeoAnkiTextEditing
 
-// Headless versions of the Mac library and browse journeys
-// (UITests/NeoAnki2UITests/LibraryUITests.swift and
-// ScopeHomeAndBrowseUITests.swift). Each test walks the same steps through
+// The Mac library and browse journeys, headless. Each test walks the steps through
 // the window's session, the feature models, and a real SQLite library, and
 // checks the same outcomes through the presentation types the views render.
 // Menu placement (File and Library menus) and pixels need a GUI session;

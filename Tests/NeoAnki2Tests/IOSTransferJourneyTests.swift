@@ -8,8 +8,7 @@ import Testing
 @testable import PoemDeckBuilder
 @testable import ProseDeckBuilder
 
-/// Headless coverage of the iOS transfer, builder, and backup journeys in
-/// `Platforms/iOSUITests/NeoAnki2MobileUITests.swift`. The tests run the Transfer
+/// Unit coverage of the iOS transfer, builder, and backup journeys. The tests run the Transfer
 /// screen's import review, the builders' preview and creation steps, the
 /// source editors' models, and the shared backup model against a real SQLite
 /// library.
@@ -34,7 +33,7 @@ struct IOSTransferJourneyTests {
         defer { library.remove() }
         #expect(MobileLibraryTool.importExport.title == "Import or Export")
         let review = MobileImportReview(model: library.model)
-        await review.select(try write(MobileImportUITestFixture.sampleJSON, named: "Sample.json", in: library))
+        await review.select(try write(MobileImportFixture.sampleJSON, named: "Sample.json", in: library))
 
         // Review Import lists the file's question.
         let preview = try #require(review.pending)
@@ -58,7 +57,7 @@ struct IOSTransferJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         let review = MobileImportReview(model: library.model)
-        await review.replace(with: try write(MobileImportUITestFixture.rowsJSON(fixed: false), named: "Rows.json", in: library))
+        await review.replace(with: try write(MobileImportFixture.rowsJSON(fixed: false), named: "Rows.json", in: library))
         #expect(review.canImport)
 
         // Import validates the whole file; nothing is saved and the review stays open.
@@ -74,7 +73,7 @@ struct IOSTransferJourneyTests {
 
         // Choosing the fixed file replaces the review in place and imports.
         let reviewID = review.pending?.id
-        await review.replace(with: try write(MobileImportUITestFixture.rowsJSON(fixed: true), named: "Rows.json", in: library))
+        await review.replace(with: try write(MobileImportFixture.rowsJSON(fixed: true), named: "Rows.json", in: library))
         #expect(review.pending?.id == reviewID)
         #expect(review.rowFailure == nil)
         #expect(review.canImport)
@@ -89,7 +88,7 @@ struct IOSTransferJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         let review = MobileImportReview(model: library.model)
-        await review.select(try write(MobileImportUITestFixture.invalidJSON, named: "Sample.json", in: library))
+        await review.select(try write(MobileImportFixture.invalidJSON, named: "Sample.json", in: library))
         #expect(review.errorMessage?.isEmpty == false)
         #expect(review.pending == nil)
         #expect(!review.isWorking)

@@ -6,9 +6,9 @@ import Testing
 
 @testable import NeoAnki2
 
-// Headless counterparts of UITests/NeoAnki2UITests/PortableDeckUITests.swift.
-// Each test drives PortableDeckTransferModel over a real SQLite library seeded
-// with the UI test's scenario and the unmodified UITests/Fixtures decks
+// The Mac portable deck journeys, headless. Each test drives
+// PortableDeckTransferModel over a real SQLite library seeded with a journey
+// scenario and the unmodified Tests/NeoAnki2Tests/Fixtures decks
 // (written by a format 5 exporter), then
 // refreshes the projections the way ContentView.refreshAfterPortableDeckImport
 // does. The open and save panels are represented by the URL they return.
@@ -37,7 +37,7 @@ private extension ImportLaunchJourneyLibrary {
     }
 }
 
-/// PortableDeckUITests.testImportPortableDeckSucceeds: importing
+/// Importing
 /// minimal.neodeck reports success, shows its item, and adds its deck row.
 @Test @MainActor func portableDeckImportShowsItsItemAndDeck() async throws {
     let journey = try await ImportLaunchJourneyLibrary()
@@ -53,7 +53,7 @@ private extension ImportLaunchJourneyLibrary {
     #expect(journey.decks.summaries.contains { $0.name == "Portable Import" })
 }
 
-/// PortableDeckUITests.testExportPortableDeckSucceeds: with a deck selected,
+/// With a deck selected,
 /// Export Deck… is enabled and writes the portable deck file.
 @Test @MainActor func portableDeckExportWritesTheSelectedDeck() async throws {
     let journey = try await ImportLaunchJourneyLibrary(scenario: "portable-export-source")
@@ -75,7 +75,7 @@ private extension ImportLaunchJourneyLibrary {
     #expect(other.items.items.map(\.title) == ["Export Front"])
 }
 
-/// PortableDeckUITests.testExportDisabledWithoutDeckSelection: All Decks
+/// All Decks
 /// cannot be exported, and an empty Unassigned scope has no sidebar row.
 @Test @MainActor func portableDeckExportIsDisabledWithoutADeckSelection() async throws {
     let journey = try await ImportLaunchJourneyLibrary(scenario: "portable-export-source")
@@ -90,7 +90,7 @@ private extension ImportLaunchJourneyLibrary {
     #expect(journey.commands.canExportPortableDeck)
 }
 
-/// PortableDeckUITests.testImportConflictShowsResolutionDialog: a deck whose
+/// A deck whose
 /// item type revision differs from the local one stops for a decision instead
 /// of importing; the dialog offers use-local, import-new, and cancel.
 @Test @MainActor func portableDeckTypeConflictAsksForAResolution() async throws {
@@ -108,7 +108,7 @@ private extension ImportLaunchJourneyLibrary {
     #expect(journey.items.items.filter { $0.title == "Conflict Q" }.count == 1, "Nothing imports before a choice")
 }
 
-/// PortableDeckUITests.testImportConflictUseMatchingLocalType: choosing the
+/// Choosing the
 /// matching local type closes the dialog and imports the deck's item.
 @Test @MainActor func portableDeckConflictUsingTheLocalTypeImportsTheItem() async throws {
     let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local")
@@ -124,7 +124,7 @@ private extension ImportLaunchJourneyLibrary {
     #expect(journey.items.items.filter { $0.title == "Conflict Q" }.count == seeded + 1)
 }
 
-/// PortableDeckUITests.testImportConflictImportAsNewType: importing as a new
+/// Importing as a new
 /// type closes the dialog, and Item Types lists the deck's own revision under
 /// its included deck group.
 @Test @MainActor func portableDeckConflictImportedAsANewTypeIsIncludedWithItsDeck() async throws {
@@ -147,7 +147,7 @@ private extension ImportLaunchJourneyLibrary {
     #expect(group.itemTypes.map(\.name).contains("Portable Custom Revised"))
 }
 
-/// PortableDeckUITests.testImportConflictCancel: Cancel closes the dialog,
+/// Cancel closes the dialog,
 /// imports nothing, and leaves the library ready.
 @Test @MainActor func portableDeckConflictCancelImportsNothing() async throws {
     let journey = try await ImportLaunchJourneyLibrary(scenario: "type-conflict-local")

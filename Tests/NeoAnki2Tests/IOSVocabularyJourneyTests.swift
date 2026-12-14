@@ -7,9 +7,9 @@ import Testing
 @testable import NeoAnkiMobile
 @testable import NeoAnkiSharedUI
 
-/// Headless coverage of the iOS Add Word, Known Words, Vocabulary Packs, and
-/// Quick Word Capture journeys in `Platforms/iOSUITests/NeoAnki2MobileUITests.swift`.
-/// The tests seed the same visual fixtures as the UI scenarios and drive the
+/// Unit coverage of the iOS Add Word, Known Words, Vocabulary Packs, and
+/// Quick Word Capture journeys. The tests seed `MobileVocabularyVisualFixture`
+/// and drive the
 /// composer's lookup policy, the personal vocabulary, the pack sync model, and
 /// the Word Capture model against a real SQLite library.
 @MainActor
@@ -123,7 +123,7 @@ struct IOSVocabularyJourneyTests {
     @Test func cloudVocabularyCatalogDownloadsAndRemovesOnlyLocalCopy() async throws {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
-        let transport = try #require(MobileVocabularyCloudUITestTransport.make())
+        let transport = try #require(MobileVocabularyCloudFixtureTransport.make())
         let packs = VocabularyPackLibraryModel.mobile(rootURL: library.packsURL, cloudTransport: transport)
         let sync = packs.sync
         defer { sync.setEnabled(false) }

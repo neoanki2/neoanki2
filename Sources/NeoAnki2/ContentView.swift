@@ -32,7 +32,7 @@ struct ContentView: View {
     @Bindable var decksModel: DecksModel
     @Bindable var schedulingModel: SchedulingModel
     @Bindable var vocabularyLibraryModel: VocabularyPackLibraryModel
-    @State private var appSession = AppSession()
+    @State private var appSession = AppSession(route: AppLaunchPresentation.initialRoute)
     /// Persisted per user, not per browse session: whether you want to see
     /// answers is a standing preference, not something to rediscover.
     @AppStorage(AppPreferences.browseShowsAnswerColumn)
@@ -164,41 +164,7 @@ struct ContentView: View {
             set: { updatePresentation(active: $0, presentation: .syncIssues) }
         )
     }
-#if DEBUG
-    private let testingEnvironment: [String: String]
-    private let testingInitialRoute: UITestRoute
-#endif
 
-#if DEBUG
-    init(
-        itemsModel: ItemsModel,
-        decksModel: DecksModel,
-        schedulingModel: SchedulingModel,
-        vocabularyLibraryModel: VocabularyPackLibraryModel,
-        library: any LibraryRepository,
-        deckBuilderRegistry: DeckBuilderRegistry,
-        testingEnvironment: [String: String] = [:],
-        testingInitialRoute: UITestRoute = .library
-    ) {
-        self.itemsModel = itemsModel
-        self.decksModel = decksModel
-        self.schedulingModel = schedulingModel
-        self.vocabularyLibraryModel = vocabularyLibraryModel
-        self.features = LibraryFeatureFactory(library: library)
-        self.libraryDirectory = (library as? any LibraryBackupManaging)?.libraryDirectory
-        _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
-        _firstStudy = State(initialValue: features.makeFirstStudyGuide())
-        self.makeStudyModel = { StudyModel(library: library) }
-        self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
-        self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
-        _portableDeckTransfer = State(
-            initialValue: PortableDeckTransferModel(library: library)
-        )
-        self.deckBuilderRegistry = deckBuilderRegistry
-        self.testingEnvironment = testingEnvironment
-        self.testingInitialRoute = testingInitialRoute
-    }
-#else
     init(
         itemsModel: ItemsModel,
         decksModel: DecksModel,
@@ -223,7 +189,6 @@ struct ContentView: View {
         )
         self.deckBuilderRegistry = deckBuilderRegistry
     }
-#endif
 
     var body: some View {
         rootContent
@@ -286,15 +251,11 @@ struct ContentView: View {
         .environment(\.vocabularyPackRootURL, vocabularyLibraryModel.rootURL)
         .task {
             await refreshLibrary()
-#if DEBUG
-            await openTestingTransfersIfRequested()
-            openTestingInitialRouteIfRequested()
-#else
+            // The startup benchmark measures Browse on a library it seeds.
             if AppDatabase.isTesting,
                ProcessInfo.processInfo.environment["NEOANKI_TEST_INITIAL_ROUTE"] == "browse" {
                 openBrowse()
             }
-#endif
         }
         .task {
             await vocabularyLibraryModel.load()
@@ -329,8 +290,7 @@ struct ContentView: View {
         }
         .sheet(item: $libraryBackupRequest) { request in
             if let libraryBackup {
-                LibraryBackupSheet(model: libraryBackup, initialAction: request.action,
-                                   testingDirectory: libraryBackupTestingDirectory) {
+                LibraryBackupSheet(model: libraryBackup, initialAction: request.action) {
                     libraryBackupRequest = nil
                 }
             }
@@ -554,7 +514,6 @@ struct ContentView: View {
             scopeItemCount: itemsModel.scopeSummary.itemCount,
             selectedDeckID: decksModel.selectedDeckID,
             isPortableTransferBusy: portableDeckTransfer.isBusy,
-            forcesPortableTransferBusy: testingForcePortableBusy,
             isCreatingGeneratedDeck: isCreatingGeneratedDeck,
             hasPendingFinderDeck: finderDeckSource != nil,
             isVocabularyImporting: vocabularyLibraryModel.isImporting,
@@ -578,7 +537,6 @@ struct ContentView: View {
             openTemplates: { openTemplates() },
             openBrowse: { openBrowse() },
             toggleAnswerColumn: { browseShowsAnswerColumn.toggle() },
-            showSidebar: { columnVisibility = .all },
             isAnswerColumnVisible: browseShowsAnswerColumn,
             canToggleAnswerColumn: availability.canToggleAnswerColumn,
             canAddItem: availability.canAddItem,
@@ -610,18 +568,6 @@ struct ContentView: View {
               portableDeckTransfer.conflictingSource == nil,
               vocabularyLibraryModel.notice == nil else { return nil }
         return portableDeckOpenRequests.next
-    }
-
-    private var testingForcePortableBusy: Bool {
-#if DEBUG
-        portableDeckTransfer.testingForceBusy
-            || (
-                AppDatabase.isTesting
-                    && testingEnvironment["NEOANKI_TEST_PORTABLE_BUSY"] == "1"
-            )
-#else
-        portableDeckTransfer.testingForceBusy
-#endif
     }
 
     private var deckBuilderContext: DeckBuilderHostContext {
@@ -844,16 +790,6 @@ struct ContentView: View {
         libraryBackupRequest = LibraryBackupRequest(action: action)
     }
 
-    private var libraryBackupTestingDirectory: URL? {
-#if DEBUG
-        guard AppDatabase.isTesting, testingEnvironment["NEOANKI_TEST_BACKUP_FIXTURE"] == "1"
-            || ProcessInfo.processInfo.environment["NEOANKI_TEST_BACKUP_FIXTURE"] == "1" else { return nil }
-        return libraryDirectory?.appendingPathComponent("ui-test-backups", isDirectory: true)
-#else
-        nil
-#endif
-    }
-
     /// Every projection describes the replaced database; rebuild them.
     private func reloadAfterLibraryRestore() async {
         appSession.route = .scopeHome
@@ -880,85 +816,6 @@ struct ContentView: View {
         panel.resolvesAliases = false
         guard panel.runModal() == .OK, let source = panel.url else { return }
         Task { _ = await vocabularyLibraryModel.importPack(from: source) }
-    }
-
-#if DEBUG
-    private func openTestingTransfersIfRequested() async {
-        guard AppDatabase.isTesting else { return }
-        let environment = testingEnvironment.isEmpty
-            ? ProcessInfo.processInfo.environment
-            : testingEnvironment
-
-        if let importPath = environment["NEOANKI_TEST_IMPORT_PATH"], !importPath.isEmpty {
-            let source = URL(fileURLWithPath: importPath)
-            guard let accessible = copyTestingTransferFile(source) else { return }
-            importModel = makeImportModel()
-            guard let importModel, await importModel.selectFile(accessible) else { return }
-            isShowingImport = true
-            return
-        }
-
-        if let portablePath = environment["NEOANKI_TEST_PORTABLE_IMPORT_PATH"], !portablePath.isEmpty {
-            defer {
-                if let completionPath = environment[
-                    "NEOANKI_TEST_PORTABLE_IMPORT_COMPLETION_PATH"
-                ] {
-                    // AX snapshots can starve the main-thread state update that
-                    // follows a fast import. A file acknowledgement lets the UI
-                    // test wait for the real async boundary without querying AX.
-                    _ = FileManager.default.createFile(
-                        atPath: completionPath,
-                        contents: Data()
-                    )
-                }
-            }
-            let source = URL(fileURLWithPath: portablePath)
-            guard let accessible = copyTestingTransferFile(source) else { return }
-            if let imported = await portableDeckTransfer.importDeck(from: accessible) {
-                await refreshAfterPortableDeckImport(imported)
-            }
-        }
-    }
-
-    private func openTestingInitialRouteIfRequested() {
-        guard AppDatabase.isTesting else { return }
-        switch testingInitialRoute {
-        case .library, .importSheet:
-            break
-        case .browse:
-            openBrowse()
-        case .addItem:
-            openAddItem()
-        case .templates:
-            openTemplates()
-        case .study:
-            startStudy()
-        }
-    }
-#endif
-
-    private func copyTestingTransferFile(_ source: URL) -> URL? {
-        let destination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("neoanki-test-transfer-\(UUID().uuidString)")
-            .appendingPathComponent(source.lastPathComponent)
-        do {
-            try FileManager.default.createDirectory(
-                at: destination.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                try FileManager.default.copyItem(at: source, to: destination)
-            } else {
-                try FileManager.default.copyItem(at: source, to: destination)
-            }
-            return destination
-        } catch {
-            return nil
-        }
     }
 
     private func handleImportFile(_ result: Result<[URL], Error>) {
@@ -1056,17 +913,6 @@ struct ContentView: View {
 
     private func openPortableDeckExport() {
         guard let deckID = decksModel.selectedDeckID else { return }
-#if DEBUG
-        if AppDatabase.isTesting,
-           let exportPath = testingEnvironment["NEOANKI_TEST_PORTABLE_EXPORT_PATH"],
-           !exportPath.isEmpty {
-            let destination = URL(fileURLWithPath: exportPath)
-            Task {
-                await portableDeckTransfer.exportDeck(id: deckID, to: destination)
-            }
-            return
-        }
-#endif
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.neoDeck]
         panel.allowsOtherFileTypes = false

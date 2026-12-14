@@ -1,16 +1,9 @@
 import Foundation
 import NeoAnkiVocabularyKit
 
-/// Test-only remote pack fixture; ordinary launches always use the composition root's CloudKit adapter.
-public enum MobileVocabularyCloudUITestTransport {
-    public static func makeIfRequested() -> (any VocabularyPackCloudTransport)? {
-        let process = ProcessInfo.processInfo
-        guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-vocabulary-cloud" else { return nil }
-        return make()
-    }
-
-    /// The remote pack fixture itself, shared with headless tests.
+/// A remote pack catalog served from a compiled local package, for the
+/// headless dictionary download journey.
+enum MobileVocabularyCloudFixtureTransport {
     static func make() -> (any VocabularyPackCloudTransport)? {
         do {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-vocabulary-fixture-\(UUID())")

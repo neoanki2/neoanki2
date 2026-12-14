@@ -1,27 +1,11 @@
-#if DEBUG
 import CoreGraphics
 import Foundation
 import ImageIO
 import NeoAnkiCore
-#if os(iOS)
-import UIKit
-#endif
 import UniformTypeIdentifiers
 
-/// Seeds only the disposable UI test app's Simulator clipboard.
-@MainActor enum MobileImageAttachmentUITestFixture {
-    #if os(iOS)
-    static func seedIfRequested() throws {
-        let process = ProcessInfo.processInfo
-        guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-item-lookup",
-              process.environment["NEOANKI_TEST_IMAGE_CLIPBOARD"] == "large" else { return }
-        let data = try makeOversizedPNG()
-        guard data.count > MediaValidation.maxBytes(for: .image) else { throw MediaError.readFailed }
-        UIPasteboard.general.setData(data, forPasteboardType: UTType.png.identifier)
-    }
-    #endif
-
+/// An image larger than the attachment limit for the headless paste journey.
+enum MobileImageAttachmentFixture {
     /// A noisy PNG larger than the image attachment limit.
     static func makeOversizedPNG() throws -> Data {
         let width = 2300, height = 1600
@@ -46,4 +30,3 @@ import UniformTypeIdentifiers
         return encoded as Data
     }
 }
-#endif

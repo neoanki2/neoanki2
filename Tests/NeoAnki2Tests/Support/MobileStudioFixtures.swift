@@ -3,10 +3,9 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import PoemDeckBuilder
 
-/// Deterministic repository fixtures for isolated iOS UI journeys. The reset
-/// launch argument is required so normal app launches can never seed content.
-enum MobileItemTypeStudioUITestSeeder {
-    private static let scenario = "item-type-studio"
+/// Deterministic repository fixtures for the headless iOS Item Type Studio
+/// journeys. Repeat-safe and repository-only.
+enum MobileItemTypeStudioFixture {
     static let legacyItemTypeID = UUID(
         uuidString: "B3000001-0000-4000-8000-000000000001"
     )!
@@ -16,16 +15,6 @@ enum MobileItemTypeStudioUITestSeeder {
     static let legacyAdditionalComponentID = UUID(
         uuidString: "B3000001-0022-4000-8000-000000000001"
     )!
-
-    static func seedIfRequested(library: any LibraryRepository) async throws {
-        let process = ProcessInfo.processInfo
-        guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              process.environment["NEOANKI_TEST_SCENARIO"] == scenario
-        else {
-            return
-        }
-        try await seed(library: library)
-    }
 
     /// Repository-only and repeat-safe, so headless tests share the fixture.
     static func seed(library: any LibraryRepository) async throws {
@@ -149,31 +138,8 @@ private enum MobileRedesignFixtureError: LocalizedError {
     }
 }
 
-/// Real repository content for visual acceptance; gated by reset + scenario.
-enum MobileRedesignUITestSeeder {
-    static func seedIfRequested(library: any LibraryRepository) async throws {
-        let process = ProcessInfo.processInfo
-        guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-redesign" else { return }
-        if process.environment["NEOANKI_TEST_POETRY_REVEAL"] == "1" {
-            try await seedPoetryReveal(library: library)
-            return
-        }
-        if process.environment["NEOANKI_TEST_ANSWER_REVIEW"] == "1" {
-            try await seedAnswerReview(library: library)
-            return
-        }
-        if process.environment["NEOANKI_TEST_COURSE_STUDY"] == "1" {
-            try await seedCourseStudy(library: library)
-            return
-        }
-        if process.environment["NEOANKI_TEST_EXTRA_STUDY"] == "1" {
-            try await seedExtraStudy(library: library)
-            return
-        }
-        try await seed(library: library)
-    }
-
+/// Real repository content for the headless iOS study and presentation journeys.
+enum MobileRedesignFixture {
     static func seedPoetryReveal(library: any LibraryRepository) async throws {
         guard try await library.items(scope: .allDecks, sort: .createdAscending, search: "").isEmpty else { return }
         let deck = try await library.createDeck(Deck(name: "Poetry Reveal"))

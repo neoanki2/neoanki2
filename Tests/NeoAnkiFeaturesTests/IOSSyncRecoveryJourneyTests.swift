@@ -6,9 +6,7 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import Testing
 
-/// The iOS "mobile-sync-recovery" fixture (`MobileSyncRecoveryUITestService` in
-/// `Platforms/iOS/IOSPlatformServices.swift`), which lives in the app target. It
-/// is repeated here step for step: one valid preserved deck copy and one copy
+/// The iOS sync recovery scenario: one valid preserved deck copy and one copy
 /// that cannot be verified, both restored through the real sync adapter.
 private actor SyncRecoveryFixtureService: SyncService {
     private let repository: SQLiteLibraryRepository

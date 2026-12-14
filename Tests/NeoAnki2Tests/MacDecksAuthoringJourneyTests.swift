@@ -8,13 +8,11 @@ import Testing
 @testable import NeoAnki2
 @testable import NeoAnkiTextEditing
 
-// Headless counterparts of the deck and authoring UI journeys in
-// UITests/NeoAnki2UITests/DeckUITests.swift and AuthoringUITests.swift (see
-// Tests/JourneyCoverage/mac-decks-authoring.tsv). Each test walks the
+// The Mac deck and authoring journeys, headless. Each test walks the
 // journey's steps through the models the views drive: the sidebar's
 // DecksModel and dialog prompts, ItemsModel for the library and the Add Item
-// form, StudyModel, and a real SQLite library seeded by the same
-// UITestScenarioSeeder scenarios the UI journeys launch with.
+// form, StudyModel, and a real SQLite library seeded by a
+// MacJourneyScenarioSeeder scenario.
 
 /// The library the Mac window shows, wired as `NeoAnki2App` wires it: one
 /// repository and one read coordinator shared by the sidebar and the detail
@@ -34,7 +32,7 @@ private struct MacLibrary {
         let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
         try await store.bootstrap()
         let library = SQLiteLibraryRepository(store: store)
-        try await UITestScenarioSeeder.seed(scenario: scenario, environment: [:], store: library)
+        try await MacJourneyScenarioSeeder.seed(scenario: scenario, store: library)
         let reads = NativeLibraryReadCoordinator(library: library)
         let items = ItemsModel(library: library, mediaStore: await store.media, reads: reads)
         let decks = DecksModel(library: library, reads: reads)
@@ -115,9 +113,8 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     try #require(type.fields.first { $0.name == name })
 }
 
-// MARK: - DeckUITests
+// MARK: - Decks
 
-/// DeckUITests.testCancelCreatingDeckLeavesSidebarUnchanged
 @Test @MainActor func cancellingNewDeckLeavesTheSidebarUnchanged() async throws {
     let mac = try await MacLibrary.make()
     let before = mac.decks.deckTree
@@ -135,7 +132,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.selectedScope == .allDecks)
 }
 
-/// DeckUITests.testCreateDeckFromSidebar
 @Test @MainActor func newDeckFromTheSidebarAddsAndSelectsItsRow() async throws {
     let mac = try await MacLibrary.make()
 
@@ -151,7 +147,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(try await mac.store.deck(id: created.id).name == "Geography")
 }
 
-/// DeckUITests.testRenameDeck
 @Test @MainActor func renamingADeckReplacesItsRow() async throws {
     let mac = try await MacLibrary.make()
     let deck = try await mac.createDeck(named: "Old Name")
@@ -167,7 +162,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(try await mac.store.deck(id: deck.id).name == "New Name")
 }
 
-/// DeckUITests.testCancelRenameKeepsOriginalDeckName
 @Test @MainActor func cancellingRenameKeepsTheDeckName() async throws {
     let mac = try await MacLibrary.make()
     let deck = try await mac.createDeck(named: "Keep Name")
@@ -182,7 +176,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(try await mac.store.deck(id: deck.id).name == "Keep Name")
 }
 
-/// DeckUITests.testCancelDeleteKeepsDeck
 @Test @MainActor func cancellingDeleteKeepsTheDeck() async throws {
     let mac = try await MacLibrary.make()
     let deck = try await mac.createDeck(named: "Keep Deck")
@@ -199,7 +192,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(try await mac.store.deck(id: deck.id).name == "Keep Deck")
 }
 
-/// DeckUITests.testDeleteDeckWithConfirmation
 @Test @MainActor func deletingADeckAfterConfirmationRemovesItsRow() async throws {
     let mac = try await MacLibrary.make()
     let deck = try await mac.createDeck(named: "Temporary")
@@ -216,7 +208,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(try await mac.store.listDecks().isEmpty)
 }
 
-/// DeckUITests.testSwitchScopesFiltersItems
 @Test @MainActor func switchingScopesFiltersTheItemList() async throws {
     let mac = try await MacLibrary.make(scenario: "deck-scoping")
     let scoped = try #require(mac.deck(named: "Scoped"))
@@ -230,7 +221,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.itemTitles == ["Deck Item"])
 }
 
-/// LibraryUITests.testAddItemWithDeckPicker
 @Test @MainActor func addItemDeckPickerSavesIntoTheChosenDeck() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
     let deck = try #require(mac.deck(named: "Empty Deck"))
@@ -260,7 +250,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(!mac.decks.showsUnassigned)
 }
 
-/// DeckUITests.testScopedStudyFromDeckSelection
 @Test @MainActor func studyingASelectedDeckReviewsOnlyThatDeck() async throws {
     let mac = try await MacLibrary.make(scenario: "deck-scoping")
     let scoped = try #require(mac.deck(named: "Scoped"))
@@ -286,7 +275,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.unassignedDueCount == 1, "Studying a deck leaves other scopes due")
 }
 
-/// DeckUITests.testCreateSubdeckFromContextMenu
 @Test @MainActor func newSubdeckFromTheContextMenuNestsUnderItsParent() async throws {
     let mac = try await MacLibrary.make()
     let parent = try await mac.createDeck(named: "Parent")
@@ -304,7 +292,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.selectedScope == .deck(child.id))
 }
 
-/// DeckUITests.testSelectingParentDoesNotExpandItsSubdecks
 @Test @MainActor func selectingAParentLeavesItsSubdecksCollapsed() async throws {
     let mac = try await MacLibrary.make()
     let parent = try await mac.createDeck(named: "Parent")
@@ -327,7 +314,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(DeckDisclosure.contains(child.id, below: parentNode))
 }
 
-/// DeckUITests.testDeleteDeckRemovesSubdecksAndItems
 @Test @MainActor func deletingAParentRemovesItsSubdecksAndTheirItems() async throws {
     let mac = try await MacLibrary.make()
     let parent = try await mac.createDeck(named: "Parent")
@@ -353,11 +339,9 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.libraryItemCount == 0)
 }
 
-// MARK: - AuthoringUITests
+// MARK: - Authoring
 
-/// AuthoringUITests.testUnassignedScopeEmptyState
-///
-/// The UI journey also checks the window fits the screen; that is a measured
+/// Whether the window fits the screen is a measured
 /// frame, which a headless test cannot take. This covers the sidebar decision.
 @Test @MainActor func emptyUnassignedScopeHasNoSidebarRow() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
@@ -374,7 +358,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.selectedScope == .allDecks)
 }
 
-/// AuthoringUITests.testEmptyDeckAddItem
 @Test @MainActor func emptyDeckOffersAddItemIntoThatDeck() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
     let deck = try #require(mac.deck(named: "Empty Deck"))
@@ -401,7 +384,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(EditorDecisionState.dismissalDecision(initial: draft, current: draft) == .dismiss)
 }
 
-/// AuthoringUITests.testAddItemWithNumberField
 @Test @MainActor func numberFieldItemSavesItsNumber() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
     let deck = try #require(mac.deck(named: "Empty Deck"))
@@ -425,7 +407,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(stored.item.deckID == deck.id)
 }
 
-/// AuthoringUITests.testAddItemWithMultipleItemTypes
 @Test @MainActor func addItemOffersEveryItemTypeAndSwitchesBetweenThem() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
     await mac.openAddItem()
@@ -443,7 +424,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.libraryItemCount == 0)
 }
 
-/// AuthoringUITests.testClozeAuthoringMarkBlank
 @Test @MainActor func clozeFieldMarksTheSelectionBlankAndCancelAsksToDiscard() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
     await mac.openAddItem()
@@ -469,7 +449,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(mac.decks.libraryItemCount == 0)
 }
 
-/// AuthoringUITests.testItemPreviewRendersRichText
 @Test @MainActor func boldFrontRendersBoldInTheItemPreview() async throws {
     let mac = try await MacLibrary.make(scenario: "authoring-fields")
     await mac.openAddItem()
@@ -504,11 +483,8 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(font.fontDescriptor.symbolicTraits.contains(.bold))
 }
 
-/// AuthoringUITests.testMediaFieldAllowsOptionalDescription and
-/// LibraryUITests.testImageEditAllowsOptionalDescription
-///
-/// The UI journey also counts the description text fields carrying the
-/// media identifier; SwiftUI identifier propagation is not observable
+/// Counting the description text fields that carry the media identifier
+/// needs a window; SwiftUI identifier propagation is not observable
 /// headlessly. `MediaFieldEditor` renders one description field per media
 /// field and shows Remove whenever media is attached, so this checks the
 /// draft those controls bind to.
@@ -547,7 +523,6 @@ private func field(named name: String, in type: ItemType) throws -> FieldDef {
     #expect(again.fieldMediaAltText[image.id, default: ""] == "")
 }
 
-/// AuthoringUITests.testEditItemChangeItemType
 @Test func editingAnItemOffersNoItemTypePicker() {
     #expect(!ItemEditorMode.editing.showsDeckAndTypePickers,
             "Changing item type after creation is intentionally unavailable")

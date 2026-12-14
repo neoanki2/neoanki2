@@ -9,9 +9,7 @@ import Testing
 @testable import NeoAnki2
 @testable import NeoAnkiSharedUI
 
-// Headless versions of the macOS Item Type Studio journeys in
-// UITests/NeoAnki2UITests/TemplatesUITests.swift and
-// TemplatesAdvancedUITests.swift. Each test walks the journey's steps through
+// The macOS Item Type Studio journeys, headless. Each test walks the journey's steps through
 // ItemTypesFeatureModel on a real SQLite library, plus the policy types the
 // Templates navigator, Studio shell, and shared Card setup editor use for
 // their decisions, identifiers, and labels.
@@ -29,7 +27,7 @@ private struct TemplatesJourney {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let repository = try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite"))
         try await repository.bootstrap()
-        try await UITestScenarioSeeder.seed(scenario: scenario, environment: [:], store: repository)
+        try await MacJourneyScenarioSeeder.seed(scenario: scenario, store: repository)
         let model = try #require(LibraryFeatureFactory(library: repository).makeItemTypesModel())
         await model.load()
         #expect(model.loadState == .ready)
@@ -104,7 +102,7 @@ private struct TemplatesJourney {
     }
 }
 
-// MARK: TemplatesUITests
+// MARK: Item types
 
 @Test @MainActor func templatesOpensAndShowsBasicTemplate() async throws {
     let journey = try await TemplatesJourney.open()
@@ -359,7 +357,7 @@ private struct TemplatesJourney {
     #expect(!CardSetupCollectionPolicy.showsUndoRemoval(in: try journey.draft))
 }
 
-// MARK: TemplatesAdvancedUITests
+// MARK: Advanced item types
 
 @Test @MainActor func templateInteractionPickerAllTypes() async throws {
     let journey = try await TemplatesJourney.newStudio()
@@ -500,8 +498,8 @@ private struct TemplatesJourney {
     #expect(journey.visibleItemTypeRowIDs.contains("itemTypeRow-Basic"))
 }
 
-/// The XCUITest accessibility audit (contrast, element descriptions) needs a
-/// GUI session; this covers the shortcut bindings and the descriptive labels
+/// An accessibility audit (contrast, element descriptions) needs a GUI
+/// session; this covers the shortcut bindings and the descriptive labels
 /// and values the Studio publishes for the fields it adds.
 @Test @MainActor func templatesKeyboardShortcut() async throws {
     #expect(TemplatesNavigatorPolicy.openShortcut == KeyboardShortcut("t", modifiers: [.command, .shift]))

@@ -3,6 +3,7 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
+import NeoAnkiTextEditing
 import PhotosUI
 import SwiftUI
 import UIKit

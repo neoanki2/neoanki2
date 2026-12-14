@@ -18,14 +18,13 @@ enum MacLibraryBackup {
 struct LibraryBackupSheet: View {
     @Bindable var model: LibraryBackupFeatureModel
     let initialAction: LibraryBackupAction?
-    let testingDirectory: URL?
     let onDone: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    LibraryBackupControls(model: model, testingDirectory: testingDirectory, initialAction: initialAction)
+                    LibraryBackupControls(model: model, initialAction: initialAction)
                 } header: {
                     Text("Library Backup")
                         .accessibilityIdentifier("libraryBackupSheet")

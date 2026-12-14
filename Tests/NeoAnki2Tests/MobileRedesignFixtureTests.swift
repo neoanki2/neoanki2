@@ -12,7 +12,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: directory) }
     let library = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()
-    try await MobileRedesignUITestSeeder.seedAnswerReview(library: library)
+    try await MobileRedesignFixture.seedAnswerReview(library: library)
     let cards = try await library.dueCards(scope: .allDecks, asOf: .now)
     #expect(cards.count == 1)
     let card = try #require(cards.first)
@@ -29,7 +29,7 @@ import Testing
     let library = try SQLiteLibraryRepository(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await library.bootstrap()
 
-    try await MobileRedesignUITestSeeder.seed(library: library)
+    try await MobileRedesignFixture.seed(library: library)
 
     let types = try await library.loadItemTypes().itemTypes.filter { $0.name.hasPrefix("Fixture ") }
     #expect(Set(types.flatMap(\.templates).map { $0.interaction.rawValue }) == Set(Interaction.allCases.map(\.rawValue)))
@@ -45,6 +45,6 @@ import Testing
 
     let count = try await library.items(scope: .allDecks, sort: .createdAscending, search: "").count
     #expect(count == Interaction.allCases.count + 4)
-    try await MobileRedesignUITestSeeder.seed(library: library)
+    try await MobileRedesignFixture.seed(library: library)
     #expect(try await library.items(scope: .allDecks, sort: .createdAscending, search: "").count == count)
 }
