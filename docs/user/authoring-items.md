@@ -71,6 +71,8 @@ itself still shows only the forms you saved. Lookups match a word with or withou
 stress marks and with any of the apostrophe spellings ’, ʼ, and ', so *лісу* finds
 the pack's *лі́су*. Dictionary forms come only from the pack's own language and
 alphabet, so a Russian entry or a Latin transliteration never makes a word known.
+Known Words and the Reading Mode word panel use the same alphabet rule, so a
+fullwidth Latin word such as *ＤＮＡ* counts as Latin in both.
 When a word has no form as written, Ukrainian also tries the modern spelling of
 older texts, so *осїннї* counts with *осінній*.
 
