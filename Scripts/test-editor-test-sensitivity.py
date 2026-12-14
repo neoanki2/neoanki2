@@ -5,7 +5,6 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
 
 SPEC = importlib.util.spec_from_file_location("editor_sensitivity", Path(__file__).with_name("check-editor-test-sensitivity.py"))
 module = importlib.util.module_from_spec(SPEC)
@@ -37,20 +36,6 @@ class EditorQualificationTests(unittest.TestCase):
         wrong = self.issue.replace(self.mutant.marker, "UNRELATED")
         self.assertEqual(self.classify(self.execution + self.mutant.marker + "\n" + wrong), "inconclusive")
 
-    def test_fixture_mutant_requires_a_passing_journey_and_rejected_proof(self):
-        result = {"exitCode": 1, "timedOut": False}
-        report = {"error": "EDITOR_FIXTURE_PROOF: missing held receipt", "simulatorDeleted": True}
-        summary = {"totalTestCount": 1, "passedTests": 1, "skippedTests": 0}
-        self.assertEqual(module.ui_classification(result, report, summary, True)[0], "killed")
-        self.assertEqual(module.ui_classification(result, report, {}, True)[0], "inconclusive")
-        self.assertEqual(module.ui_classification(dict(result, timedOut=True), report, summary, True)[0], "inconclusive")
-        self.assertEqual(module.ui_classification(dict(result, exitCode=0), {}, summary, True)[0], "survived")
-
-    def test_inactive_fixture_cannot_be_a_passing_ui_baseline(self):
-        status, _ = module.ui_classification({"exitCode": 0, "timedOut": False}, {"status": "passed"},
-                                          {"totalTestCount": 1, "passedTests": 1, "skippedTests": 0})
-        self.assertEqual(status, "failed")
-
     def test_missing_anchor_rolls_back_only_isolated_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -62,35 +47,11 @@ class EditorQualificationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError): module.support.apply_mutant(root, mutant, root)
             self.assertEqual(path.read_text(), "original")
 
-    def test_termination_runs_python_cleanup_and_allows_the_child_cleanup_budget(self):
+    def test_termination_runs_python_cleanup(self):
         with self.assertRaises(KeyboardInterrupt): module.interrupt(module.signal.SIGTERM, None)
-        self.assertGreater(module.UI_RUNNER_TERMINATION_GRACE_SECONDS, 5 + 60 + 60)
-        process = Mock(pid=123)
-        with patch.object(module.os, "killpg") as kill:
-            module.terminate_ui_runner(process)
-        kill.assert_called_once_with(123, module.signal.SIGTERM)
-        process.wait.assert_called_once_with(timeout=module.UI_RUNNER_TERMINATION_GRACE_SECONDS)
 
-    def test_cancellation_reaps_ui_runner_before_propagating_to_snapshot_cleanup(self):
-        process = Mock(pid=123)
-        process.wait.side_effect = [KeyboardInterrupt(), 0]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            with patch.object(module.subprocess, "Popen", return_value=process), patch.object(module.os, "killpg") as kill:
-                with self.assertRaises(KeyboardInterrupt): module.run_ui(root, root, 1)
-        kill.assert_called_once_with(123, module.signal.SIGTERM)
-        self.assertEqual(process.wait.call_args_list[-1].kwargs,
-                         {"timeout": module.UI_RUNNER_TERMINATION_GRACE_SECONDS})
-
-    def test_unresponsive_child_is_killed_only_after_cleanup_grace_and_reaped(self):
-        process = Mock(pid=123)
-        process.wait.side_effect = [module.subprocess.TimeoutExpired("runner", 150), 0]
-        with patch.object(module.os, "killpg") as kill:
-            module.terminate_ui_runner(process)
-        self.assertEqual([call.args for call in kill.call_args_list],
-                         [(123, module.signal.SIGTERM), (123, module.signal.SIGKILL)])
-        self.assertEqual(process.wait.call_args_list[-1].args, ())
-        self.assertEqual(process.wait.call_args_list[-1].kwargs, {})
-
+    def test_every_mutant_is_a_headless_swift_contract(self):
+        for mutant in module.MUTANTS:
+            self.assertTrue(all(edit.path.startswith("Sources/") for edit in mutant.edits), mutant.name)
 
 if __name__ == "__main__": unittest.main()

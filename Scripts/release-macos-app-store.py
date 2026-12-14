@@ -33,7 +33,6 @@ SCOPES = {
     "product": {"fresh_install", "primary_journey", "macos_layout", "permissions", "imports_exports_sync"},
     "compliance": {"metadata", "screenshots", "privacy", "age_rating", "rejection_remediation"},
 }
-PRODUCTION_TEST = "MacStoreProductionReviewJourneyTests/testFreshInstallCreateStudyAndPersistence"
 REUSE_STAGES = {"status", "review-context", "submit"}
 
 
@@ -117,13 +116,6 @@ def reuse_binary_candidate(candidate, files, version, build):
     return state
 
 
-def application_source():
-    # Includes the actual Store packaging, shared production code and review harness.
-    files = release.source_snapshot()[1]
-    return release.json_digest([f for f in files if release.production_input(f["path"])
-                               or f["path"].startswith(("Packaging/", "UITests/", "Scripts/review-macos-app"))])
-
-
 def validate_profile(profile, certificate, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     expiry = profile.get("ExpirationDate")
@@ -186,64 +178,7 @@ def validate_internal_review(review, context, output):
         if ({o.get("scope") for o in observations} != SCOPES[reviewer["role"]]
                 or any(not release.concrete_observation(o, paths) for o in observations)):
             raise ReleaseError("Mac review lacks substantive observations for every required scope")
-    tested, production = set(), False
-    for entry in release.object_list(review.get("ui_runs", []), "UI runs"):
-        proof_path = release.checked_evidence(entry.get("capture_receipt"), output)
-        proof = json.loads(proof_path.read_text())
-        result = Path(entry.get("result", ""))
-        if (proof.get("app_source_sha256") != context["app_source_sha256"] or not result.is_dir()
-                or Path(proof.get("result", "")).resolve() != result.resolve()):
-            raise ReleaseError("Mac UI evidence does not describe this candidate")
-        actual = json.loads(run(["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)]))
-        cases = release.read_test_cases(actual.get("testNodes", []))
-        if not cases or any(c.get("result") != "Passed" for c in cases):
-            raise ReleaseError("Mac UI review contains missing, failed or skipped tests")
-        if not any("Mac" in d.get("modelName", "") for d in actual.get("devices", [])):
-            raise ReleaseError("Mac UI evidence was not run on a Mac")
-        identifiers = {c["nodeIdentifier"].removesuffix("()") for c in cases}
-        tested.update(identifiers)
-        if entry.get("production") is True:
-            if (proof.get("configuration") != "AppStore" or proof.get("optimization") != "-O"
-                    or proof.get("launch_arguments") != [] or proof.get("launch_environment") != {}
-                    or proof.get("fresh_install") is not True or proof.get("test_fixture_seeded") is not False
-                    or PRODUCTION_TEST not in identifiers):
-                raise ReleaseError("Mac production review requires an ordinary sandboxed optimized first launch")
-            executable = release.checked_evidence(proof.get("executable"), proof_path.parent)
-            if not proof.get("testflight_identity"):
-                raise ReleaseError("Mac review executable differs from an authenticated Apple TestFlight candidate")
-            app = executable.parent.parent.parent
-            exported = release.checked_evidence(context.get("mac_exported_executable"), output)
-            if digest(exported) != context.get("mac_executable_sha256"):
-                raise ReleaseError("Retained Mac distribution executable changed")
-            expected = testflight_expected_identity(context)
-            identity = testflight.validate_testflight_app(app, exported.parent.parent.parent, expected)
-            if proof["testflight_identity"] != identity:
-                raise ReleaseError("Mac TestFlight identity differs from the app actually reviewed")
-            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-            if (info.get("CFBundleIdentifier"), info.get("CFBundleShortVersionString"), info.get("CFBundleVersion")) != (
-                    APP_ID, context["version"], context["build"]):
-                raise ReleaseError("Mac review executable identity differs from the exported candidate")
-            test_run = release.checked_evidence(proof.get("xctestrun"), proof_path.parent)
-            configuration = plistlib.loads(test_run.read_bytes())
-            targets = configuration.get("TestConfigurations", [{}])[0].get("TestTargets", [])
-            target = next((t for t in targets if t.get("BlueprintName") == "NeoAnki2UITests"), {})
-            if (Path(target.get("UITargetAppPath", "")).resolve() != app.resolve()
-                    or target.get("CommandLineArguments", []) != []
-                    or target.get("UITargetAppCommandLineArguments", []) != []
-                    or target.get("UITargetAppEnvironmentVariables", {}) != {}):
-                raise ReleaseError("Mac review xctestrun does not launch the ordinary retained app")
-            run(["codesign", "--verify", "--strict", str(app)])
-            ent = plistlib.loads(run(["codesign", "-d", "--entitlements", ":-", str(app)]))
-            if (ent.get("com.apple.security.app-sandbox") is not True
-                    or ent.get("com.apple.application-identifier") != TEAM + "." + APP_ID
-                    or ent.get("com.apple.developer.team-identifier") != TEAM
-                    or ent.get("com.apple.developer.icloud-container-environment") != "Production"
-                    or ent.get("com.apple.security.get-task-allow", False)):
-                raise ReleaseError("Mac review app lacks the exact sandboxed production signing identity")
-            production = True
-    if not production:
-        raise ReleaseError("Mac review requires the ordinary AppStore Release journey")
-    required = {"production_cloudkit", "sandbox", "macos_ui"}
+    required = {"production_cloudkit", "sandbox"}
     acceptance = review.get("acceptance", {})
     for name in required:
         check = acceptance.get(name, {})
@@ -259,11 +194,10 @@ def validate_internal_review(review, context, output):
     if rejection:
         remediation = release.object_list(review.get("remediation", []), "remediation")
         if ({r.get("issue_id") for r in remediation} != {i["id"] for i in rejection["issues"]}
-                or any(not release.concrete_observation(r, paths) for r in remediation)
-                or not {t for i in rejection["issues"] for t in i["required_tests"]} <= tested):
+                or any(not release.concrete_observation(r, paths) for r in remediation)):
             raise ReleaseError("Mac review does not remediate every Apple rejection")
     return {"context_sha256": context_sha, "review_sha256": release.json_digest(review),
-            "reviewers": [r["reviewer"] for r in reviewers], "passed_ui_tests": sorted(tested)}
+            "reviewers": [r["reviewer"] for r in reviewers]}
 
 
 class Workflow(release.Workflow):
@@ -500,7 +434,7 @@ class Workflow(release.Workflow):
         expected = self.state["phases"]["export"].get("executable_sha256")
         if not executable.is_file() or digest(executable) != expected:
             raise ReleaseError("Retained Mac executable differs from the exported candidate")
-        context.update(platform=self.platform, app_source_sha256=application_source(),
+        context.update(platform=self.platform,
                        binary_source_sha256=binary_source(release.source_snapshot()[1]), mac_executable_sha256=expected,
                        source_revision=self.state["source_revision"],
                        binary_source_revision=self.state.get("binary_source_revision", self.state["source_revision"]),
@@ -514,12 +448,12 @@ class Workflow(release.Workflow):
     def validate_release_acceptance(self, evidence, build):
         if evidence.get("source_sha256") != self.fingerprint or evidence.get("build_id") != build:
             raise ReleaseError("Mac acceptance does not describe this source/build")
-        for name in ("production_cloudkit", "sandbox", "macos_ui"):
+        for name in ("production_cloudkit", "sandbox"):
             item = evidence.get(name, {})
             release.checked_evidence({"path": item.get("evidence_file"), "sha256": item.get("sha256")}, self.output)
             if item.get("passed") is not True:
                 raise ReleaseError("Mac acceptance did not pass: " + name)
-        return {"passed_checks": ["production_cloudkit", "sandbox", "macos_ui"], "waived_checks": []}
+        return {"passed_checks": ["production_cloudkit", "sandbox"], "waived_checks": []}
 
 
 

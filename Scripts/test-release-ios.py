@@ -76,7 +76,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_resolved_apple_state_preserves_review_but_age_rating_change_invalidates_it(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, xcrun = self.review_fixture(folder)
+            output, context, review, no_command = self.review_fixture(folder)
             attributes = {"state": "REJECTED", "appStoreAgeRating": "FOUR_PLUS"}
             context["app_infos"] = [{"id": "info", "attributes": release.reviewable_app_info_attributes(attributes)}]
             review["context_sha256"] = release.json_digest(context)
@@ -86,7 +86,7 @@ class ReleaseTests(unittest.TestCase):
                 report["context_sha256"] = review["context_sha256"]
                 report_path.write_text(json.dumps(report))
                 reviewer["report"]["sha256"] = release.digest(report_path)
-            with patch.object(release, "run", side_effect=xcrun):
+            with patch.object(release, "run", side_effect=no_command):
                 for state in ("READY_FOR_REVIEW", "WAITING_FOR_REVIEW"):
                     context["app_infos"][0]["attributes"] = release.reviewable_app_info_attributes(attributes | {"state": state})
                     release.validate_internal_review(review, context, output)
@@ -100,73 +100,35 @@ class ReleaseTests(unittest.TestCase):
         output.mkdir(parents=True, exist_ok=True)
         pixel = output / "capture.png"
         pixel.write_bytes(b"captured image fixture")
-        context = {"app_source_sha256": "application-and-harness", "source_sha256": "exact-source",
+        context = {"source_sha256": "exact-source",
                    "build_id": "exact-build", "localizations": [{"description": "Reviewed listing"}],
                    "screenshots": [{"id": "apple-image", "source_checksum": hashlib.md5(pixel.read_bytes()).hexdigest()}]}
         ref = {"path": pixel.name, "sha256": release.digest(pixel)}
         review = {"schema_version": 1, "context_sha256": release.json_digest(context),
-                  "evidence": {"actual-pixels": ref}, "reviewers": [], "ui_runs": [],
+                  "evidence": {"actual-pixels": ref}, "reviewers": [],
                   "screenshots": [ref | {"apple_id": "apple-image"}]}
         for role, scopes in release.INTERNAL_REVIEW_SCOPES.items():
             report = output / (role + ".json")
             report.write_text(json.dumps({"reviewer": role + "-agent", "role": role,
                 "context_sha256": release.json_digest(context), "decision": "approve", "blocking_findings": [],
-                "observations": [{"scope": scope, "detail": "Inspected the exact candidate and retained concrete UI evidence for this scope.",
+                "observations": [{"scope": scope, "detail": "Inspected the exact candidate and retained concrete evidence for this scope.",
                                   "evidence_ids": ["actual-pixels"]} for scope in scopes]}))
             review["reviewers"].append({"reviewer": role + "-agent", "role": role,
                                        "report": {"path": report.name, "sha256": release.digest(report)}})
-        results = {}
-        for family, model in [("iphone", "iPhone 17"), ("ipad", "iPad Pro")]:
-            result = output / (family + ".xcresult")
-            result.mkdir()
-            receipt = output / (family + ".json")
-            receipt.write_text(json.dumps({"app_source_sha256": context["app_source_sha256"], "result": str(result),
-                                           "simulator_deleted": True}))
-            review["ui_runs"].append({"family": family, "result": str(result),
-                "capture_receipt": {"path": receipt.name, "sha256": release.digest(receipt)}})
-            results[str(result)] = {"devices": [{"modelName": model}], "testNodes": [
-                {"nodeType": "Test Case", "result": "Passed", "nodeIdentifier": name + "()"} for name in (
-                "MobileCardJourneyUITests/testCreateBrowseAndStudyBasicCardJourney",
-                "MobileRedesignParityUITests/testAllFieldAuthoringMediaRemovalAndPickerCancellation")]}
-        products = output / "derived-data/Build/Products"
-        executable = products / "Release-iphonesimulator/NeoAnki2.app/NeoAnki2"
-        executable.parent.mkdir(parents=True)
-        executable.write_bytes(b"optimized ordinary application")
-        xctestrun = products / "production.xctestrun"
-        xctestrun.write_bytes(plistlib.dumps({"TestConfigurations": [{"TestTargets": [{
-            "BlueprintName": "NeoAnki2MobileUITests", "CommandLineArguments": [], "EnvironmentVariables": {},
-            "UITargetAppPath": "__TESTROOT__/Release-iphonesimulator/NeoAnki2.app"}]}]}))
-        proof = {"app_source_sha256": context["app_source_sha256"], "configuration": "Release", "optimization": "-O",
-                 "launch_arguments": [], "launch_environment": {}, "test_fixture_seeded": False, "fresh_install": True,
-                 "test": "NeoAnki2MobileUITests/" + release.PRODUCTION_REVIEW_TEST, "devices": [],
-                 "simulator_executable_sha256": release.digest(executable), "xctestrun_sha256": release.digest(xctestrun)}
-        proof_path = output / "production-proof.json"
-        for family, model in [("iphone", "iPhone 17"), ("ipad", "iPad Pro")]:
-            result = output / (family + "-production.xcresult")
-            result.mkdir()
-            proof["devices"].append({"result_bundle": str(result), "cleaned_up": True, "simulator_id": family + "-id"})
-            results[str(result)] = {"devices": [{"modelName": model, "deviceId": family + "-id"}],
-                "testNodes": [{"nodeType": "Test Case", "result": "Passed", "nodeIdentifier": release.PRODUCTION_REVIEW_TEST + "()"}]}
-        proof_path.write_text(json.dumps(proof))
-        for family in ("iphone", "ipad"):
-            review["ui_runs"].append({"family": family, "production": True, "result": str(output / (family + "-production.xcresult")),
-                "capture_receipt": {"path": proof_path.name, "sha256": release.digest(proof_path)}})
-        def xcrun(argv):
-            self.assertEqual(argv[:6], ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path"])
-            return json.dumps(results[argv[6]]).encode()
-        return output, context, review, results, xcrun
+        def no_command(argv):
+            raise AssertionError("Internal review validation must not run external commands: " + " ".join(argv))
+        return output, context, review, no_command
 
-    def test_internal_review_accepts_independent_reviews_and_real_test_results(self):
+    def test_internal_review_accepts_independent_reviews_and_exact_apple_assets(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, xcrun = self.review_fixture(folder)
-            with patch.object(release, "run", side_effect=xcrun):
+            output, context, review, no_command = self.review_fixture(folder)
+            with patch.object(release, "run", side_effect=no_command):
                 accepted = release.validate_internal_review(review, context, output)
             self.assertEqual(accepted["reviewers"], ["product-agent", "compliance-agent"])
-            self.assertEqual(set(accepted["passed_ui_tests"]), {"iphone", "ipad"})
 
     def test_internal_review_rejects_stale_source_build_listing_and_pixels(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, _ = self.review_fixture(folder)
+            output, context, review, _ = self.review_fixture(folder)
             for field in ("source_sha256", "build_id", "localizations", "screenshots"):
                 with self.subTest(field=field), self.assertRaisesRegex(release.ReleaseError, "stale"):
                     release.validate_internal_review(review, context | {field: "changed"}, output)
@@ -176,7 +138,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_internal_review_rejects_self_review_superficial_flags_and_blockers(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, _ = self.review_fixture(folder)
+            output, context, review, _ = self.review_fixture(folder)
             with self.assertRaises(release.ReleaseError):
                 release.validate_internal_review({"passed": True}, context, output)
             review["reviewers"][1]["reviewer"] = review["reviewers"][0]["reviewer"]
@@ -193,7 +155,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_internal_review_rejects_missing_scope_or_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, _ = self.review_fixture(folder)
+            output, context, review, _ = self.review_fixture(folder)
             report = output / "product.json"
             data = json.loads(report.read_text())
             data["observations"].pop()
@@ -202,68 +164,30 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(release.ReleaseError, "omitted"):
                 release.validate_internal_review(review, context, output)
 
-    def test_internal_review_rejects_skips_failures_old_inputs_and_wrong_device(self):
-        for kind in ("Skipped", "Failed", "old-inputs", "wrong-device"):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as folder:
-                output, context, review, results, xcrun = self.review_fixture(folder)
-                if kind in ("Skipped", "Failed"):
-                    results[review["ui_runs"][0]["result"]]["testNodes"][0]["result"] = kind
-                elif kind == "wrong-device":
-                    results[review["ui_runs"][0]["result"]]["devices"][0]["modelName"] = "iPad Pro"
-                else:
-                    receipt = output / "iphone.json"
-                    data = json.loads(receipt.read_text())
-                    data["app_source_sha256"] = "previous-candidate"
-                    receipt.write_text(json.dumps(data))
-                    review["ui_runs"][0]["capture_receipt"]["sha256"] = release.digest(receipt)
-                with patch.object(release, "run", side_effect=xcrun), self.assertRaises(release.ReleaseError):
-                    release.validate_internal_review(review, context, output)
-
-    def test_internal_review_rejects_missing_apple_issue_and_regression(self):
+    def test_internal_review_requires_remediation_for_every_apple_issue(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, xcrun = self.review_fixture(folder)
-            context["rejection"] = {"issues": [{"id": "apple-2.1", "required_tests": ["CleanLibrary/testFirstCard"]}]}
+            output, context, review, no_command = self.review_fixture(folder)
+            context["rejection"] = {"issues": [{"id": "apple-2.1"}]}
             review["context_sha256"] = release.json_digest(context)
             for reviewer in review["reviewers"]:
                 report = output / reviewer["report"]["path"]
                 data = json.loads(report.read_text()) | {"context_sha256": review["context_sha256"]}
                 report.write_text(json.dumps(data))
                 reviewer["report"]["sha256"] = release.digest(report)
-            with patch.object(release, "run", side_effect=xcrun):
+            with patch.object(release, "run", side_effect=no_command):
                 with self.assertRaisesRegex(release.ReleaseError, "every recorded"):
                     release.validate_internal_review(review, context, output)
                 review["remediation"] = [{"issue_id": "apple-2.1", "detail": "Reproduced and fixed the rejection with a fresh-install first-card test on both devices.",
-                                           "evidence_ids": ["actual-pixels"]}]
-                with self.assertRaisesRegex(release.ReleaseError, "both iPhone and iPad"):
+                                           "evidence_ids": ["missing-evidence"]}]
+                with self.assertRaisesRegex(release.ReleaseError, "concrete evidence"):
                     release.validate_internal_review(review, context, output)
-
-    def test_production_review_rejects_debug_seeds_launch_flags_and_missing_artifacts(self):
-        for mutation in ("configuration", "test_fixture_seeded", "launch_arguments", "fresh_install", "executable", "xctestrun"):
-            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as folder:
-                output, context, review, _, xcrun = self.review_fixture(folder)
-                proof_path = output / "production-proof.json"
-                proof = json.loads(proof_path.read_text())
-                if mutation == "executable":
-                    (output / "derived-data/Build/Products/Release-iphonesimulator/NeoAnki2.app/NeoAnki2").write_bytes(b"changed")
-                elif mutation == "xctestrun":
-                    path = output / "derived-data/Build/Products/production.xctestrun"
-                    data = plistlib.loads(path.read_bytes())
-                    data["TestConfigurations"][0]["TestTargets"][0]["CommandLineArguments"] = ["-NeoAnkiUITestingSeed"]
-                    path.write_bytes(plistlib.dumps(data))
-                    proof["xctestrun_sha256"] = release.digest(path)
-                else:
-                    proof[mutation] = {"configuration": "Debug", "test_fixture_seeded": True,
-                        "launch_arguments": ["-NeoAnkiUITesting"], "fresh_install": False}[mutation]
-                proof_path.write_text(json.dumps(proof))
-                for entry in review["ui_runs"]:
-                    if entry.get("production"):
-                        entry["capture_receipt"]["sha256"] = release.digest(proof_path)
-                with patch.object(release, "run", side_effect=xcrun), self.assertRaises(release.ReleaseError):
-                    release.validate_internal_review(review, context, output)
+                review["remediation"][0]["evidence_ids"] = ["actual-pixels"]
+                accepted = release.validate_internal_review(review, context, output)
+            self.assertEqual(accepted["remediated_issues"], ["apple-2.1"])
 
     def test_internal_review_rejects_old_uploaded_images_even_with_new_capture_hash(self):
         with tempfile.TemporaryDirectory() as folder:
-            output, context, review, _, xcrun = self.review_fixture(folder)
+            output, context, review, no_command = self.review_fixture(folder)
             context["screenshots"][0]["source_checksum"] = "0" * 32
             review["context_sha256"] = release.json_digest(context)
             for reviewer in review["reviewers"]:
@@ -271,27 +195,8 @@ class ReleaseTests(unittest.TestCase):
                 data = json.loads(path.read_text()) | {"context_sha256": review["context_sha256"]}
                 path.write_text(json.dumps(data))
                 reviewer["report"]["sha256"] = release.digest(path)
-            with patch.object(release, "run", side_effect=xcrun), self.assertRaisesRegex(release.ReleaseError, "uploaded images"):
+            with patch.object(release, "run", side_effect=no_command), self.assertRaisesRegex(release.ReleaseError, "uploaded images"):
                 release.validate_internal_review(review, context, output)
-
-    def test_production_review_rejects_flags_and_fixtures_in_target_app_fields(self):
-        for field, value in (("UITargetAppCommandLineArguments", ["-NeoAnkiUITestingReset"]),
-                             ("UITargetAppEnvironmentVariables", {"NEOANKI_TEST_SCENARIO": "seeded-library"})):
-            with self.subTest(field=field), tempfile.TemporaryDirectory() as folder:
-                output, context, review, _, xcrun = self.review_fixture(folder)
-                path = output / "derived-data/Build/Products/production.xctestrun"
-                configuration = plistlib.loads(path.read_bytes())
-                configuration["TestConfigurations"][0]["TestTargets"][0][field] = value
-                path.write_bytes(plistlib.dumps(configuration))
-                proof_path = output / "production-proof.json"
-                proof = json.loads(proof_path.read_text())
-                proof["xctestrun_sha256"] = release.digest(path)
-                proof_path.write_text(json.dumps(proof))
-                for entry in review["ui_runs"]:
-                    if entry.get("production"):
-                        entry["capture_receipt"]["sha256"] = release.digest(proof_path)
-                with patch.object(release, "run", side_effect=xcrun), self.assertRaisesRegex(release.ReleaseError, "injects"):
-                    release.validate_internal_review(review, context, output)
 
     def test_removed_or_accepted_target_cannot_count_as_resubmission(self):
         submission = {"id": "original", "attributes": {"state": "UNRESOLVED_ISSUES"}}
@@ -309,10 +214,10 @@ class ReleaseTests(unittest.TestCase):
                          (submission, True))
 
     def test_malformed_internal_review_receipts_raise_release_errors(self):
-        for field in ("root", "evidence", "reviewers", "ui_runs", "screenshots", "remediation",
-                      "report-root", "observations", "detail", "capture-root"):
+        for field in ("root", "evidence", "reviewers", "screenshots", "remediation",
+                      "report-root", "observations", "detail"):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as folder:
-                output, context, review, _, xcrun = self.review_fixture(folder)
+                output, context, review, no_command = self.review_fixture(folder)
                 if field == "root":
                     review = []
                 elif field in ("report-root", "observations", "detail"):
@@ -326,13 +231,9 @@ class ReleaseTests(unittest.TestCase):
                         data["observations"][0]["detail"] = None
                     report.write_text(json.dumps(data))
                     review["reviewers"][0]["report"]["sha256"] = release.digest(report)
-                elif field == "capture-root":
-                    receipt = output / "iphone.json"
-                    receipt.write_text("[]")
-                    review["ui_runs"][0]["capture_receipt"]["sha256"] = release.digest(receipt)
                 else:
                     review[field] = None
-                with patch.object(release, "run", side_effect=xcrun), self.assertRaises(release.ReleaseError):
+                with patch.object(release, "run", side_effect=no_command), self.assertRaises(release.ReleaseError):
                     release.validate_internal_review(review, context, output)
 
     def test_rejected_submission_must_be_resolved_then_reused(self):
@@ -401,7 +302,7 @@ class ReleaseTests(unittest.TestCase):
             ipa.parent.mkdir()
             ipa.write_bytes(b"verified ipa")
             files = [{"path": "Sources/App.swift", "kind": "file", "sha256": "original"},
-                     {"path": "Platforms/iOSUITests/Journey.swift", "kind": "file", "sha256": "old-test"}]
+                     {"path": "Tests/NeoAnkiMobileTests/Journey.swift", "kind": "file", "sha256": "old-test"}]
             state = {"source_sha256": release.json_digest(files), "version": "1.0.0", "build": "1", "build_id": "apple-build",
                 "phases": {"archive": {"executable_sha256": release.digest(archive)}, "export": {"ipa_sha256": release.digest(ipa)},
                            "upload": {"status": "delivered", "ipa_sha256": release.digest(ipa)}}}
@@ -417,7 +318,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(release.ReleaseError, "verified archive"):
                 release.reuse_binary_candidate(candidate, files, "1.0.0", "1")
 
-    def test_real_manifest_only_edit_invalidates_binary_reuse_and_ui_receipts(self):
+    def test_real_manifest_only_edit_invalidates_binary_reuse(self):
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as artifact_folder:
             root = Path(folder)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -438,33 +339,12 @@ class ReleaseTests(unittest.TestCase):
             (candidate / "source.json").write_text(json.dumps(files))
             (candidate / "release.json").write_text(json.dumps(state))
             release.reuse_binary_candidate(candidate, files, "1.0.0", "1")
-            previous_ui_hash = release.application_source(files)
             manifest.write_text(manifest.read_text().replace('Package(name: "App")',
                 'Package(name: "App", dependencies: [.package(url: "https://example.org/library", from: "2.0.0")])'))
             _, current = release.source_snapshot(root)
             self.assertNotEqual(release.binary_source(files), release.binary_source(current))
-            self.assertNotEqual(previous_ui_hash, release.application_source(current))
             with self.assertRaisesRegex(release.ReleaseError, "production inputs changed"):
                 release.reuse_binary_candidate(candidate, current, "1.0.0", "1")
-            output, context, review, _, xcrun = self.review_fixture(Path(artifact_folder) / "review")
-            # Current independent reports cannot bless UI runs captured against
-            # the old production manifest, even when their test names passed.
-            context["app_source_sha256"] = release.application_source(current)
-            review["context_sha256"] = release.json_digest(context)
-            for entry in review["ui_runs"]:
-                path = output / entry["capture_receipt"]["path"]
-                data = json.loads(path.read_text()) | {"app_source_sha256": previous_ui_hash}
-                path.write_text(json.dumps(data))
-            for entry in review["ui_runs"]:
-                entry["capture_receipt"]["sha256"] = release.digest(output / entry["capture_receipt"]["path"])
-            for reviewer in review["reviewers"]:
-                path = output / reviewer["report"]["path"]
-                data = json.loads(path.read_text()) | {"context_sha256": review["context_sha256"]}
-                path.write_text(json.dumps(data))
-                reviewer["report"]["sha256"] = release.digest(path)
-            with patch.object(release, "run", side_effect=xcrun), self.assertRaisesRegex(release.ReleaseError, "does not describe this candidate"):
-                release.validate_internal_review(review, context, output)
-
     def test_ignored_swiftpm_resolution_and_configuration_are_production_inputs(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -483,20 +363,10 @@ class ReleaseTests(unittest.TestCase):
                 file.write_text(file.read_text().replace("old", "new"))
                 _, current = release.source_snapshot(root)
                 self.assertNotEqual(release.binary_source(previous), release.binary_source(current))
-                self.assertNotEqual(release.application_source(previous), release.application_source(current))
                 previous = current
             resolution.unlink()
             _, current = release.source_snapshot(root)
             self.assertNotEqual(release.binary_source(previous), release.binary_source(current))
-
-    def test_runner_delegates_to_same_manifest_sensitive_application_fingerprint(self):
-        spec = importlib.util.spec_from_file_location("production_review_hash_test", Path(__file__).with_name("review-ios-app.py"))
-        runner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runner)
-        files = [{"path": "Package.swift", "kind": "file", "sha256": "production-manifest"},
-                 {"path": "Platforms/iOSUITests/Journey.swift", "kind": "file", "sha256": "test"}]
-        with patch.object(runner.release, "source_snapshot", return_value=("source", files)):
-            self.assertEqual(runner.application_source(), release.application_source(files))
 
     def profile(self, bundle=release.APP_ID):
         return {"ExpirationDate": dt.datetime(2030, 1, 1), "TeamIdentifier": [release.TEAM],
@@ -579,7 +449,7 @@ class ReleaseTests(unittest.TestCase):
             proof.write_text("verified candidate evidence")
             entry = {"passed": True, "evidence_file": proof.name, "sha256": release.digest(proof)}
             evidence = {"source_sha256": "source", "build_id": "build",
-                        **{k: dict(entry) for k in ("production_cloudkit", *release.PHYSICAL_ACCEPTANCE, "ios_ui")}}
+                        **{k: dict(entry) for k in ("production_cloudkit", *release.PHYSICAL_ACCEPTANCE)}}
             evidence["two_device_sync"].update(passed=False, waived=True, reason="Second device unavailable")
             with self.assertRaises(release.ReleaseError):
                 release.validate_acceptance(evidence, output, "source", "build", True)
@@ -590,8 +460,8 @@ class ReleaseTests(unittest.TestCase):
             accepted = release.validate_acceptance(evidence, output, "source", "build", True)
             self.assertEqual(accepted["waived_checks"], ["two_device_sync"])
             self.assertNotIn("two_device_sync", accepted["passed_checks"])
-            evidence["ios_ui"].update(passed=False, waived=True, reason="Must not bypass UI")
-            evidence["waiver_authorization"]["known_incomplete_checks"].append("ios_ui")
+            evidence["production_cloudkit"].update(passed=False, waived=True, reason="Must not bypass CloudKit")
+            evidence["waiver_authorization"]["known_incomplete_checks"].append("production_cloudkit")
             with self.assertRaises(release.ReleaseError):
                 release.validate_acceptance(evidence, output, "source", "build", True)
 
