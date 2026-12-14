@@ -45,6 +45,8 @@ counts and links.
 The Poem Deck and Prose Deck builders are included in the same app targets on
 Mac, iPhone, and iPad; they add no platform requirement. The feature test target also links the offline-first sync module to
 exercise cross-device convergence directly; this does not change app targets. Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.
+Unit tests, not UI automation, verify both apps; the apps ship no test hooks.
+See the [testing guide](../developer/testing/).
 
 Choose **Create → Add Word** on iPhone or iPad, or **File → Add Word…** on
 Mac. Enter a word and choose **Find Examples** to make a meaning-recall and
