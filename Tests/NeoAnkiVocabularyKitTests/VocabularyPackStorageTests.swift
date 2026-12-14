@@ -372,3 +372,66 @@ private func bindBlob(_ data: [UInt8], at index: Int32, to statement: OpaquePoin
     #expect(plain > 1.3 * Double(jsonBytes), "format 1 \(plain) JSON \(jsonBytes)")
     #expect(compact < 0.25 * Double(jsonBytes), "format 2 \(compact) JSON \(jsonBytes)")
 }
+
+@Test func formatTwoTablesBeyondTheFormatLimitsAreRejected() async throws {
+    let root = try storageRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let tooMany = VocabularyPackError.invalidPackage("SQLite payload strings are malformed.")
+    let overBudget = VocabularyPackError.invalidPackage("Payload tables exceed the pack format's limits.")
+    let cases: [(String, VocabularyPackError)] = [
+        // One more string than a pack may hold.
+        ("""
+        WITH RECURSIVE n(i) AS (SELECT (SELECT MAX(id) + 1 FROM strings) UNION ALL SELECT i + 1 FROM n WHERE i < 65536)
+        INSERT INTO strings SELECT i, 's' || i FROM n;
+        """, tooMany),
+        ("UPDATE strings SET value = printf('%097d', 0) WHERE id = (SELECT MAX(id) FROM strings);", tooMany),
+        // As many strings as allowed, each within the length limit, but control characters escape
+        // to six bytes, so together they exceed what a reader holds.
+        ("""
+        WITH RECURSIVE n(i) AS (SELECT (SELECT MAX(id) + 1 FROM strings) UNION ALL SELECT i + 1 FROM n WHERE i < 65535)
+        INSERT INTO strings SELECT i, replace(printf('%090d', 0), '0', char(1)) || printf('%06d', i) FROM n;
+        """, overBudget),
+        ("""
+        WITH RECURSIVE n(i) AS (SELECT (SELECT MAX(id) + 1 FROM sources) UNION ALL SELECT i + 1 FROM n WHERE i < 4096)
+        INSERT INTO sources SELECT i, fields, url_prefix FROM sources, n WHERE sources.id = 0;
+        """, .invalidPackage("SQLite payload sources are malformed.")),
+        (#"UPDATE sources SET fields = '{"sourceID":"' || printf('%2040d', 0) || '"}';"#,
+         .invalidPackage("SQLite payload sources are malformed.")),
+        ("UPDATE sources SET url_prefix = printf('%01025d', 0);", .invalidPackage("SQLite payload sources are malformed.")),
+    ]
+    for (sql, expected) in cases {
+        let packURL = try compile(storageEntries, formatVersion: 2, in: root)
+        try tamper(packURL, sql)
+        let pack = try await VocabularyPack.open(at: packURL)
+        await #expect(throws: expected, "\(sql)") { try await pack.validateEntries() }
+    }
+}
+
+@Test func compiledTablesStayWithinTheLimitsAReaderAccepts() throws {
+    typealias Codec = VocabularyPayloadCodec
+    func check(_ words: [String]) throws -> PayloadTables {
+        let json = try JSONSerialization.data(withJSONObject: ["words": words])
+        let document = try PayloadJSON.parse(json)
+        var statistics = PayloadStatistics()
+        for _ in 0 ..< Codec.internedStringDocuments { statistics.add(document) }
+        let tables = statistics.tables()
+        #expect(tables.strings.count <= Codec.maximumStrings)
+        #expect(tables.strings.allSatisfy { $0.utf8.count <= Codec.maximumStringBytes })
+        #expect(tables.strings.reduce(0) { $0 + Codec.quotedBytes($1) } <= Codec.maximumTableBytes)
+        let decoder = try PayloadDecoder(strings: tables.strings, sources: tables.sources.map { ($0.fields, $0.urlPrefix) },
+                                         dictionary: [])
+        // Whatever did not fit is written inline, so the document still round-trips.
+        let binary = PayloadEncoder(tables: tables).encode(document)
+        let stored = try PayloadCompression.Deflater(dictionary: []).deflate(binary)
+        let rebuilt = try stored.withUnsafeBytes { try decoder.json(fromPayload: $0, maximumBytes: 100_000_000) }
+        #expect(try JSONSerialization.jsonObject(with: rebuilt) as? NSDictionary == JSONSerialization.jsonObject(with: json) as? NSDictionary)
+        return tables
+    }
+    // More shared strings than the table holds: the most used fill it and the rest stay inline.
+    let plain = try check((0 ..< 70_000).map { "word-\($0)" })
+    #expect(plain.strings.count == Codec.maximumStrings)
+    // Strings that escape sixfold reach the byte budget long before the count.
+    let control = String(repeating: "\u{01}", count: 90)
+    let escaped = try check((0 ..< 20_000).map { control + String(format: "%06d", $0) })
+    #expect(escaped.strings.count < 20_000)
+}

@@ -10,19 +10,28 @@ import zlib
 // pack's preset dictionary. Reading rebuilds the JSON and decodes it as format 1 does, so fields a
 // later version adds survive in the payload and are ignored by models that do not know them.
 enum VocabularyPayloadCodec {
+    // The limits of a pack's shared tables. The compiler stays within them and a reader rejects
+    // more, so a crafted pack cannot make an opened pack hold more than about 8 MB of them.
     static let maximumDictionaryBytes = 32_768
-    static let maximumStrings = 1_000_000
-    static let maximumStringBytes = 1_024
-    static let maximumSources = 100_000
-    static let maximumSourceFieldsBytes = 65_536
+    static let maximumStrings = 65_536
+    static let maximumStringBytes = 96
+    static let maximumSources = 4_096
+    static let maximumSourceFieldsBytes = 2_048
+    static let maximumSourceURLPrefixBytes = 1_024
+    /// The JSON-escaped bytes of every string and source together, as a reader holds them.
+    static let maximumTableBytes = 8_000_000
     static let maximumDepth = 64
 
     // Compile-time choices. They only affect size, never what a reader accepts.
-    static let internedStringBytes = 96
     static let internedStringDocuments = 8
-    static let internedStringLimit = 65_536
     static let sourceDocuments = 8
-    static let sourceLimit = 4_096
+
+    /// The bytes a string takes as a quoted JSON string.
+    static func quotedBytes(_ text: String) -> Int {
+        var quoted: [UInt8] = []
+        PayloadText.appendQuoted(Array(text.utf8), to: &quoted)
+        return quoted.count
+    }
 
     enum Tag {
         static let null: UInt8 = 0
@@ -270,7 +279,7 @@ struct PayloadStatistics {
     ) {
         switch value {
         case let .string(text):
-            if text.utf8.count <= VocabularyPayloadCodec.internedStringBytes { strings.insert(text) }
+            if text.utf8.count <= VocabularyPayloadCodec.maximumStringBytes { strings.insert(text) }
         case let .array(elements):
             for element in elements { collect(element, strings: &strings, keys: &keys, sources: &sources) }
         case let .object(members):
@@ -302,25 +311,41 @@ struct PayloadStatistics {
     }
 
     func tables() -> PayloadTables {
-        // Every key is interned; strings and sources only when enough entries share them. The
-        // most used come first, so their references are the shortest varints.
-        let common = strings
-            .filter { $0.value >= VocabularyPayloadCodec.internedStringDocuments && keys[$0.key] == nil }
-            .sorted { $0.value == $1.value ? Array($0.key.utf8).lexicographicallyPrecedes(Array($1.key.utf8)) : $0.value > $1.value }
-            .prefix(max(0, VocabularyPayloadCodec.internedStringLimit - keys.count))
-        let interned = (Array(keys) + Array(common.map { ($0.key, $0.value) }))
-            .sorted { $0.1 == $1.1 ? Array($0.0.utf8).lexicographicallyPrecedes(Array($1.0.utf8)) : $0.1 > $1.1 }
-            .map(\.0)
-        let shared = sources
-            .filter { $0.value.documents >= VocabularyPayloadCodec.sourceDocuments }
+        typealias Codec = VocabularyPayloadCodec
+        // Keys first, then strings and sources that enough entries share, the most used first so
+        // their references are the shortest varints, within the table limits a reader accepts.
+        // Anything left out is written inline.
+        func ranked(_ counts: [String: Int]) -> [(String, Int)] {
+            counts.sorted { $0.value == $1.value ? Array($0.key.utf8).lexicographicallyPrecedes(Array($1.key.utf8)) : $0.value > $1.value }
+                .map { ($0.key, $0.value) }
+        }
+        var budget = Codec.maximumTableBytes
+        var interned: [(String, Int)] = []
+        let candidates = ranked(keys.filter { $0.key.utf8.count <= Codec.maximumStringBytes })
+            + ranked(strings.filter { $0.value >= Codec.internedStringDocuments && keys[$0.key] == nil })
+        for (string, count) in candidates where string.utf8.count <= Codec.maximumStringBytes {
+            guard interned.count < Codec.maximumStrings else { break }
+            let cost = Codec.quotedBytes(string)
+            guard cost <= budget else { continue }
+            budget -= cost
+            interned.append((string, count))
+        }
+        interned.sort { $0.1 == $1.1 ? Array($0.0.utf8).lexicographicallyPrecedes(Array($1.0.utf8)) : $0.1 > $1.1 }
+        var shared: [(signature: String, fields: String, urlPrefix: String?)] = []
+        let rankedSources = sources
+            .filter { $0.value.documents >= Codec.sourceDocuments }
             .sorted { $0.value.documents == $1.value.documents
                 ? Array($0.key.utf8).lexicographicallyPrecedes(Array($1.key.utf8)) : $0.value.documents > $1.value.documents }
-            .prefix(VocabularyPayloadCodec.sourceLimit)
-        return PayloadTables(
-            strings: interned,
-            sources: shared.map { (signature: $0.key, fields: $0.value.fields,
-                                   urlPrefix: $0.value.urlPrefix.map { String(decoding: $0, as: UTF8.self) }) }
-        )
+        for (signature, source) in rankedSources {
+            guard shared.count < Codec.maximumSources else { break }
+            let prefix = source.urlPrefix.map { String(decoding: $0, as: UTF8.self) }
+            let cost = source.fields.utf8.count + (prefix.map(Codec.quotedBytes) ?? 0)
+            guard source.fields.utf8.count <= Codec.maximumSourceFieldsBytes,
+                  prefix?.utf8.count ?? 0 <= Codec.maximumSourceURLPrefixBytes, cost <= budget else { continue }
+            budget -= cost
+            shared.append((signature, source.fields, prefix))
+        }
+        return PayloadTables(strings: interned.map(\.0), sources: shared)
     }
 }
 
@@ -512,12 +537,26 @@ final class PayloadDecoder: @unchecked Sendable {
     private let inflaterLock = NSLock()
 
     init(strings: [String], sources: [(fields: String, urlPrefix: String?)], dictionary: [UInt8]) throws {
-        guard dictionary.count <= VocabularyPayloadCodec.maximumDictionaryBytes else {
+        typealias Codec = VocabularyPayloadCodec
+        guard dictionary.count <= Codec.maximumDictionaryBytes else {
             throw VocabularyPackError.invalidPackage("Payload dictionary is too large.")
         }
-        self.strings = strings.map { string in
+        guard strings.count <= Codec.maximumStrings, sources.count <= Codec.maximumSources,
+              strings.allSatisfy({ $0.utf8.count <= Codec.maximumStringBytes }),
+              sources.allSatisfy({ $0.fields.utf8.count <= Codec.maximumSourceFieldsBytes
+                  && $0.urlPrefix?.utf8.count ?? 0 <= Codec.maximumSourceURLPrefixBytes }) else {
+            throw VocabularyPackError.invalidPackage("Payload tables exceed the pack format's limits.")
+        }
+        // Escaping can grow text sixfold; the budget bounds what the tables hold once escaped.
+        var budget = Codec.maximumTableBytes
+        func spend(_ bytes: Int) throws {
+            budget -= bytes
+            guard budget >= 0 else { throw VocabularyPackError.invalidPackage("Payload tables exceed the pack format's limits.") }
+        }
+        self.strings = try strings.map { string in
             var quoted: [UInt8] = []
             PayloadText.appendQuoted(Array(string.utf8), to: &quoted)
+            try spend(quoted.count)
             return quoted
         }
         self.sources = try sources.map { source in
@@ -533,11 +572,13 @@ final class PayloadDecoder: @unchecked Sendable {
                 members.append(UInt8(ascii: ":"))
                 PayloadText.appendQuoted(Array(fields[key]!.utf8), to: &members)
             }
-            return (members, source.urlPrefix.map { prefix in
+            let prefix = source.urlPrefix.map { prefix in
                 var escaped: [UInt8] = []
                 PayloadText.appendEscaped(Array(prefix.utf8), to: &escaped)
                 return escaped
-            })
+            }
+            try spend(members.count + (prefix?.count ?? 0) + 2)
+            return (members, prefix)
         }
         self.dictionary = dictionary
         inflater = try PayloadCompression.Inflater()
