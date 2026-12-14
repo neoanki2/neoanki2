@@ -35,6 +35,8 @@ globalThis.NeoAnkiReadingText = (() => {
     return byBlock;
   }
 
+  // The text node and offset in it of block offset `offset`; at a boundary between two nodes, the
+  // later node, or (`end`) the earlier one, so a range never starts or ends in a neighbour.
   function point(group, offset, end = false) {
     const { parts } = group;
     let low = 0, high = parts.length - 1;
@@ -125,5 +127,5 @@ globalThis.NeoAnkiReadingText = (() => {
     return { restyled, removedBlock };
   }
 
-  return { blockContext, collect, excluded, groupOffset, makeRange, touch, unchanged, viewportDistance, within };
+  return { blockContext, collect, excluded, groupOffset, makeRange, point, touch, unchanged, viewportDistance, within };
 })();

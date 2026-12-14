@@ -54,7 +54,9 @@ global: `reading-model.js` (pure state rules, unit-tested), `reading-text.js`
 (text blocks, offsets, mutations), `reading-panel.js` (panel elements and
 styles), `video-page.js`, `reading-rest.js` (Mark the rest as known),
 `reading-composer.js` (Mine sentence), and `reading-page.js`, which ties them
-together.
+together. The rules the page scripts follow (coverage, the word panel, Mine
+sentence's examples and Cloze preview, Mark the rest, the subtitle line) live
+in `reading-model.js` so they can be tested without a browser.
 
 `node tests/reading-speed.mjs` times Reading Mode on a 150,000-character
 Japanese page against a release build of the fixture with the corpus's JMdict
@@ -88,39 +90,12 @@ the video's rectangle as a crop. Both go to `/v1/media` as browser captures
 `/v1/vocabulary-sets` attaches them with a `timestamp` source. The extension
 parses, transcodes, and resizes nothing.
 
+`tests/worker.test.js` runs the worker's caption code against a fake player
+that behaves as YouTube does where the live site showed it matters:
+proof-token captions that arrive only with the player's own request, separate
+recognized-track requests, and the worker's own requests in the timings.
 `tests/integration.mjs` routes `https://www.youtube.com/` to a fixture page
-with a player stub, captions, and `tests/fixtures/lecture.webm`. The stub
-behaves as YouTube does where the live site showed it matters: proof-token
-captions that arrive over the network, cleared resource timings, separate
-recognized-track requests, and document-level keyboard shortcuts.
-
-### Live YouTube canary
-
-```sh
-LIVE_PROVIDER_TESTS=1 node tests/live-youtube.mjs [WATCH_URL] [--at SECONDS]
-```
-
-`tests/live-youtube.mjs` mines a sentence from a real YouTube video into a
-temporary NeoAnki2 library (`neoanki-chrome-fixture` with the corpus
-dictionaries). It checks the whole flow on the live site:
-- pairing, and the popup starting Reading Mode;
-- the app's phrases following playback on the subtitle line;
-- a word's panel pausing the video, and typing that leaves the player alone;
-- the saved set's timestamp source, which opens the video at that moment;
-- the stored JPEG frame and `.m4a` audio, measured, and both cards rendering
-  them;
-- a click to a related video loading that video's captions.
-
-The default is a TED talk with human captions, opened at 75 seconds; a music
-video with only recognized captions (`60ItHLz5WEA`) covers the other path.
-Artifacts go to `test-results/live-youtube/`.
-
-It needs the network and YouTube's goodwill, so it is never a CI or release
-gate. YouTube serves an automated browser empty captions, even to its own
-player, so the canary launches headless Chromium without the automation
-markers, as a person's Chrome is served. Headless YouTube streams only what its
-player asked for: a jump far outside the buffer never finishes, so each video
-is opened at its start time.
+with a player stub, captions, and `tests/fixtures/lecture.webm`.
 
 ## Privacy and access
 
@@ -149,23 +124,30 @@ npx playwright install chromium --no-shell
 npm run test:integration
 ```
 
-Only tests need npm packages. Integration tests build `neoanki-chrome-fixture`,
-load the unmodified extension in headless Chrome for Testing, and open the real
-toolbar popup through the browser's Extensions DevTools protocol. Since
-Playwright does not expose that popup as a controllable page, the same
-production popup document is driven in a 320-wide headless tab whose
-`chrome.tabs.query` answers with the page under test. The tests use a
-temporary profile, SQLite library, vocabulary pack, and loopback ports. They
-never open the installed NeoAnki2 app or the user's Chrome profile.
+Only tests need npm packages. `npm test` runs the unit tests in Node, with no
+browser: `unit.test.js` (core.js and the popup), `worker.test.js` (the worker
+against a fake `chrome` and a fake app: message routing, per-tab state, page
+script order, deck memory, judgment batches and their keys, captions, and
+media uploads), `page.test.js` (the page scripts' rules and text offsets), and
+`reader.test.js` (mining over the public-domain corpus).
 
-The integration check starts and stops Reading Mode from the popup, then drives
-underlines, lookups, judgments, Mark the rest, and sentence mining (local
-citations, dictionary-only contexts, and reading sentences paired with a
-separate dictionary Cloze) through the fixture's real reading endpoints, plus
-the update message for an older app and revoked and offline recovery.
+`npm run test:integration` is a smoke test of what only a browser shows. It
+builds `neoanki-chrome-fixture`, loads the unmodified extension in headless
+Chrome for Testing, pairs from its real origin, and opens the toolbar popup
+through the browser's Extensions DevTools protocol. Since Playwright does not
+expose that popup as a controllable page, the same production popup document is
+driven in a 320-wide headless tab whose `chrome.tabs.query` answers with the
+page under test. On a web page it starts Reading Mode, checks an underline,
+marks a word known, mines a sentence with the page as its source, and stops; on
+the YouTube fixture it checks the subtitle line and mines a phrase with its
+timestamp source, frame, and audio. It fails on any uncaught extension error.
+The tests use a temporary profile, SQLite library, vocabulary pack, and
+loopback ports. They never open the installed NeoAnki2 app or the user's Chrome
+profile.
 
 The fixture's automatic approval is test-only and requires `--test-fixture` and
 an empty `neoanki-chrome-*` directory. It exits when its parent's stdin closes.
-Tests clean up the fixture and profile even on failure; popup and word-panel
-screenshots remain in the ignored `test-results/` directory. Actual Chrome loading, pinning, and
-human approval in the installed NeoAnki2 app remain manual acceptance steps.
+Tests clean up the fixture and profile even on failure; popup, word-panel, and
+video screenshots remain in the ignored `test-results/` directory. Actual
+Chrome loading, pinning, human approval in the installed NeoAnki2 app, and the
+live YouTube site remain manual acceptance steps.

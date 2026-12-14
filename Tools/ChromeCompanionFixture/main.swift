@@ -90,55 +90,8 @@ struct ChromeCompanionFixture {
         try await server.start()
         FileHandle.standardOutput.write(Data("CHROME_FIXTURE_READY\n".utf8))
         // The parent owns stdin and closes it in finally, including after failed assertions.
-        // Test-only controls, each acknowledged so the test waits on an observable event:
-        // `review <card UUID>` records one Good review, as studying would;
-        // `stop-server` and `start-server` take the local API down and bring it back on
-        // the same port, store, and pairings, as quitting and reopening NeoAnki2 would.
-        let say = { (text: String) in FileHandle.standardOutput.write(Data("\(text)\n".utf8)) }
-        while let line = await Task.detached(operation: { readLine() }).value {
-            let parts = line.split(separator: " ")
-            if parts.count == 2, parts[0] == "review", let cardID = UUID(uuidString: String(parts[1])) {
-                do {
-                    try await store.submitReview(cardID: cardID, rating: .good)
-                    say("CHROME_FIXTURE_REVIEWED \(cardID.uuidString.lowercased())")
-                } catch {
-                    say("CHROME_FIXTURE_REVIEW_FAILED \(error)")
-                }
-            } else if line == "stop-server" {
-                if await server.isRunning {
-                    await server.stop()
-                    say("CHROME_FIXTURE_SERVER_STOPPED")
-                } else {
-                    say("CHROME_FIXTURE_SERVER_STOP_FAILED not running")
-                }
-            } else if line == "start-server" {
-                do {
-                    try await restart(server)
-                    say("CHROME_FIXTURE_SERVER_STARTED")
-                } catch {
-                    say("CHROME_FIXTURE_SERVER_START_FAILED \(error)")
-                }
-            } else {
-                say("CHROME_FIXTURE_UNKNOWN_COMMAND \(line)")
-            }
-        }
+        while await Task.detached(operation: { readLine() }).value != nil {}
         await server.stop()
-    }
-
-    /// Restarts on the same port. The listener refuses address reuse, so binding
-    /// can fail briefly while the stopped listener's sockets close; retry for a bounded time.
-    private static func restart(_ server: NeoAnkiLocalAPIServer) async throws {
-        guard await !server.isRunning else { throw FixtureError.alreadyRunning }
-        let deadline = Date().addingTimeInterval(60)
-        while true {
-            do {
-                try await server.start()
-                return
-            } catch {
-                if Date() >= deadline { throw error }
-                try await Task.sleep(nanoseconds: 250_000_000)
-            }
-        }
     }
 
     private static func install(_ entries: [LexicalEntry], descriptor: VocabularyPackDescriptor, root: URL,
@@ -175,6 +128,5 @@ struct ChromeCompanionFixture {
     private enum FixtureError: Error {
         case usage
         case requiresEmptyTemporaryDirectory
-        case alreadyRunning
     }
 }

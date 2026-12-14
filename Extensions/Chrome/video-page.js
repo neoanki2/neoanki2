@@ -14,13 +14,9 @@
 
   let state;
 
-  const youtubeHost = () => ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(location.hostname);
-  const videoIdOf = () => {
-    if (!youtubeHost()) return null;
-    if (location.pathname === '/watch') return new URLSearchParams(location.search).get('v');
-    const shorts = location.pathname.match(/^\/shorts\/([\w-]+)/);
-    return shorts ? shorts[1] : null;
-  };
+  const youtubeHost = () => model.youtubeHost(location.hostname);
+  // Read each time: YouTube moves between videos without loading a page.
+  const videoIdOf = () => model.videoIdOf(location);
   const playerOf = () => document.getElementById('movie_player');
   const videoOf = () => playerOf()?.querySelector('video.html5-main-video') || playerOf()?.querySelector('video');
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -97,7 +93,7 @@
     if (videoId !== state.videoId) { void load(videoId); return; }
     const video = videoOf();
     if (!video) { show(null); return; }
-    if (state.held) return;
+    if (state.hold.held) return;
     let index = model.phraseAt(state.phrases, video.currentTime);
     // The phrase ‹ ↺ › went to shows through its lead-in, which overlaps the phrase before.
     const chosen = state.phrases[state.chosen];
@@ -113,8 +109,7 @@
     let index = state.index >= 0 ? state.index : model.phraseAt(state.phrases, video.currentTime, Infinity);
     if (index < 0) index = state.phrases.findIndex(phrase => phrase.start > video.currentTime) - (step > 0 ? 1 : 0);
     const next = Math.max(0, Math.min(state.phrases.length - 1, index + step));
-    state.held = false;
-    state.resume = false;
+    state.hold.clear();
     state.chosen = next;
     video.currentTime = state.phrases[next].playbackStart;
     void video.play().catch(() => {});
@@ -124,7 +119,7 @@
     if (state || !youtubeHost()) return false;
     const { overlay, line, status } = build(mode);
     state = { mode, send, overlay, line, status, videoId: null, phrases: [], index: -1, chosen: -1, request: 0, shown: undefined,
-      held: false, resume: false, capturing: false };
+      hold: model.playbackHold(), capturing: false };
     document.documentElement.dataset.neoankiVideoPage = '';
     line.hidden = true;
     state.timer = setInterval(tick, TICK);
@@ -153,17 +148,11 @@
   // The panel pauses the video while it is open and resumes it when it closes.
   function hold() {
     const video = videoOf();
-    if (!state || state.held || !video) return;
-    state.held = true;
-    state.resume = !video.paused;
-    video.pause();
+    if (state && video && state.hold.hold(video.paused)) video.pause();
   }
 
   function release() {
-    if (!state?.held) return;
-    state.held = false;
-    if (state.resume) void videoOf()?.play().catch(() => {});
-    state.resume = false;
+    if (state?.hold.release()) void videoOf()?.play().catch(() => {});
   }
 
   function base64(blob) {
@@ -208,9 +197,7 @@
     const video = videoOf();
     if (!state || !video) return { problem: 'Saved without screenshot and audio: the video is no longer on the page.' };
     const saved = { time: video.currentTime, paused: video.paused, rate: video.playbackRate };
-    const begin = Math.max(0, picked.playbackStart);
-    const end = Math.min(picked.playbackEnd, begin + MAX_RECORDING, Number.isFinite(video.duration) ? video.duration : Infinity);
-    const middle = Math.min(end, Math.max(begin, (picked.start + picked.end) / 2));
+    const { begin, end, middle } = model.captureWindow(picked, video.duration, MAX_RECORDING);
     state.capturing = true;
     document.documentElement.dataset.neoankiCapturing = 'video';
     let recorder, screenshot = null;
@@ -251,11 +238,8 @@
     }
     const audio = chunks.length ? { data: await base64(new Blob(chunks, { type: 'audio/webm' })), type: 'audio/webm' } : null;
     const media = { ...(screenshot ? { screenshot } : {}), ...(audio ? { audio } : {}) };
-    if (!screenshot || !audio) {
-      media.problem = screenshot || audio
-        ? `Saved without ${screenshot ? 'audio' : 'a screenshot'}: this video doesn't allow it.`
-        : 'Saved without screenshot and audio: this video doesn\'t allow capture.';
-    }
+    const problem = model.captureProblem(screenshot, audio);
+    if (problem) media.problem = problem;
     return media;
   }
 

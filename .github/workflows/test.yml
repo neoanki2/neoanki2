@@ -84,9 +84,9 @@ jobs:
           fi
       # Keep one xcode-27 job per run. A second concurrent job on that runner
       # type was repeatedly never acquired (December 10, 2026), so the Chrome
-      # companion's headless Chromium checks run here after the app unit tests.
+      # companion's headless Chromium smoke test runs here after the app unit tests.
       # The fixture uses Network.framework and the app's pinned Xcode.
-      - name: Run the Chrome companion checks in headless Chromium
+      - name: Run the Chrome companion smoke test in headless Chromium
         if: matrix.package == 'app'
         run: ./Scripts/test-chrome-integration.sh
 

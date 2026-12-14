@@ -248,3 +248,24 @@ export function choosePair(pairs, { detected = '', declared = '' } = {}, fallbac
   }
   return { choices: usable, detected: candidates[0] || '' };
 }
+
+// What the toolbar popup shows, from what it has read so far: the saved `token`, then the
+// client's `grant` (`{ error }` when NeoAnki2 refused it or couldn't be reached), the active
+// `tab`, and then the tab's Reading Mode (`mode`, null when off), the learner's `pairs`, and the
+// page's `languages` (`choosePair`). `done` is false while the popup must still read the next of
+// these. Otherwise: the `status` line and its `kind`, whether to offer Settings (`connect`, with
+// its `connectLabel`), the `setup` hint for a learner without pairs, and the `pair` to start, or
+// the pairs to choose from (`choices`, `detected`). Start is offered only with a `mode` or `pair`.
+export function popupState({ token, grant, tab, mode, pairs, languages, locale = 'en' }) {
+  if (!token) return { done: true, status: 'Connect the companion to NeoAnki2 to start reading.', connect: true, connectLabel: 'Connect to NeoAnki2' };
+  if (!grant) return { done: false };
+  if (grant.error) return { done: true, status: grant.error.message, kind: 'error', connect: grant.error.status === 401 || grant.error.status === 403 };
+  if (!tab?.id || !/^https?:/.test(tab.url || '')) return { done: true, status: 'Open a web page to read it with NeoAnki2.' };
+  if (pairs === undefined) return { done: false };
+  const setup = !pairs.length;
+  if (mode) return { done: true, setup, mode };
+  const choice = choosePair(pairs, languages, locale);
+  if (choice.pair) return { done: true, setup, status: '', pair: choice.pair };
+  if (choice.choices.length) return { done: true, setup, status: '', choices: choice.choices, detected: choice.detected };
+  return { done: true, setup, status: 'NeoAnki2 couldn\'t tell this page\'s language.' };
+}
