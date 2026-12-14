@@ -19,6 +19,7 @@ class UkrainianInflectionsTests(unittest.TestCase):
             (root / "manifest.json").write_text(json.dumps({"languages": ["uk"], "databaseFile": "lexicon.sqlite"}))
             entry = {"forms": [{"text": {"value": "ПА́ГОРОК"}}], "senses": [{"definitions": ["Невелике узвишшя."]}]}
             with sqlite3.connect(root / "lexicon.sqlite") as connection:
+                connection.execute("PRAGMA user_version = 1")
                 connection.execute("CREATE TABLE entries (id TEXT, canonical TEXT, payload BLOB)")
                 connection.execute("INSERT INTO entries VALUES (?, ?, ?)", ("hill", "пагорок", json.dumps(entry)))
             morphology = root / "ukr.xz"
@@ -49,3 +50,12 @@ class UkrainianInflectionsTests(unittest.TestCase):
             self.assertEqual(added["canonicalForm"], missing["canonicalForm"])
             self.assertEqual(added["senses"], missing["senses"])
             self.assertEqual([form["text"]["value"] for form in added["forms"]], ["млостю"])
+
+    def test_rejects_a_format_2_base_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "manifest.json").write_text(json.dumps({"languages": ["uk"], "databaseFile": "lexicon.sqlite"}))
+            with sqlite3.connect(root / "lexicon.sqlite") as connection:
+                connection.execute("PRAGMA user_version = 2")
+            with self.assertRaisesRegex(ValueError, "format-version 1"):
+                MODULE.enrich(root, root / "ukr.xz", root / "entries.jsonl")

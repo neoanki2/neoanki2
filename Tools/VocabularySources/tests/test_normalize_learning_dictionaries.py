@@ -5,8 +5,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
-from normalize_learning_dictionaries import (ENGLISH_DATA, WORDNET_PACK_LICENSE, bccwj_frequencies, english_data,
-                                             jmdict_entries, wordnet_entries)
+from normalize_learning_dictionaries import (ENGLISH_DATA, WORDNET_PACK_LICENSE, accent_notation, bccwj_frequencies,
+                                             english_data, jmdict_entries, parse_accents, reading_pronunciations,
+                                             wordnet_entries)
 
 
 class LearningDictionaryTests(unittest.TestCase):
@@ -62,7 +63,7 @@ class LearningDictionaryTests(unittest.TestCase):
                                   "comen": ["COME", "obsolete"]}},
     }
 
-    def test_wordnet_usage_counts_are_traits_of_lowercase_entries_not_frequency(self):
+    def test_wordnet_usage_counts_are_traits_of_lowercase_entries(self):
         entries = self.convert(self.WORDNET_HOMOGRAPHS, lambda path: wordnet_entries(path, self.SAMPLE_DATA))
         traits = {entry["id"]: entry["canonicalForm"]["grammaticalFeatures"] for entry in entries}
         self.assertEqual(traits["come-v"], [{"name": "partOfSpeech", "value": "verb"},
@@ -72,10 +73,22 @@ class LearningDictionaryTests(unittest.TestCase):
         # The acronym is capitalized, so the counts of "come" are not its own; SemCor alone counts too.
         self.assertEqual(traits["Come-n"], [{"name": "partOfSpeech", "value": "noun"}])
         self.assertEqual(traits["a-n"][1:], [{"name": "neoanki.senseTagCount", "value": "13"}])
-        self.assertTrue(all("frequency" not in entry for entry in entries))
         # Without the data, entries are as before apart from letter labels.
         plain = self.convert(self.WORDNET_HOMOGRAPHS, wordnet_entries)
         self.assertTrue(all(len(entry["canonicalForm"]["grammaticalFeatures"]) == 1 for entry in plain))
+        self.assertTrue(all("frequency" not in entry and "_partOfSpeech" not in entry for entry in plain))
+
+    def test_wordnet_frequency_is_one_per_word_on_its_most_used_entry(self):
+        entries = self.convert(self.WORDNET_HOMOGRAPHS, lambda path: wordnet_entries(path, self.SAMPLE_DATA))
+        frequencies = {entry["id"]: entry.get("frequency") for entry in entries}
+        # come counts 36 as a noun and 4,067 as a verb: the verb carries the word's 4,103.
+        self.assertEqual(frequencies["come-v"], 4103.0)
+        self.assertIsNone(frequencies["come-n"])
+        # The capitalized acronym never takes the lowercase word's count; SemCor alone gives none.
+        self.assertIsNone(frequencies["Come-n"])
+        self.assertIsNone(frequencies["a-n"])
+        self.assertEqual(frequencies["musick-target"], 900.0)
+        self.assertTrue(all("_partOfSpeech" not in entry for entry in entries))
 
     def test_wordnet_labels_letter_senses(self):
         for data in (None, self.SAMPLE_DATA):
@@ -243,3 +256,24 @@ class LearningDictionaryTests(unittest.TestCase):
         # 切る's katakana reading キる is the same row as きる and counts once.
         self.assertEqual(frequency, {"涙": 6050, "返る": 24094, "帰る": 24094, "性": 3660, "所為": 8380,
                                      "変える": 15971, "替える": 15971, "切る": 23697})
+
+    def test_pitch_accents_mark_the_drop_after_its_mora(self):
+        self.assertEqual(accent_notation("はし", 1), "はꜜし [1]")
+        self.assertEqual(accent_notation("はし", 2), "はしꜜ [2]")
+        self.assertEqual(accent_notation("はし", 0), "はし [0]")
+        # A small kana joins its mora: きょう is きょ・う.
+        self.assertEqual(accent_notation("きょう", 1), "きょꜜう [1]")
+        self.assertIsNone(accent_notation("はし", 3))
+        self.assertEqual(parse_accents("(副)1,(形動)0"), [(1, ("adverb",)), (0, ("na-adjective",))])
+        self.assertEqual(parse_accents("(名)2,(代)2,0"), [(2, ("noun",)), (2, ("pronoun",)), (0, ("pronoun",))])
+
+    def test_readings_and_pitch_accents_apply_to_the_forms_jmdict_pairs(self):
+        entry = {"canonicalForm": {"text": {"value": "箸"}, "id": "canonical"},
+                 "forms": [{"text": {"value": "はし"}, "kind": "reading", "id": "form-1"}],
+                 "provenance": {"recordID": "1"}}
+        accents = {("箸", "はし"): [(1, ())], ("はし", "はし"): [(1, ())]}
+        result = [(p["scheme"], p["representations"][0]["text"]["_0"]["value"], p["formIDs"])
+                  for p in reading_pronunciations(entry, {("箸", "はし")}, accents)]
+        self.assertEqual(result, [("kana", "はし", ["canonical", "form-1"]),
+                                  ("pitch-accent", "はꜜし [1]", ["canonical", "form-1"])])
+        self.assertEqual(len(reading_pronunciations(entry, {("箸", "はし")}, None)), 1)

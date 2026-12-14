@@ -128,7 +128,7 @@ python3 Tools/VocabularySources/normalize_learning_dictionaries.py jmdict \
 swift run neoanki-vocab compile --input .local/vocab-packs/english-wordnet.jsonl \
   --output .local/vocab-packs/English-WordNet-2025.neovocab \
   --id oewn.en.2025 --title 'English → English — Open English WordNet 2025' \
-  --language en --capability lexicon --capability corpus --capability morphology --capability pronunciation \
+  --language en --host-language en --capability lexicon --capability corpus --capability morphology --capability pronunciation \
   --source-id open-english-wordnet --source-name 'Open English WordNet, OANC, SemCor and Wiktionary' \
   --attribution 'Open English WordNet Community, derived from Princeton WordNet; usage counts from the OANC word list by Lingevo and Princeton WordNet 3.1 SemCor; archaic spellings from Wiktionary contributors via Kaikki.org' \
   --license 'Open English WordNet CC BY 4.0; usage counts from the OANC written word list by Lingevo (unrestricted use) and Princeton WordNet 3.1 SemCor counts (WordNet 3.1 license); archaic spellings from English Wiktionary via Kaikki.org, CC BY-SA 4.0 and GFDL' \
@@ -136,7 +136,7 @@ swift run neoanki-vocab compile --input .local/vocab-packs/english-wordnet.jsonl
 swift run neoanki-vocab compile --input .local/vocab-packs/japanese-jmdict.jsonl \
   --output .local/vocab-packs/Japanese-English-JMdict.neovocab \
   --id edrdg.jmdict.ja-en --title 'Japanese → English — JMdict with examples' \
-  --language ja --capability lexicon --capability corpus --capability morphology --capability frequency \
+  --language ja --host-language en --capability lexicon --capability corpus --capability morphology --capability frequency \
   --source-id edrdg-jmdict --source-name 'JMdict, Tatoeba and BCCWJ' \
   --attribution 'Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors; word frequencies from the BCCWJ frequency list, National Institute for Japanese Language and Linguistics (NINJAL)' \
   --license 'JMdict CC BY-SA 4.0; Tatoeba per-sentence terms; BCCWJ frequency list CC BY-NC-ND 3.0, free for research and educational use' \
@@ -147,6 +147,71 @@ Use **English** for the meaning language with either pack. In Chrome, choose
 the study language when starting Reading Mode. Its pack setting can select
 the matching pack, and Reading Mode can also find definitions in other
 installed packs for the chosen study language.
+
+## NeoAnki English and Japanese–English dictionaries
+
+The two packs above are the base of fuller ones that hold as much as the pinned
+open sources offer:
+
+- **NeoAnki English Dictionary** (`neoanki.dictionary.en-en`) merges English
+  Wiktionary into Open English WordNet (`normalize_wiktionary_english.py`). A
+  Wiktionary entry with the same word and part of speech adds IPA labelled by
+  accent (UK (RP), US (General American), ...), enPR respellings, inflected and
+  alternative forms with their grammatical tags, and every sense that does not
+  repeat a WordNet definition, with its own examples and dated quotations; a
+  repeated sense lends its examples to the WordNet sense instead. Words and parts
+  of speech WordNet lacks become entries of their own: the pronoun *it*, the
+  determiner *the*, the interjection *come*, proper nouns, phrases, affixes.
+  Their OANC count for the matching tag is their usage-count trait, so Reading
+  Mode ranks them as before, and a function word's own entry now gives its
+  meaning. Form-of and alt-of entries (*came*: simple past of *come*;
+  *develope*: archaic spelling of *develop*) become inflected and variant forms
+  of the word they name, so a lookup gives that word's meanings. Proper nouns that only say what kind of name they are ("A
+  surname.", "A town in Essex, England.") are left out to keep the pack within
+  the 4 GB limit; Wiktionary records carry only their source and record IDs, and
+  the manifest names every source's attribution and license. A single-sense entry with no example gains up to three Tatoeba
+  sentences that contain it exactly once; a word with several senses gets none,
+  so no sentence shows under the wrong meaning. An entry without IPA takes the
+  IPA of its spelling's other entries when they all agree (*few*), else a CMUdict
+  pronunciation converted to IPA with stress marks (`/ˌsɛɹənˈdɪpɪti/`). Each
+  lowercase word has one `frequency`, its total OANC written count over every
+  tag, on its most used entry.
+- **NeoAnki Japanese–English Dictionary** (`neoanki.dictionary.ja-en`) is the
+  JMdict pack with BCCWJ frequencies plus each reading as a `kana`
+  pronunciation and its Tokyo pitch accent from Kanjium as a `pitch-accent`
+  pronunciation, marked after the accented mora (箸 はꜜし [1], 橋 はしꜜ [2],
+  森 もり [0]) and attached to the written forms JMdict pairs with that
+  reading. Tatoeba's Tanaka Corpus index adds sense-linked examples: a word
+  links only when the index names its JMdict entry, or its spelling (and reading)
+  belongs to one entry, and only to the sense the index numbers or the entry's
+  only sense, at most five per sense. Every Japanese example carries the
+  English sentence it is paired with as a translation.
+
+Pronunciation audio is not included. Wiktionary's recordings are individual
+Wikimedia Commons files, and downloading hundreds of thousands of them was
+intentionally avoided.
+
+| Local input | Source | SHA-256 of the verified snapshot |
+| --- | --- | --- |
+| `english/kaikki.org-dictionary-English.jsonl.gz` | [Kaikki.org English Wiktionary extract](https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz), October 30, 2026 (534,186,395 bytes), CC BY-SA 4.0 and GFDL | `4d03b6cba283744756c57ff661c2c6cbfe34fcf8ff513a966576cf7d97e91a99` |
+| `english/oanc_wordfreq_written.csv` | [Lingevo OANC written word list](https://lingevo.com/resources/oanc/oanc_wordfreq_written.csv), as pinned in `data/english/manifest.json` | `855339c4623c94dd106e9f967e7b018f450019f97e0d8bf3eae27fc39f83e6e7` |
+| `english/eng_sentences_detailed.tsv.bz2` | [Tatoeba English sentence details](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2) (35,046,045 bytes), CC BY 2.0 FR | `e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3` |
+| `english/eng_sentences_CC0.tsv.bz2` | [Tatoeba English CC0 sentences](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2) (1,288,887 bytes) | `5f618742ccf2485934b2f56573d6b4f61bc7a6ccc6e87e0c12ddb6a47f554cfa` |
+| `english/cmudict.dict` | [CMU Pronouncing Dictionary](https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict) at commit `74790861` (3,618,488 bytes), BSD-style license | `81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22` |
+| `japanese/kanjium-accents.txt` | [Kanjium `accents.txt`](https://raw.githubusercontent.com/mifunetoshiro/kanjium/9ebca4589565c696e7c39e089e2e928ad65f678c/data/source_files/raw/accents.txt) at commit `9ebca458` (3,226,405 bytes), CC BY-SA 4.0 | `8bd0dd127dab32ceec94cb03ab1ba6b68858ea73421dfa1731af2f373deb4f20` |
+| `japanese/jpn_indices.tar.bz2` | [Tatoeba Japanese indices (Tanaka Corpus B-lines)](https://downloads.tatoeba.org/exports/jpn_indices.tar.bz2) (3,006,844 bytes), CC BY 2.0 FR | `3ac694cdad7ace5d837856335493d55a0fcc0d090d8392dbd0a5d1eae4077cf3` |
+
+Kaikki and Tatoeba republish their exports, so these URLs are not immutable;
+the build verifies every input against the table and stops on a mismatch.
+With the inputs above and in the previous section in place, build and validate
+both packs (or name one):
+
+```sh
+Tools/VocabularySources/build-english-japanese-packs.sh [english|japanese]
+```
+
+The English pack combines CC BY-SA Wiktionary content and the Japanese pack
+CC BY-SA Kanjium data and NC-licensed BCCWJ counts; keep both for personal use.
 
 ## Build an offline pack from the local Kaikki artifact
 
@@ -172,6 +237,7 @@ swift run neoanki-vocab compile \
   --id kaikki.wiktionary.uk \
   --title "Kaikki / English Wiktionary — Ukrainian" \
   --language uk \
+  --host-language en \
   --capability lexicon \
   --capability pronunciation \
   --capability morphology \
@@ -271,10 +337,78 @@ python3 Tools/VocabularySources/enrich_ukrainian_inflections.py \
 ```
 
 Compile the resulting JSONL with `neoanki-vocab compile` using a distinct pack
-ID, language `uk`, and the `lexicon`, `pronunciation`, and `morphology`
-capabilities. Each added form retains its UniMorph record reference. Include
+ID, language `uk`, host language `uk`, and the `lexicon`, `pronunciation`, and
+`morphology` capabilities. Each added form retains its UniMorph record reference. Include
 the VESUM attribution and CC BY-NC-SA 4.0 terms alongside the SUM‑11 source
 terms in the pack metadata. Keep this combined pack for personal local use.
+
+### Build the NeoAnki Ukrainian Dictionary
+
+The complete Ukrainian-only pack (`neoanki.dictionary.uk-uk`, **NeoAnki
+Ukrainian Dictionary**) joins every Ukrainian-language source of the locked
+snapshot. It never copies an English gloss. Download the snapshot first, then:
+
+```sh
+Tools/VocabularySources/download-ukrainian.sh
+Tools/VocabularySources/build-ukrainian-offline-packs.sh --complete
+```
+
+The build reads about 1 GB of sources, needs about 7 GB of memory and six
+minutes, and writes
+`.local/vocab-packs/NeoAnki-Ukrainian-Dictionary.neovocab` plus a
+`NeoAnki-Ukrainian-Dictionary.stats.json` coverage report.
+`build_ukrainian_dictionary.py` assembles the entries in this order:
+
+- **Meanings.** СУМ-11 comes first. A Ukrainian Wiktionary sense that matches
+  a СУМ-11 meaning lends it its examples and its synonyms, antonyms, hypernyms
+  and hyponyms, kept as sense labels (`синоніми: гай, бір`). A Wiktionary sense
+  that shares neither words nor stems with any СУМ-11 meaning becomes a sense
+  labelled `Вікісловник`, and a page СУМ-11 lacks becomes its own entry
+  (*протокол*, *банер*). Other Ukrainian definitions come from the dictionary
+  of foreign words (Мельничук): its origin (`лат. actio – дія`) becomes a trait.
+  The phraseological dictionary adds idioms with attributed quotations, the
+  dictionary of ancient mythology adds names, and the supplement adds sourced
+  headwords. A ВЕСУМ lemma that no dictionary defines but that UberText counts
+  at least 200 times becomes an entry with forms, stress, IPA and corpus
+  examples.
+- **Grammar.** The canonical form carries `partOfSpeech`, `gender`, `animacy`,
+  `aspect` and `number` traits. Each comes from the first source that has a
+  single reading of the word: the СУМ-11 header (`ч.`, `недок.`), ВЕСУМ lemma
+  features in UniMorph's fourth column, Ukrainian Wiktionary templates, the
+  ВЕСУМ lemma lists, and Kaikki tags. Every ВЕСУМ form is an `inflected` form.
+  Each of its analyses is an `analysis` trait (`genitive plural`,
+  `past feminine singular`), and its stressed spelling is a `stressed` trait.
+  The stressed spelling comes from Kaikki's paradigm for that word, else the
+  stress dictionary. The text of each form stays unstressed, so lookups match
+  it. Wiktionary etymology, phraseologisms and related words become
+  `etymology`, `phrase` and `relatedWord` traits.
+- **Pronunciation.** Pronunciations attached to the headword come in this
+  order: the stressed СУМ-11 headword, then other stressed spellings from
+  Wiktionary, Kaikki, the stress dictionary and every heteronym variant
+  (`за́мок`, `замо́к`). Next is IPA that ipa-uk generates from each stressed
+  spelling, then IPA from Ukrainian and English Wiktionary when it differs.
+  Last are MFA phone sequences (`mfa-phones`). Every pronunciation has a label
+  naming its source.
+- **Examples.** СУМ-11 literary quotations stay with their meanings. Ukrainian
+  Wiktionary examples join the meaning they illustrate, with the highlighted
+  word as the exact cloze target. Examples that repeat a СУМ-11 quotation are
+  skipped. An entry with fewer than five examples takes unlinked Wiktionary and
+  Kaikki examples (Ukrainian text only). It then takes corpus sentences, in
+  order, from Tatoeba, UD Ukrainian-IU, UD Ukrainian-ParlaMint, BRUK and the
+  Leipzig news corpus, until it has five. A sentence qualifies only when it
+  contains the word exactly once. UD and BRUK sentences match by their
+  annotated lemma. Tatoeba and Leipzig sentences match through a word form
+  that belongs to only one entry. Corpus sentences go to the entry's only
+  meaning. When an entry has several meanings, they go to a separate
+  definition-less `corpus-example` sense, so a sentence never shows under the
+  wrong meaning.
+- **Frequency.** The entry `frequency` is the UberText 2 lemma count for its
+  part of speech.
+
+The pack mixes non-commercial (ВЕСУМ, UD-IU and BRUK are CC BY-NC-SA 4.0),
+share-alike and undeclared terms. Keep it for personal local use. The tracked
+lock pins the Kaikki and Tatoeba exports of 14 December 2026: their URLs do not
+keep older snapshots.
 
 Kaikki's Ukrainian extract comes from English Wiktionary, so its glosses are
 English. The normalizer preserves this as definition language `en`; it does not

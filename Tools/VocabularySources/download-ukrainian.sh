@@ -96,8 +96,9 @@ repository_logical_bytes() {
 repository_content_sha256() {
   (
     cd "$1"
+    # The lock's digests use byte order; a UTF-8 locale orders Cyrillic names differently.
     find . -type f ! -path './.git/*' -print0 \
-      | sort -z \
+      | LC_ALL=C sort -z \
       | xargs -0 shasum -a 256 \
       | shasum -a 256 \
       | awk '{print $1}'
@@ -287,7 +288,10 @@ ensure_locked_repository() {
     GIT_LFS_SKIP_SMUDGE=1 gh repo clone "$repository" "$directory" -- \
       --no-checkout --single-branch --filter=blob:none
   fi
-  if ! git -C "$directory" diff --quiet || ! git -C "$directory" diff --cached --quiet; then
+  # A fresh --no-checkout clone has no index yet; comparing HEAD with that
+  # missing index would report every file as staged for deletion.
+  if [[ -f "$directory/.git/index" ]] \
+    && { ! git -C "$directory" diff --quiet || ! git -C "$directory" diff --cached --quiet; }; then
     echo "Refusing to modify dirty source checkout: $directory" >&2
     exit 1
   fi
