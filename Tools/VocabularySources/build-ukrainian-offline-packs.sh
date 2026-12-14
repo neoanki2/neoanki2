@@ -10,6 +10,10 @@ STRESS="$SOURCE_ROOT/github/ukrainian-word-stress-dictionary/stress.txt"
 HETERONYMS="$SOURCE_ROOT/github/ukrainian-heteronyms-dictionary/heteronyms.tsv"
 FREQUENCY="$SOURCE_ROOT/archives/ubertext-2-frequency.csv.xz"
 NORMALIZER="$REPO_ROOT/Tools/VocabularySources/normalize_stardict_ukrainian.py"
+UK_COMPLETE_SUMMARY="Ukrainian meanings from СУМ-11, Ukrainian Wiktionary and the dictionaries of foreign words, phraseology and ancient mythology; every ВЕСУМ form with its grammar and stress; stress variants, IPA and MFA phones; literary, Wiktionary and corpus examples (Tatoeba, UD, BRUK, Leipzig); UberText 2 frequencies."
+UK_COMPLETE_SOURCES="СУМ-11, Вікісловник, Словник іншомовних слів, Фразеологічний словник, Словник античної міфології, ВЕСУМ (dict_uk) via UniMorph, ULIF stress and heteronym dictionaries, ipa-uk, MFA, Kaikki.org, Tatoeba, UD Ukrainian-IU and ParlaMint, BRUK, Leipzig Corpora, UberText 2"
+UK_COMPLETE_ATTRIBUTION="СУМ-11 (Інститут мовознавства НАН України) and the foreign-word, phraseological and mythology dictionaries from the StarDict Ukrainian bundle; Ukrainian Wiktionary contributors; ВЕСУМ/dict_uk by A. Rysin and contributors, via UniMorph; stress and heteronym data derived from ULIF «Словники України» (lang-uk); ipa-uk (lang-uk); Montreal Forced Aligner Ukrainian dictionary; English Wiktionary contributors via Kaikki.org (Ukrainian text, tags and IPA only); Tatoeba contributors; Universal Dependencies UD Ukrainian-IU and ParlaMint; BRUK (brown-uk); Leipzig Corpora Collection; UberText 2 (lang-uk)"
+UK_COMPLETE_LICENSE="Personal local use only. Mixed terms: СУМ-11 and StarDict dictionaries undeclared; Wiktionary CC BY-SA 4.0; ВЕСУМ CC BY-NC-SA 4.0 (non-commercial); UD Ukrainian-IU and BRUK CC BY-NC-SA 4.0 (non-commercial); UD ParlaMint CC BY-SA 4.0; Tatoeba CC BY 2.0 FR; Leipzig CC BY; MFA CC BY 4.0; ipa-uk MIT; stress dictionaries undeclared; UberText 2 fair-use statistical data"
 CACHE_BUILDER="$REPO_ROOT/Tools/VocabularySources/build_ukrainian_source_cache.py"
 
 for command_name in jq python3 shasum swift; do
@@ -20,14 +24,24 @@ for command_name in jq python3 shasum swift; do
 done
 
 source_files=("$ARCHIVE" "$STRESS" "$HETERONYMS" "$FREQUENCY")
-if [[ "${1:-}" == "--sum11-examples" && $# -eq 1 ]]; then
+if [[ "${1:-}" == "--complete" && $# -eq 1 ]]; then
+  COMPLETE_SOURCES=(
+    "$SOURCE_ROOT/github/unimorph-ukr/ukr.xz"
+    "$SOURCE_ROOT/archives/ukwiktionary-latest-pages-articles.xml.bz2"
+    "$SOURCE_ROOT/archives/ukrainian_mfa.dict"
+    "$SOURCE_ROOT/archives/kaikki.org-dictionary-Ukrainian.jsonl.gz"
+    "$SOURCE_ROOT/archives/tatoeba-ukr-sentences.tsv.bz2"
+    "$SOURCE_ROOT/archives/leipzig-ukr-news-2020-1M.tar.gz"
+  )
+  source_files+=("${COMPLETE_SOURCES[@]}")
+elif [[ "${1:-}" == "--sum11-examples" && $# -eq 1 ]]; then
   FORMS="$SOURCE_ROOT/github/unimorph-ukr/ukr.xz"
   if [[ ! -f "$FORMS" ]]; then
     FORMS="$SOURCE_ROOT/morphology/unimorph-ukr.xz"
   fi
   source_files=("$ARCHIVE" "$FORMS")
 elif [[ $# -ne 0 ]]; then
-  echo "Usage: $0 [--sum11-examples]" >&2
+  echo "Usage: $0 [--sum11-examples | --complete]" >&2
   exit 2
 fi
 
@@ -50,6 +64,54 @@ actual_archive_sha="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
 
 mkdir -p "$PACK_ROOT"
 
+if [[ "${1:-}" == "--complete" ]]; then
+  output="$PACK_ROOT/NeoAnki-Ukrainian-Dictionary.neovocab"
+  if [[ -e "$output" ]]; then
+    echo "Move the previous output aside before rebuilding: $output" >&2
+    exit 1
+  fi
+  for directory in vesum-dict_uk/data/dict ipa-uk ud-ukrainian-iu ud-ukrainian-parlamint brown-uk-corpus/data/disambig; do
+    [[ -d "$SOURCE_ROOT/github/$directory" ]] || {
+      echo "Locked Ukrainian source is missing: $SOURCE_ROOT/github/$directory" >&2
+      exit 1
+    }
+  done
+  staging="$(mktemp -d "$PACK_ROOT/.uk-complete.XXXXXX")"
+  trap 'rm -rf "$staging"' EXIT
+  python3 "$REPO_ROOT/Tools/VocabularySources/build_ukrainian_dictionary.py" \
+    --stardict "$ARCHIVE" \
+    --unimorph "$SOURCE_ROOT/github/unimorph-ukr/ukr.xz" \
+    --supplement "$REPO_ROOT/Tools/VocabularySources/ukrainian-supplement.jsonl" \
+    --wiktionary "$SOURCE_ROOT/archives/ukwiktionary-latest-pages-articles.xml.bz2" \
+    --vesum "$SOURCE_ROOT/github/vesum-dict_uk/data/dict" \
+    --stress "$STRESS" --heteronyms "$HETERONYMS" \
+    --ipa-uk "$SOURCE_ROOT/github/ipa-uk" \
+    --mfa "$SOURCE_ROOT/archives/ukrainian_mfa.dict" \
+    --ubertext "$FREQUENCY" \
+    --kaikki "$SOURCE_ROOT/archives/kaikki.org-dictionary-Ukrainian.jsonl.gz" \
+    --tatoeba "$SOURCE_ROOT/archives/tatoeba-ukr-sentences.tsv.bz2" \
+    --ud-iu "$SOURCE_ROOT/github/ud-ukrainian-iu" \
+    --ud-parlamint "$SOURCE_ROOT/github/ud-ukrainian-parlamint" \
+    --brown "$SOURCE_ROOT/github/brown-uk-corpus" \
+    --leipzig "$SOURCE_ROOT/archives/leipzig-ukr-news-2020-1M.tar.gz" \
+    --stats "$staging/stats.json" \
+    --output "$staging/dictionary.jsonl"
+  swift run --package-path "$REPO_ROOT" neoanki-vocab compile \
+    --input "$staging/dictionary.jsonl" --output "$staging/dictionary.neovocab" \
+    --id neoanki.dictionary.uk-uk --title "NeoAnki Ukrainian Dictionary" \
+    --summary "$UK_COMPLETE_SUMMARY" \
+    --language uk --target-language uk --host-language uk \
+    --capability lexicon --capability pronunciation --capability morphology \
+    --capability corpus --capability frequency \
+    --source-id neoanki-ukrainian-dictionary --source-name "$UK_COMPLETE_SOURCES" \
+    --attribution "$UK_COMPLETE_ATTRIBUTION" --license "$UK_COMPLETE_LICENSE"
+  swift run --package-path "$REPO_ROOT" neoanki-vocab validate --pack "$staging/dictionary.neovocab"
+  mv "$staging/dictionary.neovocab" "$output"
+  cp "$staging/stats.json" "$PACK_ROOT/NeoAnki-Ukrainian-Dictionary.stats.json"
+  echo "Ukrainian dictionary ready: $output"
+  exit 0
+fi
+
 if [[ "${1:-}" == "--sum11-examples" ]]; then
   output="$PACK_ROOT/SUM11-Ukrainian-Examples.neovocab"
   if [[ -e "$output" ]]; then
@@ -61,14 +123,15 @@ if [[ "${1:-}" == "--sum11-examples" ]]; then
   python3 "$NORMALIZER" --input "$ARCHIVE" --output "$staging/base.jsonl" --dictionary sum11
   swift run --package-path "$REPO_ROOT" neoanki-vocab compile \
     --input "$staging/base.jsonl" --output "$staging/base.neovocab" \
-    --id stardict.sum11.uk.staging --title "SUM-11" --language uk --capability lexicon
+    --id stardict.sum11.uk.staging --title "SUM-11" --language uk --host-language uk --capability lexicon \
+    --format-version 1
   python3 "$REPO_ROOT/Tools/VocabularySources/enrich_ukrainian_inflections.py" \
     --base-pack "$staging/base.neovocab" --forms "$FORMS" \
     --supplement "$REPO_ROOT/Tools/VocabularySources/ukrainian-supplement.jsonl" --output "$staging/examples.jsonl"
   swift run --package-path "$REPO_ROOT" neoanki-vocab compile \
     --input "$staging/examples.jsonl" --output "$staging/examples.neovocab" \
     --id stardict.sum11.uk.v5 --title "СУМ-11 — Ukrainian with examples (v5)" \
-    --language uk --capability lexicon --capability pronunciation --capability morphology --capability corpus \
+    --language uk --host-language uk --capability lexicon --capability pronunciation --capability morphology --capability corpus \
     --source-id stardict-sum11 --source-name "СУМ-11 from StarDict and ВЕСУМ forms via UniMorph" \
     --license "Mixed СУМ-11 terms and ВЕСУМ CC BY-NC-SA 4.0; personal local use only" \
     --source-url "https://github.com/bakustarver/ukr-dictionaries-list-opensource/releases/download/0.1/Stardict.Ukr.zip"
@@ -119,6 +182,7 @@ swift run --package-path "$REPO_ROOT" neoanki-vocab compile \
   --title "SUM-11 — Ukrainian definitions (v4)" \
   --summary "Locked local SUM-11 short definitions and stressed headwords" \
   --language uk \
+  --host-language uk \
   --capability lexicon \
   --capability pronunciation \
   --source-id stardict-sum11 \
@@ -138,6 +202,8 @@ swift run --package-path "$REPO_ROOT" neoanki-vocab compile \
   --summary "Russian headwords indexed by exact Ukrainian translation spans" \
   --language ru \
   --language uk \
+  --target-language ru \
+  --host-language uk \
   --capability lexicon \
   --source-id stardict-ruuk-big \
   --source-name "Large Russian–Ukrainian dictionary from locked StarDict bundle" \

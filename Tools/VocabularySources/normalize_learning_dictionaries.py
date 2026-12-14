@@ -11,6 +11,7 @@ import io
 import json
 import re
 import sys
+import tarfile
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -31,8 +32,8 @@ WORDNET = {
 ENGLISH_DATA = Path(__file__).resolve().parent / "data/english"
 # Traits on the canonical form of a lowercase OEWN entry: the OANC written count of the lemma
 # in the entry's part of speech, and its SemCor sense tag count, which breaks ties. Reading Mode
-# ranks homographs by them (come: the verb, 4,067 uses, before the noun, 36). They are traits,
-# not `frequency`, which would change the pack's frequency bands.
+# ranks homographs by them (come: the verb, 4,067 uses, before the noun, 36). They stay traits
+# because they are per part of speech; the pack's `frequency` is per word (`word_frequencies`).
 USAGE_COUNT = "neoanki.usageCount"
 SENSE_TAG_COUNT = "neoanki.senseTagCount"
 WIKTIONARY = {
@@ -146,10 +147,47 @@ def variant_forms(variants):
     return result
 
 
+def usage_count(entry):
+    """An entry's ``neoanki.usageCount`` trait, or 0."""
+    for trait in entry["canonicalForm"]["grammaticalFeatures"]:
+        if trait["name"] == USAGE_COUNT:
+            return int(trait["value"])
+    return 0
+
+
+def word_frequencies(entries, usage, totals=None):
+    """Give each lowercase word one ``frequency``: its OANC written count summed over its parts of
+    speech (``totals`` when given, else the committed open-class ``usage``), on its most used entry
+    by usage count (the first one on a tie). Frequency bands list a pack's entries, so one entry per
+    word keeps a word from appearing once per part of speech (come: 4,103 on the verb, none on the
+    noun), and the entry that carries it is the one Reading Mode ranks first."""
+    if totals is None:
+        totals = {word: sum(counts.values()) for word, counts in (usage or {}).get("oanc", {}).items()}
+    best = {}
+    for index, entry in enumerate(entries):
+        headword = entry["canonicalForm"]["text"]["value"]
+        count = usage_count(entry)
+        if headword == headword.lower() and count and count > best.get(headword, (0, None))[0]:
+            best[headword] = (count, index)
+    for headword, (_, index) in best.items():
+        if totals.get(headword):
+            entries[index]["frequency"] = float(totals[headword])
+    return entries
+
+
 def wordnet_entries(path, data=None):
     """Normalized OEWN entries. With ``data`` (``english_data()``), lowercase entries carry
-    usage-count traits and archaic spellings as `variant` forms; letter senses ("the 1st letter
-    of the Roman alphabet") are labelled ``letter`` either way."""
+    usage-count traits, archaic spellings as `variant` forms, and one `frequency` per word
+    (``word_frequencies``); letter senses ("the 1st letter of the Roman alphabet") are labelled
+    ``letter`` either way."""
+    entries = list(wordnet_records(path, data))
+    if (data or {}).get("usage"):
+        return word_frequencies(entries, data["usage"])
+    return entries
+
+
+def wordnet_records(path, data=None):
+    """OEWN entries as ``wordnet_entries`` makes them, before frequencies are assigned."""
     synsets = {}
     headwords = set()
     for synset in elements(path, {"LexicalEntry", "Synset"}, "Lexicon"):
@@ -220,6 +258,110 @@ def tatoeba_metadata(details, cc0):
     return owners, open_ids
 
 
+# A word of a Tanaka corpus index line (Tatoeba jpn_indices): its dictionary form, then optionally
+# its reading, its JMdict entry (#1008490), its JMdict sense number, the form the sentence uses, and
+# ~ when the sentence was checked as a good example of the word.
+TANAKA_WORD = re.compile(
+    r"^(?P<head>[^()\[\]{}~]+)(?:\((?P<reading>[^)#]+)\))?(?:\(#(?P<seq>\d+)\))?"
+    r"(?:\[(?P<sense>\d+)\])?(?:\{(?P<surface>[^}]+)\})?(?P<good>~)?$")
+MAX_TANAKA_EXAMPLES_PER_SENSE = 5
+
+
+def tanaka_words(line):
+    """The words of a B-line as dicts of TANAKA_WORD's groups."""
+    return [match.groupdict() for token in line.split() if (match := TANAKA_WORD.match(token))]
+
+
+def jmdict_spellings(path):
+    """{spelling: {ent_seq}} and {(spelling, reading): {ent_seq}} over all of JMdict."""
+    by_spelling, by_pair = {}, {}
+    for entry in elements(path, {"entry"}, "JMdict"):
+        seq = entry.findtext("ent_seq")
+        kanji, kana = values(entry, "k_ele/keb"), values(entry, "r_ele/reb")
+        for spelling in kanji + kana:
+            by_spelling.setdefault(spelling, set()).add(seq)
+        for spelling in kanji or kana:
+            for reading in kana:
+                by_pair.setdefault((spelling, reading), set()).add(seq)
+    return by_spelling, by_pair
+
+
+def tanaka_examples(indices, jpn_details, jpn_cc0, eng_details, spellings):
+    """Tanaka corpus examples by JMdict entry: {ent_seq: [(sense number or None, example)]}.
+
+    A word links to an entry when the index names it (#seq) or when its spelling, with its reading
+    if given, belongs to exactly one JMdict entry; a homograph without either stays unlinked. Each
+    example keeps its Tatoeba sentence, owner and license, its exact target (the form the sentence
+    uses, when it occurs once), and the English sentence it is paired with as its translation."""
+    by_spelling, by_pair = spellings
+    rows = []
+    with tarfile.open(indices, "r:bz2") as archive:
+        member = next(item for item in archive.getmembers() if item.name.endswith("jpn_indices.csv"))
+        for line in archive.extractfile(member).read().decode("utf-8").splitlines():
+            columns = line.split("\t")
+            if len(columns) == 3:
+                rows.append(columns)
+    wanted_jpn, wanted_eng = {row[0] for row in rows}, {row[1] for row in rows}
+    japanese, owners = {}, {}
+    with bz2.open(jpn_details, "rt", encoding="utf-8") as source:
+        for line in source:
+            sentence_id, _, text, username, *_ = line.rstrip("\n").split("\t")
+            if sentence_id in wanted_jpn:
+                japanese[sentence_id] = text
+                if username and username != r"\N":
+                    owners[sentence_id] = username
+    with bz2.open(jpn_cc0, "rt", encoding="utf-8") as source:
+        open_ids = {line.split("\t", 1)[0] for line in source}
+    english = {}
+    with bz2.open(eng_details, "rt", encoding="utf-8") as source:
+        for line in source:
+            sentence_id, _, text, *_ = line.rstrip("\n").split("\t")
+            if sentence_id in wanted_eng:
+                english[sentence_id] = text
+    result = {}
+    for japanese_id, english_id, line in rows:
+        sentence = japanese.get(japanese_id)
+        if not sentence:
+            continue
+        for word in tanaka_words(line):
+            head = word["head"]
+            seqs = ({word["seq"]} if word["seq"] else by_pair.get((head, word["reading"]), set()) if word["reading"]
+                    else by_spelling.get(head, set()))
+            if len(seqs) != 1:
+                continue
+            target = unique_target(sentence, [word["surface"] or head], "ja")
+            if not target:
+                continue
+            provenance = {
+                "sourceID": "tatoeba", "sourceName": "Tatoeba (Tanaka Corpus index)", "recordID": japanese_id,
+                "license": "CC0 1.0" if japanese_id in open_ids else "CC BY 2.0 FR (Tatoeba default)",
+                "sourceURL": f"https://tatoeba.org/en/sentences/show/{japanese_id}",
+            }
+            if owner := owners.get(japanese_id):
+                provenance["attribution"] = owner
+            example = {"text": localized(sentence, "ja"), "provenance": provenance, "target": target}
+            if text := english.get(english_id):
+                example["translations"] = [localized(text, "en")]
+            result.setdefault(next(iter(seqs)), []).append(
+                (int(word["sense"]) if word["sense"] else None, bool(word["good"]), example))
+    return result
+
+
+def add_tanaka_examples(record_id, senses, examples):
+    """Adds an entry's Tanaka examples to the sense they name, or to its only sense: checked (~)
+    and shorter sentences first, at most MAX_TANAKA_EXAMPLES_PER_SENSE per sense, none twice."""
+    by_id = {sense["id"]: sense for sense in senses}
+    added = {}
+    for number, _, example in sorted(examples, key=lambda item: (not item[1], len(item[2]["text"]["value"]))):
+        sense = by_id.get(f"{record_id}:{number}") if number else senses[0] if len(senses) == 1 else None
+        if sense is None or added.get(sense["id"], 0) >= MAX_TANAKA_EXAMPLES_PER_SENSE:
+            continue
+        if any(item["text"]["value"] == example["text"]["value"] for item in sense["examples"]):
+            continue
+        sense["examples"].append(example)
+        added[sense["id"]] = added.get(sense["id"], 0) + 1
+
+
 def japanese_example(example, owners, open_ids):
     sentence = example.findtext(f"ex_sent[@{XML_LANGUAGE}='jpn']", "").strip()
     if not sentence:
@@ -238,6 +380,12 @@ def japanese_example(example, owners, open_ids):
     if owner:
         provenance["attribution"] = owner
     result = {"text": localized(sentence, "ja"), "provenance": provenance}
+    # The Tatoeba pair's English sentence, which JMdict prints with the Japanese one.
+    translations = list(dict.fromkeys(
+        node.text.strip() for node in example.findall("ex_sent")
+        if node.attrib.get(XML_LANGUAGE) == "eng" and node.text and node.text.strip()))[:32]
+    if translations:
+        result["translations"] = [localized(text, "en") for text in translations]
     if target := unique_target(sentence, values(example, "ex_text"), "ja"):
         result["target"] = target
     return result
@@ -382,7 +530,113 @@ def corpus_frequency(spellings, pairs, counts, labels=(), usually_kana=False, ka
     return total, readings
 
 
-def jmdict_entries(path, owners, open_ids, frequencies=None):
+KANJIUM = {
+    "sourceID": "kanjium",
+    "sourceName": "Kanjium pitch accent data",
+    "attribution": "Uros O. (mifunetoshiro), Kanjium",
+    "license": "CC BY-SA 4.0",
+    "sourceURL": "https://github.com/mifunetoshiro/kanjium",
+}
+# Kanjium's part-of-speech notes on an accent ("(副)0,(名)3": 0 as an adverb, 3 as a noun).
+ACCENT_PARTS_OF_SPEECH = {
+    "名": "noun", "副": "adverb", "形動": "na-adjective", "形": "adjective", "動": "verb", "代": "pronoun",
+    "感": "interjection", "接": "conjunction", "連体": "pre-noun adjectival", "助": "particle",
+    "助動": "auxiliary verb", "接尾": "suffix", "接頭": "prefix", "数": "numeral",
+}
+SMALL_KANA = set("ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ")
+
+
+def morae(kana):
+    """Kana split into morae: a small ゃ/ュ/ァ joins the kana before it; っ, ん and ー are morae."""
+    result = []
+    for character in kana:
+        if character in SMALL_KANA and result:
+            result[-1] += character
+        else:
+            result.append(character)
+    return result
+
+
+def accent_notation(kana, downstep):
+    """A reading with its pitch drop marked: はꜜし [1] (atamadaka), はし [0] (heiban),
+    はしꜜ [2] (odaka: the drop falls on a following particle). None when the number does not fit."""
+    units = morae(kana)
+    if not 0 <= downstep <= len(units):
+        return None
+    marked = "".join(unit + ("ꜜ" if index + 1 == downstep else "") for index, unit in enumerate(units))
+    return f"{marked} [{downstep}]"
+
+
+def parse_accents(value):
+    """Kanjium accent cells as (downstep, parts of speech): "(副)1,(形動)0" -> [(1, ("adverb",)), (0, ("na-adjective",))].
+    A note applies to the numbers after it until the next note ("(名)2,(代)2,0": 0 is a pronoun too)."""
+    result, notes = [], ()
+    for item in value.split(","):
+        item = item.strip()
+        if match := re.fullmatch(r"\(([^)]*)\)(.*)", item):
+            notes = tuple(ACCENT_PARTS_OF_SPEECH.get(note, note) for note in match.group(1).split(";") if note)
+            item = match.group(2)
+        if item.isdecimal():
+            result.append((int(item), notes))
+    return result
+
+
+def kanjium_accents(path):
+    """Kanjium accents.txt as {(spelling, hiragana reading): [(downstep, parts of speech)]}. A kana word
+    has no reading column, so its own spelling is its reading."""
+    accents = {}
+    with open(path, encoding="utf-8") as source:
+        for line in source:
+            columns = line.rstrip("\n").split("\t")
+            if len(columns) < 3 or not columns[0]:
+                continue
+            spelling, reading, cell = columns[0], columns[1] or columns[0], columns[2]
+            if parsed := parse_accents(cell):
+                accents.setdefault((spelling, hiragana(reading)), []).extend(
+                    value for value in parsed if value not in accents.get((spelling, hiragana(reading)), []))
+    return accents
+
+
+def reading_pronunciations(entry, pairs, accents):
+    """Kana readings (scheme ``kana``) and, with ``accents`` (``kanjium_accents``), their Tokyo pitch
+    accent (scheme ``pitch-accent``) for an entry group. Each applies to the reading's form and to the
+    written forms JMdict pairs it with, so choosing 箸 offers はꜜし [1] and 橋 offers はしꜜ [2]."""
+    ids = {entry["canonicalForm"]["text"]["value"]: entry["canonicalForm"]["id"]}
+    for value in entry["forms"]:
+        if value["kind"] in ("reading", "variant"):
+            ids.setdefault(value["text"]["value"], value["id"])
+    kana_forms = [spelling for spelling in ids if is_kana(spelling)]
+    result, accented = [], {}
+    for kana in kana_forms:
+        written = [kanji for kanji, reading in pairs if reading == kana and kanji in ids]
+        form_ids = [ids[spelling] for spelling in [*written, kana]]
+        result.append({"scheme": "kana", "label": "Reading",
+                       "representations": [{"text": {"_0": {"value": kana, "language": "ja"}}}],
+                       "formIDs": form_ids, "provenance": {**JMDICT, "recordID": entry["provenance"]["recordID"]}})
+        if not accents:
+            continue
+        for spelling in [*written, kana] if written else [kana]:
+            # A reading's own accent, or a kana word's, is listed under its kanji or under itself.
+            found = accents.get((spelling, hiragana(kana))) or (accents.get((kana, hiragana(kana))) if spelling == kana else None)
+            if not found:
+                continue
+            targets = [ids[spelling], ids[kana]] if spelling != kana else [ids[kana]]
+            for downstep, parts in found:
+                if notation := accent_notation(kana, downstep):
+                    label = "Pitch accent" + (f" ({', '.join(parts)})" if parts else "")
+                    if same := accented.get((label, notation)):
+                        same["formIDs"] = list(dict.fromkeys(same["formIDs"] + targets))
+                        continue
+                    accented[(label, notation)] = {
+                        "scheme": "pitch-accent", "label": label,
+                        "representations": [{"text": {"_0": {"value": notation, "language": "ja"}}}],
+                        "formIDs": list(dict.fromkeys(targets)),
+                        "provenance": {**KANJIUM, "recordID": f"{spelling}\t{kana}"}}
+                    result.append(accented[(label, notation)])
+    return result
+
+
+def jmdict_entries(path, owners, open_ids, frequencies=None, accents=None, tanaka=None):
     """Normalized JMdict entries, with JMdict's priority score as their frequency or, with
     `frequencies` (`bccwj_frequencies`), their BCCWJ count (`corpus_frequency`). Each reading
     and variant form then also carries its own count as a `frequency` trait, which ranks a lookup
@@ -396,10 +650,10 @@ def jmdict_entries(path, owners, open_ids, frequencies=None):
     kana entry いい under 良い) takes the median count of the matched entries with its priority
     score, so it keeps its place among them instead of ranking below every corpus word."""
     if frequencies is None:
-        for record in _jmdict_records(path, owners, open_ids, None):
+        for record in _jmdict_records(path, owners, open_ids, None, accents, tanaka):
             yield {**record["entry"], **({"frequency": float(record["score"])} if record["score"] else {})}
         return
-    records = list(_jmdict_records(path, owners, open_ids, frequencies))
+    records = list(_jmdict_records(path, owners, open_ids, frequencies, accents, tanaka))
     matched = {}
     for record in records:
         if record["score"] and record["count"]:
@@ -443,7 +697,7 @@ def _conjugations(record):
                                  "adjective (keiyoushi)"))}
 
 
-def _jmdict_records(path, owners, open_ids, frequencies):
+def _jmdict_records(path, owners, open_ids, frequencies, accents=None, tanaka=None):
     """Each JMdict entry group without its frequency, with its JMdict priority score, BCCWJ count
     and counts by kana spelling, kana spellings, whether it has kanji, and BCCWJ families."""
     for entry in elements(path, {"entry"}, "JMdict"):
@@ -489,6 +743,8 @@ def _jmdict_records(path, owners, open_ids, frequencies):
             for spelling in members:
                 membership[spelling].append(len(senses) - 1)
 
+        if tanaka and record_id in tanaka:
+            add_tanaka_examples(record_id, senses, tanaka[record_id])
         by_sense = {}
         for spelling, indexes in membership.items():
             if indexes:
@@ -496,7 +752,8 @@ def _jmdict_records(path, owners, open_ids, frequencies):
         for index, (indexes, spellings) in enumerate(by_sense.items()):
             headword, *variants = spellings
             group_senses = [senses[sense_index] for sense_index in indexes]
-            forms = [form(value, "ja", "reading" if value in readings else "variant") for value in variants]
+            forms = [{**form(value, "ja", "reading" if value in readings else "variant"), "id": f"form-{position}"}
+                     for position, value in enumerate(variants, start=1)]
             attested = dict.fromkeys(example["target"]["exactText"] for sense in group_senses
                                     for example in sense["examples"] if "target" in example)
             forms.extend(form(value, "ja", "inflected") for value in attested if value not in membership)
@@ -510,12 +767,13 @@ def _jmdict_records(path, owners, open_ids, frequencies):
             entry = {
                 "id": f"jmdict:{record_id}:{index}",
                 "language": "ja",
-                "canonicalForm": form(headword, "ja", "lemma"),
+                "canonicalForm": {**form(headword, "ja", "lemma"), "id": "canonical"},
                 "forms": forms,
                 "senses": group_senses,
                 "pronunciations": [],
                 "provenance": provenance,
             }
+            entry["pronunciations"] = reading_pronunciations(entry, pairs, accents)
             yield {"entry": entry, "score": score, "count": count, "readings": reading_counts,
                    "kana": [spelling for spelling in spellings if is_kana(spelling)],
                    "kanji": [spelling for spelling in spellings if not is_kana(spelling)],
@@ -535,13 +793,25 @@ def main():
                         help="Build OEWN entries without usage counts and archaic spellings")
     parser.add_argument("--bccwj", type=Path,
                         help="BCCWJ short-unit frequency list (TSV or zip) for JMdict entry frequencies")
+    parser.add_argument("--accents", type=Path,
+                        help="Kanjium accents.txt for JMdict pitch accent pronunciations")
+    parser.add_argument("--tanaka-indices", type=Path,
+                        help="Tatoeba jpn_indices.tar.bz2: sense-linked JMdict examples (needs --tatoeba-english)")
+    parser.add_argument("--tatoeba-english", type=Path,
+                        help="Tatoeba eng_sentences_detailed.tsv.bz2, for the English translations of Tanaka examples")
     args = parser.parse_args()
     if args.dictionary == "jmdict" and (not args.tatoeba_details or not args.tatoeba_cc0):
         parser.error("JMdict requires both Japanese Tatoeba attribution exports.")
+    if args.tanaka_indices and not args.tatoeba_english:
+        parser.error("--tanaka-indices requires --tatoeba-english.")
     entries = (wordnet_entries(args.input, None if args.no_english_data else english_data(args.english_data))
                if args.dictionary == "wordnet"
                else jmdict_entries(args.input, *tatoeba_metadata(args.tatoeba_details, args.tatoeba_cc0),
-                                   frequencies=bccwj_frequencies(args.bccwj) if args.bccwj else None))
+                                   frequencies=bccwj_frequencies(args.bccwj) if args.bccwj else None,
+                                   accents=kanjium_accents(args.accents) if args.accents else None,
+                                   tanaka=tanaka_examples(args.tanaka_indices, args.tatoeba_details, args.tatoeba_cc0,
+                                                          args.tatoeba_english, jmdict_spellings(args.input))
+                                   if args.tanaka_indices else None))
     with args.output.open("x", encoding="utf-8") as output:
         for entry in entries:
             output.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")

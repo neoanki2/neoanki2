@@ -26,8 +26,8 @@
       "kind": "http",
       "url": "https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
       "refreshURL": "https://kaikki.org/dictionary/Ukrainian/kaikki.org-dictionary-Ukrainian.jsonl.gz",
-      "bytes": 28005792,
-      "sha256": "bfd9f0fa6e33eed01d260027ff3df08635f65ac59202f24ce7ee8c8e1c524c1f",
+      "bytes": 36040429,
+      "sha256": "2b8074025c192314a3906b6bb33587ff1c97f06b398f422308001561124b9586",
       "validation": "gzip"
     },
     {
@@ -35,8 +35,8 @@
       "kind": "http",
       "url": "https://downloads.tatoeba.org/exports/per_language/ukr/ukr_sentences.tsv.bz2",
       "refreshURL": "https://downloads.tatoeba.org/exports/per_language/ukr/ukr_sentences.tsv.bz2",
-      "bytes": 1993125,
-      "sha256": "c9c469b4bef33475526c76e9693a846fb83a498d48d8eb31005a5f924ae90e53",
+      "bytes": 1997741,
+      "sha256": "6e340c692bda1e8ce28fc90b8cc21378c8f2642bcaf170e43257786404b5c15b",
       "validation": "bzip2"
     },
     {

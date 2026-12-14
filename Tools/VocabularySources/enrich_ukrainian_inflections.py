@@ -26,6 +26,9 @@ def enrich(base_pack: pathlib.Path, morphology: pathlib.Path, output: pathlib.Pa
 
     database = (base_pack / "lexicon.sqlite").resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(database, uri=True) as connection:
+        # Format 2 packs store compact binary payloads; read entries from a format 1 pack.
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise ValueError("Expected a format 1 pack; compile the base pack with --format-version 1.")
         forms_by_lemma = {match_key(lemma): {} for (lemma,) in connection.execute("SELECT canonical FROM entries")}
         supplemental_rows = []
         if supplement is not None:
