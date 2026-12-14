@@ -9,9 +9,12 @@ import SwiftUI
 // MARK: - Menu commands
 
 /// Keyboard equivalents for the library commands. macOS shows these on the
-/// menu items, which are their only owners.
+/// menu items, which are their only owners. Every Mac shell shortcut is a
+/// named constant like these (see `MacCommandShortcutTests`).
 enum LibraryCommandShortcut {
     static let newItem = KeyboardShortcut("n", modifiers: .command)
+    static let addWord = KeyboardShortcut("n", modifiers: [.command, .shift])
+    static let buildDeck = KeyboardShortcut("b", modifiers: [.command, .shift])
     static let browseItems = KeyboardShortcut("b", modifiers: [.command, .option])
     static let toggleAnswerColumn = KeyboardShortcut("a", modifiers: [.command, .option])
 }

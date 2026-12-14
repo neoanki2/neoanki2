@@ -7,7 +7,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ItemTypesMobileView: View {
-    @Environment(\.mobileUITestFixtures) private var fixtures
     @Bindable var model: MobileAppModel
     @State private var studioModel: ItemTypesFeatureModel?
 
@@ -23,10 +22,7 @@ struct ItemTypesMobileView: View {
         if let studioModel {
             ItemTypeStudioCatalogMobileView(
                 model: studioModel,
-                reloadLibrary: { try await model.reload() },
-                prepareCatalog: {
-                    try? await fixtures?.prepareStudio()
-                }
+                reloadLibrary: { try await model.reload() }
             )
         } else {
             ContentUnavailableView(
@@ -50,13 +46,6 @@ struct TransferToolsView: View {
         _review = State(initialValue: MobileImportReview(model: model))
     }
 
-    private var backupTestingDirectory: URL? {
-        let process = ProcessInfo.processInfo
-        guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              process.environment["NEOANKI_TEST_BACKUP_FIXTURE"] == "1" else { return nil }
-        return FileManager.default.temporaryDirectory.appendingPathComponent("ui-test-backups", isDirectory: true)
-    }
-
     var body: some View {
         List {
             Section("Import") {
@@ -73,7 +62,7 @@ struct TransferToolsView: View {
             }
             if let libraryBackup {
                 Section("Library Backup") {
-                    LibraryBackupControls(model: libraryBackup, testingDirectory: backupTestingDirectory)
+                    LibraryBackupControls(model: libraryBackup)
                 }
             }
         }
@@ -142,10 +131,6 @@ struct TransferToolsView: View {
                         } footer: {
                             Text("Fix these rows in the file, then choose it again.")
                         }
-                        if isRowErrorScenario {
-                            Button("Use Fixed File") { Task { await loadRowErrorFixture(fixed: true) } }
-                                .accessibilityIdentifier("use-fixed-import-fixture")
-                        }
                     }
                     if review.isWorking { ProgressView("Importing…") }
                 }
@@ -176,37 +161,6 @@ struct TransferToolsView: View {
             }
         }
         .alert("Import Failed", isPresented: Binding(get: { review.errorMessage != nil }, set: { if !$0 { review.errorMessage = nil } })) { Button("OK", role: .cancel) {} } message: { Text(review.errorMessage ?? "Please verify the file and try again.") }
-        .task {
-            let process = ProcessInfo.processInfo
-            let scenario = process.environment["NEOANKI_TEST_SCENARIO"] ?? ""
-            if process.arguments.contains("-NeoAnkiUITestingReset"), ["mobile-transfer", "mobile-transfer-error"].contains(scenario) {
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sample.json")
-                do {
-                    let source = scenario == "mobile-transfer-error" ? MobileImportUITestFixture.invalidJSON : MobileImportUITestFixture.sampleJSON
-                    try Data(source.utf8).write(to: file)
-                    await review.select(file)
-                    try? FileManager.default.removeItem(at: file)
-                } catch { review.errorMessage = MobileAppModel.message(for: error) }
-            }
-            if isRowErrorScenario { await loadRowErrorFixture(fixed: false) }
-        }
-    }
-
-    private var isRowErrorScenario: Bool {
-        let process = ProcessInfo.processInfo
-        return process.arguments.contains("-NeoAnkiUITestingReset")
-            && process.environment["NEOANKI_TEST_SCENARIO"] == "mobile-transfer-row-errors"
-    }
-
-    /// Reset-only fixture for the import failure, fix, and retry journey. The
-    /// fixed file stands in for choosing a corrected copy in the Files app.
-    private func loadRowErrorFixture(fixed: Bool) async {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Rows.json")
-        do {
-            try Data(MobileImportUITestFixture.rowsJSON(fixed: fixed).utf8).write(to: file)
-            await review.replace(with: file)
-            try? FileManager.default.removeItem(at: file)
-        } catch { review.errorMessage = MobileAppModel.message(for: error) }
     }
 }
 

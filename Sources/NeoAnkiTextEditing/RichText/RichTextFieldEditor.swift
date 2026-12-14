@@ -74,14 +74,6 @@ public struct RichTextFieldEditor: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
             }
-
-            if ProcessInfo.processInfo.environment["NEOANKI_TESTING"] == "1",
-               let accessibilityIdentifier {
-                Text(SpanFormatting.testingDescription(from: spans))
-                    .accessibilityIdentifier("\(accessibilityIdentifier)-spans")
-                    .frame(width: 1, height: 1)
-                    .opacity(0.01)
-            }
         }
         .alert("Add Link", isPresented: $isLinkEditorPresented) {
             TextField("https://example.com", text: $linkDraft)

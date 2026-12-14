@@ -4,20 +4,10 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import NeoAnkiVocabularyKit
 
-/// UI-test and headless-journey fixture for the vocabulary screens. It runs
-/// only for a reset UI-test launch that names one of these scenarios; the
-/// production library model knows nothing about it.
-enum MobileVocabularyVisualFixture: String {
-    case vocabulary = "mobile-vocabulary"
-    case itemLookup = "mobile-item-lookup"
-
-    @MainActor
-    static func seedIfRequested(into packs: VocabularyPackLibraryModel, library: (any LibraryRepository)? = nil) async throws {
-        let process = ProcessInfo.processInfo
-        guard process.arguments.contains("-NeoAnkiUITestingReset"),
-              let scenario = Self(rawValue: process.environment["NEOANKI_TEST_SCENARIO"] ?? "") else { return }
-        try await scenario.seed(into: packs, library: library)
-    }
+/// Headless-journey fixture for the vocabulary screens.
+enum MobileVocabularyVisualFixture {
+    case vocabulary
+    case itemLookup
 
     /// Installs the acceptance dictionary; the item-lookup scenario also adds
     /// its photo, stress, and deck fixtures to `library`.
@@ -61,12 +51,5 @@ enum MobileVocabularyVisualFixture: String {
         _ = try VocabularyPackCompiler.compile(jsonlURL: entries, to: package,
             descriptor: .init(id: "visual.en", title: "Acceptance Lexicon", languages: ["en"], capabilities: [.lexicon]))
         _ = try await packs.sync.installLocal(from: package)
-#if DEBUG && targetEnvironment(simulator)
-        // Optional real-pack regression coverage stays inside the disposable
-        // Simulator fixture path and never applies to a physical installation.
-        if let path = ProcessInfo.processInfo.environment["NEOANKI_TEST_LARGE_DICTIONARY"] {
-            _ = try await packs.sync.installLocal(from: URL(fileURLWithPath: path))
-        }
-#endif
     }
 }

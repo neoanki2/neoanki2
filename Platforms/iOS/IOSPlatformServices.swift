@@ -1,7 +1,6 @@
 import BackgroundTasks
 import Foundation
 import NeoAnkiApplication
-import NeoAnkiCloudSync
 import NeoAnkiCore
 import NeoAnkiFeatures
 import NeoAnkiWidgetContract
@@ -70,60 +69,6 @@ actor IOSAppIconBadgePublisher: AppIconBadgePublishing {
     }
 }
 
-#if targetEnvironment(simulator)
-/// A deterministic slow-OS fixture for the real nested study editor journey.
-/// Enabled only by the reset-only UI-test launch path in the composition root.
-actor IOSItemEditBadgeUITestGate: AppIconBadgePublishing {
-    private struct Receipt: Encodable {
-        let version = 1
-        let nonce: String
-        let phase: String
-        let itemID: UUID?
-        let fieldID: UUID
-        let originalPrompt: String
-        let originalText: String
-        let observedText: String?
-    }
-    private let library: any LibraryBrowsing
-    private let publisher = IOSAppIconBadgePublisher()
-    private let nonce: String
-    private let originalPrompt: String
-    private let originalText = "Original answer"
-    private let receiptURL: URL
-    private var watchedItemID: UUID?
-    private var held: [CheckedContinuation<Void, Never>] = []
-
-    init(library: any LibraryBrowsing, nonce: UUID) {
-        self.library = library
-        self.nonce = nonce.uuidString
-        originalPrompt = "Original study question " + nonce.uuidString
-        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("neoanki-editor-gate", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        receiptURL = folder.appendingPathComponent(nonce.uuidString + "-held.json")
-        let receipt = Receipt(nonce: nonce.uuidString, phase: "armed", itemID: nil,
-            fieldID: BuiltInItemTypes.backFieldID, originalPrompt: originalPrompt, originalText: originalText, observedText: nil)
-        if let bytes = try? JSONEncoder().encode(receipt) { try? bytes.write(to: folder.appendingPathComponent(nonce.uuidString + "-armed.json"), options: .atomic) }
-    }
-
-    func publish(_ badge: AppIconBadge) async throws {
-        if watchedItemID == nil {
-            let candidates = try await library.items(scope: .allDecks, sort: .createdAscending, search: originalPrompt)
-            watchedItemID = candidates.first(where: { $0.title == originalPrompt && $0.itemTypeID == BuiltInItemTypes.basicID })?.id
-        }
-        if let id = watchedItemID, let item = try await library.item(id: id)?.item,
-           case let .text(observed, _)? = item.value(for: BuiltInItemTypes.backFieldID), observed != originalText {
-            // Exact watched item + field transition, never a broad content search.
-            let receipt = Receipt(nonce: nonce, phase: "held", itemID: id,
-                fieldID: BuiltInItemTypes.backFieldID, originalPrompt: originalPrompt, originalText: originalText, observedText: observed)
-            try JSONEncoder().encode(receipt).write(to: receiptURL, options: .atomic)
-            await withCheckedContinuation { held.append($0) }
-        }
-        try await publisher.publish(badge)
-    }
-}
-#endif
-
 actor AppGroupWidgetPublisher: WidgetSnapshotPublishing {
     private let suite = UserDefaults(suiteName: DueWidgetContract.appGroupSuiteName)
     private var published: DueWidgetSnapshot?
@@ -136,58 +81,6 @@ actor AppGroupWidgetPublisher: WidgetSnapshotPublishing {
         suite?.set(try DueWidgetContract.encode(snapshot), forKey: DueWidgetContract.snapshotKey)
         WidgetCenter.shared.reloadTimelines(ofKind: DueWidgetContract.widgetKind)
         published = snapshot
-    }
-}
-
-/// Reset-only Simulator fixture. Uses the production codec and restore adapter
-/// while keeping visual recovery acceptance independent of a signed account.
-actor MobileSyncRecoveryUITestService: SyncService {
-    private let repository: SQLiteLibraryRepository
-    private let adapter: SQLiteLibrarySyncAdapter
-    private var seeded = false
-    private var pending: [SyncIssue] = []
-
-    init(repository: SQLiteLibraryRepository) {
-        self.repository = repository
-        adapter = SQLiteLibrarySyncAdapter(repository: repository)
-    }
-    func start() async {
-        guard !seeded else { return }
-        seeded = true
-        do {
-            let deck = Deck(name: "Preserved reading deck")
-            _ = try await repository.createDeck(deck)
-            let records = try await adapter.encode(
-                changes: repository.changes(after: 0, limit: 1_000), deviceID: "visual-fixture")
-            guard let record = records.first(where: { $0.id == deck.id.uuidString && $0.resourceKind == "deck" }) else { return }
-            let copy = SyncConflictCopy(resourceKind: "deck", originalResourceID: record.id,
-                                        sourceDeviceID: "another-device", payload: record.payload)
-            // The accepted version must differ from the preserved payload.
-            // Identical content is intentionally acknowledged without a copy.
-            _ = try await repository.updateDeck(Deck(id: deck.id, name: "Synced reading deck"))
-            let invalid = SyncConflictCopy(resourceKind: "deck", originalResourceID: UUID().uuidString,
-                                           sourceDeviceID: "another-device", payload: Data("invalid".utf8))
-            pending = [
-                SyncIssue(kind: .deckConflict, resourceID: record.id,
-                          summary: "Another device changed this deck. Your earlier version is preserved.", conflictCopy: copy),
-                SyncIssue(kind: .invalidRemoteChange, resourceID: invalid.originalResourceID,
-                          summary: "This preserved copy could not be verified. Retry or dismiss this issue.", conflictCopy: invalid),
-            ]
-        } catch {
-            pending = [SyncIssue(kind: .invalidRemoteChange, resourceID: "visual-fixture",
-                                 summary: error.localizedDescription)]
-        }
-    }
-    func synchronize() async {}
-    func stop() async {}
-    func status() async -> SyncStatus { pending.isEmpty ? .current(lastSync: .now) : .needsAttention(issueCount: pending.count) }
-    func issues() async -> [SyncIssue] { pending }
-    func retryIssue(id: UUID) async {}
-    func dismissIssue(id: UUID) async { pending.removeAll { $0.id == id } }
-    func restoreConflictCopy(forIssueID id: UUID) async throws {
-        guard let copy = pending.first(where: { $0.id == id })?.conflictCopy else { return }
-        try await adapter.restoreConflictCopy(copy)
-        pending.removeAll { $0.id == id }
     }
 }
 

@@ -7,8 +7,8 @@ import Testing
 @testable import NeoAnkiMobile
 @testable import NeoAnkiSharedUI
 
-/// Headless coverage of the iOS navigation, deck, Library, and New Item
-/// journeys in `Platforms/iOSUITests/NeoAnki2MobileUITests.swift`. The tests
+/// Unit coverage of the iOS navigation, deck, Library, and New Item
+/// journeys. The tests
 /// use the mobile hub inventories, the shared item editor draft behind New
 /// Item and Edit Item, and the feature models against a real SQLite library. Native
 /// pickers, the platform accessibility audit, keyboard focus, and audio
@@ -140,7 +140,7 @@ struct IOSNavigationAuthoringJourneyTests {
     @Test func scopedBrowseSelectionAttentionAndSavedRecordingPersistence() async throws {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
-        try await MobileRedesignUITestSeeder.seed(library: library.repository)
+        try await MobileRedesignFixture.seed(library: library.repository)
         await library.model.refresh()
         let root = try library.deck(named: "Study Fixtures")
         let attentionDeck = try library.deck(named: "Needs Attention")
@@ -191,7 +191,7 @@ struct IOSNavigationAuthoringJourneyTests {
     @Test func allFieldAuthoringMediaRemovalAndPickerCancellation() async throws {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
-        try await MobileRedesignUITestSeeder.seed(library: library.repository)
+        try await MobileRedesignFixture.seed(library: library.repository)
         await library.model.refresh()
         let row = try #require(try await library.model.loadBrowse(scope: .allDecks)
             .first { $0.title.hasPrefix("Authoring media fixture") })
@@ -286,7 +286,7 @@ struct IOSNavigationAuthoringJourneyTests {
         let type = try await library.itemType(named: "Photo Names")
         let photo = try #require(type.fields.first { $0.name == "Photo" })
         let name = try #require(type.fields.first { $0.name == "Name" })
-        let oversized = try MobileImageAttachmentUITestFixture.makeOversizedPNG()
+        let oversized = try MobileImageAttachmentFixture.makeOversizedPNG()
         #expect(oversized.count > MediaValidation.maxBytes(for: .image))
 
         var draft = ItemEditorDraft(newItemOf: type)

@@ -7,18 +7,16 @@ import NeoAnkiFeatures
 import Testing
 @testable import NeoAnki2
 
-// Headless counterparts of the Mac study and scheduling UI journeys
-// (UITests/NeoAnki2UITests/StudyUITests.swift, StudyExtendedUITests.swift, and
-// the scheduling checks in LibraryUITests and ScopeHomeAndBrowseTests). Each
-// test walks the same steps through the models the views render —
-// `StudySurfacePresentation`, `StudyMenuItem`, `StudyCommandHandlers`, and
-// `ScopeHomeDueAction` — over a real SQLite library seeded the way the UI test
-// seeds it. Nothing here opens a window.
+// The Mac study and scheduling journeys, headless. Each test walks the steps
+// through the models the views render — `StudySurfacePresentation`,
+// `StudyMenuItem`, `StudyCommandHandlers`, and `ScopeHomeDueAction` — over a
+// real SQLite library seeded by a MacJourneyScenarioSeeder scenario. Nothing
+// here opens a window.
 
 // MARK: - Journey driver
 
-/// One window's worth of library and study models, driven the way the UI
-/// helpers drive the app: `startStudy`, `revealAndGrade`, `finishStudySession`,
+/// One window's worth of library and study models, driven through journey
+/// steps: `startStudy`, `revealAndGrade`, `finishStudySession`,
 /// `endStudyViaMenu`, `assertNothingDue`, and `assertDueCardsAvailable`.
 @MainActor
 private final class MacStudyJourney {
@@ -39,7 +37,7 @@ private final class MacStudyJourney {
         store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
         try await store.bootstrap()
         library = SQLiteLibraryRepository(store: store)
-        try await UITestScenarioSeeder.seed(scenario: scenario, environment: [:], store: library)
+        try await MacJourneyScenarioSeeder.seed(scenario: scenario, store: library)
         items = ItemsModel(store: store, mediaStore: await store.media)
         decks = DecksModel(store: store)
         scheduling = SchedulingModel(store: store)
@@ -252,7 +250,7 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
         .joined(separator: "\n")
 }
 
-// MARK: - StudyUITests
+// MARK: - Study
 
 @Test @MainActor func studyBasicItemFlow() async throws {
     let journey = try await MacStudyJourney()
@@ -363,7 +361,7 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     let item = try #require(journey.items.items.first { $0.title == "Reverse Q" })
     #expect(item.cardCount == 2)
 
-    // Siblings may be spread across days, so — like the UI check — study
+    // Siblings may be spread across days, so study
     // whatever this session offers until it completes, then leave.
     await journey.startStudy()
     var prompts: [String] = []
@@ -512,7 +510,7 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     #expect(journey.model.reviewedCount == 0)
 }
 
-// MARK: - StudyExtendedUITests
+// MARK: - Extended study
 
 @Test @MainActor func startStudyViaMenu() async throws {
     let journey = try await MacStudyJourney()
@@ -581,7 +579,7 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     let journey = try await MacStudyJourney(scenario: "study-arrange")
     await journey.startStudy()
 
-    // Move Down is disabled until an item is selected, so the UI check's
+    // Move Down is disabled until an item is selected, so the journey's
     // conditional click is a no-op here too.
     #expect(journey.model.selectedArrangementIndex == nil)
     journey.triggerPrimaryAction()

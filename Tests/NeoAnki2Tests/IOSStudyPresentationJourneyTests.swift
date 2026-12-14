@@ -8,8 +8,7 @@ import Testing
 @testable import NeoAnkiMobile
 @testable import NeoAnkiSharedUI
 
-// Headless counterparts of the iPhone and iPad study journeys in
-// Platforms/iOSUITests/NeoAnki2MobileUITests.swift. Each test walks the UI
+// Unit coverage of the iPhone and iPad study journeys. Each test walks the
 // journey's steps through the shared LibraryFeatureModel and
 // StudyFeatureModel over a real SQLite library, and asserts what the screen
 // would show through the same presentation types the SwiftUI views render.
@@ -342,7 +341,7 @@ struct MobileStudyScreen {
     // MARK: - Study modes
 
     @Test func japaneseAcademyStudyAlternatesLessonsAndVocabulary() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seedCourseStudy)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seedCourseStudy)
         defer { journey.cleanup() }
         let course = try journey.deck(named: "Japanese Academy - Level 1")
         let session = try await journey.study(.deck(course.id), title: course.name)
@@ -383,7 +382,7 @@ struct MobileStudyScreen {
     }
 
     @Test func extraStudyFromRegularCompletionAndDeck() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seedExtraStudy)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seedExtraStudy)
         defer { journey.cleanup() }
         let model = journey.model
         let deck = try journey.deck(named: "Extra Study")
@@ -435,7 +434,7 @@ struct MobileStudyScreen {
         // Pixel geometry needs a GUI session. Headlessly, the prompt keeps its
         // place when it remains the first rendered component of the same Focus
         // layout before and after reveal, with the answer added below it.
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seedPoetryReveal)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seedPoetryReveal)
         defer { journey.cleanup() }
         let deck = try journey.deck(named: "Poetry Reveal")
         #expect(try await journey.dueNow(.deck(deck.id)).showsStudyButton)
@@ -457,7 +456,7 @@ struct MobileStudyScreen {
     }
 
     @Test func typedCardRevealsWithoutVerdictAndShowsMatchingAnswerOnce() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seedAnswerReview)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seedAnswerReview)
         defer { journey.cleanup() }
         let deck = try journey.deck(named: "Answer Review")
         let session = try await journey.study(.deck(deck.id), title: deck.name)
@@ -488,7 +487,7 @@ struct MobileStudyScreen {
     }
 
     @Test func typedAnswerComparisonKeepsSubmittedAnswer() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seedAnswerReview)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seedAnswerReview)
         defer { journey.cleanup() }
         let deck = try journey.deck(named: "Answer Review")
         let session = try await journey.study(.deck(deck.id), title: deck.name)
@@ -512,7 +511,7 @@ struct MobileStudyScreen {
     }
 
     @Test func studyModesLayoutsAndFullContentConcealment() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seed)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seed)
         defer { journey.cleanup() }
         let model = journey.model
         let root = try journey.deck(named: "Study Fixtures")
@@ -688,7 +687,7 @@ struct MobileStudyScreen {
     @Test func responseControlsIdentifyAndCheckAllThreeModes() async throws {
         for (mode, title) in [("target", "Type the target"), ("replacement", "Type the target"),
                               ("rewrite", "Type a rewrite"), ("choose", "Choose")] {
-            let journey = try await MobileJourneyLibrary { try await MobileGrammarExerciseUITestFixture.seed(mode: mode, library: $0) }
+            let journey = try await MobileJourneyLibrary { try await MobileGrammarExerciseFixture.seed(mode: mode, library: $0) }
             defer { journey.cleanup() }
             let session = try await journey.study()
             let card = try #require(session.currentCard)
@@ -732,7 +731,7 @@ struct MobileStudyScreen {
     @Test func promptFitsPortraitAndLandscapeAndKeepsAnswerReadable() async throws {
         // Pixel heights need a GUI session; this covers the fit decision and
         // the point size it derives from portrait and landscape stages.
-        let journey = try await MobileJourneyLibrary(seed: MobileFitStudyAreaUITestFixture.seed)
+        let journey = try await MobileJourneyLibrary(seed: MobileFitStudyAreaFixture.seed)
         defer { journey.cleanup() }
         let session = try await journey.study()
         var screen = try MobileStudyScreen(session)

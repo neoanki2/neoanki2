@@ -837,12 +837,9 @@ public struct CardSetupEditorView: View {
     @ViewBuilder
     private func emptyHole(_ hole: CardWireframeHole, setupIndex: Int) -> some View {
         let usesIncreasedContrast = colorSchemeContrast == .increased
-        let foreground: Color = usesIncreasedContrast
-            ? (colorScheme == .dark ? .black : .white)
-            : .primary
-        let background: Color = usesIncreasedContrast
-            ? (colorScheme == .dark ? .white : .black)
-            : Color.accentColor.opacity(0.12)
+        let colors = SharedDesignSystem.emptyHoleColors(colorScheme: colorScheme, contrast: colorSchemeContrast)
+        let foreground = colors.foreground
+        let background = colors.fill
         let border: Color = usesIncreasedContrast
             ? foreground
             : Color.accentColor.opacity(0.5)

@@ -8,7 +8,7 @@ import Testing
 // computed. Format 8 added `fitStudyArea` to the canonical template, and
 // format 5 replaced prompt/answer sides with compositions, so these files are
 // verified with the canonicalization of the format that wrote them. The
-// fixtures are the unmodified files the UI journeys import.
+// fixtures are the unmodified files the Mac import journey tests read.
 
 private let repositoryRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
@@ -16,8 +16,8 @@ private let repositoryRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
 
-private func uiFixture(_ name: String) -> URL {
-    repositoryRoot.appendingPathComponent("UITests/Fixtures/\(name).neodeck")
+private func appFixture(_ name: String) -> URL {
+    repositoryRoot.appendingPathComponent("Tests/NeoAnki2Tests/Fixtures/\(name).neodeck")
 }
 
 private let formatOneFixture = repositoryRoot
@@ -82,12 +82,12 @@ private func importedFields(_ store: ItemStore) async throws -> [String] {
 private let invalidDigest = PortableDeckError.invalidPackage("An item type digest is invalid.")
 
 @Test func checkedInMinimalPortableDeckFromFormatFiveImports() async throws {
-    #expect(try manifestVersion(of: uiFixture("minimal")) == 5)
+    #expect(try manifestVersion(of: appFixture("minimal")) == 5)
     let directory = try legacyTestDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try await legacyStore(in: directory)
 
-    let result = try await PortableDeck.importDeck(from: uiFixture("minimal"), into: store)
+    let result = try await PortableDeck.importDeck(from: appFixture("minimal"), into: store)
 
     #expect(result.itemCount == 1)
     #expect(try await store.listDecks().map(\.name) == ["Portable Import"])
@@ -104,7 +104,7 @@ private let invalidDigest = PortableDeckError.invalidPackage("An item type diges
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try await legacyStore(in: directory)
 
-    let first = try await PortableDeck.importDeck(from: uiFixture("conflict-first"), into: store)
+    let first = try await PortableDeck.importDeck(from: appFixture("conflict-first"), into: store)
     #expect(first.itemCount == 1)
     #expect(first.createdItemTypeCount == 1)
     #expect(try await store.listDecks().map(\.name) == ["Conflict Deck"])
@@ -113,13 +113,13 @@ private let invalidDigest = PortableDeckError.invalidPackage("An item type diges
     #expect(try await store.fetchItem(id: firstItem.id)?.itemType.name == "Portable Custom")
 
     // Re-importing the same legacy file reuses the mapped type.
-    let repeated = try await PortableDeck.importDeck(from: uiFixture("conflict-first"), into: store)
+    let repeated = try await PortableDeck.importDeck(from: appFixture("conflict-first"), into: store)
     #expect(repeated.createdItemTypeCount == 0)
     #expect(repeated.reusedItemTypeCount == 1)
 
     // Same origin, revised schema: the conflict must still be reported.
     await #expect {
-        try await PortableDeck.importDeck(from: uiFixture("conflict"), into: store)
+        try await PortableDeck.importDeck(from: appFixture("conflict"), into: store)
     } throws: { error in
         if case .typeConflict = error as? PortableDeckError { return true }
         return false
@@ -127,7 +127,7 @@ private let invalidDigest = PortableDeckError.invalidPackage("An item type diges
     #expect(try await store.listItems().count == 2)
 
     let revised = try await PortableDeck.importDeck(
-        from: uiFixture("conflict"), into: store, conflictResolution: .importAsDistinctRevision
+        from: appFixture("conflict"), into: store, conflictResolution: .importAsDistinctRevision
     )
     #expect(revised.createdItemTypeCount == 1)
     var typeNames: Set<String> = []
@@ -155,9 +155,9 @@ private let invalidDigest = PortableDeckError.invalidPackage("An item type diges
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try await legacyStore(in: directory)
     let edits = [
-        (uiFixture("minimal"), "UPDATE fields SET name = 'Fronts' WHERE name = 'Front'"),
-        (uiFixture("minimal"), "UPDATE templates SET fit_study_area = 1"),
-        (uiFixture("conflict-first"), "UPDATE item_types SET name = 'Portable Custom Revised'"),
+        (appFixture("minimal"), "UPDATE fields SET name = 'Fronts' WHERE name = 'Front'"),
+        (appFixture("minimal"), "UPDATE templates SET fit_study_area = 1"),
+        (appFixture("conflict-first"), "UPDATE item_types SET name = 'Portable Custom Revised'"),
         (formatOneFixture, "UPDATE fields SET name = 'Fronts' WHERE name = 'Front'"),
         (formatOneFixture, "UPDATE templates SET name = 'Other'"),
     ]

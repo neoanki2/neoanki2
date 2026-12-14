@@ -1,7 +1,7 @@
 import Foundation
 
-/// Reset-only files for the Transfer UI journeys and their headless tests.
-enum MobileImportUITestFixture {
+/// Import files for the headless Transfer journeys.
+enum MobileImportFixture {
     static let sampleJSON = #"{"itemType":"Basic","rows":[{"Front":"Imported question","Back":"Imported answer"}]}"#
     static let invalidJSON = "invalid JSON"
     /// Row two lacks its required Back; row three names a field Basic lacks.

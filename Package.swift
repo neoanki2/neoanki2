@@ -282,6 +282,8 @@ let package = Package(
                 "NeoAnkiTemplateMigration",
             ],
             path: "Tests/NeoAnki2Tests",
+            // Read by path from the source tree, as the import journeys do.
+            exclude: ["Fixtures"],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .testTarget(

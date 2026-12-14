@@ -1,128 +1,45 @@
 import NeoAnkiApplication
 import NeoAnkiFeatures
 import NeoAnkiCloudSync
-import NeoAnkiVocabularyKit
 import NeoAnkiMobile
 import SwiftUI
 import UIKit
 import OSLog
+
+/// The production adapters: the SQLite library, CloudKit sync and dictionary
+/// catalog, and the system notification, badge, and widget publishers.
+extension MobileAppAdapters where Library == SQLiteLibraryRepository {
+    static var iOS: Self {
+        MobileAppAdapters(
+            openLibrary: { try SQLiteLibraryRepository(databaseURL: $0.databaseURL) },
+            makeSyncService: { LazySyncCoordinator(repository: $0, layout: $1) },
+            makePackCloudTransport: { CKVocabularyPackCloudTransport() },
+            makeNotifier: { IOSNotificationScheduler() },
+            makeWidgetPublisher: { AppGroupWidgetPublisher() },
+            makeBadgePublisher: { IOSAppIconBadgePublisher() },
+            makeSettingsStore: { UserDefaultsMobileSettingsStore() }
+        )
+    }
+}
 
 @main
 struct NeoAnkiIOSApp: App {
     @UIApplicationDelegateAdaptor(IOSCloudSyncAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: LibraryFeatureModel
-    private let fixtures: MobileUITestFixtures
-    private let storage: LibraryStorageLayout
-    private var packCloudTransport: (any VocabularyPackCloudTransport)? {
-        if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") {
-            return MobileVocabularyCloudUITestTransport.makeIfRequested()
-        }
-        return CKVocabularyPackCloudTransport()
-    }
-
-    private var usesAccessibilityUITestEnvironment: Bool {
-        ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingAccessibility")
-    }
-
-    private var usesCardSetupAccessibilityTestHost: Bool {
-        let process = ProcessInfo.processInfo
-        return process.arguments.contains("-NeoAnkiUITestingReset")
-            && process.arguments.contains("-NeoAnkiUITestingAccessibility")
-            && process.arguments.contains("-NeoAnkiUITestingCardSetupAccessibilityEditor")
-            && process.environment["NEOANKI_TEST_SCENARIO"] == "item-type-studio"
-    }
+    private let composition: MobileAppComposition
 
     init() {
-        let libraryDirectory = LibraryStorageLayout.standardLibraryDirectory()
-        try! FileManager.default.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
-        let storage = LibraryStorageLayout.iOS(libraryDirectory: libraryDirectory)
-        self.storage = storage
-        let usesAccessibilityUITestEnvironment = ProcessInfo.processInfo.arguments.contains(
-            "-NeoAnkiUITestingAccessibility"
-        )
-        if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") {
-            // Keep ordinary UI journeys deterministic, but leave UIKit motion
-            // enabled for the accessibility matrix so the injected SwiftUI
-            // reduced-motion environment remains the behavior under test.
-            UIView.setAnimationsEnabled(usesAccessibilityUITestEnvironment)
-            let fileManager = FileManager.default
-            for url in [
-                storage.databaseURL,
-                URL(fileURLWithPath: storage.databaseURL.path + "-wal"),
-                URL(fileURLWithPath: storage.databaseURL.path + "-shm"),
-                storage.vocabularyPacksDirectory,
-                storage.restorePlan.safetyDirectory,
-                fileManager.temporaryDirectory.appendingPathComponent("ui-test-backups", isDirectory: true),
-            ] + storage.restorePlan.syncStateDirectories {
-                try? fileManager.removeItem(at: url)
-            }
-            for key in [MobilePreferences.concealsAnswers, StudyPreferences.usesPassFailGrades] {
-                UserDefaults.standard.removeObject(forKey: key)
-            }
-            UserDefaultsMobileSettingsStore.reset()
-        }
-        let repository = try! SQLiteLibraryRepository(databaseURL: storage.databaseURL)
-        let usesSyncFixture = ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
-            && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-sync-recovery"
-        let usesPackFixture = ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
-            && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-vocabulary-cloud"
-        if usesSyncFixture || usesPackFixture {
-            UserDefaults.standard.set(true, forKey: UserDefaultsMobileSettingsStore.Key.syncEnabled)
-        }
-        let syncService: any SyncService
-        if usesPackFixture { syncService = DisabledSyncService() }
-        else if usesSyncFixture { syncService = MobileSyncRecoveryUITestService(repository: repository) }
-        else { syncService = LazySyncCoordinator(repository: repository, layout: storage) }
-        let badgePublisher: any AppIconBadgePublishing
-        #if targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset"),
-           ProcessInfo.processInfo.environment["NEOANKI_TEST_HOLD_EDIT_BADGE"] == "1",
-           let rawNonce = ProcessInfo.processInfo.environment["NEOANKI_EDITOR_GATE_NONCE"],
-           let nonce = UUID(uuidString: rawNonce) {
-            badgePublisher = IOSItemEditBadgeUITestGate(library: repository, nonce: nonce)
-        } else {
-            badgePublisher = IOSAppIconBadgePublisher()
-        }
-        #else
-        badgePublisher = IOSAppIconBadgePublisher()
-        #endif
-        let model = LibraryFeatureModel(
-            library: repository,
-            syncService: syncService,
-            notifier: IOSNotificationScheduler(),
-            widgetPublisher: AppGroupWidgetPublisher(),
-            badgePublisher: badgePublisher,
-            settingsStore: UserDefaultsMobileSettingsStore()
-        )
-        model.libraryRestorePlan = storage.restorePlan
-        _model = State(initialValue: model)
-        fixtures = MobileUITestFixtures(library: repository)
-        IOSBackgroundRefresh.shared.model = model
+        let composition = try! MobileAppComposition(
+            libraryDirectory: LibraryStorageLayout.standardLibraryDirectory(), adapters: .iOS)
+        self.composition = composition
+        _model = State(initialValue: composition.model)
+        IOSBackgroundRefresh.shared.model = composition.model
     }
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") && ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "image-occlusion" {
-                MobileImageOcclusionTestHost(model: model).environment(\.mobileUITestFixtures, fixtures)
-            } else if usesAccessibilityUITestEnvironment && usesCardSetupAccessibilityTestHost {
-                MobileCardSetupAccessibilityTestHost(model: model).environment(\.mobileUITestFixtures, fixtures)
-                    .preferredColorScheme(.dark)
-                    .dynamicTypeSize(.accessibility5)
-                    .environment(\.neoAnkiAccessibilityReduceMotionOverride, true)
-            } else if usesAccessibilityUITestEnvironment {
-                NeoAnkiMobileScene(model: model, vocabularyRootURL: storage.vocabularyPacksDirectory, packCloudTransport: packCloudTransport, fixtures: fixtures)
-                    .preferredColorScheme(.dark)
-                    .dynamicTypeSize(.accessibility5)
-                    .environment(\.neoAnkiAccessibilityReduceMotionOverride, true)
-            } else if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset")
-                        && ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingLargeText") {
-                NeoAnkiMobileScene(model: model, vocabularyRootURL: storage.vocabularyPacksDirectory, packCloudTransport: packCloudTransport, fixtures: fixtures)
-                    .preferredColorScheme(.dark)
-                    .dynamicTypeSize(.xxxLarge)
-            } else {
-                NeoAnkiMobileScene(model: model, vocabularyRootURL: storage.vocabularyPacksDirectory, packCloudTransport: packCloudTransport, fixtures: fixtures)
-            }
+            NeoAnkiMobileScene(composition: composition)
         }
         .onChange(of: scenePhase, initial: true) { previous, phase in
             Task { await model.setSyncForeground(phase == .active) }
@@ -173,8 +90,7 @@ final class IOSCloudSyncAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func registerForCloudNotifications(_ application: UIApplication) {
-        guard !requestedRemoteNotifications,
-              !ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") else { return }
+        guard !requestedRemoteNotifications else { return }
         requestedRemoteNotifications = true
         application.registerForRemoteNotifications()
     }

@@ -30,7 +30,34 @@ public enum SharedDesignSystem {
     public static func mobileTint(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(red: 0.40, green: 0.65, blue: 1)
-            : Color(red: 0.12, green: 0.38, blue: 0.72)
+            : mobilePrimaryActionFill
+    }
+
+    /// The fill behind white labels on filled mobile actions, in either appearance.
+    public static let mobilePrimaryActionFill = Color(red: 0.12, green: 0.38, blue: 0.72)
+
+    /// A label color over the fill it is drawn on. `SharedDesignSystemContrastTests`
+    /// checks every pair the shared views draw against WCAG AA.
+    public struct TextOnFill: Sendable {
+        public let foreground: Color
+        public let fill: Color
+    }
+
+    /// The Card setup editor's empty-hole button. Increased contrast inverts
+    /// it to solid black and white.
+    public static func emptyHoleColors(colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> TextOnFill {
+        contrast == .increased
+            ? TextOnFill(foreground: colorScheme == .dark ? .black : .white,
+                         fill: colorScheme == .dark ? .white : .black)
+            : TextOnFill(foreground: .primary, fill: Color.accentColor.opacity(0.12))
+    }
+
+    /// Word Capture's Add action. The native prominent style dims a disabled
+    /// label below contrast requirements in Dark Mode, so both states are explicit.
+    public static func captureActionColors(isEnabled: Bool) -> TextOnFill {
+        isEnabled
+            ? TextOnFill(foreground: .white, fill: mobileTint(for: .light))
+            : TextOnFill(foreground: .primary, fill: Color.primary.opacity(0.08))
     }
     public static var surface: Color { Color.primary.opacity(0.045) }
     public static var separator: Color { Color.primary.opacity(0.12) }
@@ -57,7 +84,7 @@ public extension View {
     @ViewBuilder
     func neoAnkiMobilePrimaryActionTint() -> some View {
         #if os(iOS)
-        tint(Color(red: 0.12, green: 0.38, blue: 0.72))
+        tint(SharedDesignSystem.mobilePrimaryActionFill)
         #else
         self
         #endif

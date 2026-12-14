@@ -6,15 +6,14 @@ import Testing
 @testable import NeoAnkiMobile
 @testable import NeoAnkiSharedUI
 
-/// Headless coverage of the iOS Item Type Studio journeys in
-/// `Platforms/iOSUITests/NeoAnki2MobileUITests.swift`. Each test drives the
+/// Unit coverage of the iOS Item Type Studio journeys. Each test drives the
 /// Studio feature model and the shared Card setup reducer the mobile screens
 /// use, then checks what the journey checks on screen.
 @MainActor
 struct IOSItemTypeStudioJourneyTests {
     private func makeStudio(seedingFixture: Bool = false) async throws -> (ItemTypesFeatureModel, IOSJourneyLibrary) {
         let library = try await IOSJourneyLibrary()
-        if seedingFixture { try await MobileItemTypeStudioUITestSeeder.seed(library: library.repository) }
+        if seedingFixture { try await MobileItemTypeStudioFixture.seed(library: library.repository) }
         let studio = try #require(library.model.features.makeItemTypesModel())
         await studio.load()
         return (studio, library)
@@ -127,10 +126,10 @@ struct IOSItemTypeStudioJourneyTests {
 
     private func openLegacySetup() async throws -> (ItemTypeStudioDraft, CardSetupDraft, IOSJourneyLibrary) {
         let (studio, library) = try await makeStudio(seedingFixture: true)
-        studio.selectItemType(id: MobileItemTypeStudioUITestSeeder.legacyItemTypeID)
+        studio.selectItemType(id: MobileItemTypeStudioFixture.legacyItemTypeID)
         #expect(studio.beginEditingSelectedItemType())
         let draft = try #require(studio.studioDraft)
-        let setup = try #require(draft.cardSetups.first { $0.id == MobileItemTypeStudioUITestSeeder.legacyCardSetupID })
+        let setup = try #require(draft.cardSetups.first { $0.id == MobileItemTypeStudioFixture.legacyCardSetupID })
         return (draft, setup, library)
     }
 
@@ -171,7 +170,7 @@ struct IOSItemTypeStudioJourneyTests {
         let projection = CardSetupEditorProjection(setup: setup, fields: fields)
         // The noncanonical legacy component is listed under Additional content.
         let additional = try #require(setup.components.first { projection.isAdditional($0.id) })
-        #expect(additional.id == MobileItemTypeStudioUITestSeeder.legacyAdditionalComponentID)
+        #expect(additional.id == MobileItemTypeStudioFixture.legacyAdditionalComponentID)
         #expect(CardSetupEditorAccessibilityLabel.editSource(additional.source, fields: fields)
             == "Edit source, Legacy Notes")
         #expect(ItemTypeStudioAccessibilityID.additionalSource(additional.id)

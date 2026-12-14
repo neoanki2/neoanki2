@@ -541,11 +541,12 @@ private struct WordCaptureSetupView: View {
 private struct CaptureActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
+        let colors = SharedDesignSystem.captureActionColors(isEnabled: isEnabled)
         configuration.label
             .padding(.horizontal, 16)
             .padding(.vertical, 7)
-            .foregroundStyle(isEnabled ? Color.white : Color.primary)
-            .background(isEnabled ? SharedDesignSystem.mobileTint(for: .light) : Color.primary.opacity(0.08), in: Capsule())
+            .foregroundStyle(colors.foreground)
+            .background(colors.fill, in: Capsule())
             .contentShape(Capsule())
             .opacity(configuration.isPressed && isEnabled ? 0.85 : 1)
     }

@@ -25,7 +25,7 @@ import Testing
     #expect(!model.isEnabled)
     #expect(!model.isRunning)
 
-    let port = try #require(NWEndpoint.Port(rawValue: UInt16.random(in: 30_000 ... 50_000)))
+    let port = try #require(NWEndpoint.Port(rawValue: UInt16(try unusedLoopbackPort())))
     let occupyingService = NeoAnkiAPIService(
         store: store,
         authorization: APIAuthorizationStore(
@@ -68,7 +68,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("library.sqlite"))
     try await store.bootstrap()
-    let port = try #require(NWEndpoint.Port(rawValue: UInt16.random(in: 50_001 ... 60_000)))
+    let port = try #require(NWEndpoint.Port(rawValue: UInt16(try unusedLoopbackPort())))
     let occupying = NeoAnkiLocalAPIServer(
         service: NeoAnkiAPIService(
             store: store,

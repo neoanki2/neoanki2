@@ -8,9 +8,9 @@ import Testing
 @testable import NeoAnkiMobile
 @testable import NeoAnkiSharedUI
 
-// Headless counterparts of the iPhone and iPad Dynamic Type, landscape,
-// contrast, and statistics journeys in NeoAnki2MobileUITests. Pixel
-// geometry and XCTest accessibility audits need a GUI session; these tests
+// Unit coverage of the iPhone and iPad Dynamic Type, landscape, contrast,
+// and statistics journeys. Pixel geometry and platform accessibility audits
+// need a GUI session and are not run; these tests
 // cover the decisions behind them: which controls a state exposes, the grade
 // grid and capture layouts chosen for a text size and width, and the colors
 // and touch targets the audits measure.
@@ -82,7 +82,7 @@ private func contrast(_ first: Color, _ second: Color) throws -> Double {
     }
 
     @Test func largeTextGradesReflowWithoutBreakingLabels() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seed)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seed)
         defer { journey.cleanup() }
         let root = try journey.deck(named: "Study Fixtures")
         let deck = try #require(journey.model.decks.first { $0.name == "reveal" && $0.parentID == root.id })
@@ -108,7 +108,7 @@ private func contrast(_ first: Color, _ second: Color) throws -> Double {
     }
 
     @Test func largestTypeStudyAccessibilityRotationAndKeyboard() async throws {
-        let journey = try await MobileJourneyLibrary(seed: MobileRedesignUITestSeeder.seed)
+        let journey = try await MobileJourneyLibrary(seed: MobileRedesignFixture.seed)
         defer { journey.cleanup() }
         let root = try journey.deck(named: "Study Fixtures")
         let deck = try #require(journey.model.decks.first { $0.name == "type" && $0.parentID == root.id })

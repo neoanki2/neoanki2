@@ -25,14 +25,10 @@ private extension EnvironmentValues {
 }
 public struct MobileRootView: View {
     @Bindable var model: MobileAppModel
-    @State private var fixtureError: String?
     @State private var showsWordCapture = false
     @State private var wordCaptureDeckID: UUID?
-    @State private var fixturesReady = false
-    @State private var retriedFailureFixture = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.mobileUITestFixtures) private var fixtures
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(MobilePreferences.concealsAnswers) private var concealsAnswers = true
     @State private var vocabularyLibrary: VocabularyPackLibraryModel
@@ -48,23 +44,13 @@ public struct MobileRootView: View {
 
     public var body: some View {
         Group {
-            if ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset"),
-               ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-load-error",
-               !retriedFailureFixture {
-                libraryRecovery(message: "Your library could not be opened. Try again to reconnect to your saved items.")
-            } else {
             switch model.loadState {
             case .loading:
                 ProgressView("Opening your library…")
             case .ready:
-                if ["mobile-redesign", "mobile-vocabulary", "mobile-item-lookup"].contains(ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] ?? ""), !fixturesReady {
-                    ProgressView("Preparing visual fixtures…")
-                } else {
-                    MobileTabView(model: model, navigation: navigation, vocabularyLibrary: vocabularyLibrary)
-                }
+                MobileTabView(model: model, navigation: navigation, vocabularyLibrary: vocabularyLibrary)
             case let .failed(error):
                 libraryRecovery(message: error.message)
-            }
             }
         }
         .safeAreaInset(edge: .top) {
@@ -96,9 +82,6 @@ public struct MobileRootView: View {
                     .dynamicTypeSize(dynamicTypeSize)
             }
         }
-        .alert("Visual Fixture Failed", isPresented: Binding(get: { fixtureError != nil }, set: { if !$0 { fixtureError = nil } })) {
-            Button("OK") { fixtureError = nil }
-        } message: { Text(fixtureError ?? "") }
         .onAppear { model.concealsAnswers = concealsAnswers }
         .onChange(of: model.concealsAnswers) { _, value in concealsAnswers = value }
         .task(id: model.syncEnabled) { vocabularyLibrary.sync.setEnabled(model.syncEnabled) }
@@ -126,36 +109,6 @@ public struct MobileRootView: View {
         }
         .task {
             await model.bootstrap()
-            #if DEBUG
-            do { try MobileImageAttachmentUITestFixture.seedIfRequested() }
-            catch { fixtureError = MobileAppModel.message(for: error) }
-            #endif
-            if ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "fit-study-area" {
-                do {
-                    try await fixtures?.prepareFitStudyArea()
-                    await model.refresh()
-                    await model.beginStudy(scope: .allDecks, title: "All Decks")
-                } catch {
-                    fixtureError = MobileAppModel.message(for: error)
-                    await model.refresh()
-                }
-            } else if ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "grammar-exercise" {
-                do {
-                    try await fixtures?.prepareGrammarExercise()
-                    await model.refresh()
-                    await model.beginStudy(scope: .allDecks, title: "All Decks")
-                } catch {
-                    fixtureError = MobileAppModel.message(for: error)
-                }
-            } else if ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] == "mobile-redesign" {
-                do { try await fixtures?.prepareRedesign(); await model.refresh() }
-                catch { fixtureError = MobileAppModel.message(for: error); await model.refresh() }
-                fixturesReady = true
-            } else if ["mobile-vocabulary", "mobile-item-lookup"].contains(ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"] ?? "") {
-                do { try await fixtures?.prepareVocabulary(vocabularyLibrary); await model.refresh() }
-                catch { fixtureError = MobileAppModel.message(for: error) }
-                fixturesReady = true
-            }
             // Availability owns a foreground-only timer for the next due time
             // or study-day boundary; no full-library polling is needed.
         }
@@ -168,7 +121,6 @@ public struct MobileRootView: View {
             Text(message)
         } actions: {
             Button {
-                retriedFailureFixture = true
                 Task { await model.bootstrap() }
             } label: { Text("Try Again").frame(minHeight: 44) }
             .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()

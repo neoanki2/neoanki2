@@ -20,7 +20,6 @@ final class MobileVocabularyDownloadActivity: VocabularyPackDownloadActivity {
     }
 
     func begin() {
-        guard !ProcessInfo.processInfo.arguments.contains("-NeoAnkiUITestingReset") else { return }
         // Start the foreground transfer even if the scheduler can't grant the
         // longer lease or hasn't delivered its launch callback yet.
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Dictionary download") { [weak self] in

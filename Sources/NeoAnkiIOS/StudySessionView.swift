@@ -5,6 +5,7 @@ import NeoAnkiCore
 import NeoAnkiApplication
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
+import NeoAnkiTextEditing
 import SwiftUI
 
 #if os(iOS)

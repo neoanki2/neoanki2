@@ -1,12 +1,9 @@
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
-import NeoAnkiFeatures
-import SwiftUI
 
-/// One structured exercise per mode for the grammar journey. Repository-only
-/// setup is also exercised headlessly on macOS.
-enum MobileGrammarExerciseUITestFixture {
+/// One structured exercise per mode for the headless grammar journey.
+enum MobileGrammarExerciseFixture {
     static func seed(mode raw: String, library: any LibraryRepository) async throws {
         guard let mode = StudyExercise.Mode(rawValue: raw == "replacement" ? "target" : raw) else { return }
         let exercise: StudyExercise
@@ -53,44 +50,43 @@ enum MobileGrammarExerciseUITestFixture {
     }
 }
 
-#if os(iOS)
-/// Explicit fixture dependency composed by the app root. Presentation receives
-/// scenario operations, never the repository used to seed an isolated test library.
-public struct MobileUITestFixtures: Sendable {
-    private let library: any LibraryRepository
-    public init(library: any LibraryRepository) { self.library = library }
-    @MainActor func prepareStudio() async throws {
-        try await MobileItemTypeStudioUITestSeeder.seedIfRequested(library: library)
-    }
-    @MainActor func prepareFitStudyArea() async throws {
-        try await MobileFitStudyAreaUITestFixture.seedIfRequested(library: library)
-    }
-    @MainActor func prepareRedesign() async throws {
-        try await MobileRedesignUITestSeeder.seedIfRequested(library: library)
-    }
-    @MainActor func prepareVocabulary(_ model: VocabularyPackLibraryModel) async throws {
-        try await MobileVocabularyVisualFixture.seedIfRequested(into: model, library: library)
-    }
-    @MainActor func prepareGrammarExercise() async throws {
-        guard let raw = ProcessInfo.processInfo.environment["NEOANKI_TEST_GRAMMAR_MODE"] else { return }
-        try await MobileGrammarExerciseUITestFixture.seed(mode: raw, library: library)
-    }
-    func createOcclusionType(_ type: ItemType) async throws { _ = try await library.createItemType(type) }
-    func reserveOcclusionImage(_ data: Data) async throws -> MediaRef {
-        try await library.reserveMedia(data: data, kind: .image, altText: "", asOf: .now).reference
-    }
-    func saveOcclusionItem(_ item: Item, isNew: Bool) async throws {
-        if isNew { _ = try await library.createItem(item, asOf: .now) }
-        else { _ = try await library.updateItem(item, asOf: .now) }
+/// A fitted Kanji card for the headless fit-study-area journey.
+enum MobileFitStudyAreaFixture {
+    static func seed(library: any LibraryRepository) async throws {
+        let character = FieldDef(name: "Character", type: .text, isRequired: true)
+        let keyword = FieldDef(name: "Keyword", type: .text, isRequired: true)
+        let mnemonic = FieldDef(name: "Mnemonic", type: .text)
+        let notes = FieldDef(name: "Notes", type: .text)
+        let template = Template(
+            name: "Character → keyword",
+            layout: .focus,
+            components: [
+                TemplateComponent(region: .primary, purpose: .question, source: .field(character.id)),
+                TemplateComponent(region: .secondary, purpose: .expectedAnswer, source: .field(keyword.id),
+                                  presentation: Presentation(reveal: .hiddenUntilAnswer)),
+                TemplateComponent(region: .supporting, purpose: .supporting, source: .field(mnemonic.id),
+                                  presentation: Presentation(reveal: .hiddenUntilAnswer)),
+                TemplateComponent(region: .supporting, purpose: .supporting, source: .field(notes.id),
+                                  presentation: Presentation(reveal: .hiddenUntilAnswer)),
+            ],
+            interaction: .reveal,
+            skill: Skill(input: .image, output: .text, operation: .recall),
+            fitStudyArea: true
+        )
+        let itemType = ItemType(
+            name: "Kanji Academy",
+            fields: [character, keyword, mnemonic, notes],
+            templates: [template]
+        )
+        _ = try await library.createItemType(itemType)
+        _ = try await library.createItem(Item(
+            itemTypeID: itemType.id,
+            fields: [
+                FieldValue(fieldID: character.id, value: .text("日")),
+                FieldValue(fieldID: keyword.id, value: .text("day; sun")),
+                FieldValue(fieldID: mnemonic.id, value: .text("The sun crossing the horizon.")),
+                FieldValue(fieldID: notes.id, value: .text("Read as nichi or jitsu.")),
+            ]
+        ))
     }
 }
-private struct MobileUITestFixturesKey: EnvironmentKey {
-    static let defaultValue: MobileUITestFixtures? = nil
-}
-public extension EnvironmentValues {
-    var mobileUITestFixtures: MobileUITestFixtures? {
-        get { self[MobileUITestFixturesKey.self] }
-        set { self[MobileUITestFixturesKey.self] = newValue }
-    }
-}
-#endif

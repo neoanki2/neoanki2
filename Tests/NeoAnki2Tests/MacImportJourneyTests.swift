@@ -7,16 +7,14 @@ import Testing
 
 @testable import NeoAnki2
 
-// Headless counterparts of the Mac import journeys in
-// UITests/NeoAnki2UITests/ImportExportUITests.swift and the import checks of
-// LibraryUITests.swift. Each test walks the journey's steps through the same
-// models the window drives (ImportModel, ItemsModel, DecksModel, AppSession,
-// LibraryCommandAvailability) over a real SQLite library seeded with the UI
-// test's scenario and fixtures. The system file importer is represented by the
+// The Mac import journeys, headless. Each test walks the journey's steps
+// through the models the window drives (ImportModel, ItemsModel, DecksModel,
+// AppSession, LibraryCommandAvailability) over a real SQLite library seeded
+// with a journey scenario and fixtures. The system file importer is represented by the
 // result it delivers (`ImportFilePickerOutcome`); its panel is not shown.
 
-/// A Mac library opened the way the app opens one, with the UI tests'
-/// scenario seeder and a private copy of `UITests/Fixtures`.
+/// A Mac library opened the way the app opens one, with the journey
+/// scenario seeder and a private copy of `Tests/NeoAnki2Tests/Fixtures`.
 @MainActor
 final class ImportLaunchJourneyLibrary {
     let root: URL
@@ -40,11 +38,7 @@ final class ImportLaunchJourneyLibrary {
         databaseURL = libraryDirectory.appendingPathComponent("test.sqlite")
         library = try SQLiteLibraryRepository(databaseURL: databaseURL)
         try await library.bootstrap()
-        try await UITestScenarioSeeder.seed(
-            scenario: scenario,
-            environment: ["NEOANKI_TEST_FIXTURE_DIR": fixtures.path],
-            store: library
-        )
+        try await MacJourneyScenarioSeeder.seed(scenario: scenario, fixtures: fixtures, store: library)
         items = ItemsModel(library: library, mediaStore: await library.mediaStore())
         decks = DecksModel(library: library)
         await decks.load()
@@ -56,9 +50,7 @@ final class ImportLaunchJourneyLibrary {
     static var repositoryFixtures: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("UITests/Fixtures", isDirectory: true)
+            .appendingPathComponent("Fixtures", isDirectory: true)
     }
 
     func fixture(_ name: String) -> URL { fixtures.appendingPathComponent(name) }
@@ -153,9 +145,9 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     }
 }
 
-// MARK: - ImportExportUITests
+// MARK: - Import and export
 
-/// ImportExportUITests.testImportWithMediaDirectory: the media scenario's JSON
+/// The media scenario's JSON
 /// file imports and its row appears. A file with relative media paths cannot
 /// be imported until its media folder is chosen.
 @Test @MainActor func importWithMediaDirectoryImportsTheDeclaredRow() async throws {
@@ -185,7 +177,7 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(relativeModel.canImport)
 }
 
-/// ImportExportUITests.testImportFilePickerCancel: File > Import… is enabled
+/// File > Import… is enabled
 /// on an empty library; cancelling the picker opens no sheet and reports
 /// nothing, and the library stays empty.
 @Test @MainActor func importFilePickerCancelLeavesTheEmptyLibrary() async throws {
@@ -209,7 +201,7 @@ private struct GatedImportFileInspector: ImportFileInspecting {
                    message: "NeoAnki2 couldn’t open the selected file. Try choosing it again."))
 }
 
-/// ImportExportUITests.testImportProgressIndicator: a 200-row CSV shows the
+/// A 200-row CSV shows the
 /// importing state (the sheet's `importProgress` row) until it finishes, then
 /// its rows are in the library.
 @Test @MainActor func importProgressIsShownUntilTheBulkCSVFinishes() async throws {
@@ -239,14 +231,12 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(titles.contains("Bulk 0"))
 }
 
-/// ImportExportUITests.testCSVImportItemTypePicker: a CSV import offers the
+/// A CSV import offers the
 /// item type picker, the type chosen there is the one the row is imported
 /// with, and the row appears.
 ///
-/// The UI check also tries to choose the scenario's "Alternate" type, but its
-/// pop-up helper falls back silently when the option is missing, and its only
-/// assertion is the imported row. The picker lists the destination's authoring
-/// choices; the seeded type is not attached to Unassigned, so it is not one of
+/// The picker lists the destination's authoring choices; the scenario's
+/// seeded "Alternate" type is not attached to Unassigned, so it is not one of
 /// them. This test therefore asserts the picker's choice is honored rather
 /// than that "Alternate" is offered.
 @Test @MainActor func csvImportUsesTheItemTypeChosenInThePicker() async throws {
@@ -267,7 +257,7 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(row.itemTypeID == chosen.id)
 }
 
-/// ImportExportUITests.testImportRowErrorsListedThenFixedFileImports: every
+/// Every
 /// problem row is listed in one pass (rows 2 and 3, not row 1), nothing is
 /// imported and the sheet stays open; the fixed file then imports in full.
 @Test @MainActor func importRowErrorsAreListedThenTheFixedFileImports() async throws {
@@ -311,7 +301,7 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(titles.contains("Row three"))
 }
 
-/// ImportExportUITests.testLibraryBackupRestoresEarlierLibrary: back up,
+/// Back up,
 /// change the library, restore; the later item is gone and the backed-up
 /// item is back once the window rebuilds its projections.
 @Test @MainActor func libraryBackupRestoresTheEarlierLibrary() async throws {
@@ -361,9 +351,9 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(!journey.items.items.contains { $0.title == "Added after backup" })
 }
 
-// MARK: - LibraryUITests import checks
+// MARK: - Library import
 
-/// LibraryUITests.testJSONImportThroughSystemFilePicker: a JSON file chosen in
+/// A JSON file chosen in
 /// the system picker opens the import sheet and creates its declared row.
 @Test @MainActor func jsonImportThroughTheFilePickerCreatesTheDeclaredRow() async throws {
     let journey = try await ImportLaunchJourneyLibrary()
@@ -380,7 +370,7 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(await journey.titles() == ["Imported Question"])
 }
 
-/// LibraryUITests.testCSVImportSelectsItemTypeAndImportsRows: the CSV sheet
+/// The CSV sheet
 /// shows the item type picker with Import enabled, and imports the row.
 @Test @MainActor func csvImportPreselectsAnItemTypeAndImportsItsRows() async throws {
     let journey = try await ImportLaunchJourneyLibrary()
@@ -396,7 +386,7 @@ private struct GatedImportFileInspector: ImportFileInspecting {
     #expect(await journey.titles() == ["CSV Question"])
 }
 
-/// LibraryUITests.testImportValidationKeepsSheetOpenAndLibraryUnchanged: an
+/// An
 /// unknown field shows the import error with the sheet still open; Cancel
 /// closes it and the library remains empty.
 @Test @MainActor func importValidationKeepsTheSheetOpenAndTheLibraryUnchanged() async throws {

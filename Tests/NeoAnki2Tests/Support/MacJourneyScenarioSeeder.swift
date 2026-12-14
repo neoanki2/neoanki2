@@ -2,36 +2,25 @@ import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
 
-enum UITestScenarioSeederError: Error, Equatable, LocalizedError {
+enum MacJourneyScenarioError: Error, Equatable, LocalizedError {
     case unknownScenario(String)
 
     var errorDescription: String? {
         switch self {
         case let .unknownScenario(name):
-            "Unknown UI test scenario: \(name)"
+            "Unknown journey scenario: \(name)"
         }
     }
 }
 
-enum UITestScenarioSeeder {
-    static func seedIfRequested(store: any LibraryScenarioSeeding) async throws {
-        guard AppDatabase.isTesting,
-              let scenario = ProcessInfo.processInfo.environment["NEOANKI_TEST_SCENARIO"],
-              !scenario.isEmpty
-        else {
-            return
-        }
-
-        try await seed(
-            scenario: scenario,
-            environment: ProcessInfo.processInfo.environment,
-            store: store
-        )
-    }
-
+/// The library states the Mac journey tests start from, by scenario name.
+enum MacJourneyScenarioSeeder {
+    /// Seeds `scenario` into `store`. Scenarios that read checked-in files
+    /// (`type-conflict-local`, `import-with-media`) take them from `fixtures`,
+    /// a private copy of `Tests/NeoAnki2Tests/Fixtures`.
     static func seed(
         scenario: String?,
-        environment: [String: String],
+        fixtures: URL? = nil,
         store: any LibraryScenarioSeeding
     ) async throws {
         guard let scenario, !scenario.isEmpty else { return }
@@ -70,11 +59,11 @@ enum UITestScenarioSeeder {
         case "portable-export-source":
             try await seedPortableExportSource(store: store)
         case "type-conflict-local":
-            try await seedTypeConflictLocal(environment: environment, store: store)
+            try await seedTypeConflictLocal(fixtures: fixtures, store: store)
         case "corrupted-item-type":
             try await seedCorruptedItemType(store: store)
         case "import-with-media":
-            try await seedImportWithMedia(environment: environment, store: store)
+            try await seedImportWithMedia(fixtures: fixtures, store: store)
         case "alternate-import-type":
             try await seedAlternateImportType(store: store)
         case "authoring-fields":
@@ -86,7 +75,7 @@ enum UITestScenarioSeeder {
         case "item-type-spoken-response-impact":
             try await seedSpokenResponseItemType(store: store)
         default:
-            throw UITestScenarioSeederError.unknownScenario(scenario)
+            throw MacJourneyScenarioError.unknownScenario(scenario)
         }
     }
 
@@ -542,16 +531,11 @@ enum UITestScenarioSeeder {
     }
 
     private static func seedTypeConflictLocal(
-        environment: [String: String],
+        fixtures: URL?,
         store: any LibraryScenarioSeeding
     ) async throws {
-        guard let fixtureDirectory = environment["NEOANKI_TEST_FIXTURE_DIR"],
-              !fixtureDirectory.isEmpty
-        else {
-            return
-        }
-        let firstURL = URL(fileURLWithPath: fixtureDirectory, isDirectory: true)
-            .appendingPathComponent("conflict-first.neodeck")
+        guard let fixtures else { return }
+        let firstURL = fixtures.appendingPathComponent("conflict-first.neodeck")
         guard FileManager.default.fileExists(atPath: firstURL.path) else { return }
         _ = try await store.importPortableDeck(from: firstURL, conflictResolution: .reject)
 
@@ -594,16 +578,11 @@ enum UITestScenarioSeeder {
     }
 
     private static func seedImportWithMedia(
-        environment: [String: String],
+        fixtures: URL?,
         store: any LibraryScenarioSeeding
     ) async throws {
-        guard let fixtureDirectory = environment["NEOANKI_TEST_FIXTURE_DIR"],
-              !fixtureDirectory.isEmpty
-        else {
-            return
-        }
-        let mediaDirectory = URL(fileURLWithPath: fixtureDirectory, isDirectory: true)
-            .appendingPathComponent("media", isDirectory: true)
+        guard let fixtures else { return }
+        let mediaDirectory = fixtures.appendingPathComponent("media", isDirectory: true)
         try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
         let pngBytes = Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="

@@ -8,8 +8,7 @@ import Testing
 @testable import NeoAnki2
 @testable import NeoAnkiSharedUI
 
-/// FastFunctionalJourneyTests.testVocabularyJourney
-/// (UITests/NeoAnki2UITests/VocabularyUITests.swift), headless.
+/// The Mac vocabulary journey, headless.
 ///
 /// The steps run through the models behind the windows: VocabularyPackLibraryModel
 /// (Vocabulary Packs…), WordCaptureModel with the setup sheet's suggested
@@ -102,8 +101,7 @@ import Testing
     #expect((list.rowsByState[.known] ?? []).contains { $0.term.expression == "книга" })
 }
 
-/// Compiles the UI journey's fixture entry the way `neoanki-vocab compile`
-/// does in VocabularyUITests.makeVocabularyPackFixture.
+/// Compiles the journey's fixture entry the way `neoanki-vocab compile` does.
 private func compileUkrainianFixturePack(in root: URL) throws -> URL {
     let source = root.appendingPathComponent("entries.jsonl")
     let entry = """

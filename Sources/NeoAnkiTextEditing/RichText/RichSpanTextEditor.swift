@@ -1,20 +1,26 @@
 #if os(iOS)
 import NeoAnkiCore
-import NeoAnkiSharedUI
-import NeoAnkiTextEditing
 import SwiftUI
 import UIKit
 
-struct MobileTextEditorHeight: ViewModifier {
+/// The iPhone and iPad text editors' minimum height, scaled with Dynamic Type.
+public struct MobileTextEditorHeight: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var height: CGFloat = 96
 
-    func body(content: Content) -> some View { content.frame(minHeight: height) }
+    public init() {}
+
+    public func body(content: Content) -> some View { content.frame(minHeight: height) }
 }
 
-struct RichSpanTextEditor: UIViewRepresentable {
+/// The iPhone and iPad rich-text field: a native `UITextView` whose runs carry
+/// the explicit span attributes from `SpanAttributes`, with ruby reading
+/// editing in the edit menu. The Mac counterpart is `RichTextFieldEditor`.
+public struct RichSpanTextEditor: UIViewRepresentable {
     @Binding var spans: [Span]
 
-    static func listCell(_ field: FieldDef, spans: Binding<[Span]>) -> AnyView {
+    public init(spans: Binding<[Span]>) { _spans = spans }
+
+    public static func listCell(_ field: FieldDef, spans: Binding<[Span]>) -> AnyView {
         AnyView(VStack(alignment: .leading) {
             Text(field.name)
             RichSpanTextEditor(spans: spans)
@@ -22,8 +28,8 @@ struct RichSpanTextEditor: UIViewRepresentable {
         })
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(spans: $spans) }
-    func makeUIView(context: Context) -> UITextView {
+    public func makeCoordinator() -> Coordinator { Coordinator(spans: $spans) }
+    public func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.delegate = context.coordinator
         view.adjustsFontForContentSizeCategory = true
@@ -35,7 +41,7 @@ struct RichSpanTextEditor: UIViewRepresentable {
         view.attributedText = Self.attributed(spans)
         return view
     }
-    func updateUIView(_ view: UITextView, context: Context) {
+    public func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.updateBinding($spans)
         guard !context.coordinator.isPublishing else { return }
         if Self.spans(from: view.attributedText) != spans {
@@ -46,25 +52,25 @@ struct RichSpanTextEditor: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate {
+    public final class Coordinator: NSObject, UITextViewDelegate {
         @Binding var spans: [Span]
         var isPublishing = false
         init(spans: Binding<[Span]>) { _spans = spans }
         func updateBinding(_ value: Binding<[Span]>) { _spans = value }
-        func textViewDidChange(_ textView: UITextView) {
+        public func textViewDidChange(_ textView: UITextView) {
             guard !isPublishing else { return }
             isPublishing = true
             spans = RichSpanTextEditor.spans(from: textView.attributedText)
             isPublishing = false
         }
 
-        func textViewDidChangeSelection(_ textView: UITextView) {
+        public func textViewDidChangeSelection(_ textView: UITextView) {
             if textView.typingAttributes[RubyEditorRun.key] != nil {
                 textView.typingAttributes.removeValue(forKey: RubyEditorRun.key)
             }
         }
 
-        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+        public func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard let target = RubyEditorRun.target(in: textView.attributedText, selection: range) else { return nil }
             let title = target.annotation == nil ? "Add Reading" : "Edit Reading"
@@ -132,12 +138,12 @@ struct RichSpanTextEditor: UIViewRepresentable {
     /// UIKit preserves custom run attributes while editing, so the shared
     /// `SpanAttributes` rules keep each run's semantics explicit instead of
     /// inferring them from RGB values or scaled point sizes.
-    static func attributed(_ spans: [Span], textStyle: UIFont.TextStyle = .body,
+    public static func attributed(_ spans: [Span], textStyle: UIFont.TextStyle = .body,
                            traits compatibleTraits: UITraitCollection? = nil) -> NSAttributedString {
         SpanAttributes.attributedString(from: spans, style: UIKitSpanStyle(textStyle: textStyle, traits: compatibleTraits))
     }
 
-    static func spans(from value: NSAttributedString) -> [Span] {
+    public static func spans(from value: NSAttributedString) -> [Span] {
         SpanAttributes.spans(from: value)
     }
 }
