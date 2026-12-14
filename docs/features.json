@@ -340,6 +340,7 @@
         "Sources/NeoAnkiTimedMedia/BrowserImage.swift",
         "Sources/NeoAnkiReading/Lookup/ReadingLookup.swift",
         "Sources/NeoAnkiReading/Lookup/ReadingMeanings.swift",
+        "Sources/NeoAnkiVocabularyKit/DictionaryEntryRanking.swift",
         "Sources/NeoAnkiAPI/APIReading.swift",
         "Tools/ChromeCompanionFixture/main.swift"
       ],
@@ -368,8 +369,8 @@
       "id": "item-dictionary-lookup",
       "name": "Fill arbitrary item fields from a local dictionary",
       "article": "user/authoring-items.md",
-      "sources": ["Sources/NeoAnkiSharedUI/DictionaryFieldLookupSection.swift", "Sources/NeoAnkiFeatures/DictionaryLookupModel.swift"],
-      "tests": ["Tests/NeoAnkiMobileTests/IOSNavigationAuthoringJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/DictionaryLookupTests.swift", "Tests/NeoAnki2Tests/DictionaryAuthoringFlowTests.swift"]
+      "sources": ["Sources/NeoAnkiSharedUI/DictionaryFieldLookupSection.swift", "Sources/NeoAnkiFeatures/DictionaryLookupModel.swift", "Sources/NeoAnkiVocabularyKit/DictionaryEntryRanking.swift"],
+      "tests": ["Tests/NeoAnkiMobileTests/IOSNavigationAuthoringJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/DictionaryLookupTests.swift", "Tests/NeoAnki2Tests/DictionaryAuthoringFlowTests.swift", "Tests/NeoAnkiFeaturesTests/DictionaryEntryOrderTests.swift"]
     },
     {
       "id": "content-text-rich",
@@ -646,8 +647,8 @@
       "id": "learn-in-context",
       "name": "Find cited local examples and create vocabulary card sets",
       "article": "user/authoring-items.md",
-      "sources": ["Sources/NeoAnkiFeatures/VocabularyExampleLookup.swift", "Sources/NeoAnkiFeatures/AppleContextProviders.swift", "Sources/NeoAnkiSharedUI/KnownWordsView.swift", "Sources/NeoAnkiSharedUI/VocabularyAuthoringEntry.swift", "Tools/VocabularySources/normalize_stardict_ukrainian.py", "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift", "Sources/NeoAnkiFeatures/VocabularySentenceForms.swift", "Sources/NeoAnkiFeatures/VocabularyComposerRules.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/VocabularyExampleLookupTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularySentenceFormsTests.swift", "Tests/NeoAnkiFeaturesTests/ContextProviderRegressionTests.swift", "Extensions/Chrome/tests/integration.mjs", "Tests/NeoAnkiFeaturesTests/VocabularyComposerRulesTests.swift"]
+      "sources": ["Sources/NeoAnkiFeatures/VocabularyExampleLookup.swift", "Sources/NeoAnkiFeatures/AppleContextProviders.swift", "Sources/NeoAnkiSharedUI/KnownWordsView.swift", "Sources/NeoAnkiSharedUI/VocabularyAuthoringEntry.swift", "Tools/VocabularySources/normalize_stardict_ukrainian.py", "Sources/NeoAnkiFeatures/VocabularyExampleLookupPresentation.swift", "Sources/NeoAnkiFeatures/VocabularySentenceForms.swift", "Sources/NeoAnkiFeatures/VocabularyComposerRules.swift", "Sources/NeoAnkiVocabularyKit/DictionaryEntryRanking.swift"],
+      "tests": ["Tests/NeoAnkiFeaturesTests/VocabularyExampleLookupTests.swift", "Tests/NeoAnkiFeaturesTests/DictionaryEntryOrderTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularySentenceFormsTests.swift", "Tests/NeoAnkiFeaturesTests/ContextProviderRegressionTests.swift", "Extensions/Chrome/tests/integration.mjs", "Tests/NeoAnkiFeaturesTests/VocabularyComposerRulesTests.swift"]
     },
     {
       "id": "saved-context-examples",
