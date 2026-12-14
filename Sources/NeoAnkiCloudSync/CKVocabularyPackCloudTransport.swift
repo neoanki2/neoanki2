@@ -20,6 +20,10 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
     private var catalogPacks: [String: CloudVocabularyPack] = [:]
     private var catalogDeletions: Set<String> = []
     private var catalogUnreadable: [String: String] = [:]
+    /// Deletions and publications this device made, in order, so a catalog fetch that overlaps
+    /// one does not commit the state from before it. Cleared when no fetch is running.
+    private var localChanges: [(id: String, published: CloudVocabularyPack?)] = []
+    private var runningFetches = 0
     private typealias CatalogPage = (
         modificationResultsByID: [CKRecord.ID: Result<CKDatabase.RecordZoneChange.Modification, Error>],
         deletions: [CKDatabase.RecordZoneChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool
@@ -57,6 +61,12 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
 
     public func catalog() async throws -> VocabularyPackCloudCatalog {
         let database = try await prepare()
+        runningFetches += 1
+        let changesBefore = localChanges.count
+        defer {
+            runningFetches -= 1
+            if runningFetches == 0 { localChanges = [] }
+        }
         var packs = catalogPacks
         var deletions = catalogDeletions
         var unreadable = catalogUnreadable
@@ -101,6 +111,12 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
             }
             token = page.changeToken; more = page.moreComing
         }
+        // A deletion or publication made while the pages were read wins over what they listed.
+        for change in localChanges.dropFirst(changesBefore) {
+            packs[change.id] = change.published
+            unreadable[change.id] = nil
+            if change.published == nil { deletions.insert(change.id) } else { deletions.remove(change.id) }
+        }
         // Commit only complete fetches, so a failed page is retried without losing entries.
         catalogPacks = packs; catalogDeletions = deletions; catalogToken = token; catalogUnreadable = unreadable
         return VocabularyPackCloudCatalog(packs: Array(packs.values), deletedPackIDs: deletions, unreadableEntries: unreadable)
@@ -119,19 +135,61 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         return pack
     }
 
-    public func publish(_ pack: CloudVocabularyPack) async throws {
+    public func publish(_ pack: CloudVocabularyPack, clearingDeletion: Bool) async throws {
         try pack.validate()
         let database = try await prepare()
         let id = CKRecord.ID(recordName: pack.id, zoneID: zoneID)
         let record = try Self.catalogRecord(pack, id: id)
-        // Clear any tombstone first: a crash between the steps leaves neither record, and the
-        // version then uploads again normally instead of staying hidden behind a tombstone.
         let tombstone = Self.deletionRecordID(packID: pack.id, zoneID: zoneID)
-        let cleared = try await database.modifyRecords(saving: [], deleting: [tombstone], savePolicy: .allKeys, atomically: false)
-        try Self.acceptDeletion(cleared.deleteResults[tombstone])
+        if clearingDeletion {
+            // Clear any tombstone first: a crash between the steps leaves neither record, and the
+            // version then uploads again normally instead of staying hidden behind a tombstone.
+            let cleared = try await database.modifyRecords(saving: [], deleting: [tombstone], savePolicy: .allKeys, atomically: false)
+            try Self.acceptDeletion(cleared.deleteResults[tombstone])
+        } else if try await Self.recordExists(tombstone, in: database) {
+            // Another device deleted this version while it uploaded here.
+            throw VocabularyPackCloudError.deletedFromCloud
+        }
         let results = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
         _ = try results.saveResults[id]?.get()
         guard results.saveResults[id] != nil else { throw CKSyncEngineTransportError.unacknowledgedUpload }
+        if !clearingDeletion, try await Self.recordExists(tombstone, in: database) {
+            // A deletion finished between the check and the save; take the entry back down.
+            let removed = try await database.modifyRecords(saving: [], deleting: [id], savePolicy: .allKeys, atomically: false)
+            try Self.acceptDeletion(removed.deleteResults[id])
+            throw VocabularyPackCloudError.deletedFromCloud
+        }
+        localChanges.append((pack.id, pack))
+        catalogPacks[pack.id] = pack
+        catalogDeletions.remove(pack.id)
+    }
+
+    private static func recordExists(_ id: CKRecord.ID, in database: CKDatabase) async throws -> Bool {
+        let results = try await database.records(for: [id], desiredKeys: [LibraryResourceField.resourceKind.rawValue])
+        switch results[id] {
+        case .success: return true
+        case let .failure(error) where (error as? CKError)?.code == .unknownItem: return false
+        case let .failure(error): throw error
+        case nil: throw CKSyncEngineTransportError.unacknowledgedUpload
+        }
+    }
+
+    public func missingChunks(_ ids: [String]) async throws -> [String] {
+        let database = try await prepare()
+        var missing: [String] = []
+        for start in stride(from: 0, to: ids.count, by: Self.deletionBatchSize) {
+            try Task.checkCancellation()
+            let batch = ids[start ..< min(start + Self.deletionBatchSize, ids.count)].map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
+            let results = try await database.records(for: batch, desiredKeys: Self.chunkMetadataKeys)
+            for id in batch {
+                switch results[id] {
+                case let .success(record) where record[.resourceKind] as? String == Self.chunkResourceKind: break
+                case let .failure(error) where (error as? CKError)?.code != .unknownItem: throw error
+                default: missing.append(id.recordName)
+                }
+            }
+        }
+        return missing
     }
 
     public func uploadChunk(id: String, data: Data) async throws {
@@ -209,6 +267,7 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         try Self.acceptDeletion(removed.deleteResults[catalogID])
         catalogPacks[pack.id] = nil
         catalogDeletions.insert(pack.id)
+        localChanges.append((pack.id, nil))
     }
 
     /// A record that is already gone counts as deleted, which makes every deletion step repeatable.

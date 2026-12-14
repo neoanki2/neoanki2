@@ -495,7 +495,7 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
             guard code == SQLITE_ROW, sqlite3_column_int64(sourceRows, 0) == Int64(sources.count),
                   sources.count < VocabularyPayloadCodec.maximumSources,
                   sqlite3_column_bytes(sourceRows, 1) <= Int32(VocabularyPayloadCodec.maximumSourceFieldsBytes),
-                  sqlite3_column_bytes(sourceRows, 2) <= Int32(VocabularyPayloadCodec.maximumSourceFieldsBytes),
+                  sqlite3_column_bytes(sourceRows, 2) <= Int32(VocabularyPayloadCodec.maximumSourceURLPrefixBytes),
                   let fields = sqlite3_column_text(sourceRows, 1) else {
                 throw VocabularyPackError.invalidPackage("SQLite payload sources are malformed.")
             }

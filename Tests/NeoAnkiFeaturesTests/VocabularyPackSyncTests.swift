@@ -28,16 +28,37 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
         catalogRequests += 1
         let observers = catalogObservers; catalogObservers = []
         for observer in observers { observer.resume() }
+        // Like a real fetch, the result reflects the cloud when the request was answered.
+        let result = VocabularyPackCloudCatalog(packs: Array(packs.values), deletedPackIDs: deletedPackIDs, unreadableEntries: unreadable)
         if pauseCatalog { await withCheckedContinuation { gate = $0 } }
-        return .init(packs: Array(packs.values), deletedPackIDs: deletedPackIDs, unreadableEntries: unreadable)
+        return result
     }
     var unreadable: [String: String] = [:]
     func setUnreadable(_ id: String) { unreadable[id] = "A newer format." }
-    func publish(_ pack: CloudVocabularyPack) throws {
-        try pack.validate(); deletedPackIDs.remove(pack.id); packs[pack.id] = pack
+    // Mirrors the CloudKit rules: an automatic upload never publishes over a tombstone.
+    func publish(_ pack: CloudVocabularyPack, clearingDeletion: Bool) throws {
+        try pack.validate()
+        if !clearingDeletion, deletedPackIDs.contains(pack.id) { throw VocabularyPackCloudError.deletedFromCloud }
+        publications.append((pack.id, clearingDeletion))
+        deletedPackIDs.remove(pack.id); packs[pack.id] = pack
         let observers = publicationObservers; publicationObservers = []
         for observer in observers { observer.resume() }
     }
+    var publications: [(id: String, clearingDeletion: Bool)] = []
+    var missingChunkChecks = 0
+    /// Runs once, when an upload asks which chunks are missing, as a deletion elsewhere would.
+    var beforeMissingCheck: (@Sendable (isolated MemoryPackCloud) -> Void)?
+    func missingChunks(_ ids: [String]) -> [String] {
+        missingChunkChecks += 1
+        if let hook = beforeMissingCheck { beforeMissingCheck = nil; hook(self) }
+        return ids.filter { chunks[$0] == nil }
+    }
+    /// Runs once, after the next chunk upload, so a test can act while an upload is under way.
+    var afterChunkUpload: (@Sendable (isolated MemoryPackCloud) -> Void)?
+    func onNextChunkUpload(_ hook: @escaping @Sendable (isolated MemoryPackCloud) -> Void) { afterChunkUpload = hook }
+    func onMissingCheck(_ hook: @escaping @Sendable (isolated MemoryPackCloud) -> Void) { beforeMissingCheck = hook }
+    func removeChunk(_ id: String) { chunks[id] = nil }
+    func recordDeletion(_ pack: CloudVocabularyPack) { try? removePack(pack) }
     func waitForCatalogRequests(_ count: Int) async {
         while catalogRequests < count {
             await withCheckedContinuation { catalogObservers.append($0) }
@@ -52,6 +73,7 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
         if id == failedUpload { throw TestCloudError.offline }
         if let prior = chunks[id] { #expect(prior == data) }
         chunks[id] = data
+        if let hook = afterChunkUpload { afterChunkUpload = nil; hook(self) }
     }
     func downloadChunk(id: String, maximumBytes: Int) async throws -> Data {
         if id == failedDownload { throw TestCloudError.offline }
@@ -68,7 +90,25 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
         return data
     }
     // Mirrors the CloudKit order: chunks, then the tombstone, then the catalog entry.
-    func deletePack(_ pack: CloudVocabularyPack) throws {
+    func deletePack(_ pack: CloudVocabularyPack) async throws {
+        if pauseDeletion {
+            await withCheckedContinuation { gate in
+                deletionGate = gate
+                for observer in deletionObservers { observer.resume() }
+                deletionObservers = []
+            }
+        }
+        try removePack(pack)
+    }
+    private var pauseDeletion = false
+    private var deletionGate: CheckedContinuation<Void, Never>?
+    private var deletionObservers: [CheckedContinuation<Void, Never>] = []
+    func setPauseDeletion() { pauseDeletion = true }
+    func waitForPausedDeletion() async {
+        if deletionGate == nil { await withCheckedContinuation { deletionObservers.append($0) } }
+    }
+    func releaseDeletion() { pauseDeletion = false; deletionGate?.resume(); deletionGate = nil }
+    private func removePack(_ pack: CloudVocabularyPack) throws {
         for id in pack.chunkIDs {
             if id == failedChunkDeletion { throw TestCloudError.offline }
             if chunks.removeValue(forKey: id) != nil { deletedChunks.append(id) }
@@ -508,4 +548,133 @@ private func workspace() throws -> URL {
     let downloaded = try #require(JSONSerialization.jsonObject(
         with: Data(contentsOf: installed.packageURL.appendingPathComponent("manifest.json"))) as? [String: Any])
     #expect(downloaded["aKeyFromALaterVersion"] as? String == "kept")
+}
+
+@Test @MainActor func anAutomaticUploadStopsWhenTheVersionIsDeletedMeanwhile() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"), large: true)
+    let pack = try await VocabularyPackCloudTransfer().describe(at: source)
+    let installed = root.appendingPathComponent("installed", isDirectory: true)
+    // A copy that was never imported on this device (as from an earlier version) uploads automatically.
+    _ = try await InstalledVocabularyPackStore(rootURL: installed).install(from: source)
+    let cloud = MemoryPackCloud()
+    // Another device deletes this version while its chunks are uploading.
+    await cloud.onNextChunkUpload { cloud in cloud.recordDeletion(pack) }
+    let model = VocabularyPackSyncModel(rootURL: installed, transport: cloud)
+    defer { model.setEnabled(false) }
+    model.setEnabled(true)
+    await waitForPackState { model.deletedPackIDs.contains(pack.id) && model.transfers.isEmpty && !model.isRefreshing }
+    #expect(await cloud.publications.isEmpty, "An automatic upload never publishes over a deletion.")
+    #expect(await cloud.packs.isEmpty)
+    #expect(await cloud.deletedPackIDs == [pack.id])
+    #expect(model.errors.isEmpty)
+    #expect(model.localPacks.count == 1)
+    #expect(model.isDeletedFromCloud(packID: pack.manifest.id))
+    await model.refresh()
+    #expect(await cloud.publications.isEmpty)
+}
+
+@Test @MainActor func anExplicitReimportSendsChunksThatWentMissingBeforeItClearsTheDeletion() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"), large: true)
+    let pack = try await VocabularyPackCloudTransfer().describe(at: source)
+    #expect(pack.chunkIDs.count > 2)
+    let cloud = MemoryPackCloud()
+    try await VocabularyPackCloudTransfer().upload(pack, from: source, transport: cloud) { _, _ in }
+    await cloud.recordDeletion(pack)
+    let model = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("installed", isDirectory: true), transport: cloud)
+    defer { model.setEnabled(false) }
+    model.setEnabled(true)
+    await waitForPackState { model.deletedPackIDs.contains(pack.id) && !model.isRefreshing }
+    // A deletion still finishing elsewhere removes chunks this upload already sent.
+    let lost = [pack.chunkIDs[0], pack.chunkIDs[2]]
+    await cloud.onMissingCheck { cloud in for id in lost { cloud.removeChunk(id) } }
+    _ = try await model.installLocal(from: source)
+    await cloud.waitForPublishedPacks(1)
+    await waitForPackState { model.catalog.contains(pack) && model.transfers.isEmpty && !model.isRefreshing }
+    #expect(Set(await cloud.chunks.keys) == Set(pack.chunkIDs), "Every chunk exists when the deletion is cleared.")
+    #expect(await cloud.missingChunkChecks == 2)
+    // The first publication is the setup upload; only the import clears the deletion.
+    #expect(await cloud.publications.map(\.clearingDeletion) == [false, true])
+    #expect(await cloud.deletedPackIDs.isEmpty)
+    #expect(model.errors.isEmpty)
+}
+
+@Test @MainActor func aRefreshThatBeganBeforeADeletionFinishedDoesNotListItAgain() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"))
+    let pack = try await VocabularyPackCloudTransfer().describe(at: source)
+    let cloud = MemoryPackCloud()
+    try await VocabularyPackCloudTransfer().upload(pack, from: source, transport: cloud) { _, _ in }
+    let model = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("device", isDirectory: true), transport: cloud)
+    defer { model.setEnabled(false) }
+    model.setEnabled(true)
+    await waitForPackState { model.catalog.contains(pack) && !model.isRefreshing }
+    let requests = await cloud.catalogRequests
+    await cloud.setPauseCatalog(true)
+    // The fetch is answered while the version is still listed, then delivered after the deletion.
+    let refresh = Task { @MainActor in await model.refresh() }
+    await cloud.waitForCatalogRequests(requests + 1)
+    await model.deleteFromCloud(id: pack.id)
+    #expect(model.errors.isEmpty)
+    #expect(await cloud.packs.isEmpty)
+    await cloud.releaseCatalog()
+    await refresh.value
+    #expect(model.catalog.isEmpty)
+    #expect(model.deletedPackIDs.contains(pack.id))
+    let restarted = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("device", isDirectory: true), transport: cloud)
+    #expect(restarted.catalog.isEmpty)
+}
+
+@Test @MainActor func anImportMarksItsVersionForUploadAcrossModelsAndRelaunch() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"))
+    let pack = try await VocabularyPackCloudTransfer().describe(at: source)
+    let cloud = MemoryPackCloud()
+    try await VocabularyPackCloudTransfer().upload(pack, from: source, transport: cloud) { _, _ in }
+    await cloud.recordDeletion(pack)
+    let library = root.appendingPathComponent("library", isDirectory: true)
+    // Word capture imports through a model of its own, without iCloud.
+    _ = try await VocabularyPackSyncModel(rootURL: library).installLocal(from: source)
+    // The library's model, created after a relaunch, still knows the version was imported.
+    let model = VocabularyPackSyncModel(rootURL: library, transport: cloud)
+    defer { model.setEnabled(false) }
+    model.setEnabled(true)
+    await cloud.waitForPublishedPacks(1)
+    await waitForPackState { model.catalog.contains(pack) && model.transfers.isEmpty && !model.isRefreshing }
+    // The first publication is the setup upload; only the import clears the deletion.
+    #expect(await cloud.publications.map(\.clearingDeletion) == [false, true])
+    #expect(!model.deletedPackIDs.contains(pack.id))
+
+    // A finished upload clears the mark, so a later deletion keeps this copy offline only.
+    await cloud.recordDeletion(pack)
+    model.setEnabled(false)
+    let relaunched = VocabularyPackSyncModel(rootURL: library, transport: cloud)
+    defer { relaunched.setEnabled(false) }
+    relaunched.setEnabled(true)
+    await waitForPackState { relaunched.deletedPackIDs.contains(pack.id) && relaunched.transfers.isEmpty && !relaunched.isRefreshing }
+    #expect(await cloud.packs.isEmpty)
+    #expect(await cloud.publications.count == 2)
+}
+
+@Test @MainActor func aVersionBeingDeletedFromICloudCannotBeDownloaded() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"))
+    let pack = try await VocabularyPackCloudTransfer().describe(at: source)
+    let cloud = MemoryPackCloud()
+    try await VocabularyPackCloudTransfer().upload(pack, from: source, transport: cloud) { _, _ in }
+    let model = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("device", isDirectory: true), transport: cloud)
+    defer { model.setEnabled(false) }
+    model.setEnabled(true)
+    await waitForPackState { model.catalog.contains(pack) && !model.isRefreshing }
+    await cloud.setPauseDeletion()
+    let deletion = Task { @MainActor in await model.deleteFromCloud(id: pack.id) }
+    await cloud.waitForPausedDeletion()
+    model.download(pack)
+    #expect(model.transfers[pack.id] == nil, "A download must not start while its version is being deleted.")
+    await cloud.releaseDeletion()
+    await deletion.value
+    #expect(await cloud.reads.isEmpty)
+    #expect(model.catalog.isEmpty && model.localPacks.isEmpty)
+    #expect(model.errors.isEmpty)
 }

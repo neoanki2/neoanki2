@@ -25,7 +25,8 @@ enum MobileVocabularyCloudFixtureTransport {
         init(source: URL) { self.source = source }
         func accountIdentifier() -> String { "cloud-ui-fixture" }
         func catalog() async throws -> VocabularyPackCloudCatalog { .init(packs: [try await transfer.describe(at: source)]) }
-        func publish(_ pack: CloudVocabularyPack) {}
+        func publish(_ pack: CloudVocabularyPack, clearingDeletion: Bool) {}
+        func missingChunks(_ ids: [String]) -> [String] { [] }
         func deletePack(_ pack: CloudVocabularyPack) {}
         func uploadChunk(id: String, data: Data) {}
         func downloadChunk(id: String, maximumBytes: Int) async throws -> Data {

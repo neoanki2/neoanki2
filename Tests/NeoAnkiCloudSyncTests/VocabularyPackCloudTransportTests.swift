@@ -116,3 +116,55 @@ private func futureManifestJSON(id: String, formatVersion: Int = 1) throws -> Da
     #expect(try CloudVocabularyPack.canonicalManifestData(data) == data)
     #expect(try cloudFixture(data).id == legacy.id)
 }
+
+private func mediaManifestJSON(mediaCount: Int, laterKey: Bool) throws -> Data {
+    let media = (0..<mediaCount).map { index -> [String: Any] in
+        ["path": String(format: "speaker-%05d/pronunciation.ogg", index), "byteSize": 12_345,
+         "sha256": CloudVocabularyPack.digest(Data("\(index)".utf8))]
+    }
+    var object: [String: Any] = [
+        "format": "neoanki-vocabulary-pack", "formatVersion": 2, "id": "media", "title": "Media",
+        "languages": ["uk"], "capabilities": ["lexicon", "pronunciation"], "entryCount": 0,
+        "databaseFile": "lexicon.sqlite", "databaseSHA256": CloudVocabularyPack.digest(Data()), "mediaFiles": media,
+    ]
+    if laterKey { object["aKeyFromALaterVersion"] = true }
+    return try CloudVocabularyPack.canonicalManifestData(JSONSerialization.data(withJSONObject: object))
+}
+
+private func mediaPackage(_ manifestJSON: Data) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("media-\(UUID().uuidString).neovocab", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    try manifestJSON.write(to: url.appendingPathComponent("manifest.json"))
+    try Data().write(to: url.appendingPathComponent("lexicon.sqlite"))
+    return url
+}
+
+@Test func knownKeyEntriesOmitManifestBytesSoLargeMediaListsStillPublish() async throws {
+    // Each listed media file costs its manifest entry and its file entry; repeating the manifest as
+    // base64 would add roughly 1.3 times its size again and push this pack past the entry limit.
+    let known = try mediaManifestJSON(mediaCount: 3_000, laterKey: false)
+    let package = try mediaPackage(known); defer { try? FileManager.default.removeItem(at: package) }
+    let pack = try await VocabularyPackCloudTransfer().describe(at: package)
+    #expect(pack.manifestJSON == nil)
+    #expect(pack.id == CloudVocabularyPack.digest(known))
+    #expect(try pack.manifestBytes() == known)
+    let payload = try JSONEncoder().encode(pack)
+    #expect(payload.count <= CloudVocabularyPack.maximumCatalogEntryBytes)
+    let object = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+    #expect(object["manifestJSON"] == nil)
+    #expect(try CKVocabularyPackCloudTransport.catalogPack(payload, recordName: pack.id) == pack)
+}
+
+@Test func anEntryTooLargeToPublishStillFindsItsCatalogIdentity() async throws {
+    // Keys from a later version keep the exact bytes, so this media list exceeds the entry limit.
+    let later = try mediaManifestJSON(mediaCount: 3_000, laterKey: true)
+    let package = try mediaPackage(later); defer { try? FileManager.default.removeItem(at: package) }
+    let transfer = VocabularyPackCloudTransfer()
+    await #expect(throws: (any Error).self) { try await transfer.describe(at: package) }
+    let local = try await transfer.describe(at: package, checkingEntrySize: false)
+    #expect(local.manifestJSON == later)
+    #expect(local.id == CloudVocabularyPack.digest(later))
+    #expect(try JSONEncoder().encode(local).count > CloudVocabularyPack.maximumCatalogEntryBytes)
+    #expect(throws: (any Error).self) { try local.validate() }
+    try local.validate(checkingEntrySize: false)
+}

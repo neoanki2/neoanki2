@@ -226,14 +226,19 @@ CREATE TABLE codec(dictionary BLOB NOT NULL);
   and forms. `language` is empty when the form has no language or the entry's own,
   and otherwise the form's. `headword` is 1 when the key is the canonical form's.
   A form's text stays in the payload.
-- `strings` holds the interned strings, numbered from 0 with no gaps, each at most
-  1,024 bytes and at most 1,000,000 of them. The compiler interns every object key
-  and each string of at most 96 bytes that at least 8 entries use, up to 65,536,
-  most used first.
-- `sources` holds provenance shared by at least 8 entries, up to 4,096 rows
+- `strings` holds the interned strings, numbered from 0 with no gaps: at most
+  65,536 of them, each at most 96 bytes. The compiler interns object keys of at most
+  96 bytes and then each string of at most 96 bytes that at least 8 entries use,
+  most used first. Anything it leaves out is written inline.
+- `sources` holds provenance shared by at least 8 entries, at most 4,096 rows
   numbered from 0. `fields` is a JSON object of strings with a `sourceID`: every
-  member except `recordID` and `sourceURL`. `url_prefix` is the URL prefix that all
-  of the source's objects share, or null when they have no `sourceURL`.
+  member except `recordID` and `sourceURL`, at most 2,048 bytes. `url_prefix` is
+  the URL prefix that all of the source's objects share, at most 1,024 bytes, or
+  null when they have no `sourceURL`.
+- Together, the JSON-escaped strings, source members, and URL prefixes take at
+  most 8,000,000 bytes, which bounds the tables an opened pack holds even when its
+  text escapes to six bytes a character. The compiler stays within every one of
+  these limits, and a pack that exceeds any of them is rejected.
 - `codec` has exactly one row: the preset DEFLATE dictionary, at most 32 KB, made
   from the most repeated 16-byte runs of about 2,000 sample payloads.
 
@@ -291,10 +296,14 @@ The shared sync model caches an account-scoped catalog and coordinates bounded,
 resumable transfers. Canonical manifest hashes identify immutable versions. The
 canonical manifest is the uploaded `manifest.json` with sorted keys, capabilities,
 and media, and without null values. It keeps keys the uploading version does not
-know, and catalog entries carry those exact bytes. An app verifies an entry's
-identity against them, so a manifest key added by a later version does not stop it
-from listing or downloading the pack. Entries published before the bytes were
-included keep their identity as a re-encoding of the manifest. A catalog entry an
+know. When it has such keys, the catalog entry carries those exact bytes, and an
+app verifies the entry's identity against them, so a manifest key added by a later
+version does not stop it from listing or downloading the pack. An entry whose
+manifest has only known keys omits the bytes, which are then the re-encoding of the
+manifest, so its size stays within the 900,000-byte catalog entry limit for long
+media lists. Entries published before the bytes were included are read the same
+way. A local pack too large to publish still finds its catalog entry, so a version
+downloaded or uploaded elsewhere shows as downloaded. A catalog entry an
 app cannot read or verify is left out of its list, which notes that the
 dictionary needs a newer NeoAnki2. The rest of the catalog stays usable, and the
 app does not upload its own copy of that version again.
@@ -306,6 +315,33 @@ until they are updated.
 Transfers use 8 MiB chunks, verify file hashes, and publish catalog metadata only
 after a complete upload. Downloads install through the ordinary validated pack
 store; the previous version is preserved until replacement validation succeeds.
+
+### Deleting a version from iCloud
+
+Deleting an uploaded version removes it for every device. When this device holds
+that same version, its offline copy is removed first. The transport then deletes
+the version's chunks, saves a deletion tombstone (a `LibraryResource` record named
+`deleted-` followed by the version's identity, kind `vocabularyPackDeletion`), and
+finally deletes the catalog entry. A deletion that fails leaves the entry listed so
+it can be retried. A version cannot be deleted while it is transferring, and
+cannot be downloaded while it is being deleted.
+
+Other devices keep their offline copies but list them as deleted from iCloud, and
+never upload a tombstoned version automatically. An automatic upload checks for the
+tombstone before it publishes and again after, and withdraws its entry when a
+deletion arrived meanwhile. Only importing the pack again on a device shares it
+again. The import marks the version in `.explicit-uploads.json` in the library
+folder, so the mark survives relaunch and imports from word capture. The upload
+then confirms that every chunk exists, sends any that a concurrent deletion
+removed, clears the tombstone, and publishes the entry. A finished upload clears
+the mark. A catalog fetch that began before a deletion on this device finished
+does not list the deleted version again.
+
+App versions that predate tombstones, including pre-release builds, ignore them. One
+that still holds an offline copy of a deleted version may upload it again until it
+is updated.
+
+### CloudKit storage
 
 CloudKit uses a separate NeoAnkiVocabulary private zone and the existing
 LibraryResource record type and fields. Catalog fetches request metadata fields
