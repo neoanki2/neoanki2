@@ -5,6 +5,9 @@ public struct InstalledVocabularyPack: Identifiable, Sendable, Equatable {
     public let id: String
     public let title: String
     public let languages: [String]
+    /// The manifest's declared target and host languages; nil for packs compiled without them.
+    public let targetLanguage: String?
+    public let hostLanguage: String?
     public let entryCount: Int
     public let packageURL: URL
 
@@ -12,14 +15,35 @@ public struct InstalledVocabularyPack: Identifiable, Sendable, Equatable {
         id: String,
         title: String,
         languages: [String],
+        targetLanguage: String? = nil,
+        hostLanguage: String? = nil,
         entryCount: Int,
         packageURL: URL
     ) {
         self.id = id
         self.title = title
         self.languages = languages
+        self.targetLanguage = targetLanguage
+        self.hostLanguage = hostLanguage
         self.entryCount = entryCount
         self.packageURL = packageURL
+    }
+
+    /// "Japanese → English"; see `VocabularyLanguagePair`.
+    public func languagePairTitle(locale: Locale = .current) -> String {
+        VocabularyLanguagePair(languages: languages, target: targetLanguage, host: hostLanguage).title(locale: locale)
+    }
+
+    /// The pack as a picker lists it: "NeoAnki Japanese Dictionary · Japanese → English".
+    public func titleWithLanguages(locale: Locale = .current) -> String {
+        let pair = languagePairTitle(locale: locale)
+        return pair.isEmpty ? title : "\(title) · \(pair)"
+    }
+
+    /// How well the pack fits a learner's pair; see `VocabularyLanguagePair.score`.
+    public func pairScore(learning: String, meaning: String?) -> Int {
+        VocabularyLanguagePair(languages: languages, target: targetLanguage, host: hostLanguage)
+            .score(learning: learning, meaning: meaning)
     }
 }
 
@@ -151,7 +175,7 @@ public actor InstalledVocabularyPackStore {
     private func headwordPacks(language: String) throws -> [HeadwordPack] {
         let limits = VocabularyPackLimits.default
         return try installedPacks()
-            .filter { $0.languages.contains { VocabularyTerm.primaryLanguage($0) == language } }
+            .filter { $0.pairScore(learning: language, meaning: nil) > 0 }
             .compactMap { pack in
                 let url = pack.packageURL
                 guard let (manifest, _) = try? VocabularyPack.readManifest(in: url, limits: limits),
@@ -215,6 +239,8 @@ public actor InstalledVocabularyPackStore {
         try fileManager.copyItem(at: sourceURL, to: stagingURL)
         let stagedPack = try await VocabularyPack.open(at: stagingURL)
         try Task.checkCancellation()
+        try await stagedPack.validateEntries()
+        try Task.checkCancellation()
         current = try installedPacks()
         if !replacingExisting, current.contains(where: { $0.id == stagedPack.manifest.id }) {
             throw InstalledVocabularyPackStoreError.alreadyInstalled(stagedPack.manifest.title)
@@ -264,7 +290,7 @@ public actor InstalledVocabularyPackStore {
             from: Data(contentsOf: manifestURL, options: [.mappedIfSafe])
         )
         guard manifest.format == "neoanki-vocabulary-pack",
-              manifest.formatVersion == VocabularyPackManifest.currentFormatVersion else {
+              VocabularyPackManifest.supportedFormatVersions.contains(manifest.formatVersion) else {
             throw VocabularyPackError.invalidPackage("manifest format is not supported.")
         }
         return installedPack(manifest: manifest, packageURL: packageURL)
@@ -278,6 +304,8 @@ public actor InstalledVocabularyPackStore {
             id: manifest.id,
             title: manifest.title,
             languages: manifest.languages,
+            targetLanguage: manifest.targetLanguage,
+            hostLanguage: manifest.hostLanguage,
             entryCount: manifest.entryCount,
             packageURL: packageURL
         )

@@ -51,7 +51,7 @@ public struct DictionaryFieldLookupSection: View {
                             .foregroundStyle(.secondary)
                     } else {
                         Picker("Dictionary", selection: $packID) {
-                            ForEach(packs) { pack in Text(pack.title).tag(Optional(pack.id)) }
+                            ForEach(packs) { pack in Text(pack.titleWithLanguages()).tag(Optional(pack.id)) }
                         }.accessibilityIdentifier("itemDictionaryPack")
                         Picker("Look up field", selection: $sourceID) {
                             Text("Choose a field").tag(UUID?.none)

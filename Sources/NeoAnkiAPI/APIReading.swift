@@ -219,11 +219,23 @@ struct APIReadingPacks: Sendable {
     let forms: [(pack: VocabularyPack, representation: APIVocabularyPack)]
     let formsKey: APIReadingCaches.FormsKey
 
-    init(installed: [(pack: VocabularyPack, representation: APIVocabularyPack)], selectedID: String?, language: String) {
+    /// `meaningLanguage`, when the request has one, orders the packs by how well their target
+    /// and host languages fit the learner's pair, and chooses the best one when the client
+    /// selected none (Let NeoAnki2 choose) or one that is not installed.
+    init(installed: [(pack: VocabularyPack, representation: APIVocabularyPack)], selectedID: String?, language: String,
+         meaningLanguage: String? = nil) {
+        let installed = meaningLanguage.map { Self.ordered(installed, language: language, meaningLanguage: $0) } ?? installed
         self.installed = installed
-        selected = installed.first { $0.representation.id == selectedID }?.pack
+        let explicit = installed.first { $0.representation.id == selectedID }?.pack
+        selected = explicit ?? meaningLanguage.flatMap { _ in
+            installed.first { $0.pack.manifest.pairScore(learning: language, meaning: meaningLanguage) > 0
+                && $0.pack.manifest.capabilities.contains(.lexicon) }?.pack
+        }
+        // A pack that declares its target language teaches only that one; its other languages
+        // (the Ukrainian of a Russian–Ukrainian pack) give no dictionary forms.
         let ids = ReadingRules.formsPacks(
-            installed.map { ($0.representation.id, $0.representation.languages, $0.representation.capabilities) },
+            installed.map { ($0.representation.id, $0.pack.manifest.targetLanguage.map { [$0] } ?? $0.representation.languages,
+                             $0.representation.capabilities) },
             selectedID: selectedID, language: language
         )
         forms = ids.compactMap { id in installed.first { $0.representation.id == id } }
@@ -231,6 +243,17 @@ struct APIReadingPacks: Sendable {
     }
 
     var formsPackIDs: [String] { forms.map(\.representation.id) }
+
+    /// The packs best fitted to the pair first (target and host, then target alone), otherwise in
+    /// installed order.
+    static func ordered(_ installed: [(pack: VocabularyPack, representation: APIVocabularyPack)], language: String,
+                        meaningLanguage: String) -> [(pack: VocabularyPack, representation: APIVocabularyPack)] {
+        installed.enumerated().sorted { left, right in
+            let leftScore = left.element.pack.manifest.pairScore(learning: language, meaning: meaningLanguage)
+            let rightScore = right.element.pack.manifest.pairScore(learning: language, meaning: meaningLanguage)
+            return leftScore == rightScore ? left.offset < right.offset : leftScore > rightScore
+        }.map(\.element)
+    }
 
     /// Dictionary forms of match keys, merged from the forms packs in order, each form once.
     /// A pack that fails is skipped; when every pack fails, the request fails.
@@ -303,8 +326,16 @@ extension NeoAnkiAPIService {
         .problem(status: 413, code: "payload_too_large", title: "Payload too large", detail: detail)
     }
 
-    private func readingPacks(selectedID: String?, language: String) async throws -> APIReadingPacks {
-        APIReadingPacks(installed: try await vocabularyLibrary.readingPacks(), selectedID: selectedID, language: language)
+    /// The packs for a request. Without a meaning language of its own, the request uses the
+    /// learner's pair for `language` (Known Words → Languages), when there is one.
+    private func readingPacks(selectedID: String?, language: String, meaningLanguage: String? = nil) async throws -> APIReadingPacks {
+        var meaning = meaningLanguage
+        if meaning == nil, let pairs = try? await learnerLanguagePairs() {
+            let primary = ReadingText.primaryLanguage(language)
+            meaning = pairs.first { ReadingText.primaryLanguage($0.learningLanguage) == primary }?.meaningLanguage
+        }
+        return APIReadingPacks(installed: try await vocabularyLibrary.readingPacks(), selectedID: selectedID, language: language,
+                               meaningLanguage: meaning)
     }
 
     /// When every pack that gives dictionary forms fails, nothing can be analyzed.
@@ -427,7 +458,8 @@ extension NeoAnkiAPIService {
         }
         // An explicit `initial` wins, then the block's sentence, then the text before.
         let lookupContext = ReadingLookupContext(before: input.context?.before, initial: input.context?.initial ?? context?.initial)
-        let packs = try await readingPacks(selectedID: input.packId, language: language)
+        let packs = try await readingPacks(selectedID: input.packId, language: language,
+                                           meaningLanguage: input.meaningLanguage)
         let dictionaries = packs.dictionaries
         let lookup = ReadingLookup(selected: dictionaries.selected, installed: dictionaries.installed)
         let result = await lookup.lookUp(ReadingLookupRequest(

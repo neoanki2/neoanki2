@@ -59,8 +59,11 @@ longer validates as a complete vocabulary pack.
 | `DELETE` | `/v1/vocabulary-packs/{id}` | `vocabulary.write` | Remove an installed pack |
 
 Pack representations contain `id`, `revision`, `title`, optional `summary`,
-sorted languages and capabilities, optional provenance, `entryCount`,
-`databaseSha256`, `mediaFileCount`, and `mediaByteCount`. List order is stable:
+sorted languages and capabilities, `targetLanguage` (the language the pack
+teaches; the first language of a pack that does not declare one), optional
+`hostLanguage` (the language its meanings are written in; absent when the pack
+does not declare it), optional provenance, `entryCount`, `databaseSha256`,
+`mediaFileCount`, and `mediaByteCount`. List order is stable:
 Unicode-normalized title, then pack ID. At most 1,000 installed packs are
 accepted. `DELETE` requires `If-Match: "revision-1"`; a stale or missing
 precondition performs no filesystem mutation.
@@ -129,8 +132,8 @@ body. Range requests return `416 range_not_supported`.
   an unknown mode, and limits outside 1...500 return pointer-specific 422
   responses without opening an unrelated file.
 - **VOC-LOOKUP-003:** Entry retrieval round-trips every lexical field,
-  pronunciation, sense, example, scalar range, frequency, and provenance value
-  from the pack database.
+  pronunciation, sense, example, example translation, scalar range, frequency,
+  and provenance value from the pack database.
 - **VOC-LOOKUP-004:** Repeated list, search, and entry operations against one
   unchanged installed pack perform exactly one complete pack open per API
   service lifetime; changing any package-tree signature forces another complete

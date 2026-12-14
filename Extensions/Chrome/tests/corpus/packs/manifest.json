@@ -7,6 +7,8 @@
       "languages": [
         "en"
       ],
+      "targetLanguage": "en",
+      "hostLanguage": "en",
       "capabilities": [
         "lexicon",
         "pronunciation",
@@ -59,6 +61,8 @@
       "languages": [
         "ja"
       ],
+      "targetLanguage": "ja",
+      "hostLanguage": "en",
       "capabilities": [
         "lexicon",
         "corpus",
@@ -111,6 +115,8 @@
       "languages": [
         "uk"
       ],
+      "targetLanguage": "uk",
+      "hostLanguage": "en",
       "capabilities": [
         "lexicon",
         "pronunciation",

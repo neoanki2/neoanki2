@@ -7,9 +7,11 @@ public struct VocabularyCLI {
 
     Commands:
       compile  --input entries.jsonl --output Pack.neovocab --id ID --title TITLE
-               --language CODE [--language CODE ...] --capability NAME [...]
+               --language CODE [--language CODE ...] --host-language CODE
+               [--target-language CODE] --capability NAME [...]
                [--media-directory DIR] [--source-id ID] [--source-name NAME]
                [--attribution TEXT] [--license TEXT] [--source-url URL]
+               [--format-version 1|2]
       validate --pack Pack.neovocab
       install  --pack Pack.neovocab --root "Vocabulary Packs"
       search   --pack Pack.neovocab --query TEXT [--exact] [--language CODE]
@@ -54,9 +56,9 @@ public struct VocabularyCLI {
 
     private func compile(options: ParsedOptions, output: (String) -> Void) throws {
         try options.rejectUnknown([
-            "input", "output", "id", "title", "summary", "language", "capability",
+            "input", "output", "id", "title", "summary", "language", "target-language", "host-language", "capability",
             "media-directory", "source-id", "source-name", "record-id", "attribution",
-            "license", "source-url",
+            "license", "source-url", "format-version",
         ])
         let input = try localURL(options.required("input"), label: "input")
         let destination = try localURL(options.required("output"), label: "output")
@@ -65,6 +67,24 @@ public struct VocabularyCLI {
         }
         let languages = options.values("language")
         guard !languages.isEmpty else { throw CLIError.usage("At least one --language is required.") }
+        // The learned language defaults to the only --language; a multilingual pack names it.
+        guard let targetLanguage = options.first("target-language") ?? (languages.count == 1 ? languages[0] : nil) else {
+            throw CLIError.usage("--target-language is required when the pack has more than one --language.")
+        }
+        guard languages.contains(targetLanguage) else {
+            throw CLIError.usage("--target-language must be one of the pack's --language values.")
+        }
+        guard let hostLanguage = options.first("host-language"),
+              !hostLanguage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CLIError.usage("--host-language is required: the language the pack's meanings are written in.")
+        }
+        // Format 2 is the default; format 1 opens in older versions of NeoAnki2.
+        let formatVersion = try options.first("format-version").map { raw in
+            guard let version = Int(raw), VocabularyPackManifest.supportedFormatVersions.contains(version) else {
+                throw CLIError.usage("--format-version must be 1 or 2.")
+            }
+            return version
+        } ?? VocabularyPackManifest.currentFormatVersion
         let rawCapabilities = options.values("capability")
         guard !rawCapabilities.isEmpty else { throw CLIError.usage("At least one --capability is required.") }
         let capabilities = try Set(rawCapabilities.map { raw in
@@ -93,10 +113,12 @@ public struct VocabularyCLI {
                 title: try options.required("title"),
                 summary: options.first("summary"),
                 languages: languages,
+                targetLanguage: targetLanguage,
+                hostLanguage: hostLanguage,
                 capabilities: capabilities,
                 provenance: provenance
             ),
-            options: .init(mediaDirectoryURL: mediaDirectory)
+            options: .init(mediaDirectoryURL: mediaDirectory, formatVersion: formatVersion)
         )
         output("Compiled \(manifest.entryCount) entries to \(destination.path)")
         output("SHA-256: \(manifest.databaseSHA256)")
@@ -106,10 +128,14 @@ public struct VocabularyCLI {
         try options.rejectUnknown(["pack"])
         let packURL = try localURL(options.required("pack"), label: "pack")
         let pack = try await VocabularyPack.open(at: packURL)
+        try await pack.validateEntries()
         output("Valid offline vocabulary pack: \(pack.manifest.title)")
         output("ID: \(pack.manifest.id)")
         output("Entries: \(pack.manifest.entryCount)")
+        output("Format: \(pack.manifest.formatVersion)")
         output("Languages: \(pack.manifest.languages.joined(separator: ", "))")
+        output("Target language: \(pack.manifest.learnedLanguage)")
+        output("Host language: \(pack.manifest.hostLanguage ?? "not declared")")
         output("Capabilities: \(pack.manifest.capabilities.map(\.rawValue).sorted().joined(separator: ", "))")
     }
 

@@ -28,6 +28,10 @@ struct APIVocabularyPack: Codable, Sendable, Equatable {
     let title: String
     let summary: String?
     let languages: [String]
+    /// The language the pack teaches: the manifest's target, else its first language.
+    let targetLanguage: String
+    /// The language its meanings are written in; absent for packs that do not declare it.
+    let hostLanguage: String?
     let capabilities: [String]
     let provenance: APIVocabularyProvenance?
     let entryCount: Int
@@ -48,6 +52,8 @@ struct APIVocabularyPack: Codable, Sendable, Equatable {
         title = manifest.title
         summary = manifest.summary
         languages = manifest.languages.sorted()
+        targetLanguage = manifest.learnedLanguage
+        hostLanguage = manifest.hostLanguage
         capabilities = manifest.capabilities.map(\.rawValue).sorted()
         provenance = manifest.provenance.map(APIVocabularyProvenance.init)
         entryCount = manifest.entryCount

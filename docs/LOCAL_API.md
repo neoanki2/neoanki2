@@ -783,14 +783,21 @@ from, so it also changes when only a word's cards do. `GET
 /v1/known-words/snapshot` lists the match keys with cards in
 `expressionsWithCards` and `lemmasWithCards`. Dictionary forms come from `packId` when it covers the language and has
 morphology, otherwise from it and up to two other installed packs with
-morphology for the language, merged in that order (`packIds`). With
+morphology for the language, merged in that order (`packIds`). A pack that
+declares a target language gives forms only for that language. Packs whose target
+and host languages match the learner's Known Words language pair for the request's
+language come first. With
 `restOfPage`, the response lists, for the request's blocks, each distinct
 unassessed single word that "mark the rest" records, except the expressions in
 `touched` that the reader opened and their words.
 
 A lookup request is `{text, language, meaningLanguage?, packId?, context?:
 {before?, initial?, block?: {text, start, end}}}`; `meaningLanguage` defaults to
-`en`. The response has the expression's match `key`, `forms`, `lemma`,
+`en`. Without a `packId`, or with one that is not installed, the app chooses the
+installed lexicon pack whose target language is the learning language and whose
+host language is `meaningLanguage` (else the learner's pair for the language), then
+one that only teaches the learning language. The other packs are asked in the
+same order. The response has the expression's match `key`, `forms`, `lemma`,
 `judgmentLemma`, the panel's `meanings`, `note`, and `automatic`, the sentence
 `context` of `context.block`, and `state`, `cards`, and `status` when the client may
 also read Known Words. `initial`, else the block's sentence, else `before` decides whether a
@@ -813,7 +820,8 @@ judgment (which `reviewHistory` clears), `hasCards` and `hasReviewedCards` for
 its cards (marked not known, a word with reviewed cards reads as `learning`),
 and `judgmentLemma`, the dictionary form a judgment from the panel saves: the
 lookup's `judgmentLemma`, else the one the spelling's sense-free row records.
-Each example in `meanings` has `minable`, whether Mine sentence offers it: its
+An example in `meanings` has `translation`, the sentence in the meaning's
+language, when the dictionary translates it. Each example has `minable`, whether Mine sentence offers it: its
 `form` appears in it exactly once, ignoring case in the learning language, with
 a letter beside it, and it is not the sentence of `context.block` (ignoring
 case and spacing). Examples are still all listed. `context.minable` says whether

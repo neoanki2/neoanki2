@@ -125,7 +125,8 @@ move or delete the source after import.
 With iCloud sync enabled, imported packs upload automatically. Other devices
 receive the catalog and can choose **Download** to install a pack for offline
 use. On iOS and iPadOS 26 or later, a pack can keep downloading after you lock
-the device. **Remove from Device** keeps uploaded copies and saved cards. See
+the device. **Remove from Device** keeps uploaded copies and saved cards.
+**Delete from iCloud** removes an uploaded version for all your devices. See
 [Dictionary packs]({{ '/user/sync-reminders-widgets/' | relative_url }}#dictionary-packs).
 
 Open **Add Word** and choose **Find Examples** to create a contextual pair.

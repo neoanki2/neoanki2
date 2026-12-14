@@ -29,6 +29,8 @@ enum LookupCorpus {
         let file: String
         let title: String
         let languages: [String]
+        let targetLanguage: String?
+        let hostLanguage: String?
         let capabilities: [String]
         let provenance: PackProvenance
         let exampleProvenance: PackProvenance
@@ -171,6 +173,7 @@ enum LookupCorpus {
                         jsonlURL: jsonl, to: package,
                         descriptor: VocabularyPackDescriptor(
                             id: pack.id, title: pack.title, languages: pack.languages,
+                            targetLanguage: pack.targetLanguage, hostLanguage: pack.hostLanguage,
                             capabilities: Set(pack.capabilities.compactMap(VocabularyCapability.init(rawValue:))),
                             provenance: pack.provenance.provenance
                         )

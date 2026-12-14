@@ -695,13 +695,15 @@ package enum APIOpenAPI {
                 "sourceUrl": ["type": ["string", "null"]],
             ]),
             "VocabularyPack": object([
-                "id", "revision", "title", "languages", "capabilities", "entryCount",
+                "id", "revision", "title", "languages", "targetLanguage", "capabilities", "entryCount",
                 "databaseSha256", "mediaFileCount", "mediaByteCount",
             ], [
                 "id": ["type": "string", "minLength": 1, "maxLength": 65_536],
                 "revision": ["type": "integer", "const": 1],
                 "title": ["type": "string"], "summary": ["type": ["string", "null"]],
                 "languages": array(["type": "string"]),
+                "targetLanguage": ["type": "string"],
+                "hostLanguage": ["type": ["string", "null"]],
                 "capabilities": array(["type": "string", "enum": [
                     "lexicon", "pronunciation", "morphology", "corpus", "frequency",
                 ]]),
@@ -798,7 +800,7 @@ package enum APIOpenAPI {
             ]),
             "ReadingExample": object(["sentence", "form", "source"], [
                 "sentence": ["type": "string"], "form": ["type": "string"], "source": ["type": "string"],
-                "minable": ["type": "boolean"],
+                "translation": ["type": "string"], "minable": ["type": "boolean"],
             ]),
             "ReadingMeaning": object(["meaning", "language", "examples"], [
                 "meaning": ["type": "string"], "language": ["type": "string"], "examples": array(reference("ReadingExample")),

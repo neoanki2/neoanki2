@@ -37,8 +37,9 @@ struct MobileAppCompositionTests {
     }
     private actor StandInPacks: VocabularyPackCloudTransport {
         func accountIdentifier() -> String { "stand-in" }
-        func catalog() async throws -> [CloudVocabularyPack] { [] }
+        func catalog() async throws -> VocabularyPackCloudCatalog { .init(packs: []) }
         func publish(_ pack: CloudVocabularyPack) {}
+        func deletePack(_ pack: CloudVocabularyPack) {}
         func uploadChunk(id: String, data: Data) {}
         func downloadChunk(id: String, maximumBytes: Int) async throws -> Data { Data() }
     }

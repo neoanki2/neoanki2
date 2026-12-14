@@ -13,6 +13,12 @@ public struct CloudVocabularyPack: Codable, Equatable, Sendable, Identifiable {
     }
     public var id: String
     public var manifest: VocabularyPackManifest
+    /// The exact `manifest.json` bytes the upload carries as its first file, keys a later
+    /// version may add included. The identity and checksums are verified against these bytes, so
+    /// an app that does not know a newer manifest key can still list and download the pack.
+    /// Entries published before this field existed omit it; their identity is a re-encoding of
+    /// `manifest` (`manifestData`), which is unchanged.
+    public var manifestJSON: Data?
     public var files: [File]
     public var byteCount: Int64 { files.reduce(0) { $0 + $1.byteCount } }
     // Eight MiB bounds memory and individual CKAssets even for multi-gigabyte dictionaries.
@@ -25,13 +31,38 @@ public struct CloudVocabularyPack: Codable, Equatable, Sendable, Identifiable {
         id = Self.digest(try Self.manifestData(manifest))
     }
 
+    /// An entry for the canonical manifest bytes (`canonicalManifestData`) of a package.
+    public init(manifestJSON: Data, files: [File]) throws {
+        manifest = try JSONDecoder().decode(VocabularyPackManifest.self, from: manifestJSON)
+        self.manifestJSON = manifestJSON
+        self.files = files
+        id = Self.digest(manifestJSON)
+    }
+
+    /// The bytes of the uploaded `manifest.json`.
+    public func manifestBytes() throws -> Data { try manifestJSON ?? Self.manifestData(manifest) }
+
     public func chunkID(file: Int, chunk: Int64) -> String { "\(id)-\(file)-\(chunk)" }
+
+    /// Every chunk record an upload of this pack creates, in upload order. Empty files have none.
+    public var chunkIDs: [String] {
+        files.enumerated().flatMap { index, file in
+            let count = (max(0, file.byteCount) + Int64(Self.chunkBytes) - 1) / Int64(Self.chunkBytes)
+            return (0..<count).map { chunkID(file: index, chunk: $0) }
+        }
+    }
 
     public func validate() throws {
         let limits = VocabularyPackLimits.default
-        let data = try Self.manifestData(manifest)
+        let data = try manifestBytes()
+        if let manifestJSON {
+            // The listed manifest is the one the bytes carry, read by this version.
+            guard (try? JSONDecoder().decode(VocabularyPackManifest.self, from: manifestJSON)) == manifest else {
+                throw invalid("Dictionary catalog manifest does not match its bytes.")
+            }
+        }
         guard manifest.format == "neoanki-vocabulary-pack",
-              manifest.formatVersion == VocabularyPackManifest.currentFormatVersion,
+              VocabularyPackManifest.supportedFormatVersions.contains(manifest.formatVersion),
               FileSafety.isSafeSingleFilename(manifest.databaseFile),
               manifest.entryCount >= 0, manifest.entryCount <= limits.maximumEntries,
               data.count <= limits.maximumManifestBytes,
@@ -64,6 +95,36 @@ public struct CloudVocabularyPack: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    /// A package's `manifest.json` as uploaded: every key it has, including ones this version does
+    /// not know, with sorted keys, sorted capabilities and media, and no null values. For a
+    /// manifest of known keys these are exactly the bytes of `manifestData`, so the identity of a
+    /// pack already in iCloud does not change.
+    public static func canonicalManifestData(_ raw: Data) throws -> Data {
+        guard var object = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
+            throw VocabularyPackError.invalidPackage("Dictionary manifest is not a JSON object.")
+        }
+        object = withoutNulls(object)
+        if let capabilities = object["capabilities"] as? [String] { object["capabilities"] = Array(Set(capabilities)).sorted() }
+        if let media = object["mediaFiles"] as? [[String: Any]] {
+            object["mediaFiles"] = media.sorted { ($0["path"] as? String ?? "") < ($1["path"] as? String ?? "") }
+        }
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    private static func withoutNulls(_ object: [String: Any]) -> [String: Any] {
+        object.compactMapValues { value -> Any? in
+            if value is NSNull { return nil }
+            if let nested = value as? [String: Any] { return withoutNulls(nested) }
+            if let array = value as? [Any] {
+                return array.compactMap { element -> Any? in
+                    if element is NSNull { return nil }
+                    return (element as? [String: Any]).map(withoutNulls) ?? element
+                }
+            }
+            return value
+        }
+    }
+
     /// Sets have nondeterministic Codable order; normalize them before deriving cross-device identity.
     public static func manifestData(_ manifest: VocabularyPackManifest) throws -> Data {
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as! [String: Any]
@@ -76,13 +137,33 @@ public struct CloudVocabularyPack: Codable, Equatable, Sendable, Identifiable {
     private func invalid(_ message: String) -> VocabularyPackError { .invalidPackage(message) }
 }
 
+/// The published dictionaries plus tombstones for versions deleted from iCloud.
+public struct VocabularyPackCloudCatalog: Sendable, Equatable {
+    public var packs: [CloudVocabularyPack]
+    /// Devices that still hold a deleted version offline must not upload it again on their own.
+    public var deletedPackIDs: Set<String>
+    /// Catalog entries this version cannot read or verify, by record name, with the reason. They
+    /// are left out of `packs` instead of failing the whole catalog.
+    public var unreadableEntries: [String: String]
+
+    public init(packs: [CloudVocabularyPack], deletedPackIDs: Set<String> = [], unreadableEntries: [String: String] = [:]) {
+        self.packs = packs
+        self.deletedPackIDs = deletedPackIDs
+        self.unreadableEntries = unreadableEntries
+    }
+}
+
 /// Catalog fetching must never fetch chunk assets. Implementations store chunks under deterministic IDs.
 public protocol VocabularyPackCloudTransport: Sendable {
     func accountIdentifier() async throws -> String
-    func catalog() async throws -> [CloudVocabularyPack]
+    func catalog() async throws -> VocabularyPackCloudCatalog
+    /// Publishing a version clears its deletion tombstone, so an explicit re-import can share it again.
     func publish(_ pack: CloudVocabularyPack) async throws
     func uploadChunk(id: String, data: Data) async throws
     func downloadChunk(id: String, maximumBytes: Int) async throws -> Data
+    /// Deletes every chunk, records a tombstone, then removes the catalog entry. Each step is
+    /// idempotent, and the entry stays listed until the last step, so an interrupted deletion can be retried.
+    func deletePack(_ pack: CloudVocabularyPack) async throws
 }
 
 public actor VocabularyPackCloudTransfer {
@@ -94,16 +175,16 @@ public actor VocabularyPackCloudTransfer {
         guard size <= VocabularyPackLimits.default.maximumManifestBytes else {
             throw VocabularyPackError.invalidPackage("Dictionary manifest is too large.")
         }
-        let manifest = try JSONDecoder().decode(VocabularyPackManifest.self, from: Data(contentsOf: manifestURL))
+        let data = try CloudVocabularyPack.canonicalManifestData(Data(contentsOf: manifestURL))
+        let manifest = try JSONDecoder().decode(VocabularyPackManifest.self, from: data)
         guard FileSafety.isSafeSingleFilename(manifest.databaseFile) else {
             throw VocabularyPackError.invalidPackage("Unsafe dictionary database filename.")
         }
-        let data = try CloudVocabularyPack.manifestData(manifest)
         var files = [CloudVocabularyPack.File(path: "manifest.json", byteCount: Int64(data.count), sha256: CloudVocabularyPack.digest(data))]
         let databaseSize = try package.appendingPathComponent(manifest.databaseFile).resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         files.append(.init(path: manifest.databaseFile, byteCount: Int64(databaseSize), sha256: manifest.databaseSHA256.lowercased()))
         files += manifest.mediaFiles.sorted { $0.path < $1.path }.map { .init(path: "media/" + $0.path, byteCount: $0.byteSize, sha256: $0.sha256.lowercased()) }
-        let descriptor = try CloudVocabularyPack(manifest: manifest, files: files)
+        let descriptor = try CloudVocabularyPack(manifestJSON: data, files: files)
         try descriptor.validate()
         return descriptor
     }
@@ -111,13 +192,15 @@ public actor VocabularyPackCloudTransfer {
     public func upload(_ pack: CloudVocabularyPack, from package: URL, transport: any VocabularyPackCloudTransport,
                        progress: @Sendable (Int64, Int64) -> Void) async throws {
         try pack.validate()
-        let opened = try await VocabularyPack.open(at: package)
-        guard try CloudVocabularyPack.manifestData(opened.manifest) == CloudVocabularyPack.manifestData(pack.manifest) else {
+        _ = try await VocabularyPack.open(at: package)
+        let uploaded = try pack.manifestBytes()
+        let current = try CloudVocabularyPack.canonicalManifestData(Data(contentsOf: package.appendingPathComponent("manifest.json")))
+        guard current == uploaded else {
             throw VocabularyPackError.invalidPackage("Dictionary changed during upload.")
         }
         var completed: Int64 = 0
         for (index, file) in pack.files.enumerated() {
-            let manifest = index == 0 ? try CloudVocabularyPack.manifestData(pack.manifest) : nil
+            let manifest = index == 0 ? uploaded : nil
             let handle = index == 0 ? nil : try FileHandle(forReadingFrom: package.appendingPathComponent(file.path))
             defer { try? handle?.close() }
             var offset: Int64 = 0

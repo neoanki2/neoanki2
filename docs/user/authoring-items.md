@@ -207,7 +207,10 @@ A cloze card must not show its answer elsewhere. When the sentence uses the
 word twice or the meaning contains it, a short note says so; choose
 **Recognition** to keep the sentence anyway.
 
-Definitions and example sentences vary by dictionary meaning. If your
+Definitions and example sentences vary by dictionary meaning. When the
+dictionary translates an example, such as JMdict's English for a Japanese
+sentence, the translation appears beside it in the example list and below the
+chosen example. If your
 dictionaries have no example for the selected meaning, enter a sentence
 yourself or choose **Generate Example** on devices and languages that support
 Apple Intelligence. Generated examples are labeled in the preview. The selected
@@ -304,9 +307,14 @@ selected deck. If you leave the deck unassigned, the last dictionary–deck pair
 is restored.
 
 1. Choose a deck and an installed dictionary, then type or paste a word or phrase.
+   Dictionaries are listed with the language they teach and the language of
+   their meanings, such as "Japanese → English". On first use, the app picks one
+   that matches your Known Words language pair.
 2. On first use of a pair, choose **Set Up**. Select one of this deck’s item types and
    choose the content for each field: typed word, dictionary headword/form,
-   pronunciation text/audio, meaning, example, or content you enter yourself.
+   pronunciation text/audio, meaning, example, example translation, or content
+   you enter yourself. A later field whose name contains "translation" starts as
+   the example translation.
    Look up a word first to see actual examples and supplied pronunciation variants.
 3. Save the setup. A unique relevant match prepares the fields automatically;
    choose the relevant entry, meaning, or pronunciation when several are supplied.
@@ -321,7 +329,9 @@ require reviewing the mappings. Edits to one word do not alter the saved setup.
 
 For example, a pronunciation field can receive just the dictionary’s stressed
 spelling or IPA rather than a complete dictionary entry. Meaning and example
-fields receive their selected content separately. Required fields still need
+fields receive their selected content separately. An example translation field
+receives the translation of the example the Example field shows, once one is
+chosen. Required fields still need
 values; the app does not invent missing meanings, examples, or pronunciations.
 
 Lookup uses installed dictionaries and works offline. Import a dictionary from

@@ -35,7 +35,10 @@ files download only when you choose Download. Downloaded packs remain available
 offline. No dictionaries are shared publicly or sent to a developer-operated
 server.
 Removing a pack from one device keeps its iCloud copy and cards already created
-from that pack.
+from that pack. **Delete from iCloud** in Vocabulary Packs deletes an uploaded
+pack version from your private iCloud database for all your devices. It keeps
+cards created from it, and devices that already downloaded it keep their
+offline copy without uploading it again.
 
 Disabling sync stops future synchronization on that device. It does not delete
 copies already stored in iCloud or on your other devices. Manage those copies

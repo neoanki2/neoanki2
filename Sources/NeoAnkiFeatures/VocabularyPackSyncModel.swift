@@ -31,6 +31,13 @@ public final class VocabularyPackSyncModel {
     public private(set) var transfers: [String: VocabularyPackTransferProgress] = [:]
     public private(set) var errors: [String: String] = [:]
     public private(set) var catalogError: String?
+    /// iCloud catalog entries this version cannot read, usually dictionaries from a newer
+    /// NeoAnki2. They are not listed, and a local copy with the same identity is not uploaded again.
+    public private(set) var unreadableCatalogIDs: Set<String> = []
+    /// Versions deleted from iCloud. An offline copy of one is never uploaded again automatically.
+    public private(set) var deletedPackIDs: Set<String> = []
+    /// Catalog versions whose iCloud deletion is in progress.
+    public private(set) var cloudDeletions: Set<String> = []
     public var isAvailable: Bool { transport != nil }
     private let rootURL: URL
     private let store: InstalledVocabularyPackStore
@@ -42,6 +49,8 @@ public final class VocabularyPackSyncModel {
     private var automaticTask: Task<Void, Never>?
     private var uploadTask: Task<Void, Never>?
     private var downloads: [String: Task<Void, Never>] = [:]
+    // Keys imported explicitly on this device may upload again even after an earlier deletion.
+    private var explicitUploadKeys: Set<String> = []
     private let refreshInterval: Duration
 
     public init(rootURL: URL, transport: (any VocabularyPackCloudTransport)? = nil,
@@ -56,6 +65,7 @@ public final class VocabularyPackSyncModel {
            let data = try? Data(contentsOf: cache), let saved = try? JSONDecoder().decode(Cache.self, from: data) {
             accountID = saved.accountID
             catalog = saved.packs.filter { (try? $0.validate()) != nil }
+            deletedPackIDs = saved.deletedPackIDs ?? []
         }
     }
 
@@ -107,21 +117,23 @@ public final class VocabularyPackSyncModel {
             if account != accountID {
                 if accountID != nil {
                     setEnabled(false)
-                    catalog = []; accountID = account
+                    catalog = []; deletedPackIDs = []; accountID = account
                     try saveCache()
                     setEnabled(true)
                     return
                 }
-                catalog = []; accountID = account
+                catalog = []; deletedPackIDs = []; accountID = account
                 try saveCache()
             }
             let incoming = try await transport.catalog()
             try check(epoch)
-            for pack in incoming { try pack.validate() }
-            guard Set(incoming.map(\.id)).count == incoming.count else {
+            for pack in incoming.packs { try pack.validate() }
+            guard Set(incoming.packs.map(\.id)).count == incoming.packs.count else {
                 throw VocabularyPackError.invalidPackage("The dictionary catalog contains duplicate versions.")
             }
-            catalog = sorted(incoming); catalogError = nil
+            catalog = sorted(incoming.packs); catalogError = nil
+            unreadableCatalogIDs = Set(incoming.unreadableEntries.keys)
+            deletedPackIDs = incoming.deletedPackIDs.union(cloudDeletions)
             try saveCache()
             await reloadLocal()
             try check(epoch)
@@ -139,6 +151,7 @@ public final class VocabularyPackSyncModel {
     public func installLocal(from url: URL) async throws -> InstalledVocabularyPack {
         let installed = try await store.install(from: url)
         await reloadLocal()
+        if let key = localKeys[installed.id] { explicitUploadKeys.insert(key) }
         Task { [weak self] in await self?.refresh() }
         return installed
     }
@@ -207,6 +220,46 @@ public final class VocabularyPackSyncModel {
         catch { errors[packID] = UserFacingErrorMessages.message(from: error) }
     }
 
+    /// Whether the offline copy of a pack no longer has an uploaded version in iCloud.
+    public func isDeletedFromCloud(packID: String) -> Bool {
+        guard let key = localKeys[packID] else { return false }
+        return deletedPackIDs.contains(key) && !catalog.contains { $0.id == key }
+    }
+
+    /// Deletes one uploaded version from iCloud for every device. When this device holds that same
+    /// version, its offline copy is removed first so the automatic upload cannot restore it.
+    public func deleteFromCloud(id: String) async {
+        guard isEnabled, let transport, let pack = catalog.first(where: { $0.id == id }),
+              !cloudDeletions.contains(id), downloads[id] == nil, transfers[id] == nil,
+              !isTransferring(packID: pack.manifest.id) else { return }
+        let epoch = generation
+        errors[id] = nil
+        cloudDeletions.insert(id); deletedPackIDs.insert(id); explicitUploadKeys.remove(id)
+        defer { cloudDeletions.remove(id) }
+        do {
+            let account = try await transport.accountIdentifier()
+            try check(epoch)
+            guard account == accountID else {
+                throw VocabularyPackError.ioFailure("The iCloud account changed. Refresh the dictionary list and try again.")
+            }
+            if localKeys[pack.manifest.id] == id {
+                try await store.remove(id: pack.manifest.id)
+                await reloadLocal()
+                try check(epoch)
+            }
+            try await transport.deletePack(pack)
+            try check(epoch)
+            catalog.removeAll { $0.id == id }
+            try saveCache()
+        } catch {
+            // The entry stays listed after a failure, so the deletion can be retried.
+            if epoch == generation, !(error is CancellationError) {
+                if catalog.contains(where: { $0.id == id }) { deletedPackIDs.remove(id) }
+                errors[id] = UserFacingErrorMessages.message(from: error)
+            }
+        }
+    }
+
     private func startUploads(epoch: Int) {
         guard uploadTask == nil, let transport else { return }
         uploadTask = Task { [weak self] in
@@ -217,6 +270,8 @@ public final class VocabularyPackSyncModel {
                   let local = self.localPacks.first(where: { pack in
                       guard let key = self.localKeys[pack.id] else { return false }
                       return !attempted.contains(key) && !self.catalog.contains { $0.id == key }
+                          && !self.unreadableCatalogIDs.contains(key)
+                          && (!self.deletedPackIDs.contains(key) || self.explicitUploadKeys.contains(key))
                   }), let key = self.localKeys[local.id] {
                 attempted.insert(key)
                 self.errors[local.id] = nil
@@ -228,6 +283,7 @@ public final class VocabularyPackSyncModel {
                         progress: self.progress(for: key, uploading: true, epoch: epoch))
                     try self.check(epoch)
                     self.catalog = self.sorted(self.catalog.filter { $0.id != pack.id } + [pack])
+                    self.deletedPackIDs.remove(pack.id); self.explicitUploadKeys.remove(pack.id)
                     try self.saveCache()
                 } catch {
                     if epoch == self.generation, !(error is CancellationError) { self.errors[local.id] = UserFacingErrorMessages.message(from: error) }
@@ -254,9 +310,13 @@ public final class VocabularyPackSyncModel {
     private func sorted(_ packs: [CloudVocabularyPack]) -> [CloudVocabularyPack] {
         packs.sorted { $0.manifest.title == $1.manifest.title ? $0.id < $1.id : $0.manifest.title.localizedStandardCompare($1.manifest.title) == .orderedAscending }
     }
-    private struct Cache: Codable { let accountID: String?; let packs: [CloudVocabularyPack] }
+    private struct Cache: Codable {
+        let accountID: String?; let packs: [CloudVocabularyPack]
+        // Optional so catalogs cached by earlier versions still load.
+        var deletedPackIDs: Set<String>?
+    }
     private func saveCache() throws {
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try JSONEncoder().encode(Cache(accountID: accountID, packs: catalog)).write(to: rootURL.appendingPathComponent(".cloud-catalog.json"), options: .atomic)
+        try JSONEncoder().encode(Cache(accountID: accountID, packs: catalog, deletedPackIDs: deletedPackIDs)).write(to: rootURL.appendingPathComponent(".cloud-catalog.json"), options: .atomic)
     }
 }

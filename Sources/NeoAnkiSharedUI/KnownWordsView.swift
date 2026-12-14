@@ -1051,8 +1051,14 @@ public struct VocabularyComposerView: View {
                     Picker("Dictionary example", selection: Binding(get: { exampleID }, set: { selectExample($0) })) {
                         Text("Enter a sentence").tag(nil as Int?)
                         ForEach(selectedMeaning.examples) { example in
-                            Text(example.sentence).tag(Optional(example.id))
+                            Text(VocabularyExampleLookupPresentation.label(for: example)).tag(Optional(example.id))
                         }
+                    }
+                    if let translation = selectedMeaning.examples.first(where: { $0.id == exampleID })?.translation {
+                        Text(translation)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("vocabulary-dictionary-example-translation")
                     }
                 }
             }

@@ -11,6 +11,13 @@ public actor VocabularyExampleLookup {
         public let sentence: String
         public let form: String?
         public let citation: String?
+        /// The example in the meaning language, when the dictionary translates it.
+        public let translation: String?
+
+        public init(id: Int, sentence: String, form: String?, citation: String?, translation: String? = nil) {
+            self.id = id; self.sentence = sentence; self.form = form; self.citation = citation
+            self.translation = translation
+        }
     }
 
     public struct Meaning: Identifiable, Sendable {
@@ -30,14 +37,17 @@ public actor VocabularyExampleLookup {
         self.generator = generator
     }
 
-    /// The installed packs for a language, opened.
-    private func packs(language: String, root: URL) async throws -> [VocabularyPack] {
+    /// The installed packs that teach a language, opened: those whose target and host languages
+    /// fit `meaningLanguage` first, otherwise in installed order.
+    private func packs(language: String, meaningLanguage: String? = nil, root: URL) async throws -> [VocabularyPack] {
         let packs = try await InstalledVocabularyPackStore(rootURL: root).installedPacks()
         let installedURLs = Set(packs.map(\.packageURL))
         openedPacks = openedPacks.filter { installedURLs.contains($0.key) }
-        let primary = VocabularyTerm.primaryLanguage(language)
+        let scores: [Int] = packs.map { $0.pairScore(learning: language, meaning: meaningLanguage) }
+        let order: [Int] = packs.indices.filter { scores[$0] > 0 }
+            .sorted { left, right in scores[left] == scores[right] ? left < right : scores[left] > scores[right] }
         var opened: [VocabularyPack] = []
-        for installed in packs where installed.languages.contains(where: { VocabularyTerm.primaryLanguage($0) == primary }) {
+        for installed in order.map({ packs[$0] }) {
             try Task.checkCancellation()
             let url = installed.packageURL
             // Managed replacements install at a new URL. Reuse each validated handle
@@ -69,7 +79,7 @@ public actor VocabularyExampleLookup {
     public func meanings(for expression: String, language: String, meaningLanguage: String, root: URL) async throws -> [Meaning] {
         let primary = VocabularyTerm.primaryLanguage(language)
         var choices: [Meaning] = []
-        for pack in try await packs(language: language, root: root) {
+        for pack in try await packs(language: language, meaningLanguage: meaningLanguage, root: root) {
             try Task.checkCancellation()
             for entry in try await pack.search(query: expression, mode: .exact, limit: 20)
             where VocabularyTerm.primaryLanguage(entry.language) == primary {
@@ -88,7 +98,8 @@ public actor VocabularyExampleLookup {
                         let sentence = example.text.value
                         let form = example.target?.exactText
                         return Example(id: index, sentence: sentence, form: form,
-                                       citation: Self.citation(for: example.provenance))
+                                       citation: Self.citation(for: example.provenance),
+                                       translation: Self.translation(of: example, into: meaningLanguage))
                     }
                     let choice = Meaning(id: id, lemma: lemma,
                                          headword: entry.forms.first(where: { $0.kind == "stressed" })?.text.value ?? lemma,
@@ -112,6 +123,17 @@ public actor VocabularyExampleLookup {
         try await generator.examples(for: target, count: 1, excluding: [], simpler: false).first {
             $0.language.map { VocabularyTerm.primaryLanguage($0) == VocabularyTerm.primaryLanguage(target.language) } ?? true
         }
+    }
+
+    /// The example's translation into `language`, or its only translation of unstated language.
+    public static func translation(of example: UsageExample, into language: String) -> String? {
+        let primary = VocabularyTerm.primaryLanguage(language)
+        let usable = example.translations.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if let match = usable.first(where: { $0.language.map { VocabularyTerm.primaryLanguage($0) == primary } ?? false }) {
+            return match.value
+        }
+        let unstated = usable.filter { ($0.language ?? "").isEmpty }
+        return unstated.count == 1 ? unstated[0].value : nil
     }
 
     public static func citation(for provenance: Provenance?) -> String? {

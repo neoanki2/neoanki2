@@ -25,7 +25,7 @@ import Testing
     let compileCode = await cli.run(
         arguments: [
             "compile", "--input", input.path, "--output", destination.path,
-            "--id", "fixture", "--title", "Fixture", "--language", "en",
+            "--id", "fixture", "--title", "Fixture", "--language", "en", "--host-language", "en",
             "--capability", "lexicon",
         ],
         output: { output.append($0) },
@@ -43,6 +43,8 @@ import Testing
     )
     #expect(validateCode == 0)
     #expect(output.contains("Entries: 1"))
+    #expect(output.contains("Target language: en"))
+    #expect(output.contains("Host language: en"))
 
     output.removeAll()
     let searchCode = await cli.run(
@@ -86,4 +88,57 @@ import Testing
 
     #expect(code == 0)
     #expect(output.joined().contains("never downloads data"))
+}
+
+@Test func cliRecordsTargetAndHostLanguagesAndRequiresTheHost() async throws {
+    let root = TestTemporaryDirectory.url
+        .appendingPathComponent("neoanki-vocab-cli-languages-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let input = root.appendingPathComponent("entries.jsonl")
+    let entry = LexicalEntry(
+        id: "entry-1", language: "ru",
+        canonicalForm: .init(id: "lemma", text: .init("лес", language: "ru")),
+        senses: [.init(id: "sense", definitions: [.init(text: .init("ліс", language: "uk"))])]
+    )
+    try (try JSONEncoder().encode(entry) + Data([0x0A])).write(to: input)
+    func compile(_ name: String, _ languageArguments: [String]) async -> (Int32, [String]) {
+        var errors: [String] = []
+        let code = await VocabularyCLI().run(
+            arguments: ["compile", "--input", input.path, "--output", root.appendingPathComponent(name).path,
+                        "--id", name, "--title", name, "--capability", "lexicon"] + languageArguments,
+            output: { _ in }, errorOutput: { errors.append($0) }
+        )
+        return (code, errors)
+    }
+
+    let missingHost = await compile("NoHost.neovocab", ["--language", "ru"])
+    #expect(missingHost.0 == 1)
+    #expect(missingHost.1.contains { $0.contains("--host-language is required") })
+    let ambiguousTarget = await compile("Ambiguous.neovocab", ["--language", "ru", "--language", "uk", "--host-language", "uk"])
+    #expect(ambiguousTarget.0 == 1)
+    #expect(ambiguousTarget.1.contains { $0.contains("--target-language is required") })
+    let foreignTarget = await compile("Foreign.neovocab", ["--language", "ru", "--target-language", "uk", "--host-language", "uk"])
+    #expect(foreignTarget.0 == 1)
+    #expect(foreignTarget.1.contains { $0.contains("must be one of") })
+
+    let compiled = await compile("Pair.neovocab",
+                                 ["--language", "ru", "--language", "uk", "--target-language", "ru", "--host-language", "uk"])
+    #expect(compiled.0 == 0)
+    let pack = try await VocabularyPack.open(at: root.appendingPathComponent("Pair.neovocab"))
+    #expect(pack.manifest.targetLanguage == "ru")
+    #expect(pack.manifest.hostLanguage == "uk")
+    #expect(pack.manifest.learnedLanguage == "ru")
+    #expect(pack.manifest.formatVersion == 2)
+
+    // Format 1 stays available for versions of NeoAnki2 that predate format 2.
+    let legacy = await compile("Legacy.neovocab", ["--language", "ru", "--host-language", "uk", "--format-version", "1"])
+    #expect(legacy.0 == 0)
+    var validation: [String] = []
+    _ = await VocabularyCLI().run(arguments: ["validate", "--pack", root.appendingPathComponent("Legacy.neovocab").path],
+                                  output: { validation.append($0) })
+    #expect(validation.contains("Format: 1"))
+    let unknown = await compile("Unknown.neovocab", ["--language", "ru", "--host-language", "uk", "--format-version", "3"])
+    #expect(unknown.0 == 1)
+    #expect(unknown.1.contains { $0.contains("--format-version must be 1 or 2") })
 }

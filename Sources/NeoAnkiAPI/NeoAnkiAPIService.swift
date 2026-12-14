@@ -469,8 +469,7 @@ public actor NeoAnkiAPIService {
                 packID: try packID(), request: request, headOnly: request.method == .head
             )
         case .listLanguagePairs:
-            let pairs = try await (store as? any LibraryLanguagePairs)?.languagePairs() ?? []
-            return try .json(APILanguagePairCollection(data: pairs))
+            return try .json(APILanguagePairCollection(data: try await learnerLanguagePairs()))
         case .analyzeReading: return try await readingAnalysis(request)
         case .lookUpReading: return try await readingLookup(request, grant: grant)
         case .planReadingTranscript: return try await readingTranscript(request)
@@ -4458,4 +4457,11 @@ private func requireDeck(_ deck: APIDeck?) throws -> APIDeck {
         throw APIServiceError.notFound("The requested deck does not exist.")
     }
     return deck
+}
+
+extension NeoAnkiAPIService {
+    /// Known Words → Languages; a library without pairs has none.
+    func learnerLanguagePairs() async throws -> [LanguagePair] {
+        try await (store as? any LibraryLanguagePairs)?.languagePairs() ?? []
+    }
 }

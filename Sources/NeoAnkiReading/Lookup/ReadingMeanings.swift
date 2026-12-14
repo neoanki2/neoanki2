@@ -21,14 +21,17 @@ public struct ReadingExample: Codable, Hashable, Sendable {
     public var sentence: String
     public var form: String
     public var source: String
+    /// The sentence in the meaning's language, when the dictionary translates it.
+    public var translation: String?
     /// Whether Mine sentence offers the example beside the page's sentence
     /// (`ReadingMeanings.offers`); nil until a lookup with the page's sentence decides.
     public var minable: Bool?
 
-    public init(sentence: String, form: String, source: String, minable: Bool? = nil) {
+    public init(sentence: String, form: String, source: String, translation: String? = nil, minable: Bool? = nil) {
         self.sentence = sentence
         self.form = form
         self.source = source
+        self.translation = translation
         self.minable = minable
     }
 }
@@ -62,6 +65,7 @@ public enum ReadingMeanings {
                     ?? definitions.first(where: { ($0.text.language ?? "").isEmpty }) else { continue }
                 let meaning = LookupText.trim(gloss.text.value)
                 guard !meaning.isEmpty, !seen.contains(Array(meaning.utf16)) else { continue }
+                let tag = LookupText.languageTag(gloss.text.language)
                 let examples = sense.examples.compactMap { example -> ReadingExample? in
                     guard let target = example.target, !target.exactText.isEmpty,
                           (example.text.language ?? "").isEmpty
@@ -70,14 +74,28 @@ public enum ReadingMeanings {
                     let name = provenance?.sourceName.flatMap { $0.isEmpty ? nil : $0 } ?? provenance?.sourceID
                     let source = [name, provenance?.attribution, provenance?.sourceURL]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                    return ReadingExample(sentence: example.text.value, form: target.exactText, source: source)
+                    return ReadingExample(sentence: example.text.value, form: target.exactText, source: source,
+                                          translation: translation(of: example, into: tag.isEmpty ? meaningLanguage : tag))
                 }
-                let tag = LookupText.languageTag(gloss.text.language)
                 seen.insert(Array(meaning.utf16))
                 meanings.append(ReadingMeaning(meaning: meaning, language: tag.isEmpty ? meaningLanguage : tag, examples: examples))
             }
         }
         return meanings
+    }
+
+    /// The example's translation into `language`, or its only translation of unstated language.
+    static func translation(of example: UsageExample, into language: String) -> String? {
+        let primary = LookupText.primaryCode(language)
+        let usable = example.translations.compactMap { text -> LocalizedText? in
+            let value = LookupText.trim(text.value)
+            return value.isEmpty ? nil : LocalizedText(value, language: text.language)
+        }
+        if let match = usable.first(where: { !($0.language ?? "").isEmpty && LookupText.primaryCode($0.language) == primary }) {
+            return match.value
+        }
+        let unstated = usable.filter { ($0.language ?? "").isEmpty }
+        return unstated.count == 1 ? unstated[0].value : nil
     }
 
     // MARK: - Mine sentence

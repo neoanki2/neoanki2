@@ -109,10 +109,25 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             try await reloadCatalog()
             deckID = requestedDeckID ?? preferences.lastDeckID
             if let id = deckID, !decks.contains(where: { $0.id == id }) { deckID = nil }
-            dictionaryID = deckID.flatMap { preferences.lastDictionaryByDeck[$0] } ?? packs.first?.id
+            let pairs = (try? await (library as? any LibraryLanguagePairs)?.languagePairs()) ?? []
+            dictionaryID = deckID.flatMap { preferences.lastDictionaryByDeck[$0] }
+                ?? Self.preferredPack(packs, pairs: pairs)?.id
             rememberPair()
             await refreshAuthoringTypes()
         } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
+    }
+
+    /// The first dictionary when nothing was chosen before: the first one whose target and host
+    /// languages match one of the learner's pairs, else one that teaches a learning language,
+    /// else the first installed.
+    public nonisolated static func preferredPack(_ packs: [InstalledVocabularyPack], pairs: [LanguagePair]) -> InstalledVocabularyPack? {
+        let score = { (pack: InstalledVocabularyPack) in
+            pairs.map { pack.pairScore(learning: $0.learningLanguage, meaning: $0.meaningLanguage) }.max() ?? 0
+        }
+        return packs.enumerated().max { left, right in
+            let (leftScore, rightScore) = (score(left.element), score(right.element))
+            return leftScore == rightScore ? left.offset > right.offset : leftScore < rightScore
+        }?.element
     }
 
     public func reloadCatalog() async throws {
@@ -224,13 +239,20 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
 
     public func choose(_ choice: VocabularyContentChoice, for fieldID: UUID) {
         guard !isSaving else { return }
+        let changedExample = binding(for: fieldID)?.source == .example && selectedChoices[fieldID] != choice.id
         selectedChoices[fieldID] = choice.id
         manualFields.remove(fieldID)
         if let senseID = choice.senseID, chosenSenseID != senseID {
             chosenSenseID = senseID
             // Pronunciations/examples scoped to the previous meaning must be reconsidered.
             for binding in configuration?.bindings ?? [] where binding.fieldID != fieldID
-                && [.pronunciationText, .pronunciationAudio, .example].contains(binding.source) {
+                && [.pronunciationText, .pronunciationAudio, .example, .exampleTranslation].contains(binding.source) {
+                selectedChoices[binding.fieldID] = nil
+            }
+        }
+        if changedExample {
+            // A translation belongs to the example it translates.
+            for binding in configuration?.bindings ?? [] where binding.source == .exampleTranslation {
                 selectedChoices[binding.fieldID] = nil
             }
         }
@@ -285,11 +307,34 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
                                  detail: example.text.language, senseID: sense.id)
                 }
             }
+        case .exampleTranslation:
+            // With an Example field, the translations of the example it shows, once it shows one;
+            // without one, those of every example of the chosen meaning.
+            var exampleID: String?
+            if let exampleBinding = configuration?.bindings.first(where: { $0.source == .example }) {
+                guard let shown = selectedChoice(for: exampleBinding, entry: entry) else { return [] }
+                exampleID = shown.id
+            }
+            return entry.senses.filter { chosenSenseID == nil || $0.id == chosenSenseID }.flatMap { sense in
+                sense.examples.enumerated().flatMap { index, example -> [VocabularyContentChoice] in
+                    let id = "example-\(sense.id)-\(index)"
+                    guard exampleID == nil || exampleID == id else { return [] }
+                    return example.translations.enumerated().compactMap { translationIndex, translation in
+                        guard allowsLanguage(translation.language) else { return nil }
+                        return .init(id: "\(id)-translation-\(translationIndex)", text: translation.value,
+                                     detail: translation.language, senseID: sense.id)
+                    }
+                }
+            }
         }
     }
 
     public func selectedChoice(for binding: VocabularyFieldBinding) -> VocabularyContentChoice? {
-        let candidates = choices(for: binding).filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0.audio != nil }
+        selectedChoice(for: binding, entry: nil)
+    }
+
+    private func selectedChoice(for binding: VocabularyFieldBinding, entry: LexicalEntry?) -> VocabularyContentChoice? {
+        let candidates = choices(for: binding, entry: entry).filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0.audio != nil }
         if let id = selectedChoices[binding.fieldID], let selected = candidates.first(where: { $0.id == id }) { return selected }
         if binding.source == .meaning, let chosenSenseID {
             let relevant = candidates.filter { $0.senseID == chosenSenseID }

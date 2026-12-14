@@ -5,13 +5,18 @@ public enum VocabularyPackCompiler {
         public var limits: VocabularyPackLimits
         /// Optional local directory containing audio files referenced by JSONL entries.
         public var mediaDirectoryURL: URL?
+        /// The pack format to write. Format 1 is larger but opens in versions of NeoAnki2 that
+        /// predate format 2, and keeps each entry's JSON readable with plain SQLite.
+        public var formatVersion: Int
 
         public init(
             limits: VocabularyPackLimits = .default,
-            mediaDirectoryURL: URL? = nil
+            mediaDirectoryURL: URL? = nil,
+            formatVersion: Int = VocabularyPackManifest.currentFormatVersion
         ) {
             self.limits = limits
             self.mediaDirectoryURL = mediaDirectoryURL
+            self.formatVersion = formatVersion
         }
     }
 
@@ -31,6 +36,9 @@ public enum VocabularyPackCompiler {
             throw VocabularyPackError.invalidPackage("Destination must use the .neovocab extension.")
         }
         try validate(descriptor: descriptor)
+        guard let layout = VocabularySQLiteDatabase.Layout(rawValue: options.formatVersion) else {
+            throw VocabularyPackError.unsupportedVersion(options.formatVersion)
+        }
         try FileSafety.requireRegularFile(jsonlURL.standardizedFileURL, label: "JSONL source")
         if let media = options.mediaDirectoryURL {
             guard media.isFileURL else { throw VocabularyPackError.nonLocalURL }
@@ -63,8 +71,9 @@ public enum VocabularyPackCompiler {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         var entryCount = 0
         var audioPaths = Set<String>()
+        var statistics = PayloadStatistics()
         do {
-            try database.createSchema()
+            try database.createSchema(layout: layout)
             try database.setMaximumDatabaseBytes(options.limits.maximumPackBytes)
             try database.begin()
             let reader = try JSONLineReader(url: jsonlURL, maximumLineBytes: options.limits.maximumJSONLineBytes)
@@ -91,12 +100,14 @@ public enum VocabularyPackCompiler {
                     throw VocabularyPackError.malformedEntry(line: record.number, reason: "encoded entry is too large")
                 }
                 try database.insert(entry, encoded: encoded)
+                if layout == .compact { statistics.add(try PayloadJSON.parse(encoded)) }
                 if entryCount.isMultiple(of: 1_000),
                    try FileSafety.fileSize(databaseURL) > options.limits.maximumPackBytes {
                     throw VocabularyPackError.limitExceeded("compiled database is too large")
                 }
             }
             try database.commit()
+            try database.encodePayloads(statistics: statistics, entryCount: entryCount)
             try database.close()
         } catch {
             database.rollback()
@@ -115,10 +126,13 @@ public enum VocabularyPackCompiler {
         }
 
         let manifest = VocabularyPackManifest(
+            formatVersion: layout.rawValue,
             id: descriptor.id,
             title: descriptor.title,
             summary: descriptor.summary,
             languages: descriptor.languages,
+            targetLanguage: descriptor.targetLanguage,
+            hostLanguage: descriptor.hostLanguage,
             capabilities: descriptor.capabilities,
             provenance: descriptor.provenance,
             entryCount: entryCount,
@@ -153,6 +167,16 @@ public enum VocabularyPackCompiler {
         }
         guard descriptor.languages.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw VocabularyPackError.invalidPackage("Pack contains an empty language identifier.")
+        }
+        if let target = descriptor.targetLanguage {
+            guard descriptor.languages.contains(target) else {
+                throw VocabularyPackError.invalidPackage("Pack target language must be one of its languages.")
+            }
+        }
+        if let host = descriptor.hostLanguage {
+            guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw VocabularyPackError.invalidPackage("Pack host language is empty.")
+            }
         }
     }
 
@@ -278,6 +302,9 @@ public enum VocabularyPackCompiler {
                 }
                 try validate(provenance: example.provenance)
                 try validate(example: example)
+                guard example.translations.count <= limits.maximumTranslationsPerExample else {
+                    throw VocabularyPackError.limitExceeded("too many translations in an example of sense \(sense.id)")
+                }
             }
         }
     }
@@ -298,6 +325,9 @@ public enum VocabularyPackCompiler {
     private static func validate(example: UsageExample) throws {
         guard !example.text.value.isEmpty else {
             throw VocabularyPackError.invalidPackage("example text is empty")
+        }
+        guard example.translations.allSatisfy({ !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw VocabularyPackError.invalidPackage("example translation text is empty")
         }
         guard let target = example.target else { return }
         guard !target.exactText.isEmpty else {

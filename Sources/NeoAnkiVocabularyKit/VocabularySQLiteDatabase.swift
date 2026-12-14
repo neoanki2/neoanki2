@@ -3,11 +3,68 @@ import SQLite3
 
 final class VocabularySQLiteDatabase: @unchecked Sendable {
     static let applicationID: Int32 = 0x4E564F43 // NVOC
-    static let schemaVersion = 1
+
+    /// The database of each pack format version, which `PRAGMA user_version` records and the
+    /// manifest's database SHA-256 covers.
+    enum Layout: Int, Sendable, CaseIterable {
+        /// Format 1: entry JSON in a WITHOUT ROWID `entries` table and every form in `entry_forms`.
+        case plain = 1
+        /// Format 2: compact payloads (`VocabularyPayloadCodec`) in a rowid `entries` table, one
+        /// `lookup` row per distinct search key of an entry, and the payloads' shared tables.
+        case compact = 2
+    }
 
     private var handle: OpaquePointer?
+    /// Known after `createSchema(layout:)` or `validateSchema()`.
+    private(set) var layout: Layout?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private let payloadLock = NSLock()
+    private var payloadDecoder: PayloadDecoder?
+    private var nextEntry: Int64 = 1
+
+    // Format 2. Search keys live in `lookup` alone; a form's text stays in the payload.
+    // `lookup.language` is empty when the form has no language or the entry's own, and
+    // `headword` is 1 when the key is the canonical form's.
+    private static let compactEntriesTableSQL = """
+    CREATE TABLE entries(
+        entry INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        language TEXT NOT NULL,
+        canonical TEXT NOT NULL,
+        frequency REAL,
+        payload BLOB NOT NULL
+    )
+    """
+    private static let lookupTableSQL = """
+    CREATE TABLE lookup(
+        search_key TEXT NOT NULL,
+        entry INTEGER NOT NULL,
+        language TEXT NOT NULL,
+        headword INTEGER NOT NULL,
+        PRIMARY KEY(search_key, entry, language)
+    ) WITHOUT ROWID
+    """
+    private static let stringsTableSQL = """
+    CREATE TABLE strings(
+        id INTEGER PRIMARY KEY,
+        value TEXT NOT NULL
+    )
+    """
+    private static let sourcesTableSQL = """
+    CREATE TABLE sources(
+        id INTEGER PRIMARY KEY,
+        fields TEXT NOT NULL,
+        url_prefix TEXT
+    )
+    """
+    private static let codecTableSQL = """
+    CREATE TABLE codec(
+        dictionary BLOB NOT NULL
+    )
+    """
+
+    // Format 1.
 
     private static let entriesTableSQL = """
     CREATE TABLE entries(
@@ -82,17 +139,20 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
         self.handle = nil
     }
 
-    func createSchema() throws {
+    func createSchema(layout: Layout) throws {
+        let tables = switch layout {
+        case .plain: [Self.entriesTableSQL, Self.formsTableSQL, Self.entriesIndexSQL, Self.formsIndexSQL]
+        case .compact: [Self.compactEntriesTableSQL, Self.lookupTableSQL, Self.stringsTableSQL,
+                        Self.sourcesTableSQL, Self.codecTableSQL]
+        }
         try execute("""
         PRAGMA journal_mode = DELETE;
         PRAGMA synchronous = FULL;
         PRAGMA application_id = \(Self.applicationID);
-        PRAGMA user_version = \(Self.schemaVersion);
-        \(Self.entriesTableSQL);
-        \(Self.formsTableSQL);
-        \(Self.entriesIndexSQL);
-        \(Self.formsIndexSQL);
+        PRAGMA user_version = \(layout.rawValue);
+        \(tables.map { $0 + ";" }.joined(separator: "\n"))
         """)
+        self.layout = layout
     }
 
     func setMaximumDatabaseBytes(_ maximumBytes: Int64) throws {
@@ -117,7 +177,9 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
     func commit() throws { try execute("COMMIT;") }
     func rollback() { try? execute("ROLLBACK;") }
 
+    /// Adds an entry. A format 2 database holds its JSON until `encodePayloads(tables:)`.
     func insert(_ entry: LexicalEntry, encoded: Data) throws {
+        if try requireLayout() == .compact { return try insertCompact(entry, encoded: encoded) }
         let sql = "INSERT INTO entries(id, language, canonical, search_key, frequency, payload) VALUES(?, ?, ?, ?, ?, ?);"
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
@@ -157,8 +219,143 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
         }
     }
 
-    func validateForReading(expectedEntries: Int) throws {
+    private func insertCompact(_ entry: LexicalEntry, encoded: Data) throws {
+        let number = nextEntry
+        let statement = try prepare("INSERT INTO entries(entry, id, language, canonical, frequency, payload) VALUES(?, ?, ?, ?, ?, ?);")
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_bind_int64(statement, 1, number) == SQLITE_OK else { throw sqliteError() }
+        try bindText(entry.id, at: 2, to: statement)
+        try bindText(entry.language, at: 3, to: statement)
+        try bindText(entry.canonicalForm.text.value, at: 4, to: statement)
+        if let frequency = entry.frequency {
+            guard sqlite3_bind_double(statement, 5, frequency) == SQLITE_OK else { throw sqliteError() }
+        } else {
+            guard sqlite3_bind_null(statement, 5) == SQLITE_OK else { throw sqliteError() }
+        }
+        try bindBlob(encoded, at: 6, to: statement)
+        let code = sqlite3_step(statement)
+        if code & 0xFF == SQLITE_CONSTRAINT { throw VocabularyPackError.duplicateEntryID(entry.id) }
+        guard code == SQLITE_DONE else { throw sqliteError(code) }
+        nextEntry += 1
+
+        // One row per distinct key and language, as format 1's rows matched.
+        struct Key: Hashable { let searchKey: String; let language: String }
+        var keys: [Key: Bool] = [:]
+        var order: [Key] = []
+        for (ordinal, form) in ([entry.canonicalForm] + entry.forms).enumerated() {
+            let language = form.text.language.flatMap { $0 == entry.language ? nil : $0 } ?? ""
+            let key = Key(searchKey: VocabularySearchKey.make(form.text.value), language: language)
+            if keys[key] == nil { order.append(key) }
+            keys[key] = keys[key] == true || ordinal == 0
+        }
+        let lookup = try prepare("INSERT INTO lookup(search_key, entry, language, headword) VALUES(?, ?, ?, ?);")
+        defer { sqlite3_finalize(lookup) }
+        for key in order {
+            sqlite3_reset(lookup)
+            try bindText(key.searchKey, at: 1, to: lookup)
+            guard sqlite3_bind_int64(lookup, 2, number) == SQLITE_OK else { throw sqliteError() }
+            try bindText(key.language, at: 3, to: lookup)
+            guard sqlite3_bind_int64(lookup, 4, keys[key] == true ? 1 : 0) == SQLITE_OK else { throw sqliteError() }
+            guard sqlite3_step(lookup) == SQLITE_DONE else { throw sqliteError() }
+        }
+    }
+
+    /// The JSON payloads of a format 2 database being compiled, in entry order.
+    func stagedPayloads(every stride: Int = 1, batch: Int = 512, _ body: ([(entry: Int64, json: Data)]) throws -> Void) throws {
+        var last: Int64 = 0
+        let statement = try prepare("SELECT entry, payload FROM entries WHERE entry > ? AND entry % ? = 0 ORDER BY entry LIMIT ?;")
+        defer { sqlite3_finalize(statement) }
+        while true {
+            sqlite3_reset(statement)
+            guard sqlite3_bind_int64(statement, 1, last) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 2, Int64(max(stride, 1))) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 3, Int64(batch)) == SQLITE_OK else { throw sqliteError() }
+            var rows: [(entry: Int64, json: Data)] = []
+            while true {
+                let code = sqlite3_step(statement)
+                if code == SQLITE_DONE { break }
+                guard code == SQLITE_ROW else { throw sqliteError(code) }
+                let count = Int(sqlite3_column_bytes(statement, 1))
+                let bytes = sqlite3_column_blob(statement, 1)
+                rows.append((sqlite3_column_int64(statement, 0), bytes.map { Data(bytes: $0, count: count) } ?? Data()))
+            }
+            guard let final = rows.last else { return }
+            last = final.entry
+            try body(rows)
+        }
+    }
+
+    /// Replaces the staged JSON of a format 2 database with compact payloads and writes the
+    /// tables they refer to, then rewrites the file without free pages.
+    func encodePayloads(statistics: PayloadStatistics, entryCount: Int) throws {
+        guard try requireLayout() == .compact else { return }
+        let tables = statistics.tables()
+        let encoder = PayloadEncoder(tables: tables)
+        try begin()
+        do {
+            let string = try prepare("INSERT INTO strings(id, value) VALUES(?, ?);")
+            defer { sqlite3_finalize(string) }
+            for (index, value) in tables.strings.enumerated() {
+                sqlite3_reset(string)
+                guard sqlite3_bind_int64(string, 1, Int64(index)) == SQLITE_OK else { throw sqliteError() }
+                try bindText(value, at: 2, to: string)
+                guard sqlite3_step(string) == SQLITE_DONE else { throw sqliteError() }
+            }
+            let source = try prepare("INSERT INTO sources(id, fields, url_prefix) VALUES(?, ?, ?);")
+            defer { sqlite3_finalize(source) }
+            for (index, value) in tables.sources.enumerated() {
+                sqlite3_reset(source)
+                guard sqlite3_bind_int64(source, 1, Int64(index)) == SQLITE_OK else { throw sqliteError() }
+                try bindText(value.fields, at: 2, to: source)
+                if let prefix = value.urlPrefix { try bindText(prefix, at: 3, to: source) }
+                else { guard sqlite3_bind_null(source, 3) == SQLITE_OK else { throw sqliteError() } }
+                guard sqlite3_step(source) == SQLITE_DONE else { throw sqliteError() }
+            }
+
+            // About 2,000 evenly spaced entries, at most 4 MB, train the preset dictionary.
+            var samples: [[UInt8]] = []
+            var sampleBytes = 0
+            try stagedPayloads(every: max(1, entryCount / 2_000)) { rows in
+                for row in rows where sampleBytes < 4_000_000 {
+                    let binary = encoder.encode(try PayloadJSON.parse(row.json))
+                    sampleBytes += binary.count
+                    samples.append(binary)
+                }
+            }
+            let dictionary = PayloadCompression.trainDictionary(samples: samples)
+            let codec = try prepare("INSERT INTO codec(dictionary) VALUES(?);")
+            defer { sqlite3_finalize(codec) }
+            try bindBlob(Data(dictionary), at: 1, to: codec)
+            guard sqlite3_step(codec) == SQLITE_DONE else { throw sqliteError() }
+
+            let deflater = try PayloadCompression.Deflater(dictionary: dictionary)
+            let update = try prepare("UPDATE entries SET payload = ? WHERE entry = ?;")
+            defer { sqlite3_finalize(update) }
+            try stagedPayloads { rows in
+                for row in rows {
+                    let payload = try deflater.deflate(encoder.encode(try PayloadJSON.parse(row.json)))
+                    sqlite3_reset(update)
+                    try bindBlob(Data(payload), at: 1, to: update)
+                    guard sqlite3_bind_int64(update, 2, row.entry) == SQLITE_OK else { throw sqliteError() }
+                    guard sqlite3_step(update) == SQLITE_DONE else { throw sqliteError() }
+                }
+            }
+            try commit()
+        } catch {
+            rollback()
+            throw error
+        }
+        // VACUUM works through one attached copy; readers keep attachments disabled.
+        _ = sqlite3_limit(handle, SQLITE_LIMIT_ATTACHED, 1)
+        defer { _ = sqlite3_limit(handle, SQLITE_LIMIT_ATTACHED, 0) }
+        try execute("VACUUM;")
+    }
+
+    func validateForReading(expectedEntries: Int, layout expected: Layout) throws {
         try validateSchema()
+        guard layout == expected else {
+            throw VocabularyPackError.invalidPackage("Database layout does not match the manifest format.")
+        }
         guard try scalarText("PRAGMA quick_check(1);") == "ok" else {
             throw VocabularyPackError.invalidPackage("SQLite integrity check failed.")
         }
@@ -172,9 +369,45 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
             throw VocabularyPackError.invalidPackage("Unexpected SQLite application ID.")
         }
         let version = try scalarInt("PRAGMA user_version;")
-        guard version == Int64(Self.schemaVersion) else {
-            throw VocabularyPackError.unsupportedVersion(Int(version))
+        guard let layout = Layout(rawValue: Int(clamping: version)) else {
+            throw VocabularyPackError.unsupportedVersion(Int(clamping: version))
         }
+        switch layout {
+        case .plain: try validatePlainSchema()
+        case .compact: try validateCompactSchema()
+        }
+        self.layout = layout
+    }
+
+    private func validateCompactSchema() throws {
+        guard try schemaObjects() == ["table:codec", "table:entries", "table:lookup", "table:sources", "table:strings"] else {
+            throw VocabularyPackError.invalidPackage("SQLite contains an unexpected schema.")
+        }
+        guard try tableColumns("entries") == [
+            "entry:INTEGER:0:1", "id:TEXT:1:0", "language:TEXT:1:0", "canonical:TEXT:1:0",
+            "frequency:REAL:0:0", "payload:BLOB:1:0",
+        ], try tableColumns("lookup") == [
+            "search_key:TEXT:1:1", "entry:INTEGER:1:2", "language:TEXT:1:3", "headword:INTEGER:1:0",
+        ], try tableColumns("strings") == ["id:INTEGER:0:1", "value:TEXT:1:0"],
+           try tableColumns("sources") == ["id:INTEGER:0:1", "fields:TEXT:1:0", "url_prefix:TEXT:0:0"],
+           try tableColumns("codec") == ["dictionary:BLOB:1:0"] else {
+            throw VocabularyPackError.invalidPackage("SQLite table columns do not match the pack format.")
+        }
+        let expectedSQL = [
+            "entries": Self.compactEntriesTableSQL, "lookup": Self.lookupTableSQL, "strings": Self.stringsTableSQL,
+            "sources": Self.sourcesTableSQL, "codec": Self.codecTableSQL,
+        ]
+        for (name, sql) in expectedSQL {
+            guard normalizeSchemaSQL(try schemaSQL(name: name)) == normalizeSchemaSQL(sql) else {
+                throw VocabularyPackError.invalidPackage("SQLite schema definition for \(name) is unexpected.")
+            }
+        }
+        guard try scalarInt("SELECT COUNT(*) FROM codec;") == 1 else {
+            throw VocabularyPackError.invalidPackage("SQLite payload codec is missing.")
+        }
+    }
+
+    private func validatePlainSchema() throws {
         let expectedObjects = [
             "index:entries_search_key_idx",
             "index:entry_forms_search_key_idx",
@@ -211,6 +444,94 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
         }
     }
 
+    /// Checks what lookups otherwise check only for the rows they read: that every payload decodes
+    /// within the limit with its references in range, and every lookup row has its entry.
+    func validatePayloads(maximumEntryBytes: Int) throws {
+        guard try requireLayout() == .compact else { return }
+        _ = try codec()
+        let statement = try prepare("SELECT payload FROM entries;")
+        defer { sqlite3_finalize(statement) }
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { break }
+            guard code == SQLITE_ROW else { throw sqliteError(code) }
+            _ = try payload(statement: statement, column: 0, maximumBytes: maximumEntryBytes)
+        }
+        guard try scalarInt("SELECT COUNT(*) FROM lookup WHERE entry NOT IN (SELECT entry FROM entries);") == 0 else {
+            throw VocabularyPackError.invalidPackage("SQLite lookup refers to a missing entry.")
+        }
+    }
+
+    private func requireLayout() throws -> Layout {
+        guard let layout else { throw VocabularyPackError.databaseFailure("Schema is not validated.") }
+        return layout
+    }
+
+    /// The pack's payload tables, read and checked once.
+    private func codec() throws -> PayloadDecoder {
+        payloadLock.lock()
+        defer { payloadLock.unlock() }
+        if let payloadDecoder { return payloadDecoder }
+        var strings: [String] = []
+        let stringRows = try prepare("SELECT id, value FROM strings ORDER BY id;")
+        defer { sqlite3_finalize(stringRows) }
+        while true {
+            let code = sqlite3_step(stringRows)
+            if code == SQLITE_DONE { break }
+            guard code == SQLITE_ROW, sqlite3_column_int64(stringRows, 0) == Int64(strings.count),
+                  strings.count < VocabularyPayloadCodec.maximumStrings,
+                  sqlite3_column_bytes(stringRows, 1) <= Int32(VocabularyPayloadCodec.maximumStringBytes),
+                  let text = sqlite3_column_text(stringRows, 1) else {
+                throw VocabularyPackError.invalidPackage("SQLite payload strings are malformed.")
+            }
+            strings.append(String(cString: text))
+        }
+        var sources: [(fields: String, urlPrefix: String?)] = []
+        let sourceRows = try prepare("SELECT id, fields, url_prefix FROM sources ORDER BY id;")
+        defer { sqlite3_finalize(sourceRows) }
+        while true {
+            let code = sqlite3_step(sourceRows)
+            if code == SQLITE_DONE { break }
+            guard code == SQLITE_ROW, sqlite3_column_int64(sourceRows, 0) == Int64(sources.count),
+                  sources.count < VocabularyPayloadCodec.maximumSources,
+                  sqlite3_column_bytes(sourceRows, 1) <= Int32(VocabularyPayloadCodec.maximumSourceFieldsBytes),
+                  sqlite3_column_bytes(sourceRows, 2) <= Int32(VocabularyPayloadCodec.maximumSourceFieldsBytes),
+                  let fields = sqlite3_column_text(sourceRows, 1) else {
+                throw VocabularyPackError.invalidPackage("SQLite payload sources are malformed.")
+            }
+            sources.append((String(cString: fields), sqlite3_column_text(sourceRows, 2).map { String(cString: $0) }))
+        }
+        let dictionaryRow = try prepare("SELECT dictionary FROM codec LIMIT 1;")
+        defer { sqlite3_finalize(dictionaryRow) }
+        guard sqlite3_step(dictionaryRow) == SQLITE_ROW,
+              sqlite3_column_bytes(dictionaryRow, 0) <= Int32(VocabularyPayloadCodec.maximumDictionaryBytes) else {
+            throw VocabularyPackError.invalidPackage("SQLite payload codec is malformed.")
+        }
+        let count = Int(sqlite3_column_bytes(dictionaryRow, 0))
+        let dictionary = sqlite3_column_blob(dictionaryRow, 0).map {
+            [UInt8](UnsafeRawBufferPointer(start: $0, count: count))
+        } ?? []
+        let decoder = try PayloadDecoder(strings: strings, sources: sources, dictionary: dictionary)
+        payloadDecoder = decoder
+        return decoder
+    }
+
+    /// An entry's JSON from the payload at `column`, in either layout.
+    private func payload(statement: OpaquePointer, column: Int32, maximumBytes: Int) throws -> Data {
+        guard let bytes = sqlite3_column_blob(statement, column) else {
+            throw VocabularyPackError.invalidPackage("Entry payload is empty.")
+        }
+        let count = Int(sqlite3_column_bytes(statement, column))
+        guard count >= 0, count <= maximumBytes else {
+            throw VocabularyPackError.limitExceeded("entry payload is too large")
+        }
+        let stored = UnsafeRawBufferPointer(start: bytes, count: count)
+        switch try requireLayout() {
+        case .plain: return Data(stored)
+        case .compact: return try codec().json(fromPayload: stored, maximumBytes: maximumBytes)
+        }
+    }
+
     func entry(id: String, maximumEntryBytes: Int) throws -> LexicalEntry? {
         let statement = try prepare("SELECT payload FROM entries WHERE id = ? LIMIT 1;")
         defer { sqlite3_finalize(statement) }
@@ -218,7 +539,7 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
         let code = sqlite3_step(statement)
         if code == SQLITE_DONE { return nil }
         guard code == SQLITE_ROW else { throw sqliteError(code) }
-        return try decodeEntry(statement: statement, column: 0, maximumBytes: maximumEntryBytes)
+        return try decodeEntry(payload(statement: statement, column: 0, maximumBytes: maximumEntryBytes))
     }
 
     func search(
@@ -248,9 +569,24 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
                 searchValues = [key]
             }
         }
+        let compact = try requireLayout() == .compact
         let languageFilter = language == nil ? "" : " AND language = ?"
         let formLanguageFilter = language == nil ? "" : " AND COALESCE(f.language, e.language) = ?"
-        let sql = """
+        // Format 1's two branches in one: a key matches through a form of the language, or
+        // through the canonical form of an entry of the language.
+        let lookupComparison = entryComparison.replacingOccurrences(of: "search_key", with: "l.search_key")
+        let lookupLanguageFilter = language == nil ? ""
+            : " AND (COALESCE(NULLIF(l.language, ''), e.language) = ? OR (l.headword = 1 AND e.language = ?))"
+        let sql = compact ? """
+        WITH limited(entry, canonical, id) AS (
+            SELECT DISTINCT e.entry, e.canonical, e.id FROM lookup l JOIN entries e ON e.entry = l.entry
+            WHERE \(lookupComparison)\(lookupLanguageFilter)
+            ORDER BY e.canonical COLLATE NOCASE, e.id
+            LIMIT ?
+        )
+        SELECT e.payload FROM limited l JOIN entries e ON e.entry = l.entry
+        ORDER BY l.canonical COLLATE NOCASE, l.id;
+        """ : """
         WITH candidates(id, canonical) AS (
             SELECT id, canonical FROM entries
             WHERE \(entryComparison)\(languageFilter)
@@ -276,7 +612,7 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
             try bindText(language, at: index, to: statement)
             index += 1
         }
-        for value in searchValues {
+        for value in compact ? [] : searchValues {
             try bindText(value, at: index, to: statement)
             index += 1
         }
@@ -292,32 +628,17 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
             let code = sqlite3_step(statement)
             if code == SQLITE_DONE { return result }
             guard code == SQLITE_ROW else { throw sqliteError(code) }
-            let byteCount = Int(sqlite3_column_bytes(statement, 0))
-            guard byteCount >= 0, byteCount <= maximumEntryBytes else {
-                throw VocabularyPackError.limitExceeded("entry payload is too large")
-            }
-            let (newTotal, overflow) = resultBytes.addingReportingOverflow(byteCount)
+            let json = try payload(statement: statement, column: 0, maximumBytes: maximumEntryBytes)
+            let (newTotal, overflow) = resultBytes.addingReportingOverflow(json.count)
             guard !overflow, newTotal <= maximumResultBytes else {
                 throw VocabularyPackError.limitExceeded("search results exceed byte limit")
             }
             resultBytes = newTotal
-            result.append(try decodeEntry(statement: statement, column: 0, maximumBytes: maximumEntryBytes))
+            result.append(try decodeEntry(json))
         }
     }
 
-    private func decodeEntry(
-        statement: OpaquePointer,
-        column: Int32,
-        maximumBytes: Int
-    ) throws -> LexicalEntry {
-        guard let bytes = sqlite3_column_blob(statement, column) else {
-            throw VocabularyPackError.invalidPackage("Entry payload is empty.")
-        }
-        let count = Int(sqlite3_column_bytes(statement, column))
-        guard count >= 0, count <= maximumBytes else {
-            throw VocabularyPackError.limitExceeded("entry payload is too large")
-        }
-        let data = Data(bytes: bytes, count: count)
+    private func decodeEntry(_ data: Data) throws -> LexicalEntry {
         do { return try decoder.decode(LexicalEntry.self, from: data) }
         catch { throw VocabularyPackError.invalidPackage("Entry payload is malformed: \(error.localizedDescription)") }
     }
@@ -486,7 +807,14 @@ extension VocabularySQLiteDatabase {
         }
 
         var result: [String: [DictionaryFormMatch]] = [:]
-        let statement = try prepare("""
+        let statement = try prepare(try requireLayout() == .compact ? """
+            SELECT e.canonical, MAX(l.headword) FROM lookup l JOIN entries e ON e.entry = l.entry
+            WHERE l.search_key = ?1
+              AND (e.language = ?2 OR e.language LIKE ?3)
+              AND (COALESCE(NULLIF(l.language, ''), e.language) = ?2 OR COALESCE(NULLIF(l.language, ''), e.language) LIKE ?3)
+            GROUP BY e.canonical
+            ORDER BY e.canonical;
+            """ : """
             SELECT e.canonical, MAX(f.ordinal = 0) FROM entry_forms f JOIN entries e ON e.id = f.entry_id
             WHERE f.search_key = ?1
               AND (e.language = ?2 OR e.language LIKE ?3)
@@ -513,7 +841,10 @@ extension VocabularySQLiteDatabase {
 
     /// The entries that list each search key, with how they list it and their Japanese word
     /// classes, for `JapaneseDeinflection.dictionaryForms(of:entries:)`.
-    func japaneseEntries(searchKeys keys: Set<String>, languagePrimary: String) throws -> [String: [JapaneseDeinflection.Entry]] {
+    func japaneseEntries(
+        searchKeys keys: Set<String>, languagePrimary: String,
+        maximumEntryBytes: Int = VocabularyPackLimits.default.maximumEncodedEntryBytes
+    ) throws -> [String: [JapaneseDeinflection.Entry]] {
         struct Summary: Decodable {
             struct Text: Decodable { let value: String }
             struct Trait: Decodable { let name: String; let value: String }
@@ -524,7 +855,12 @@ extension VocabularySQLiteDatabase {
             let forms: [Form]?
             let senses: [Sense]?
         }
-        let statement = try prepare("""
+        let statement = try prepare(try requireLayout() == .compact ? """
+            SELECT DISTINCT e.id, e.payload, e.frequency FROM lookup l JOIN entries e ON e.entry = l.entry
+            WHERE l.search_key = ?
+              AND (COALESCE(NULLIF(l.language, ''), e.language) = ? OR COALESCE(NULLIF(l.language, ''), e.language) LIKE ?)
+            ORDER BY e.canonical, e.id;
+            """ : """
             SELECT DISTINCT e.id, e.payload, e.frequency FROM entry_forms f JOIN entries e ON e.id = f.entry_id
             WHERE f.search_key = ?
               AND (COALESCE(f.language, e.language) = ? OR COALESCE(f.language, e.language) LIKE ?)
@@ -547,9 +883,8 @@ extension VocabularySQLiteDatabase {
                 if let cached = summaries[entryID] {
                     summary = cached
                 } else {
-                    guard let bytes = sqlite3_column_blob(statement, 1) else { continue }
-                    let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1)))
-                    guard let decoded = try? decoder.decode(Summary.self, from: data) else { continue }
+                    guard let data = try? payload(statement: statement, column: 1, maximumBytes: maximumEntryBytes),
+                          let decoded = try? decoder.decode(Summary.self, from: data) else { continue }
                     summaries[entryID] = decoded
                     summary = decoded
                 }
@@ -584,7 +919,16 @@ extension VocabularySQLiteDatabase {
     }
 
     private func bulkCanonicalForms(keysJSON: String, languagePrimary: String) throws -> [String: [DictionaryFormMatch]] {
-        let statement = try prepare("""
+        let statement = try prepare(try requireLayout() == .compact ? """
+            SELECT l.search_key, e.canonical, MAX(l.headword)
+            FROM json_each(?1) AS keys
+            CROSS JOIN lookup AS l ON l.search_key = keys.value
+            CROSS JOIN entries AS e ON e.entry = l.entry
+            WHERE (e.language = ?2 OR e.language LIKE ?3)
+              AND (COALESCE(NULLIF(l.language, ''), e.language) = ?2 OR COALESCE(NULLIF(l.language, ''), e.language) LIKE ?3)
+            GROUP BY l.search_key, e.canonical
+            ORDER BY l.search_key, e.canonical;
+            """ : """
             WITH matches AS MATERIALIZED (
                 SELECT f.entry_id, f.ordinal, f.language, f.search_key
                 FROM json_each(?1) AS keys
