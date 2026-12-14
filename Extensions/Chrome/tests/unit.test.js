@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { allPages, apiBase, BATCH_LIMIT, bytesOf, captionTracksFor, SCOPES, capabilities, choosePair, hasCapabilities, languageName, makeAPI, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
+import { allPages, apiBase, BATCH_LIMIT, bytesOf, captionTracksFor, SCOPES, capabilities, choosePair, hasCapabilities, languageName, makeAPI, popupState, postJudgmentBatches, READING_ANALYSIS, READING_CAPABILITIES, READING_UPDATE, requireCapabilities, revokeClient, safeSource, undoJudgmentBatches, vocabularySetBody, wellFormed } from '../core.js';
 
 // reading-model.js is a classic script for content scripts; load it the way Chrome does.
 const readingModel = () => {
@@ -359,4 +359,33 @@ test('captured media upload as raw bytes with their headers, and pairing asks fo
     return Response.json({ reservationId: 'r' }, { status: 201 });
   })('/v1/media', { method: 'POST', key: 'set:audio', raw: { bytes: new Uint8Array([1, 2, 3]), type: 'audio/webm' },
     headers: { 'NeoAnki-Media-Capture': 'browser' } });
+});
+
+test('the toolbar popup offers Start only for a paired companion on a web page with a language to read', () => {
+  const web = { id: 4, url: 'https://example.org/novel' };
+  const ready = { token: 't', grant: { client: {} }, tab: web, locale: 'en-US' };
+  assert.deepEqual(popupState({}), { done: true, status: 'Connect the companion to NeoAnki2 to start reading.', connect: true,
+    connectLabel: 'Connect to NeoAnki2' }, 'An unpaired companion offers to connect.');
+  assert.deepEqual(popupState({ token: 't', tab: web }), { done: false }, 'Next, the popup checks the grant.');
+  const revoked = popupState({ token: 't', tab: web, grant: { error: { status: 401, message: 'Access was revoked or expired. Open Settings and connect again.' } } });
+  assert.deepEqual(revoked, { done: true, status: 'Access was revoked or expired. Open Settings and connect again.', kind: 'error', connect: true },
+    'Revoked access offers Settings and no Start.');
+  assert.equal(popupState({ ...ready, grant: { error: { status: 403, message: 'Denied.' } } }).connect, true);
+  const offline = popupState({ ...ready, grant: { error: { message: 'Could not reach NeoAnki2.' } } });
+  assert.deepEqual([offline.status, offline.kind, offline.connect, offline.pair], ['Could not reach NeoAnki2.', 'error', false, undefined]);
+  for (const tab of [{ id: 5, url: 'chrome-extension://companion/settings.html' }, { id: 6, url: 'chrome://settings' }, { url: 'https://example.org/' }, undefined]) {
+    assert.deepEqual(popupState({ ...ready, tab }), { done: true, status: 'Open a web page to read it with NeoAnki2.' }, 'The companion\'s own tab can\'t be read.');
+  }
+  assert.deepEqual(popupState(ready), { done: false }, 'Next, the popup reads the tab\'s mode, the pairs, and the page\'s languages.');
+  const pairs = [{ learningLanguage: 'en', meaningLanguage: 'en' }, { learningLanguage: 'ja', meaningLanguage: 'en' }];
+  assert.deepEqual(popupState({ ...ready, pairs, languages: { detected: 'en', declared: 'en' } }),
+    { done: true, setup: false, status: '', pair: { language: 'en', meaningLanguage: 'en' } }, 'The page\'s pair starts; setup stays hidden.');
+  const on = { origin: 'https://example.org', language: 'ja', meaningLanguage: 'en' };
+  assert.deepEqual(popupState({ ...ready, mode: on, pairs, languages: { detected: 'en' } }), { done: true, setup: false, mode: on },
+    'A tab already reading offers Stop.');
+  assert.deepEqual(popupState({ ...ready, pairs: [pairs[1]], languages: { detected: 'en' } }), { done: true, setup: false, status: '',
+    choices: [{ language: 'ja', meaningLanguage: 'en' }], detected: 'en' }, 'An unpaired page offers the pairs instead of Start.');
+  assert.deepEqual(popupState({ ...ready, pairs: [], languages: { declared: 'uk' } }), { done: true, setup: true, status: '',
+    pair: { language: 'uk', meaningLanguage: 'en' } }, 'Without pairs, the page is read in the browser\'s language and Settings is suggested.');
+  assert.deepEqual(popupState({ ...ready, pairs: [], languages: {} }), { done: true, setup: true, status: 'NeoAnki2 couldn\'t tell this page\'s language.' });
 });

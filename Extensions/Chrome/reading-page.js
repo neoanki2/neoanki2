@@ -292,28 +292,11 @@
     if (dirty.size || result.removedBlock) schedule(120);
   }
 
-  // Page coverage from the units the app returned: known occurrences of countable units, without
-  // ignored ones, and distinct unassessed match keys. The app counts each request alike; the page
-  // adds its batches up.
-  function coverage() {
-    let counted = 0, known = 0;
-    const fresh = new Set();
-    for (const { key, state } of occurrences()) {
-      if (state === 'ignored') continue;
-      counted++;
-      if (state === 'known') known++;
-      if (state === 'unassessed') fresh.add(key);
-    }
-    return { percent: counted ? Math.floor(known * 100 / counted) : null, newWords: fresh.size };
-  }
-
+  // Page coverage from the units the app returned (`model.coverage`).
   function updateBadge() {
     if (!summary) return;
-    const result = coverage();
-    const parts = [`Reading · ${mode.name}`];
-    if (result.percent !== null) parts.push(`${result.percent}% known`, `${result.newWords.toLocaleString()} new`);
-    if (offline) parts.push('NeoAnki2 is not running — showing words already read');
-    summary.textContent = parts.join(' · ');
+    const result = model.coverage(occurrences());
+    summary.textContent = model.badgeText(mode.name, result, offline);
     restButton.disabled = offline || !result.newWords || Boolean(selection?.pending);
   }
 
@@ -343,8 +326,7 @@
       caret.startOffset >= value.lower && caret.startOffset <= value.upper
       && Array.from(value.word.range.getClientRects()).some(rect => event.clientX >= rect.left
         && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom));
-    const quiet = hit && ['known', 'ignored'].includes(hit.word.state);
-    if (hit && (!quiet || event.altKey)) {
+    if (hit && model.opensOnClick(hit.word.state, event.altKey)) {
       const capture = captureFrom(hit.word.range, hit.word);
       if (capture) void open(capture);
     } else { close(); }
@@ -540,54 +522,43 @@
       built = true;
     }
     const controls = picked.controls;
-    const meanings = picked.options?.meanings || [];
     // Function words (a, he, will) and words found only in other capitals (it: IT) show a note
-    // and offer the dictionary's meanings only by choice (`automatic: false`, from the app).
-    const automatic = picked.options?.automatic !== false;
-    controls.label.hidden = meanings.length < (automatic ? 2 : 1);
-    if (!controls.label.hidden && !controls.choices.options.length) {
+    // and offer the dictionary's meanings only by choice (`automatic: false`, from the app). The
+    // word shows its state on the page (or a change made here); the app's status line names it
+    // and says why while the two agree (`model.panelView`).
+    const view = model.panelView(picked);
+    controls.label.hidden = !view.chooser;
+    if (view.chooser && !controls.choices.options.length) {
       controls.choices.add(new Option('Choose the meaning', ''));
-      for (const [index, gloss] of meanings.entries()) controls.choices.add(new Option(gloss.meaning, String(index)));
+      for (const [index, gloss] of picked.options.meanings.entries()) controls.choices.add(new Option(gloss.meaning, String(index)));
       if (picked.choice !== undefined) controls.choices.value = String(picked.choice);
     }
-    const gloss = chosenGloss(picked);
-    const note = picked.options?.note;
-    controls.definition.hidden = !picked.options;
-    controls.definition.textContent = gloss?.meaning || note || 'No definition found. You can enter one when you mine the sentence.';
-    controls.definition.lang = gloss?.meaning ? gloss.language || '' : '';
-    controls.note.hidden = !(gloss?.meaning && note);
-    controls.note.textContent = gloss?.meaning && note ? note : '';
-
-    // The word shows its state on the page (or a change made here); the app's status line names it
-    // and says why while the two agree.
-    const status = picked.status;
-    const state = picked.state || status?.state || 'unassessed';
-    controls.status.textContent = status?.state === state ? [status.label, status.detail].filter(Boolean).join(' — ') : model.label(state);
-    controls.cloze.hidden = !status?.clozeMature;
-    controls.known = state === 'known';
-    controls.mark.textContent = controls.known ? 'Remove from Known' : 'I know this';
+    controls.definition.hidden = view.definition === null;
+    controls.definition.textContent = view.definition ?? 'No definition found. You can enter one when you mine the sentence.';
+    controls.definition.lang = view.definitionLanguage;
+    controls.note.hidden = !view.note;
+    controls.note.textContent = view.note;
+    controls.status.textContent = view.status;
+    controls.cloze.hidden = !view.cloze;
+    controls.known = view.known;
+    controls.mark.textContent = view.mark;
     controls.mark.disabled = picked.pending;
-    controls.ignore.hidden = state === 'ignored';
+    controls.ignore.hidden = !view.ignore;
     controls.ignore.disabled = picked.pending;
-    controls.changes.hidden = !picked.undo && !status?.explicit;
+    controls.changes.hidden = !view.changes;
     controls.undo.classList.toggle('reserved', !picked.undo);
     controls.undo.disabled = picked.pending;
-    controls.history.classList.toggle('reserved', !status?.explicit);
+    controls.history.classList.toggle('reserved', !picked.status?.explicit);
     controls.history.disabled = picked.pending;
-    const unresolved = automatic && meanings.length > 1 && picked.choice === undefined;
-    controls.create.disabled = picked.pending || !picked.options || unresolved;
-    controls.hint.hidden = !unresolved;
+    controls.create.disabled = !view.mine;
+    controls.hint.hidden = !view.hint;
     // Placed once, as it opens: content arriving later never moves the panel or its buttons.
     if (built) positionPanel();
     if (focus) controls.mark.focus();
   }
 
-  // The meaning shown for a word: the one chosen, else the first unless the meanings are
-  // offered only by choice (`automatic: false`).
-  function chosenGloss(picked) {
-    const meanings = picked.options?.meanings || [];
-    return picked.choice !== undefined ? meanings[picked.choice] : picked.options?.automatic === false ? undefined : meanings[0];
-  }
+  // The meaning shown for a word (`model.chosenGloss`).
+  const chosenGloss = picked => model.chosenGloss(picked.options, picked.choice);
 
   // The term a judgment or card set saves: the dictionary form the app chose for it, if any.
   function termOf(picked, sense) {
@@ -603,27 +574,9 @@
     return term;
   }
 
-  // The state a judgment gives the word: removed from Known, a word with reviewed cards is learning.
-  function stateAfter(picked, judgment) {
-    return judgment === 'unfamiliar' && picked.status?.hasReviewedCards ? 'learning' : judgment;
-  }
-
-  const judgedMessage = {
-    known: expression => `${expression} marked as known.`,
-    unfamiliar: expression => `${expression} removed from Known.`,
-    ignored: expression => `${expression} will be ignored.`,
-    reviewHistory: expression => `${expression} now follows your reviews.`,
-  };
-
-  const failedMessage = {
-    known: expression => `${expression} wasn't marked as known.`,
-    unfamiliar: expression => `${expression} wasn't removed from Known.`,
-  };
-
-  // The change a judgment makes to the word's underline (`model.anticipate`).
-  function judgmentChange(picked, judgment) {
-    return { judgment, learning: stateAfter(picked, judgment) === 'learning', cards: picked.status?.hasCards };
-  }
+  // The state a judgment gives the word, and the change it makes to its underline.
+  const stateAfter = (picked, judgment) => model.stateAfter(picked.status, judgment);
+  const judgmentChange = (picked, judgment) => model.judgmentChange(picked.status, judgment);
 
   // I know this (or Remove from Known) closes the panel at once and changes the word's underline
   // everywhere on the page; the judgment is saved in the background. Its message in the corner
@@ -644,10 +597,10 @@
       const undo = receipt.recorded ? { batchIds: receipt.batchIds, key: crypto.randomUUID() } : undefined;
       saved(picked, state);
       settle(shown);
-      announce(judgedMessage[judgment](picked.expression), undo && (() => { void undoMark(picked, undo, previousState, shown?.prior); }));
+      announce(model.judgmentMessage(judgment, picked.expression), undo && (() => { void undoMark(picked, undo, previousState, shown?.prior); }));
     } catch (error) {
       revert(shown);
-      if (current(picked)) errorText({ message: `${failedMessage[judgment](picked.expression)} ${error.message}` });
+      if (current(picked)) errorText({ message: `${model.judgmentMessage(judgment, picked.expression, true)} ${error.message}` });
     }
   }
 
@@ -715,7 +668,7 @@
         picked.undo = receipt.recorded ? { batchIds: receipt.batchIds, key: crypto.randomUUID(), previousState: picked.state, prior } : undefined;
         // The panel shows the new status; after Use review history the app reports it.
         if (judgment !== 'reviewHistory') picked.state = stateAfter(picked, judgment);
-        announce(judgedMessage[judgment](picked.expression));
+        announce(model.judgmentMessage(judgment, picked.expression));
       } else {
         const { batchIds, key, previousState } = picked.undo;
         const result = await send('UndoBatches', { batchIds, key });

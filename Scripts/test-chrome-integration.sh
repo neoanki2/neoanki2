@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Headless Chromium release checks for the Chrome companion (Reading Mode and sentence mining),
-# run against the local neoanki-chrome-fixture API. No desktop interaction:
-# Playwright launches a headless browser with the unpacked extension.
+# Headless Chromium smoke test for the Chrome companion (Reading Mode and sentence mining on a
+# page and on the YouTube fixture), run against the local neoanki-chrome-fixture API. Its rules
+# are unit-tested by `npm test`. No desktop interaction: Playwright launches a headless browser
+# with the unpacked extension.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

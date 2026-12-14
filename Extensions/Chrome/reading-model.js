@@ -172,5 +172,216 @@ globalThis.NeoAnkiReadingModel = (() => {
     return found >= 0 && time < phrases[found].end + linger ? found : -1;
   }
 
-  return { anticipate, drawable, label, nextBatch, overlay, phraseAt, replyOrder, requests, shown, underline };
+  // Page coverage from the words on the page (`occurrences`, `{ key, state }`): known occurrences
+  // of countable units, without ignored ones, and distinct unassessed match keys. The app counts
+  // each request alike; the page adds its batches up.
+  function coverage(occurrences) {
+    let counted = 0, known = 0;
+    const fresh = new Set();
+    for (const { key, state } of occurrences) {
+      if (state === 'ignored') continue;
+      counted++;
+      if (state === 'known') known++;
+      if (state === 'unassessed') fresh.add(key);
+    }
+    return { percent: counted ? Math.floor(known * 100 / counted) : null, newWords: fresh.size };
+  }
+
+  // The badge's text: the language, then the page's coverage once there is any.
+  function badgeText(name, { percent, newWords }, offline = false) {
+    const parts = [`Reading · ${name}`];
+    if (percent !== null) parts.push(`${percent}% known`, `${newWords.toLocaleString()} new`);
+    if (offline) parts.push('NeoAnki2 is not running — showing words already read');
+    return parts.join(' · ');
+  }
+
+  // A plain click opens an underlined word; known and ignored words open only with Option/Alt, so
+  // an ordinary click on them still selects text.
+  const opensOnClick = (state, altKey = false) => altKey || !['known', 'ignored'].includes(state);
+
+  // The meaning shown for a word (the app's lookup `options`): the one chosen, else the first
+  // unless the meanings are offered only by choice (`automatic: false`).
+  function chosenGloss(options, choice) {
+    const meanings = options?.meanings || [];
+    return choice !== undefined ? meanings[choice] : options?.automatic === false ? undefined : meanings[0];
+  }
+
+  // The state a judgment gives the word: removed from Known, a word with reviewed cards is learning.
+  const stateAfter = (status, judgment) => judgment === 'unfamiliar' && status?.hasReviewedCards ? 'learning' : judgment;
+
+  // The change a judgment makes to the word's underline (`anticipate`).
+  const judgmentChange = (status, judgment) =>
+    ({ judgment, learning: stateAfter(status, judgment) === 'learning', cards: status?.hasCards });
+
+  const judgedMessages = {
+    known: expression => `${expression} marked as known.`,
+    unfamiliar: expression => `${expression} removed from Known.`,
+    ignored: expression => `${expression} will be ignored.`,
+    reviewHistory: expression => `${expression} now follows your reviews.`,
+  };
+  const failedMessages = {
+    known: expression => `${expression} wasn't marked as known.`,
+    unfamiliar: expression => `${expression} wasn't removed from Known.`,
+  };
+  // The message in the corner once a judgment is saved, or (`failed`) when it isn't.
+  const judgmentMessage = (judgment, expression, failed = false) => (failed ? failedMessages : judgedMessages)[judgment](expression);
+
+  // What the word panel shows for `picked` (its lookup `options`, `choice`, the app's `status`,
+  // the `state` the page shows, and `pending`): the meaning chooser only for several automatic
+  // meanings (or any offered only by choice), the definition, the status line, and the buttons.
+  // Mine sentence waits for a meaning when there are several to choose from.
+  function panelView({ options, choice, status, state: shownState, pending = false, undo }) {
+    const meanings = options?.meanings || [];
+    const automatic = options?.automatic !== false;
+    const gloss = chosenGloss(options, choice);
+    const note = options?.note;
+    const state = shownState || status?.state || 'unassessed';
+    const known = state === 'known';
+    const unresolved = automatic && meanings.length > 1 && choice === undefined;
+    return {
+      chooser: meanings.length >= (automatic ? 2 : 1),
+      definition: options ? gloss?.meaning || note || 'No definition found. You can enter one when you mine the sentence.' : null,
+      definitionLanguage: gloss?.meaning ? gloss.language || '' : '',
+      note: gloss?.meaning && note ? note : '',
+      status: status?.state === state ? [status.label, status.detail].filter(Boolean).join(' — ') : label(state),
+      cloze: Boolean(status?.clozeMature),
+      known, mark: known ? 'Remove from Known' : 'I know this',
+      ignore: state !== 'ignored',
+      changes: Boolean(undo) || Boolean(status?.explicit),
+      mine: !pending && Boolean(options) && !unresolved,
+      hint: unresolved,
+    };
+  }
+
+  // Mine sentence's examples for a word (`picked`, with the app's sentence context) and its
+  // meaning (`gloss`): the dictionary examples it may use, the page's sentence when the app says it
+  // can be mined, and, when it can't, the first example in its place (`readingExample`).
+  // `sentence` is the composer's first text.
+  function mineChoices(picked, gloss) {
+    const examples = (gloss?.examples || []).filter(example => example.minable !== false);
+    const pageSentence = picked.minable !== false ? picked.sentence : '';
+    const readingExample = pageSentence ? null : examples[0] ?? null;
+    return { examples, pageSentence, readingExample, sentence: pageSentence || readingExample?.sentence || picked.sentence || '' };
+  }
+
+  // The dictionary example picked in the composer's menu (`value`, '' for none). Beside the page's
+  // own sentence it is the second example, for the Cloze card.
+  const chosenExample = (examples, value) => value ? examples[Number(value)] ?? null : null;
+  const secondExample = ({ examples, pageSentence }, value) => pageSentence ? chosenExample(examples, value) : null;
+
+  // The Cloze preview: the Cloze card's sentence (the second example, else the sentence) with the
+  // word's form in it blanked, matched without case.
+  function clozePreview({ sentence, second, readingExample, expression }) {
+    const text = second?.sentence || sentence;
+    const target = second?.form || readingExample?.form || expression;
+    const index = text.toLowerCase().indexOf(target.toLowerCase());
+    return index < 0 ? 'Use an example containing the selected word or phrase.'
+      : `Cloze preview: ${text.slice(0, index)}[…]${text.slice(index + target.length)}`;
+  }
+
+  // The deck a new card set starts in: the one last picked for this language while it still exists.
+  const defaultDeck = (decks, lastDeck) => (decks || []).some(value => value.id === lastDeck) ? lastDeck : '';
+
+  // The draft the worker turns into a card set (core.js `vocabularySetBody`). The page is the
+  // source only while its own sentence is mined, then with the subtitle `phrase` it is on; a
+  // dictionary example in the sentence's place is saved under its own form, with the word as its
+  // dictionary form. `spelling`: the set is saved under the word's own spelling.
+  function mineDraft({ picked, term, sentence, meaning, meaningLanguage, deckID, pageSentence, readingExample, second }) {
+    const saved = { ...term };
+    if (readingExample) {
+      saved.lemma ??= picked.expression;
+      saved.expression = readingExample.form;
+    }
+    const fromPage = Boolean(pageSentence && sentence === pageSentence);
+    const draft = { term: saved, meaning, meaningLanguage, sentence, occurrence: sentence === picked.sentence ? picked.occurrence : 0,
+      deckID, productionSentence: second?.sentence, productionForm: second?.form,
+      usePageSource: fromPage, quote: { prefix: picked.prefix || '', suffix: picked.suffix || '' },
+      ...(picked.phrase && fromPage ? { video: picked.phrase } : {}),
+      dictionarySources: [...new Set([readingExample?.source, second?.source].filter(Boolean))] };
+    return { draft, spelling: !readingExample };
+  }
+
+  // Mark the rest as known. `restOfPage` asks the app for the page's other unassessed words,
+  // leaving out the ones opened here (the newest 10,000).
+  const restRequest = touched => ({ touched: [...touched].slice(-10000) });
+  // The batch's words from the app's answers (`lists`, one `restOfPage` a request), each once, in
+  // order, known unless the app says otherwise.
+  function restEntries(lists) {
+    const chosen = new Map();
+    for (const list of lists) for (const entry of list || []) if (!chosen.has(entry.key)) chosen.set(entry.key, entry);
+    return [...chosen.values()].map(({ key, expression, lemma, judgment }) =>
+      ({ key, term: { expression, ...(lemma ? { lemma } : {}) }, judgment: judgment || 'known' }));
+  }
+  // Ignore and Keep in the list: an entry switches between known and ignored.
+  const toggleRest = entry => { entry.judgment = entry.judgment === 'known' ? 'ignored' : 'known'; return entry; };
+  const restToggle = entry => entry.judgment === 'ignored'
+    ? { text: '↶', action: 'Keep', ignored: true } : { text: '×', action: 'Ignore', ignored: false };
+  function restSummary(entries, { pending = false, submitted = false } = {}) {
+    const count = entries.length;
+    const ignored = entries.filter(entry => entry.judgment === 'ignored').length;
+    return {
+      status: ignored ? `Mark as known: ${(count - ignored).toLocaleString()}. Ignore: ${ignored.toLocaleString()}.`
+        : `Mark ${count.toLocaleString()} ${count === 1 ? 'word' : 'words'} on this page as known?`,
+      action: pending ? 'Saving…' : submitted ? 'Retry save' : ignored ? 'Apply changes' : 'Mark as known',
+    };
+  }
+  // The one batch Mark the rest saves, known and ignored words together, so one Undo restores both.
+  const restBatch = entries => entries.map(({ term, judgment }) => ({ term, judgment }));
+  function restResult(entries, recorded) {
+    const changed = `${recorded.toLocaleString()} ${recorded === 1 ? 'word' : 'words'}`;
+    return entries.some(entry => entry.judgment === 'ignored') ? `Updated ${changed}.` : `Marked ${changed} as known.`;
+  }
+
+  // Video mining. The YouTube video a page (`location`) shows: a watch page's `v`, or a Short's id.
+  const youtubeHost = hostname => ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(hostname);
+  function videoIdOf({ hostname, pathname, search }) {
+    if (!youtubeHost(hostname)) return null;
+    if (pathname === '/watch') return new URLSearchParams(search).get('v');
+    const shorts = pathname.match(/^\/shorts\/([\w-]+)/);
+    return shorts ? shorts[1] : null;
+  }
+
+  // The word panel pauses the video while it is open and resumes it when it closes, only when it was
+  // playing. `hold(paused)` is true when the caller should pause; `release()` when it should play;
+  // `clear()` (moving between phrases) lets playback go on without a hold.
+  function playbackHold() {
+    let held = false, resume = false;
+    return {
+      get held() { return held; },
+      hold(paused) {
+        if (held) return false;
+        held = true;
+        resume = !paused;
+        return true;
+      },
+      release() {
+        if (!held) return false;
+        const play = resume;
+        held = resume = false;
+        return play;
+      },
+      clear() { held = resume = false; },
+    };
+  }
+
+  // The stretch of the video a mined phrase records (seconds): from its playback start to its
+  // playback end, at most `limit` seconds and within the video's `duration`, with the frame taken
+  // halfway through its text.
+  function captureWindow(phrase, duration, limit = 28) {
+    const begin = Math.max(0, phrase.playbackStart);
+    const end = Math.min(phrase.playbackEnd, begin + limit, Number.isFinite(duration) ? duration : Infinity);
+    return { begin, end, middle: Math.min(end, Math.max(begin, (phrase.start + phrase.end) / 2)) };
+  }
+
+  // Why a mined phrase is saved without some of its media, or undefined with both.
+  function captureProblem(screenshot, audio) {
+    if (screenshot && audio) return undefined;
+    return screenshot || audio ? `Saved without ${screenshot ? 'audio' : 'a screenshot'}: this video doesn't allow it.`
+      : 'Saved without screenshot and audio: this video doesn\'t allow capture.';
+  }
+
+  return { anticipate, badgeText, captureProblem, captureWindow, chosenExample, chosenGloss, clozePreview, coverage, defaultDeck,
+    drawable, judgmentChange, judgmentMessage, label, mineChoices, mineDraft, nextBatch, opensOnClick, overlay, panelView,
+    phraseAt, playbackHold, replyOrder, requests, restBatch, restEntries, restRequest, restResult, restSummary, restToggle,
+    secondExample, shown, stateAfter, toggleRest, underline, videoIdOf, youtubeHost };
 })();

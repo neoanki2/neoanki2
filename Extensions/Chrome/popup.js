@@ -1,4 +1,4 @@
-import { choosePair, hasCapabilities, LANGUAGE_PAIRS, languageName as nameOf, languageTag, makeAPI } from './core.js';
+import { hasCapabilities, LANGUAGE_PAIRS, languageName as nameOf, languageTag, makeAPI, popupState } from './core.js';
 import { readState } from './storage.js';
 
 // The toolbar popup: Reading Mode on or off for the active tab. The languages come from the
@@ -89,44 +89,30 @@ function offer(choices, detected) {
 async function init() {
   const { config } = await readState();
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!config.token) {
-    status('Connect the companion to NeoAnki2 to start reading.');
-    $('connect').textContent = 'Connect to NeoAnki2';
-    $('connect').hidden = false;
-    return;
-  }
+  const read = { token: config.token, tab, locale: navigator.language };
+  let view = popupState(read);
   const api = makeAPI(config);
-  try {
-    await api('/v1/clients/current');
-  } catch (error) {
-    status(error.message, 'error');
-    $('connect').hidden = error.status !== 401 && error.status !== 403;
-    return;
+  if (!view.done) {
+    read.grant = await api('/v1/clients/current').then(client => ({ client }), error => ({ error }));
+    view = popupState(read);
   }
-  if (!tab?.id || !/^https?:/.test(tab.url || '')) {
-    status('Open a web page to read it with NeoAnki2.');
-    return;
+  if (!view.done) {
+    // An app without language pairs reads the page's language with meanings in the browser's.
+    [read.mode, read.pairs, read.languages] = await Promise.all([
+      send('neoankiReadingStatus'),
+      hasCapabilities(config, [LANGUAGE_PAIRS]).then(supported => supported ? api('/v1/language-pairs').then(value => value.data ?? []) : [])
+        .catch(() => []),
+      pageLanguages(),
+    ]);
+    view = popupState(read);
   }
-  // An app without language pairs reads the page's language with meanings in the browser's.
-  const [current, pairs, languages] = await Promise.all([
-    send('neoankiReadingStatus'),
-    hasCapabilities(config, [LANGUAGE_PAIRS]).then(supported => supported ? api('/v1/language-pairs').then(value => value.data) : [])
-      .catch(() => []),
-    pageLanguages(),
-  ]);
-  mode = current;
-  $('setup').hidden = Boolean(pairs.length);
-  if (mode) return;
-  const choice = choosePair(pairs, languages, navigator.language);
-  if (choice.pair) {
-    pair = choice.pair;
-    status('');
-  } else if (choice.choices.length) {
-    status('');
-    offer(choice.choices, choice.detected);
-  } else {
-    status('NeoAnki2 couldn\'t tell this page\'s language.');
-  }
+  if (view.status !== undefined) status(view.status, view.kind);
+  if (view.connectLabel) $('connect').textContent = view.connectLabel;
+  $('connect').hidden = !view.connect;
+  if (view.setup !== undefined) $('setup').hidden = !view.setup;
+  mode = view.mode;
+  pair = view.pair;
+  if (view.choices) offer(view.choices, view.detected);
 }
 
 $('settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
