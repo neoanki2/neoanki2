@@ -22,6 +22,7 @@ Choose what you want to accomplish.
 - **Add, edit, move, or delete an item:** [Authoring items](../authoring-items/)
 - **Create a cloze blank:** [Content and media](../content-and-media/#cloze-blanks)
 - **Add an image, GIF, audio, or video:** [Content and media](../content-and-media/#attach-media)
+- **Write a structured lesson or long document:** [Documents](../content-and-media/#documents)
 - **Create a custom schema:** [Item types and Card setups](../item-types-and-templates/)
 - **Generate more than one card from an item:** [Item types and Card setups](../item-types-and-templates/#choose-an-answer-method)
 
@@ -40,6 +41,8 @@ Choose what you want to accomplish.
 - **Understand when scheduling retunes itself:** [Scheduling](../scheduling/#optimization-happens-on-its-own)
 - **Study with the keyboard:** [Shortcuts and accessibility](../shortcuts-accessibility/#study)
 - **Understand learned-before-new queue order:** [Study queue order](../studying/#study-queue-order)
+- **Read a course's lessons in order:** [Courses](../courses/#study-a-course)
+- **Show readings that wait for a tap:** [Readings shown on request](../courses/#readings-shown-on-request)
 
 ## Use device services
 

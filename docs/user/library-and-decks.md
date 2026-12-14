@@ -40,11 +40,11 @@ cards. Choose a destination deck in the composer.
 
 ## Choose a scope
 
-Choose the Japanese Academy course deck to follow its complete lesson
-sequence. Lesson order comes from the course's chapter and lesson tags, so a
-course kept in a single deck follows the same order. In an older import with
-chapter and lesson subdecks, choosing a chapter or lesson starts Study within
-that part of the course. You can reopen any reading from the Library with the
+Choose a deck that has a [course](../courses/), such as a converted Japanese
+Academy deck, to follow its complete lesson sequence. The order is stored in
+the course itself, whether the lessons share one deck or sit in subdecks. If
+the course has chapter or lesson subdecks, choosing one starts Study within
+that part of the course. You can reopen any lesson from the Library with the
 course's items.
 
 Use one of the three kinds of sidebar row:
@@ -283,9 +283,10 @@ to study right now?
   simulation of repeated reviews. Narrow windows stack today's activity below
   the Study action. Below the chart, the backlog line counts overdue reviews
   and the oldest one's age; **View Backlog** opens **Statistics → Workload**.
-- An ordered course such as Japanese Academy adds **Course progress**: the next
-  unit and lesson, lessons read, and course cards introduced. These describe
-  reading and introductions, not how well cards are remembered.
+- A deck with a [course](../courses/#course-progress) adds **Course
+  progress**: the next unit and lesson, lessons read, and course cards
+  introduced. These describe reading and introductions, not how well cards are
+  remembered.
 - When nothing is due, the count is replaced by when the next card comes back —
   for example, "The next card is due in 3 hours." There is no disabled Study
   button left sitting there without explanation. Home shows only counts,
@@ -330,9 +331,10 @@ the surviving card identities.
 
 Search results follow your current sort order as saved items are added or removed.
 
-A course lesson can have reading and media fields without study cards. Open the
-lesson from Browse to see its content. Maturity appears when the item generates
-cards.
+A course lesson can have document and media fields without study cards. Open
+the lesson from Browse to read it; opening it there doesn't mark it read.
+Maturity appears when the item generates cards. Search matches the text of
+document fields.
 
 If item detail reports that an image cannot be read, see
 [media troubleshooting](../troubleshooting/#item-and-media-errors).

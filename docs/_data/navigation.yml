@@ -34,6 +34,8 @@ primary:
         url: /user/content-and-media/
       - title: Studying
         url: /user/studying/
+      - title: Courses
+        url: /user/courses/
       - title: Statistics
         url: /user/statistics/
       - title: Learning time

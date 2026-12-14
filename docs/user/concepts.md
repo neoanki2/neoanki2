@@ -77,8 +77,13 @@ Automatic checking, when available, gives feedback; you still choose the grade.
 
 **Deck**
 A hierarchical organizer and study scope. Deleting a deck deletes everything
-inside it — subdecks, items, and their cards. Move items out first if you want
+inside it — subdecks, items, their cards, and any course. Move items out first if you want
 to keep them.
+
+**Course**\\
+An ordered path through one deck's material: units of lessons, each listing
+the practice items whose new cards it introduces. Reading a lesson is tracked
+separately from card memory and is never a grade. See [Courses](../courses/).
 
 **Due card**  
 A card whose saved due date has arrived. A study session loads the cards due

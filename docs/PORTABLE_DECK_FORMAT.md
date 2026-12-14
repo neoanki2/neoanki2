@@ -48,7 +48,7 @@ Readers MUST inspect `application_id` and `user_version` before reading
 application data. A reader MUST reject a file with a different
 `application_id`. A version-6 reader MUST reject `user_version > 6`; it MUST
 NOT guess at a newer schema. A reader MAY support older versions through an
-explicit compatibility path. The schema below describes the version 6 baseline. NeoAnki reads versions 1 through 11. It writes the oldest version that can represent the exported deck: version 9, version 10 when rich text uses furigana or language tags, or version 11 when the deck contains a media format that version 11 added.
+explicit compatibility path. The schema below describes the version 6 baseline. NeoAnki reads versions 1 through 12. It writes the oldest version that can represent the exported deck: version 9, version 10 when rich text uses furigana or language tags, version 11 when the deck contains a media format that version 11 added, or version 12 when it contains a document field or value, an on-demand reading, an internal item link, or a field caption.
 
 The schema uses only portable SQLite storage classes and features available in
 SQLite 3.24 or later. UUIDs and timestamps are text, JSON is UTF-8 text, and
@@ -382,7 +382,8 @@ The value type MUST agree with its field kind:
 - `richText` accepts `rich` or `empty`;
 - `number` accepts `number` or `empty`;
 - `cloze` accepts `cloze` or `empty`;
-- `imageOcclusion` accepts `imageOcclusion` or `empty`; and
+- `imageOcclusion` accepts `imageOcclusion` or `empty`;
+- `document` (version 12) accepts `document` or `empty`; and
 - `audio`, `image`, `gif`, and `video` accept matching `media` or `empty`.
 
 Every item MUST have exactly one `item_fields` row for every field ordinal of
@@ -746,3 +747,66 @@ columns in list order. Ordinary item field ordinals continue to refer to the
 `fields` table. Package schema digests include the list and response settings
 when present. The package preserves authored content and regenerates fresh
 cards on import.
+
+## Version 12 documents, on-demand readings, item links, and captions
+
+Version 12 keeps the version 11 tables and adds four content features. A
+version-12 writer is used only when the deck needs one of them, so ordinary
+decks stay readable by earlier releases.
+
+**Document fields and values.** Field kind `document` is added to the `fields`
+kind list. Its value is:
+
+```json
+{"type":"document","document":{"blocks":[<block>, ...]}}
+```
+
+`document` is the canonical encoding of a lesson-style document. Each block is
+an object whose `type` is `paragraph`, `heading`, `list`, `table`, `callout`,
+`example`, `media`, `collapsible`, or `divider`:
+
+- `paragraph`: `inlines`, optional `alignment` (`center` or `trailing`);
+- `heading`: `inlines`, `level` 1–3, optional `number` 1–9,999;
+- `list`: `style` (`bullet`, `decimal`, `lowerAlpha`, `upperAlpha`), optional
+  `start` 2–1,000,000, and `items`, a non-empty array of block arrays;
+- `table`: `rows`, each `{"cells":[...]}`; a cell has `blocks` and optional
+  `isHeader` (`true`), `rowSpan` and `columnSpan` (above 1), and `alignment`;
+- `callout`: `kind` (`note`, `tip`, `warning`, `correct`, `incorrect`),
+  optional `title` inlines, and `blocks`;
+- `example`: `sentence` inlines, optional `translation` inlines and `audio`;
+- `media`: `media` and optional `caption` inlines;
+- `collapsible`: `title` inlines and `blocks`; and
+- `divider`: no other members.
+
+An inline is `{"span":<span>}` or `{"audio":<media reference>}`. A span has
+`text`, `styles` (sorted), and optional `textColor`, `textSize`, `link`,
+`ruby`, and `language`. A media reference has `id` (UUID), `kind`,
+`assetHash` (a `media_assets` digest in lowercase hex), `fileExtension`, and
+optional `durationMs` and `altText`; its kind and extension MUST match the
+asset row. Inline and example audio MUST be audio.
+
+Only the canonical encoding is accepted: default members are omitted, and
+unknown members are rejected. Readers MUST enforce: block nesting of at most 8
+levels; at most 5,000 blocks, list items, and table cells together; at most
+4,096 inlines per inline array; at most 256 KiB of encoded document; and tables
+of 1–500 rows. Table cells are placed like HTML tables: each cell takes the
+next column not covered by a row span from above. The first row fixes the
+width, at most 32 columns. No cell may extend past that width or below the
+last row, and every row must have at least one covered column. Span links and
+readings follow the rich-text rules.
+
+**On-demand readings.** A `ruby` object may carry `"visibility":"onDemand"`
+for a reading revealed when the learner asks. `always` is the default and is
+never written. This applies to rich values, list rows, and documents.
+
+**Internal item links.** A link may be `neoanki://item/<UUID>`, with no query,
+fragment, port, credentials, or extra path. On import, a link in an item
+value that targets an item in the same file is rewritten to that item's new
+identifier. A link to any other item is removed and its text is kept. Links in
+item-type shared rows are part of the schema digest and are kept unchanged.
+
+**Field captions.** A template component's `presentation` may carry
+`"showsLabel":true` to show the field name as a caption. It is omitted when
+false.
+
+Readers MUST reject these features in a file whose version is below 12.

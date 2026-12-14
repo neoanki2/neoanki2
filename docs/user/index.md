@@ -24,6 +24,7 @@ goal or explanation you need.
 - [Add, edit, or delete items](authoring-items/)
 - [Add text, cloze, and media](content-and-media/)
 - [Study and grade cards](studying/)
+- [Read course lessons and follow course progress](courses/)
 - [Explore statistics](statistics/)
 - [Track learning time](learning-time/)
 - [Import or export](import-export/)

@@ -389,6 +389,10 @@ responses are persistent on this device but are not uploaded through Cloud sync.
   and self-grade; then fix the item or Card setup.
 - **There is no recent review to undo:** undo is no longer available for this
   state.
+- **Couldn't Load Lesson:** a course lesson couldn't be read, for example
+  because its item was deleted or has no title. Choose **Try Again**. If it keeps
+  failing, open the lesson item from the Library and check that its first field
+  has text; see [Courses](../courses/#read-a-lesson).
 Scheduling optimization reports nothing, successfully or otherwise: it runs
 automatically at the end of a session and only when review history warrants it.
 If you are looking for an **Optimize Scheduling** command, there isn't one, and

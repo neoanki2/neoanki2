@@ -95,6 +95,11 @@ brew upgrade --cask neoanki2
 Your library is not replaced by installation or upgrade; it remains in
 `~/Library/Application Support/neoanki2/`.
 
+The first launch of a version with [courses](../courses/) converts imported
+Japanese Academy decks into courses without changing cards, schedules, or study
+order. Update every device that syncs the library: older versions can't read
+courses or their reading progress.
+
 The study-composition upgrade is the exception that requires a one-time,
 headless template-definition migration before first launch. Follow the
 [`neoanki-template-migrator`](cli.md#migrate-a-version-1-template-library) backup, plan,

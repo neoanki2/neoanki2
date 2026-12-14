@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:0cb0e69d65508cbfd7de95b40a7366ab8c526998b1311f7440f1a6cbe30b35f1
+contract_digest: sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -193,7 +193,7 @@ Type: **object**.
 
 ## ContentValue {#schema-contentvalue}
 
-Type: **object or object or object or object or object or object or object or object or object or object**.
+Type: **object or object or object or object or object or object or object or object or object or object or object**.
 
 ## CreateDeckDeletionPlanInput {#schema-createdeckdeletionplaninput}
 
@@ -396,6 +396,47 @@ Type: **object**.
 
 - `language` — string; required
 - `words` — array of string; required
+
+## DocumentBlock {#schema-documentblock}
+
+Type: **object or object or object or object or object or object or object or object or object**.
+
+## DocumentInline {#schema-documentinline}
+
+Type: **object or object**.
+
+## DocumentMediaReference {#schema-documentmediareference}
+
+Type: **object**.
+
+### Properties
+
+- `altText` — string; optional
+- `assetHash` — string; required
+- `durationMs` — integer; optional
+- `fileExtension` — string; required
+- `id` — string; required
+- `kind` — string; required
+
+## DocumentTableCell {#schema-documenttablecell}
+
+Type: **object**.
+
+### Properties
+
+- `alignment` — string; optional
+- `blocks` — array of DocumentBlock; required
+- `columnSpan` — integer; optional
+- `isHeader` — boolean; optional
+- `rowSpan` — integer; optional
+
+## DocumentTableRow {#schema-documenttablerow}
+
+Type: **object**.
+
+### Properties
+
+- `cells` — array of DocumentTableCell; required
 
 ## DuplicateCandidate {#schema-duplicatecandidate}
 
@@ -944,6 +985,7 @@ Type: **object**.
 
 - `media` — string; required
 - `reveal` — string; required
+- `showsLabel` — boolean; optional
 
 ## Problem {#schema-problem}
 
@@ -1272,6 +1314,14 @@ Type: **object**.
 - `resultingPhase` — string; required
 - `reviewLogId` — string; required
 - `revision` — integer; required
+
+## RichDocument {#schema-richdocument}
+
+Type: **object**.
+
+### Properties
+
+- `blocks` — array of DocumentBlock; required
 
 ## RichSpan {#schema-richspan}
 
@@ -1766,6 +1816,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:0cb0e69d65508cbfd7de95b40a7366ab8c526998b1311f7440f1a6cbe30b35f1`.
+Contract digest: `sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

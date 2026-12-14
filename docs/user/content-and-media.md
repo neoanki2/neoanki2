@@ -1,6 +1,6 @@
 ---
 title: Content and media
-description: Author text, numbers, cloze blanks, images, GIFs, audio, and video in formats NeoAnki2 validates.
+description: Author text, documents, numbers, cloze blanks, images, GIFs, audio, and video in formats NeoAnki2 validates.
 audience: user
 nav_order: 4
 parent: User Guide
@@ -22,8 +22,8 @@ images, GIFs, and image occlusion; descriptions you enter are saved with the ima
 Leaving the description empty still lets you save and reopen an attached image.
 A description helps identify the image when using VoiceOver.
 
-An item type can define Text, Rich Text, Number, Cloze, Image Occlusion, Study
-Exercise, Image, GIF, Audio, and Video fields. The field type controls
+An item type can define Text, Rich Text, Document, Number, Checkbox, Cloze,
+Image Occlusion, Study Exercise, Image, GIF, Audio, and Video fields. The field type controls
 authoring, validation, storage, and native rendering. Creating the definition inside a deck makes those fields
 available when adding items there. Reusing the same type in another deck links
 its fields and Card setups; choose an independent copy when the decks need to
@@ -82,14 +82,81 @@ To put a reading above a word, select the base text on one line and choose
 find it in the Rich Text selection menu. The reading stays attached to the
 selected text when you study or share the item.
 
+A reading you add this way is always shown. Content from a course, a portable
+deck, or the local API can instead mark a reading to show on request: the word
+has a faint dotted underline, and tapping or clicking it shows or hides the
+reading without moving the text. Turn on **Show all readings** to show them
+all; see [Readings shown on request](../courses/#readings-shown-on-request).
+
 Clicking an active style removes it. Highlight and Code are mutually exclusive
 when applied through the toolbar, as are Superscript and Subscript. Colors are
 derived from the adaptive macOS system palette and contrast-adjusted for
 readability in light and dark appearances. Links accept HTTP, HTTPS, and email
 addresses. Cards on Mac, iPhone, and iPad open only those links, and show
-anything else, such as a `javascript:` or `file:` link, as plain text. Formatting is stored semantically and rendered with native macOS
+anything else, such as a `javascript:` or `file:` link, as plain text.
+Content from a course, a portable deck, or the local API can also link to
+another item in the library with a `neoanki://item/<UUID>` link. These links
+are kept with the content, but tapping one doesn't open the item yet. Formatting is stored semantically and rendered with native macOS
 typography; arbitrary fonts, arbitrary RGB values, HTML, CSS, and embedded web
 content are not supported.
+
+## Documents
+
+A **Document** field holds long, structured content such as a course lesson.
+The built-in **Lesson** item type uses one for its **Content**; any item type
+can add one in Item Type Studio. A document is a list of blocks:
+
+- **Paragraph** and **Heading** (levels 1 to 3, optionally numbered, such as
+  "2. Particles").
+- **List**, bulleted or numbered 1, 2, 3, a, b, c, or A, B, C, starting at a
+  number you choose.
+- **Table**, with header cells and cells that span rows or columns. A table too
+  wide for the window scrolls sideways.
+- **Callout**, a highlighted box marked as a note, tip, warning, correct
+  example, or incorrect example. Each kind has its own icon and color, and
+  VoiceOver names the kind.
+- **Example**, a sentence with an optional translation and recording.
+- **Media**: an image, GIF, audio clip, or video with an optional caption.
+- **Collapsible section**, closed until you open it.
+- **Divider**.
+
+Text inside blocks uses the same formatting, readings, links, and languages as
+[rich text](#rich-text). A sentence can contain small play buttons for its
+recordings. Long documents appear progressively as you scroll.
+
+### Edit a document
+
+The item editor shows a document as a list of blocks on Mac, iPhone, and iPad.
+
+1. Choose **Add Block** and pick a block type, or open a block's actions menu
+   and choose **Insert Below**.
+2. Type the block's text. Headings have a level control, lists a style picker,
+   a **Starts at** control, and **Add Item**, and callouts a kind picker and an
+   optional title.
+3. For a table, choose a cell to edit it below the grid. Use **Add Row**,
+   **Add Column**, **Remove Row**, and **Remove Column**, and **Header row** to
+   mark the first row as headings.
+4. Use the actions menu to **Move Up**, **Move Down**, or **Delete Block**.
+5. Save the item.
+
+The document editor has its own **Undo** and **Redo** buttons for block
+changes; Command-Z doesn't undo them. If a change breaks a rule below, the
+editor shows a message and the item can't be saved until you fix it. Adding or removing rows and columns in a table with merged cells
+can do this.
+
+You can't add new media blocks, example recordings, or inline recordings in
+the editor yet. Existing ones stay; edit a media block's caption, and remove
+media with **Delete Block** or a recording with its remove button.
+
+A document can have at most:
+
+- 8 levels of nested blocks;
+- 5,000 blocks, list items, and table cells together;
+- 256 KiB of content, not counting the media files themselves; and
+- tables of 500 rows and 32 columns.
+
+Search matches a document's text. A deck that contains a document exports as
+portable deck version 12; see [Import and export](../import-export/).
 
 ## Numbers
 
@@ -131,7 +198,8 @@ A Cloze field stores text plus explicit blank ranges; do not type Anki
 If no text is selected, **Mark Blank** uses the last word. Blanks in the same
 group are concealed and tested together; each distinct group can generate its
 own cloze card. Use the minus button to remove one blank or **Clear Blanks** to
-remove all of them.
+remove all of them. The cloze editor has the same controls on Mac, iPhone, and
+iPad.
 
 NeoAnki2 adjusts blank positions as text is edited. If an edit crosses a
 blank's boundary, that blank is removed and the editor asks you to mark it
@@ -287,12 +355,15 @@ for what happens when iOS interrupts a download.
 
 ## Preview and study media
 
-In a Japanese Academy lesson, the reader shows the saved text and media blocks
-in field order. Tap a lesson’s audio control to listen while keeping your
-place in the reading. On Japanese Academy vocabulary cards, the word and
-sentence recordings play in order when you reveal the answer on Mac, iPhone,
-and iPad. Use **Play Audio** to replay either clip. On iPhone, card audio can
-play in Silent mode.
+In a course lesson, the reader shows the lesson's title, then its other fields
+in field order, including its document. Tap an audio control to listen while
+keeping your place in the reading. A course can play its practice cards'
+recordings in order, such as the word and sentence recordings of converted
+Japanese Academy cards; see [Practice audio](../courses/#practice-audio). Use
+**Play Audio** to replay a clip. On iPhone, card audio can play in Silent mode.
+
+A Card setup can show a field's name as a small caption above its content; see
+[Fill a static layout](../item-types-and-templates/#fill-a-static-layout).
 
 The authoring form previews images and GIFs. Its compact preview represents
 audio and video with their media label. Item detail resolves the saved content
