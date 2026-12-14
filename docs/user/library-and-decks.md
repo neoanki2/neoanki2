@@ -102,8 +102,9 @@ unchanged. The badge clears when All Decks has no cards due.
 2. Enter a non-empty name.
 3. Choose **Create**.
 
-Leading and trailing whitespace is removed. The new deck becomes the selected
-scope. Choosing **Cancel** leaves the tree unchanged.
+Leading and trailing whitespace is removed. Mac, iPhone, and iPad check the
+name, the daily new-card limit, and the parent deck the same way before
+anything is saved. The new deck becomes the selected scope. Choosing **Cancel** leaves the tree unchanged.
 
 ## Create nested decks
 

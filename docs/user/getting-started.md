@@ -35,7 +35,8 @@ App Store or TestFlight download; see the [iPhone and iPad guide](../iphone-ipad
 The current package supports macOS 14 or newer and iOS 17 or newer, using Swift
 tools 6.0. These deployment targets are shared by release and source builds;
 platform installation and distribution still follow the separate paths below.
-Shared native text-editing and vocabulary modules, the Reading Mode language
+Shared native text-editing modules (the Mac and iPhone editors share one set
+of formatting rules) and vocabulary modules, the Reading Mode language
 module the local API uses, and the timed-media module that reads video
 captions and converts captured frames and audio for sentence mining from videos
 (Apple system frameworks only) do not raise those minimums. Neither does the
