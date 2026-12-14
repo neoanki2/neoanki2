@@ -184,7 +184,9 @@ Words → Add Word**, choose **Create Cards**.
 
 1. Enter a word or phrase. Press Return or choose **Find Examples** to search
    installed packs, and pick a dictionary meaning and example if more than one
-   matches. For Ukrainian, the updated СУМ-11 pack provides literary
+   matches. Meanings come in the order the Reading Mode word panel uses, so the
+   first is the one it would show: *wherefore* lists "why" before the noun of
+   *the whys and wherefores*. For Ukrainian, the updated СУМ-11 pack provides literary
    quotations and their citations.
 2. Check the sentence and meaning. **Preview** shows the sentence with the
    word in bold; that is what the cloze card blanks.
@@ -320,6 +322,9 @@ is restored.
    Look up a word first to see actual examples and supplied pronunciation variants.
 3. Save the setup. A unique relevant match prepares the fields automatically;
    choose the relevant entry, meaning, or pronunciation when several are supplied.
+   Entries spelled as you typed come in the Reading Mode word panel's order, its
+   first meaning first. Without one, entries that start with what you typed are
+   listed in dictionary order.
 4. Edit the prepared fields or fill required content, then choose **Add**.
    Optional fields are under **More details**. The sheet stays open with an empty
    word input so you can add another word; choose **Done** to finish.

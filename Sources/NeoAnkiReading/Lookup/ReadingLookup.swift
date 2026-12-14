@@ -194,7 +194,7 @@ public struct ReadingLookup: Sendable {
         func search(_ word: String) async throws -> [LexicalEntry] {
             ReadingEntryRanking.inWordsAlphabet(try await dictionary.exactEntries(for: word, language: language), for: word)
         }
-        let entries = ReadingEntryRanking.ranked(try await search(expression), for: expression, initial: initial)
+        let entries = DictionaryEntryRanking.ranked(try await search(expression), for: expression, initial: initial)
         // Only capitalized entries for a lowercase word (it: IT; windows: Windows) are not its own.
         let other = ReadingEntryRanking.onlyOtherCapitalization(entries, for: written, initial: initial)
         var meanings: [ReadingMeaning] = []
