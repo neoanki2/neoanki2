@@ -101,6 +101,11 @@ the Mac could share it. Video mining follows the same rule.
   the player's proof token, so the player's own request is the usual path, not a
   fallback. An opt-in canary (`Extensions/Chrome/tests/live-youtube.mjs`) runs
   the whole flow on the live site. It is not a gate.
+  *Note (2026-12-14):* the canary was removed. The YouTube behavior it found
+  (proof-token captions only with the player's own request, separate
+  recognized-track requests) is now reproduced by the fake player in
+  `Extensions/Chrome/tests/worker.test.js`; the live site is checked by hand
+  when a change touches it.
 - **Opus decoding.** It relies on CoreAudio's decoder being driven from
   demuxed packets with per-packet frame counts. A committed Chrome recording
   (`Tests/NeoAnkiTimedMediaTests/Fixtures/chrome-tone.webm`) tests this.

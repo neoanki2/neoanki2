@@ -372,7 +372,7 @@ iPad keeps the same workflows with a sidebar and a centered reading column.
 - Item Type Studio uses reorderable summaries and focused field editors. Card Setup starts with its preview and concise Layout/Answer Method controls; content, availability, and learning route open focused screens. Draft/reducer validation and atomic save remain shared with Mac.
 - Poem and prose builders open from Create → Build Deck and progress from source to preview to import. The obsolete vocabulary builder is removed; Add Word is the vocabulary entry point, with custom item type capture inside it. Settings groups transfer and dictionary packs under Library. Settings and local recordings use native grouped sections. The study-day time lives inline in Settings and saves automatically.
 
-Verification uses disposable headless Simulators only. Cover actual destinations, answer concealment, compact/large phones, iPad, light/dark, largest Dynamic Type, contrast, reduced motion, rotation, keyboards, and long content. Physical-device media and signed CloudKit acceptance remain separate. Persisted formats and HTTP interfaces remain unchanged.
+Headless journey and design-system tests cover destinations, answer concealment, and shared color contrast. Check compact/large phones, iPad, light/dark, largest Dynamic Type, reduced motion, rotation, keyboards, and long content by hand when a change affects them. Physical-device media and signed CloudKit acceptance remain separate. Persisted formats and HTTP interfaces remain unchanged.
 
 ## Quick vocabulary capture
 

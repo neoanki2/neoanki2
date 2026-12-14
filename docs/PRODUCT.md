@@ -74,8 +74,10 @@ can choose an empty starter set.
   4. Manage item types/templates and import or export portable content
 - **Architecture split:** `NeoAnkiCore` (domain, scheduling, persistence);
   `NeoAnki2` (SwiftUI shell). See [`ARCHITECTURE.md`]({{ '/ARCHITECTURE/' | relative_url }}) for the three-layer model.
-- **Dev verification:** `./Scripts/test-fast.sh` for unit/flow tests; UI tests
-  are CI/manual unless explicitly requested.
+- **Dev verification:** `./Scripts/test-unit.sh` and `./Scripts/test-fast.sh`
+  for unit, flow, and journey tests. There are no UI test targets; rendering,
+  running-app accessibility, and screenshots are checked by hand when a change
+  needs it.
 
 ## Capabilities and Constraints
 

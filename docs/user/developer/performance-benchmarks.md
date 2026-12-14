@@ -43,7 +43,7 @@ NEOANKI_BENCH_LIBRARY=/path/to/copy/neoanki2.sqlite ./Scripts/run-interaction-be
 | `NEOANKI_BENCH_CONFIGURATION` | release | Build configuration. |
 
 The script builds in release with `-Xswiftc -enable-testing` for `@testable`
-access and `-Xswiftc -DDEBUG` for the Mac test target's UI-test seams. None of
+access and `-Xswiftc -DDEBUG` for the Mac test target's debug-only seams. None of
 the benchmarked model, repository, or store paths has `DEBUG`-only code, and
 the optimization level is unchanged. To rerun without rebuilding, run the same
 `swift test` command with `--skip-build`.

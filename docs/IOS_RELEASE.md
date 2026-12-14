@@ -38,8 +38,8 @@ explained in [Releasing NeoAnki2](RELEASING.md). Upload, submitted, reviewed, an
 publicly available are separate states. Apple controls review/availability.
 The old `Scripts/release-ios.sh` publishing entry point is retired.
 
-For explicit UI investigations, `Scripts/review-ios-app.py` and
-`Scripts/capture-ios-app-store.py` remain available. They use owned disposable
-Simulators and retain actual XCTest evidence; they are not default release gates.
+The iOS UI review and App Store screenshot capture scripts were removed with
+the UI tests on December 14, 2026. Replace App Store screenshots by hand in
+App Store Connect when the UI changes; the release keeps the current ones.
 Physical iPhone installation remains the separate
 [deployment workflow](user/developer/setup.md), which does not publish a release.

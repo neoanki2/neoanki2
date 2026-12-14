@@ -81,7 +81,10 @@ The `neoanki-deck` executable in the `NeoAnkiCore` package contains one
 neoanki-deck generate-ui-fixtures <output-directory>
 ```
 
-It generates UI-test fixture files such as sample `.neodeck` portable decks in
-the output directory, using a temporary library. When the output directory
+It generates the portable deck and import fixtures the Mac journey tests read
+from `Tests/NeoAnki2Tests/Fixtures`, such as sample `.neodeck` portable decks,
+in the output directory, using a temporary library. When the output directory
 contains `media/cover.png`, it also builds the Store review deck around that
-image. It is not part of any user workflow.
+image. Run it against that directory to regenerate the committed fixtures. The
+command keeps its historical name from the retired UI tests. It is not part of
+any user workflow.

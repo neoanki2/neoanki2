@@ -38,7 +38,10 @@ iOS archives are available through **Extended validation**
 (`.github/workflows/validation.yml`) and the existing local scripts.
 Use `./Scripts/test-fast.sh` for the broader local headless run, including
 Core flows, the sync campaigns, generated API freshness, and documentation
-validation. Performance benchmarks and native XCTest UI journeys are opt-in.
+validation. Performance benchmarks are opt-in. The repository has no UI test
+targets: unit tests are the verification layer for the apps' screens too.
+[What the tests cover](#what-the-tests-cover) describes how, and what still
+needs a person.
 
 ## Pre-push validation
 
@@ -66,8 +69,8 @@ job in `Config/app-unit-xcode-build.txt`. Set `DEVELOPER_DIR` to that Xcode
 installation's `Contents/Developer` directory if another Xcode is selected.
 The hosted Intel Core and Linux Chrome jobs verify their platforms separately.
 The app job then runs `./Scripts/test-chrome-integration.sh` on the same pinned
-Xcode runner, so **CI Gate** also covers the Chrome companion integration checks
-while each run needs only one runner of that type.
+Xcode runner, so **CI Gate** also runs the Chrome companion's headless smoke
+test while each run needs only one runner of that type.
 Documentation publishing runs after integration.
 
 ## Focused suites
@@ -81,10 +84,9 @@ swift test --filter NeoAnki2Tests --parallel
 ```
 
 Use the narrowest relevant suite while iterating, then run `test-unit.sh`
-before proposing a change. UI and performance workflows are slower and have
+before proposing a change. Performance workflows are slower and have
 dedicated scripts under `Scripts/`. The [unified release process](../../RELEASING.md)
-selects relevant headless checks; UI journeys are additional targeted evidence,
-not a ceremony required for every release.
+selects relevant headless checks.
 
 ### Card-editing contracts
 
@@ -124,29 +126,21 @@ belong on a Save completion path.
 Qualify that the editor contracts actually reject known defects:
 
 ```bash
+python3 Scripts/check-editor-test-sensitivity.py --list
 python3 Scripts/check-editor-test-sensitivity.py --output .build/editor-sensitivity
-python3 Scripts/run-editor-save-ui.py --output .build/editor-save-ui
-# Also qualify the disabled-fixture defect with real Simulator verification:
-python3 Scripts/check-editor-test-sensitivity.py --with-simulator --output .build/editor-sensitivity-ui
 ```
 
 The sensitivity campaign builds an isolated snapshot including dirty and
 untracked source. It never mutates the working checkout. A passing executed
 baseline is required; only the expected behavioral assertion detects a mutant.
 Compilation errors, timeouts, skipped/missing tests, and infrastructure failures
-are inconclusive failures. Headless qualification covers document sizing,
-binding replacement, and putting OS publication back on command completion.
+are inconclusive failures. Qualification is headless only. Its mutants cover
+document sizing, binding replacement, and putting OS publication back on
+command completion.
 Run relevant qualification locally before a release push or through manual
 Extended validation. Its campaigns have independent cold-build budgets; they do
 not run in the unit-only PR lane. Compilation failures and timeouts still fail
 qualification; no assertion failures are retried or ignored.
-
-The focused iOS runner uses one uniquely named disposable Simulator and always
-deletes it. Its save-from-study journey checks dismissal, refreshed content,
-reopening, and persistence after relaunch. Independently validated nonce-scoped
-armed/held receipts must match the persisted fixture item. An inactive fixture
-cannot earn a pass merely because tapping Save worked under normal conditions.
-The fixture is Simulator-only and requires the explicit UI-test reset argument.
 
 ### Study sessions and performance
 
@@ -185,8 +179,9 @@ lifetime high-water mark, not memory attributable to an individual flow.
 
 ### Chrome companion
 
-The extension needs no build step. Its unit tests run in the Chrome lane of
-`./Scripts/test-unit.sh`. Its packaged-browser checks run in
+The extension needs no build step. Its unit tests run in Node, with no
+browser, in the Chrome lane of `./Scripts/test-unit.sh` (`node --test
+tests/*.test.js`). Its headless browser smoke test runs in
 `./Scripts/test-fast.sh` and in CI through `./Scripts/test-chrome-integration.sh`,
 or by hand:
 
@@ -198,15 +193,34 @@ npx playwright install chromium --no-shell
 npm run test:integration
 ```
 
-The integration test loads the production extension into headless Chrome for
-Testing with a disposable profile and a real, isolated NeoAnki2 API server. It
-checks pairing, the toolbar popup starting and stopping Reading Mode for its tab,
-the update message for an older app, Reading Mode's underlines, word panel,
-judgments, Undo, and Mark the rest, sentence mining into meaning and Cloze cards
-with remembered decks, and revoked and offline recovery. The popup and the word
-panel are captured as screenshots in `test-results/`. The fixture accepts a test-only `review <card UUID>` line on standard input to record
-a review deterministically. See the extension README for fixture
-cleanup and the [user guide]({{ '/user/chrome-companion/' | relative_url }}) for local installation.
+The rules live in the unit tests:
+
+- `unit.test.js`: `core.js` and the popup, including loopback-only ports,
+  pagination, offline and revoked access, capability checks, underline states,
+  and judgment batches;
+- `worker.test.js`: the worker against a fake `chrome` and a fake app, covering
+  message routing, per-tab Reading Mode state, page script order, deck memory,
+  judgment batch keys, the update message for an older app, YouTube captions,
+  and captured media uploads;
+- `page.test.js`: the page scripts' rules (badge, word panel, Mine sentence and
+  its Cloze preview, Mark the rest, the subtitle line) and text offsets;
+- `reader.test.js`: sentence mining over the public-domain corpus.
+
+`tests/integration.mjs` is a two-scenario smoke test of what only a browser
+shows. It loads the production extension into headless Chrome for Testing with
+a disposable profile and a real, isolated NeoAnki2 API server, pairs from the
+extension's origin, and opens the toolbar popup. On a web page it starts Reading
+Mode, checks an underline, marks a word known, mines a sentence with the page as
+its source, and stops. On the YouTube fixture it checks the subtitle line and
+mines a phrase with its timestamp source, frame, and audio. Any uncaught
+extension error fails it. Popup, word-panel, and video screenshots stay in
+`test-results/`. The fixture accepts a test-only `review <card UUID>` line on
+standard input to record a review deterministically. See the extension README
+for fixture cleanup and the
+[user guide]({{ '/user/chrome-companion/' | relative_url }}) for local
+installation. The live YouTube site, Chrome's own extension loading and
+pinning, and approval in the installed app are checked by hand when a change
+touches them.
 
 ### Reader scenarios over real books and dictionaries
 
@@ -311,18 +325,6 @@ not touch the installed apps, user library, iPhone, Apple account, or live iClou
 container. They verify the repository and transport decisions headlessly;
 Apple provisioning, push delivery, and SDK/server integration remain platform
 acceptance checks rather than claims made by the simulated server.
-
-For an explicitly requested UI investigation or a change requiring visual
-regression evidence, run its focused journey:
-
-```bash
-./Scripts/run-ui-tests.sh FastFunctionalJourneyTests/testRelevantJourney
-```
-
-These optional journeys are separate from the unified release critical path.
-Do not add all UI journeys, screenshot capture, or physical acceptance to an
-unrelated release. Failed checks retain their evidence and require a diagnosed
-application, test, or workflow correction before another validation run.
 
 ### Autonomous visible-convergence contracts
 
@@ -471,25 +473,88 @@ foreground changes and 8 seconds at p95 with receiving push delivery suppressed.
 Capture empty foreground checks, CloudKit retry-after responses, and idle iPhone
 energy on the same reference device.
 
-## Journey coverage in unit tests
+## What the tests cover
 
-UI journeys in `UITests/NeoAnki2UITests` and `Platforms/iOSUITests` need a
-GUI session, so CI doesn't run them. Each journey check instead has unit tests
-that drive the same steps and assertions through feature models, app
-sessions, and repositories. `Tests/JourneyCoverage/*.tsv` maps each UI check to
-those tests, with one file for each journey group:
+On December 14, 2026 the native XCTest UI targets (`UITests/` for the Mac and
+`Platforms/iOSUITests/` for iPhone and iPad), the documentation and App Store
+screenshot capture, their runner scripts, and the manual **Store diagnostics**
+workflow were removed. Hosted UI runs had failed across unrelated tests, and no
+CI job ran them. Unit tests are now the verification layer: what the former
+journeys checked that a model, presentation type, or repository decides is
+asserted headlessly in the PR gate, against real SQLite libraries.
 
-```text
-StudyUITests.testStudyBasicItemFlow	Tests/NeoAnki2Tests/StudyJourneyTests.swift::studyBasicItemFlow
-```
+### Journey tests
 
-`JourneyUnitCoverageTests` fails when a UI check has no row, when a row names
-a check that no longer exists, or when a referenced test function is missing.
-A new or renamed UI journey check therefore needs its unit tests in the same
-change. If a behavior lives only in a SwiftUI view, move its logic into a
-model or presentation type that a unit test can drive.
+The `*JourneyTests.swift` suites walk each user journey's steps through the
+same feature models, app sessions, and presentation types the SwiftUI views
+render, and assert what the screen would show:
 
-## CI reliability and optional UI investigations
+- Mac: `LibraryBrowseJourneyTests`, `MacDecksAuthoringJourneyTests`,
+  `MacImportJourneyTests`, `MacLaunchGatingJourneyTests`,
+  `MacPortableDeckJourneyTests`, `MacStoreReviewJourneyTests`,
+  `MacStudySchedulingJourneyTests`, `MacVocabularyJourneyTests`, and
+  `TemplatesItemTypesJourneyTests` in `Tests/NeoAnki2Tests`;
+- iPhone and iPad: the `IOS*JourneyTests` suites in `Tests/NeoAnki2Tests` and
+  `IOSSyncRecoveryJourneyTests` in `Tests/NeoAnkiFeaturesTests`.
+
+The library states they start from are built by the seeders and fixtures in
+`Tests/NeoAnki2Tests/Support` (for example `MacJourneyScenarioSeeder`) and the
+committed files in `Tests/NeoAnki2Tests/Fixtures`, which
+`neoanki-deck generate-ui-fixtures` regenerates. The UI-test seeders and
+fixtures that used to be compiled into the app targets were moved there or
+removed.
+
+### App shell and design system
+
+- `MacAppBootstrapTests` drives the Mac startup sequence the way `NeoAnki2App`
+  does: a fresh install opens an empty library on Home with the Local API off;
+  reopening keeps items, reviews, and the Local API choice; a failed start
+  shows **Could Not Start** with a safe message, and starting again opens the
+  library; a damaged database fails without exposing storage internals.
+- `MacCommandShortcutTests` lists every keyboard shortcut the Mac shell binds.
+  Each must be a named policy constant, match its documented key, and collide
+  with neither another command nor a standard macOS equivalent. A scan of
+  `Sources/NeoAnki2` rejects shortcuts bound any other way.
+- `MobileAppCompositionTests` covers `MobileAppComposition`, which the iOS app
+  entry point (`Platforms/iOS/NeoAnkiIOSApp.swift`, in no SwiftPM target) hands
+  its adapters to. It checks the layout and adapter wiring, device-local
+  settings, a library that cannot open, and, by reading the shell's source,
+  that production uses CloudKit sync and the system publishers with no test
+  hooks.
+- `SharedDesignSystemAccessibilityTests` replaces the contrast and hit-region
+  audits the UI tests ran. It resolves each foreground and fill pair the shared
+  views draw for every appearance and contrast setting, composites it onto its
+  system background, and requires WCAG AA (4.5:1) for text. It also checks the
+  minimum touch-target tokens and modifier.
+
+### What is not automated
+
+These tests cannot show that AppKit or UIKit renders what the models describe.
+Nothing automated now checks:
+
+- real rendering: layout, clipping, overflow, rotation, keyboards, and long
+  content on Mac, iPhone, and iPad;
+- focus, sheet presentation, native pickers, and menus in a running app;
+- accessibility in a running app: VoiceOver output and focus order, the
+  platform accessibility audits, largest Dynamic Type, Increased Contrast, and
+  Reduce Motion;
+- a smoke test of the signed, sandboxed Store builds on first launch;
+- documentation and App Store screenshots.
+
+When a change touches one of these, check it by hand on a local debug build or
+the installed release, with a disposable library rather than your own. On the
+Mac, `Scripts/build-test-app.sh` builds a separately identified debug app that
+coexists with an installed release. For iPhone and iPad, use a debug run from
+Xcode or the [deployment workflow](../setup/). Cover the sizes, appearances,
+and accessibility settings the change affects, and compare what you see; a
+passing model test is not evidence of what a screen draws. Physical-device
+media capture and signed CloudKit checks remain separate acceptance work.
+Replace documentation screenshots as described in
+[maintaining documentation]({{ '/user/maintaining-documentation/' | relative_url }}#refresh-screenshots).
+When a manual check finds a defect, move the deciding logic into a model or
+presentation type and add the unit test that would have caught it.
+
+## CI reliability
 
 The app unit job uses the Apple Silicon `xcode-27` image with Xcode 27.2.
 Core runs on `macos-26-intel` with Xcode 26.6. Manual platform validation and
@@ -526,9 +591,9 @@ Broader integration/flow tests, platform builds, archives, mutation campaigns,
 architecture scans, and external-link checks are local or manually dispatched.
 This removes continuous PR coverage of those integration and packaging behaviors;
 they remain part of targeted pre-push verification or release preparation.
-No native XCTest UI test, screenshot capture, or screenshot-promotion workflow
-runs automatically. The launch smoke test was deleted: it slept for two
-seconds and accepted both normal exit and a crash, providing no readiness check.
+There are no native UI tests or screenshot capture to run. The launch smoke
+test was deleted earlier: it slept for two seconds and accepted both normal
+exit and a crash, providing no readiness check.
 The obsolete test of the retired release orchestrator was also deleted; the
 current controller is covered by `Scripts/test-release.py`.
 
@@ -536,54 +601,14 @@ Hosted UI runs failed across unrelated tests in screenshot requests, orientation
 confirmation, application launch, accessibility audits, keyboard focus, and
 native menu actions. Examples include Actions runs `42831394331`, `42821536861`,
 `42730552467`, `42716879402`, and `42995563218`. These failures persisted after
-simulator isolation and removal of private-service prewarming. Removing the UI
-jobs removes continuous end-to-end verification of navigation, editing, media,
-lookup, study, transfers, Studio, occlusion, layouts, and accessibility on Mac,
-iPhone, and iPad. Headless model and contract tests cover behavior but do not
-replace real-control, pixel-contrast, layout, or assistive-technology evidence.
-
-`Config/ci-ui-shards.json` remains the inventory for explicit investigations.
-`FunctionalUICoverageManifestTests` checks that it covers the declared journeys;
-it does not schedule them in CI. Use the existing CLI runners for a relevant,
-explicitly requested investigation. Each mobile run owns one disposable Simulator
-and cleans it up on exit. Failed assertions and infrastructure errors fail that
-run without retries or skipped-test success.
+simulator isolation and removal of private-service prewarming, which is why the
+UI targets were removed rather than kept for occasional investigations.
 
 Documentation CI still verifies committed screenshot files, checksums,
-dimensions, provenance metadata, and display density. Screenshot freshness
-against application source is opt-in through `--check-screenshot-freshness`;
-UI source changes no longer require a hosted capture or an automatic bot commit.
-This removes automatic visual freshness coverage. Refresh screenshots through
-the capture and promotion scripts when explicitly requested.
-
-## Mobile visual acceptance
-
-The redesign journeys assert actual navigation destinations, default answer
-concealment, scoped Library triage, both grading modes, undo/skip, local recording
-persistence, all seven interactions and five layouts, builders, transfer, and
-focused authoring. The inventory journeys retain named screenshots and matching
-accessibility trees in the XCTest result bundle. The authoring journey also
-covers rich text, cloze clearing, media removal, and native picker cancellation.
-It checks that editing mixed rich-text runs preserves semantic formatting,
-including color, size, code, and links. Text editor heights scale with Dynamic
-Type; media status labels wrap within their rows.
-
-Use uniquely named disposable devices for headless `xcodebuild`/XCTest runs and
-always shut down and delete them in a cleanup trap. Never open Simulator.app or
-use an existing user-managed device. Run the complete phone suite, then cover
-compact phone and iPad with light/dark inventory, largest Dynamic Type, Increased
-Contrast, Reduce Motion, rotation, keyboard, and long-content cases. Compare the
-rendered screenshots; passing accessibility audits alone is insufficient.
-Physical-device media capture and signed CloudKit checks remain separate
-acceptance work. Reset-only recovery fixtures exercise the real SQLite conflict
-restore adapter, failed restores, resolution, malformed import parsing, and the
-shared startup error presentation with Retry. The startup fixture injects an
-error message; it does not simulate database corruption. Contrast audits scroll
-target text into view and retain diagnostic attachments for fixture text clipped
-vertically by a scroll viewport. Controls, visible text, horizontal overflow, hit
-regions, and descriptions remain strict.
-Horizontal bounds checks measure controls, text, images, and named groups;
-unlabeled native Form backgrounds may draw beyond the scrolling content bounds.
+dimensions, provenance metadata, and display density. Screenshots are taken by
+hand. `--check-screenshot-freshness` lists screenshots whose feature sources
+changed after capture as warnings; it never fails. Nothing checks visual
+freshness automatically.
 
 ## Documentation checks
 
@@ -603,28 +628,3 @@ into `main`. For changes to site inputs it builds and crawls Jekyll output and r
 `Scripts/check-docs-responsive.mjs` in headless Chromium at 375, 768, and 1024
 pixels. It checks keyboard navigation, contained code blocks, and the absence
 of page-level horizontal overflow.
-
-The image attachment paste/save/replace regression owns the `phone-image-attachments` shard so no iOS batch exceeds five cases. Native Mac Store first-launch acceptance runs separately through `Scripts/review-macos-app.py` against the signed sandboxed candidate.
-
-### iOS XCTest startup
-
-Mobile XCTest setup verifies portrait interface geometry from a Simulator-contained
-screenshot before launch. It requests an orientation change only for landscape,
-square, or explicitly upside-down state, then verifies portrait dimensions again.
-This avoids waiting for a redundant portrait confirmation on a cold Simulator
-that already displays portrait pixels. Both occlusion cases and their assertions
-remain available for focused investigations; this setup correction adds no case retry or timeout increase.
-
-The optional UI runner, ordinary Release review, and App Store screenshot capture boot a
-uniquely owned disposable Simulator with `simctl bootstatus -b`, then invoke
-`xcodebuild test-without-building` with the verified `.xctestrun` and destination.
-Xcode owns test-runner initialization. The supported split-build workflow is
-[documented by Apple](https://developer.apple.com/library/archive/technotes/tn2339/_index.html).
-
-Manual `launchctl kickstart` of private XCTest/AutomationMode services is an
-optional diagnostic, not a prerequisite for UI validation. The former required
-prewarming gate timed out before any UI case ran, including after cache
-preparation; it depended on undocumented service labels and endpoint state.
-Removing that gate removes no product tests. For explicit UI investigations, selected test counts, result bundles, and
-disposable-device cleanup remain required. An actual XCTest initialization
-failure still fails validation and must be diagnosed before another run.

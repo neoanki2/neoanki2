@@ -51,7 +51,7 @@ Keep items, card generation, and scheduling domain-neutral. A subject or languag
 
 - **Create cards in context.** One Card Creator appears wherever the learner meets the material: a web page, a subtitle line, a reader selection, an OCR result, or a shared item. It is prefilled with the selection, its sentence or cue, a dictionary meaning when available, media, and the source. **One-Click** creates the card with the remembered deck, card setup, and field roles. **Edit** opens the same prefilled card for changes first. There is no inbox, draft queue, or "finish later" state. Later corrections use the ordinary item editor.
 - **Keep the source with the item.** Any item can carry domain-neutral source provenance: title, link, original excerpt, and a text-quote, page, or timestamp locator. Later milestones reuse the same record to reopen a page, a book position, or a media moment.
-- **Automate every release condition.** Each milestone's release condition is proven by headless automated tests: deterministic fixtures, headless Chromium against a fixture API, deterministic multi-device sync simulations, and XCTest on disposable simulators. No manual GUI steps.
+- **Automate every release condition.** Each milestone's release condition is proven by headless automated tests: deterministic fixtures, unit tests of the companion's rules, a headless Chromium smoke test against a fixture API, deterministic multi-device sync simulations, and headless journey tests over the apps' feature models. No manual GUI steps are release gates; rendering and assistive-technology checks are done by hand when a change needs them.
 
 Use native fields and the existing portable deck format for authored content. The architecture currently excludes legacy Anki file and template compatibility. Any reconsideration belongs in a separate product decision.
 
@@ -95,9 +95,9 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 - **Source provenance and safe retry.** Store the page title, link, original excerpt, and a text-quote locator with the item, instead of writing them into a card field. Show the source in item details on Mac, iPhone, and iPad, where it can be removed. Use the existing local API and pairing. A retry after a lost response or an unreachable app reuses the same request and creates one item.
 
-**Release condition.** Create a science card from a passage with One-Click and a Spanish card from a sentence with Edit and dictionary fill. Each item keeps its source, through review and sync to a second device. A retry after a lost response, or after the app was unavailable, creates exactly one item. The headless Chromium integration suite against the companion fixture, plus deterministic sync simulations, proves each step.
+**Release condition.** Create a science card from a passage with One-Click and a Spanish card from a sentence with Edit and dictionary fill. Each item keeps its source, through review and sync to a second device. A retry after a lost response, or after the app was unavailable, creates exactly one item. The companion's unit tests and headless Chromium smoke test against the companion fixture, plus deterministic sync simulations, prove each step.
 
-**Status.** Narrowed on 2026-12-12. The Chrome companion now does one thing: Reading Mode, with sentence mining from the word panel (**Mine sentence**), where each mined set keeps the page as its source. The in-page Card Creator, One-Click, its shortcuts, field roles, and pinned defaults were retired from the companion, together with the popup's manual Basic-card form and Settings' **Estimate my level**. Item sources on Mac, iPhone, and iPad and their sync remain. Evidence: the Reading Mode and sentence-mining scenarios in `Extensions/Chrome/tests/integration.mjs`, `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). The companion's next capability is sentence mining from videos (Milestone 2).
+**Status.** Narrowed on 2026-12-12. The Chrome companion now does one thing: Reading Mode, with sentence mining from the word panel (**Mine sentence**), where each mined set keeps the page as its source. The in-page Card Creator, One-Click, its shortcuts, field roles, and pinned defaults were retired from the companion, together with the popup's manual Basic-card form and Settings' **Estimate my level**. Item sources on Mac, iPhone, and iPad and their sync remain. Evidence: the Reading Mode and sentence-mining unit tests in `Extensions/Chrome/tests/` (`worker.test.js`, `page.test.js`, `unit.test.js`, `reader.test.js`), the web-page scenario of the headless smoke test `Extensions/Chrome/tests/integration.mjs`, `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). The companion's next capability is sentence mining from videos (Milestone 2).
 
 The competitor's Card Creator remembers the last deck and card type and keeps both One-Click and manual creation available; NeoAnki2 adopts that interaction. [Migaku release history](https://migaku.com/blog/changelog).
 
@@ -114,7 +114,7 @@ In Chrome, this is the companion's next capability: sentence mining from videos,
 - Each mined set keeps a timestamp source that item detail opens at the moment.
 
 Evidence:
-- the YouTube scenario in `Extensions/Chrome/tests/integration.mjs`;
+- the caption, subtitle-line, and media-upload unit tests in `Extensions/Chrome/tests/worker.test.js` and `page.test.js`, and the YouTube scenario of the headless smoke test `Extensions/Chrome/tests/integration.mjs`;
 - `Tests/NeoAnkiTimedMediaTests`;
 - `Tests/NeoAnkiAPITests/APIVideoMiningTests.swift` and `APIBrowserCaptureTests.swift`;
 - `Tests/NeoAnkiFeaturesTests/VideoMinedSetSyncTests.swift`.
@@ -164,7 +164,7 @@ Give iPhone and iPad users the same in-context Card Creator, from selection to r
 
 A field learner photographs a diagram, crops a label, and creates a recognition card with One-Click. A reader shares a quotation and edits a recall prompt in the Card Creator, keeping its chapter reference as the source. A language learner taps a word in a scanned passage and creates a card with its reading, meaning, and original context.
 
-**Release condition.** Each journey starts from the appropriate iPhone or iPad entry point, works after the network is disconnected when the source is already local, and produces equivalent review content on the Mac after optional sync. XCTest on disposable simulators with fixture images and text, plus deterministic sync simulations, proves each journey without manual device steps.
+**Release condition.** Each journey starts from the appropriate iPhone or iPad entry point, works after the network is disconnected when the source is already local, and produces equivalent review content on the Mac after optional sync. Headless journey tests over the shared feature models with fixture images and text, plus deterministic sync simulations, prove each journey without manual device steps.
 
 The earlier audit identified camera OCR and the mobile reader as gaps. Migaku’s release history documents OCR, file reading, and share entry points. [Migaku release history](https://migaku.com/blog/changelog).
 

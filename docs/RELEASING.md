@@ -24,8 +24,8 @@ This replaces the separate Homebrew/iOS/Mac Store release processes. The old
 `release-fast.sh`, `release-ios.sh`, `release-macos-app-store.sh`,
 `ship-release.sh`, and candidate build/publish entry points are retired. The
 independent GitHub Release workflow and candidate publisher were removed so they
-cannot allocate conflicting versions. The optional Store diagnostics workflow
-does not publish app releases.
+cannot allocate conflicting versions. The manual Store diagnostics workflow was
+removed with the UI tests.
 
 ## Which apps get released
 
