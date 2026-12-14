@@ -75,12 +75,12 @@ On iPhone, five labeled tabs stay available at the bottom:
 - **Library** browses, searches every field, filters by tag, item type, deck, or state with chips and saved filters, and selects, moves, tags, suspends, forgets, edits, and deletes items.
   Item details show populated fields followed by the maturity of each generated
   card. An item saved with a source also shows a **Source** section with its
-  title or website, a link, the saved excerpt, and **Remove Source**. Open a synced course's lesson item here to read its text and play its audio.
+  title or website, a link, the saved excerpt, and **Remove Source**. Open a course's lesson item here to read it and play its audio; reading it here doesn't mark it read.
 - **Create** adds items and decks, manages item types and Card setups, transfers
   files, opens deck builders, and manages offline vocabulary packs.
 - **Statistics** explores activity, memory, sessions, and read-only workload scenarios.
-- **Settings** contains iCloud sync, reminders, browsing privacy, grading, and
-  scheduling controls. It also lists attachments still transferring, opens
+- **Settings** contains iCloud sync, reminders, browsing privacy, grading,
+  reading, and scheduling controls. It also lists attachments still transferring, opens
   **Sync Issues** with Retry, Dismiss, and Restore as New Copy, and offers
   **Check Missing Media** under **Library**. **Copy Sync Details** copies a
   summary of queued transfers and iCloud rate limits for a support request.
@@ -112,12 +112,15 @@ and background-refresh details.
 
 ## Study
 
-Open your **Japanese Academy** deck and tap **Study** to read lessons and
-practice the vocabulary that follows each one. Lesson text, images, and audio
-scroll in the study area while **Continue** stays visible. An unread
-introductory lesson can be studied even when its deck has zero due cards.
-When you reveal a vocabulary answer, the word and sentence recordings play
-in order. Tap **Play Audio** on either recording to replay it.
+Open a deck that has a [course](../courses/), such as a converted Japanese
+Academy deck, and tap **Study** to read lessons and practice the cards that
+follow each one. Lesson text, tables, images, and audio scroll in the study
+area while **Continue** stays visible. An unread lesson can be studied even
+when its deck has zero due cards.
+In a course that plays practice audio in sequence, the prompt's recordings
+play when a card appears and the answer's after you reveal it. Tap **Play
+Audio** on a recording to replay it. Tap a word with a dotted underline to
+show its reading, or turn on **Show all readings** in **Settings → Study**.
 Standalone audio clips use **Play Audio** and **Pause Audio**. Where a
 playback position slider appears, drag it to move within the clip.
 
@@ -188,7 +191,7 @@ without delaying the study controls. Leaving study refreshes the full Home
 summary, including maturity progress.
 
 The mobile study view supports native images, image occlusion, audio, video,
-rich text, cloze selection, microphone permission and recording, Dynamic Type,
+rich text, documents, cloze selection, microphone permission and recording, Dynamic Type,
 dark appearance, increased contrast, Reduce Motion, and portrait or landscape
 layouts.
 Image Occlusion cards reveal the current mask group while keeping the other

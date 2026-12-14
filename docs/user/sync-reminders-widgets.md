@@ -202,9 +202,17 @@ Study an excluded deck directly to see its separate queue.
 
 ## What syncs
 
-Choosing **Continue** on a Japanese Academy lesson saves its reading progress
-on the lesson item. Devices using the same iCloud library can pick up at the
-next unread lesson after that update syncs.
+Choosing **Continue** on a [course](../courses/) lesson marks it read.
+Reading progress syncs separately from the lesson item, so devices using the
+same iCloud library can pick up at the next unread lesson. When the same
+lesson's progress changes on two devices before they sync, the newer change
+wins and no conflict copy is made. Course definitions sync like decks and item
+types: if two devices change the same course differently, the synced version
+stays in place and the other is archived on the device.
+
+Update every device that syncs the library before using courses or Document
+fields. Older versions of NeoAnki2 can't read courses, lesson progress, or
+items with Document fields.
 
 Incoming media is stored before its accompanying items are committed. If an
 image arrives in a later sync batch, it is associated with the items already
@@ -252,7 +260,8 @@ widget, and app-icon counts continue to describe the same existing cards.
 
 Private CloudKit sync includes decks, item types and their persisted templates
 (shown as Card setups), items, card
-state, immutable review and revert history, and shared content-addressed media.
+state, immutable review and revert history, courses and lesson progress, and
+shared content-addressed media.
 First reviews also carry their original deck and study day, so introducing new
 cards on one device consumes the same daily allowance on your other devices.
 This includes first grades saved during an extra study session.
@@ -274,6 +283,7 @@ These remain local to each device:
 
 - the iCloud opt-in itself;
 - the Fail / Pass grading-control preference;
+- the **Show all readings** preference;
 - reminder time and scope;
 - persistent Audio Submission recordings and their private-only media; and
 - widget snapshots, which contain aggregate due information only.

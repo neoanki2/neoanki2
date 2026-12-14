@@ -49,6 +49,8 @@ documentation, and releases.
 - [Item source provenance ADR]({{ '/adr/0011-item-source-provenance/' | relative_url }})
 - [Reading analysis in the app ADR]({{ '/adr/0012-reading-analysis-in-the-app/' | relative_url }})
 - [Video sentence mining ADR]({{ '/adr/0013-video-sentence-mining/' | relative_url }})
+- [Shared content rendering and editing ADR]({{ '/adr/0014-shared-content-rendering-and-editing/' | relative_url }})
+- [Courses on decks ADR]({{ '/adr/0015-courses-on-decks/' | relative_url }})
 
 - [Whole-system architecture audit and source atlas (November 17, 2026)]({{ '/audits/architecture-2026-11-17/' | relative_url }})
 

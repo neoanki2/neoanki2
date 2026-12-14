@@ -28,6 +28,8 @@ flowchart LR
     SharedUI --> Builders["PoemDeckBuilder<br/>ProseDeckBuilder"]
     SharedUI --> Features[NeoAnkiFeatures]
     SharedUI --> TextEditing[NeoAnkiTextEditing]
+    SharedUI --> PlatformViews[NeoAnkiPlatformViews]
+    PlatformViews --> TextEditing
     Builders --> TextEditing
     TextEditing --> Core
     Builders --> Application[NeoAnkiApplication]
@@ -60,8 +62,16 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 - `NeoAnkiSharedUI` cannot import AppKit, UIKit, or CloudKit, or name platform
   views and services (`NSViewRepresentable`, pasteboards, `NSApplication`, …).
   Shells inject such actions, for example the pasteboard copy for Sync Issues.
-  `RubyText` is its one explicit adapter: Core Text ruby drawing resolves the
-  native colors in the attributed strings each shell builds.
+  `RubyText` is its one exception: Core Text ruby drawing resolves the
+  native colors in the attributed strings each shell builds. Everything else
+  in SharedUI is SwiftUI. The native views and metrics that one content
+  renderer needs on both platforms (ADR 0014) live in `NeoAnkiPlatformViews`:
+  `PlatformImage`, `MediaImageLoader`, and the animated image view;
+  `PlatformVideoSurface` and the Mac's AppKit player view; and
+  `ContentTextStyle`'s native font metrics and attributed strings. Native
+  rich-text and cloze editors stay in `NeoAnkiTextEditing`. Shells compose
+  `ContentValueView`, `RichDocumentView`, and `FieldValueEditor` rather than
+  rendering or editing content themselves.
 - Shell UI and bundled deck builders never mention `ItemStore` or
   `SQLiteLibraryRepository`; they receive Application capabilities (for
   example, `LibraryBackupManaging.libraryDirectory`). Only the Mac composition
@@ -74,6 +84,7 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 | `NeoAnkiReading` | Reading Mode language analysis (vendored ICU segmentation) and dictionary lookup | UI, Application or API types |
 | `NeoAnkiTimedMedia` | Caption parsing, phrase planning, and browser audio/image decoding for mining videos | UI, persistence |
 | `NeoAnkiTextEditing` | Native plain-text, rich-text (Mac) and cloze (Mac) editors, the span attribute rules both platforms' rich-text editors share, editing commands and policy, draft-dismissal protection | Library access or persistence |
+| `NeoAnkiPlatformViews` | AppKit and UIKit adapters that SharedUI's content views compose: the native image type, off-render-path image loading and animated images, the video playback surface, and `ContentTextStyle`'s native text metrics | Screens, workflows, library access |
 | `NeoAnkiApplication` | Repository capabilities, `AppSession` and routes, editor drafts, sync-facing types, deck-builder contracts and `GeneratedDeckCreationController`, and each platform's persisted `LibraryStorageLayout` | SwiftUI/AppKit/UIKit/CloudKit |
 | `NeoAnkiWidgetContract` | Foundation-only due-widget snapshot, App Group identifiers, and `neoanki2://` link builder shared by the iOS app and widget | Any other module |
 | `NeoAnkiFeatures` | Observable library, authoring, study, transfer, reminder, sync, dictionary lookup, and vocabulary pack sync workflows plus shared wording such as `SyncStatusPresentation` | UI frameworks and direct SQLite access |
@@ -155,8 +166,10 @@ sync state, so re-enabling sync performs a fresh first merge.
 
 See [ADR 0001]({{ '/adr/0001-shared-application-and-ui-layers/' | relative_url }}),
 [ADR 0002]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }}),
-[ADR 0003]({{ '/adr/0003-application-library-boundary/' | relative_url }}), and
-[ADR 0007]({{ '/adr/0007-library-backup-and-restore/' | relative_url }}).
+[ADR 0003]({{ '/adr/0003-application-library-boundary/' | relative_url }}),
+[ADR 0007]({{ '/adr/0007-library-backup-and-restore/' | relative_url }}),
+[ADR 0014]({{ '/adr/0014-shared-content-rendering-and-editing/' | relative_url }}), and
+[ADR 0015]({{ '/adr/0015-courses-on-decks/' | relative_url }}).
 
 ### iOS release gates
 

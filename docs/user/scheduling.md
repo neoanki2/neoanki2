@@ -90,9 +90,10 @@ that deck directly.
 
 ## Limit new cards per day
 
-In Japanese Academy, reading a lesson leaves the daily new-card allowance
-available for vocabulary. Previously introduced cards remain eligible for
-reviews on their normal schedule.
+In a deck with a [course](../courses/), reading a lesson leaves the daily
+new-card allowance available for the cards it introduces, and the allowance
+admits the course's new cards in course order. Previously introduced cards
+remain eligible for reviews on their normal schedule.
 
 The cards of a sample deck are ordinary new cards. They follow the same
 daily new-card allowance as any other deck.

@@ -43,7 +43,7 @@ The December 2026 checkout already contains the core capabilities needed to buil
 
 - **Local library and sync.** The library works offline. Optional private iCloud sync carries items, reviews, and shared media across Apple devices. Personal submission recordings remain local. The Mac automation API is scoped and opt-in. [iPhone and iPad guide](https://neoanki2.github.io/user/iphone-ipad/), [Local API guide](https://neoanki2.github.io/user/local-api/).
 
-- **Language and course foundations.** Known Words, offline dictionaries, cited examples, contextual cards, and Chrome Reading Mode already exist. Reading Mode can score the open page and mine its text. The imported Japanese Academy path demonstrates ordered lessons followed by native review. [Chrome companion guide](https://neoanki2.github.io/user/chrome-companion/), [Course study path](https://neoanki2.github.io/user/studying/#japanese-academy-study-path).
+- **Language and course foundations.** Known Words, offline dictionaries, cited examples, contextual cards, and Chrome Reading Mode already exist. Reading Mode can score the open page and mine its text. Courses on decks order lessons followed by native review, and converted Japanese Academy decks use them. [Chrome companion guide](https://neoanki2.github.io/user/chrome-companion/), [Courses guide](https://neoanki2.github.io/user/courses/).
 
 ### Design boundaries
 
@@ -55,7 +55,7 @@ Keep items, card generation, and scheduling domain-neutral. A subject or languag
 
 Use native fields and the existing portable deck format for authored content. The architecture currently excludes legacy Anki file and template compatibility. Any reconsideration belongs in a separate product decision.
 
-The evidence baseline is repository checkout cffd56e with local changes. This is a source-based inventory and a proposed roadmap. The competitive audit informed the capture and immersion work. [Migaku sponsor segment](https://www.youtube.com/watch?v=QUc1vDQKS3M&t=149s), [Migaku feature overview](https://migaku.com/faq/features).
+The evidence baseline is repository checkout cffd56e with local changes. This is a source-based inventory and a proposed roadmap. A competitive audit informed the capture and immersion work.
 
 ## Milestones 0–1 — Study reliability and in-context card creation
 
@@ -99,7 +99,7 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 **Status.** Narrowed on 2026-12-12. The Chrome companion now does one thing: Reading Mode, with sentence mining from the word panel (**Mine sentence**), where each mined set keeps the page as its source. The in-page Card Creator, One-Click, its shortcuts, field roles, and pinned defaults were retired from the companion, together with the popup's manual Basic-card form and Settings' **Estimate my level**. Item sources on Mac, iPhone, and iPad and their sync remain. Evidence: the Reading Mode and sentence-mining unit tests in `Extensions/Chrome/tests/` (`worker.test.js`, `page.test.js`, `unit.test.js`, `reader.test.js`), the web-page scenario of the headless smoke test `Extensions/Chrome/tests/integration.mjs`, `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). The companion's next capability is sentence mining from videos (Milestone 2).
 
-The competitor's Card Creator remembers the last deck and card type and keeps both One-Click and manual creation available; NeoAnki2 adopts that interaction. [Migaku release history](https://migaku.com/blog/changelog).
+Competing card creators remember the last deck and card type and keep both one-click and manual creation available; NeoAnki2 adopts that interaction.
 
 ## Milestone 2 — Timed media and source-rich cards
 
@@ -144,7 +144,7 @@ Establish the workflow with local files and one browser provider. Expand to addi
 
 **Release condition.** Create a card for a concept from a lecture and for a phrase from a language video. Review both with the expected media offline when a local copy is allowed, reopen each source at the right position, and recover cleanly when the original becomes unavailable. Automated tests prove each step: fixture media with SRT and WebVTT tracks, headless playback and cue-capture tests, and a simulated unavailable source.
 
-The competitor workflow supports interactive subtitles, media-rich cards, and several playback modes. These are useful benchmarks for the proposed player and capture features. [Migaku media workflows](https://migaku.com/faq/goals).
+Competing workflows support interactive subtitles, media-rich cards, and several playback modes. These are useful benchmarks for the proposed player and capture features.
 
 ## Milestone 3 — Mobile capture, OCR, and reading
 
@@ -166,7 +166,7 @@ A field learner photographs a diagram, crops a label, and creates a recognition 
 
 **Release condition.** Each journey starts from the appropriate iPhone or iPad entry point, works after the network is disconnected when the source is already local, and produces equivalent review content on the Mac after optional sync. Headless journey tests over the shared feature models with fixture images and text, plus deterministic sync simulations, prove each journey without manual device steps.
 
-The earlier audit identified camera OCR and the mobile reader as gaps. Migaku’s release history documents OCR, file reading, and share entry points. [Migaku release history](https://migaku.com/blog/changelog).
+The earlier audit identified camera OCR and the mobile reader as gaps. Competing tools offer OCR, file reading, and share entry points.
 
 ## A language-independent design
 
@@ -196,6 +196,12 @@ The examples define test coverage. Actual dictionary, OCR, and audio availabilit
 ## Milestone 4 — Courses and content discovery
 
 Help learners choose what to study next and turn a collection of items into a coherent course.
+
+**Status.** Course foundations landed on 2026-12-14 ([ADR 0014](../adr/0014-shared-content-rendering-and-editing/), [ADR 0015](../adr/0015-courses-on-decks/)).
+- A deck can carry one course with units, lessons, and the practice items each lesson introduces, with strict or suggested gating. Reading progress is stored per lesson, separate from card grades, and syncs through iCloud.
+- Lessons use the built-in Lesson type and the new Document field: headings, lists, tables, callouts, examples, media, collapsible sections, and readings shown on request. Mac and iOS share one renderer and editor.
+- Schema 43 converts the recognized Japanese Academy decks into courses without changing cards, schedules, or study order.
+- Not done yet: course authoring, course import, courses in portable decks, prerequisites, previews, and revisions.
 
 ### Reusable courses
 

@@ -93,7 +93,7 @@ in parallel, so they appear quickly even for large decks.
 **On this page**
 
 - [Before you study](#before-you-study)
-- [Japanese Academy study path](#japanese-academy-study-path)
+- [Course study path](#course-study-path)
 - [Session states](#session-states)
 - [Study queue order](#study-queue-order)
 - [Card interactions](#card-interactions)
@@ -110,31 +110,33 @@ in due order without sorting all new material first. Family, daily-limit, and
 ordered-work rules still apply. The first card can be readable while the rest
 of the session is preparing; grading waits until that preparation completes.
 
-## Japanese Academy study path
+## Course study path
 
-Open your **Japanese Academy** deck and choose **Study**. The study session
-uses the course's chapter and lesson tags to open unread lessons in order
-before introducing their vocabulary. The path works in a single deck and with
-older imports that have chapter and lesson subdecks. Scroll through the lesson
-in its reading pane. **Continue** stays visible below the lesson and saves your
-place. Introductory and standalone lessons are included. If your import has
-subdecks, you can also study just one chapter or lesson.
+When a deck has a [course](../courses/), select the deck and choose **Study**.
+Study opens the next unread lesson before introducing the new cards it
+practices, and introduces the deck's new cards in course order. Scroll through
+the lesson in its reading pane. **Continue** stays visible below the lesson and
+marks it read. A lesson can open even when the deck has no cards due. If the
+course's lessons are in subdecks, you can also study just one of them.
 
-Previously introduced vocabulary is reviewed when due. New vocabulary still
-follows your daily limits, and reading a lesson doesn't use a new-card slot or
-create a grade. When iCloud sync is enabled, the lesson item's reading progress
-follows it to your other devices.
+Previously introduced cards are reviewed when due. New cards still follow your
+daily limits, and reading a lesson doesn't use a new-card slot or create a
+grade. In a strict course, the new cards a lesson introduces can't be skipped,
+and **Study Extra Cards** waits until the ready lesson is read. A suggested
+course never holds cards back. When iCloud sync is enabled, the lessons you
+have read follow you to your other devices.
 
 The course deck's home shows **Course progress**: the next unit and lesson,
 whether it can open now, lessons read, and how many course cards have been
 introduced. Course progress counts reading and introductions; card memory
 remains in the separate card counts and Statistics.
 
-Revealing a Japanese Academy vocabulary answer plays the word and sentence
-recordings in order. Use **Play Audio** to replay either recording. With
-**Reduce Motion** enabled, use the same controls to start playback manually.
-Course Vocabulary Sets retain the lesson order and contribute their meaning
-reviews to Japanese Known Words.
+A course can play its practice cards' recordings in sequence: prompt
+recordings when the card appears, answer recordings after you reveal it.
+Japanese Academy courses do this for the word and sentence recordings. Use
+**Play Audio** to replay either recording. With **Reduce Motion** enabled, use
+the same controls to start playback manually. Course Vocabulary Sets
+contribute their meaning reviews to Japanese Known Words.
 
 ## Session states
 
@@ -244,6 +246,8 @@ example or a moved line is spaced correctly in the next session.
 
 New cards from a deck export start in creation order. Reviews still take
 priority, and daily limits apply across each selected deck and its subdecks.
+When you study a deck that has a [course](../courses/), its new cards are
+introduced in course order first. All Decks keeps the library-wide due order.
 
 **Poetry and prose builder cards keep their existing scheduling.** Only eligible
 cards enter the session: no future-due, suspended, or daily-limit-excluded parts

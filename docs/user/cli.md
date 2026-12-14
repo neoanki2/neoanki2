@@ -1,6 +1,6 @@
 ---
 title: Command-line tools
-description: Repair poem decks, migrate template libraries, and generate test fixtures from the command line.
+description: Repair poem decks, migrate template libraries, preview course imports, and generate test fixtures from the command line.
 audience: user
 nav_order: 11
 parent: User Guide

@@ -37,6 +37,8 @@ conformance:
   putting hidden answer text in accessibility labels;
 - Reduce Motion suppresses time-based audio/video autoplay and GIF animation;
 - optional image and GIF descriptions provide meaningful VoiceOver labels;
+- each document callout kind has its own icon, color, and spoken name, and
+  readings shown on request toggle per word and follow **Show all readings**;
 - study tests check the action behind selected keys, without pressing them:
   Space to reveal, `3` to grade Good, Command-Z to undo, Right Arrow to
   self-grade, and Command-Down Arrow during arrange;
@@ -156,9 +158,10 @@ typing a number into an answer does not grade the card.
 
 ### Study
 
-In a Japanese Academy lesson, the heading introduces the reading blocks.
+In a course lesson, the title heading introduces the lesson's content.
 **Continue** stays in the study footer, and Return activates it on Mac once
-the lesson is ready.
+the lesson is ready. In a strict course, **Skip** is unavailable for the new
+cards a lesson introduces.
 
 - **Space** or **Return:** reveal the answer or run the current interaction's
   primary check action. After reveal, **Space** grades Good.
@@ -263,6 +266,22 @@ NeoAnki2 also routes important changes to accessibility focus:
 
 Consecutive duplicate announcements are suppressed. Hidden or blurred answer
 media is announced as concealed rather than exposing its description early.
+
+In documents, such as course lessons, headings and table header cells are
+announced as headings. Each callout's icon is announced by its kind: **Note**,
+**Tip**, **Warning**, **Correct example**, or **Incorrect example**, so the
+meaning doesn't depend on color. A collapsible section is a disclosure control
+that starts closed. A card component that shows its field name as a caption
+reads a short value together with it, such as "Meaning, apple"; for media and
+documents, the caption is announced as a heading before the content.
+
+A reading shown on request isn't spoken while it is hidden; VoiceOver reads
+the base text. Text with such readings offers the **Show Readings** and **Hide
+Readings** actions, which show or hide all of its readings at once. Tapping or
+clicking a word shows or hides only that word's reading. With **Show all
+readings** on, every reading is shown and spoken. Hidden readings are marked by
+a dotted underline, and their space is reserved, so showing one doesn't move
+the text.
 Use **More ▸ Grade Help** in a study session for the meaning of each grade
 and a compact shortcut reminder.
 

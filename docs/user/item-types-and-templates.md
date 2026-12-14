@@ -31,9 +31,10 @@ app's interface.
 card and a Cloze card. Existing Context Example items are editable in the item editor.
 Context Examples saved as Vocabulary Sets keep the source passage in an
 **Examples** row and retain the attached audio and provenance.
-Japanese Academy recognition cards in Vocabulary Sets keep their course prompts,
-audio, and illustrations. They contribute to Japanese Known Words through the
-same review rules as other recognition cards.
+Course recognition cards in Vocabulary Sets, such as those in a converted
+Japanese Academy deck, keep their course prompts, audio, and illustrations.
+They contribute to Japanese Known Words through the same review rules as other
+recognition cards.
 
 Open **Item Types** on Mac, or **Create → Item Types & Card Setups** on iPhone
 and iPad. The Item Type Studio edits fields and Card setups together and saves
@@ -165,8 +166,10 @@ top-level **Save** or **Cancel** action when the whole definition is ready.
 For each field, set:
 
 - **Name:** nonblank and unique within the type, ignoring case.
-- **Type:** Text, Rich Text, Number, Audio, Image, Image Occlusion, GIF, Video,
-  or Cloze.
+- **Type:** Text, Rich Text, Document, Number, Checkbox, Study exercise, Audio,
+  Image, Image Occlusion, GIF, Video, or Cloze. A
+  [Document](../content-and-media/#documents) holds long, structured content
+  such as a lesson.
 - **Required:** whether every item must contain that value.
 
 Use a Rich Text field for words with pronunciation readings. Card setups can
@@ -176,7 +179,8 @@ above its base text wherever the field is shown during study.
 Add, rename, change, or remove fields in the draft. Card setup removals are
 also drafts: **Undo Remove** restores the latest one until Save. The last Card
 setup cannot be removed because every item type must be able to generate a
-card.
+card. The built-in **Lesson** type is the one exception; see
+[Use item types included with decks](#use-item-types-included-with-decks).
 
 Save stays reachable when the draft is invalid. Choosing it explains the
 problems and moves focus to the first field, Card setup, content entry, or
@@ -241,6 +245,12 @@ definition placed them in another region.
 
 Playback appears only for compatible media. Reveal and blur controls appear
 for content that supports them, and Fixed text can be edited in the Inspector.
+
+An entry can show its field's name as a small caption above the content, for
+example **Meaning** above a definition. VoiceOver reads a short value together
+with its caption. Card setups from a portable deck or the local API can turn
+this on; the Card setup editor has no control for it yet. A deck that uses
+field captions exports as portable deck version 12.
 The canvas uses deterministic placeholders rather than personal item content
 or media and never grades, records, or saves a response.
 
@@ -370,11 +380,14 @@ prose deck, keeps each item's source.
 
 ## Use item types included with decks
 
-Japanese Academy includes separate lesson and vocabulary item types. The
-lesson’s populated title keeps its reading in the course path with zero
-scheduled cards. The vocabulary type generates the word-and-sentence cards you
-review. The included vocabulary setup reveals the word and sentence recordings
-with the answer and offers a separate replay control for each.
+A course uses separate item types for lessons and practice. NeoAnki2 includes
+a **Lesson** type with a required **Title** text field and a **Content**
+Document field. It is the only item type that can have no Card setups, so its
+lessons are read in the [course](../courses/) and never scheduled. Converted Japanese
+Academy decks keep their own lesson and vocabulary types: the lesson's first
+field is its title, and the vocabulary type generates the word-and-sentence
+cards you review. Playing every recording in order is a setting of the course,
+not of these item types; see [Practice audio](../courses/#practice-audio).
 
 Custom item types belong to decks. Open a deck's settings and choose **Manage
 Item Types** to create a type, attach an existing definition, choose a default,
@@ -392,10 +405,10 @@ Cloze. Creating a type asks where it belongs. **Make Available Everywhere** is a
 explicit action; unlocking an imported definition does not change its availability.
 Imported definitions start protected until you unlock or duplicate them.
 
-An imported course can include an item type for lessons alongside a vocabulary
-type. A lesson item with no eligible Card setup is available in **Browse**.
-The course deck's home counts these lessons and their vocabulary cards in
-**Course progress**; lesson items never add to card counts.
+A lesson item with no eligible Card setup is available in **Browse**. The
+course deck's home counts the course's lessons and practice cards in **Course
+progress**; lesson items never add to card counts. Which items are lessons is
+stored in the course, not recognized from item type names or tags.
 
 Existing libraries are organized automatically using imported ownership and item
 usage. Types used in several decks retain one linked identity. Unused types and

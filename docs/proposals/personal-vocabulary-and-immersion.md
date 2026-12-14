@@ -20,7 +20,6 @@ history and schedule.
 | Tool | Observed behavior | Implication for NeoAnki2 |
 | --- | --- | --- |
 | LingQ | Users can mark terms Known or Ignored and revise those statuses. Known words leave its review queue. [LingQ status guide](https://lingq-support.groovehq.com/help/can-you-explain-a-lingqs-status) | Make vocabulary judgments reversible. Give card suspension its own control. |
-| Migaku | Its published explanation describes deriving Known from review intervals as well as other statuses for deciding what to highlight. [Migaku learning statuses](https://migaku.com/blog/youtube/supercharge-your-language-learning-tracking-learned-words) | Review history can suggest knowledge when a card has an explicit lexical target. |
 | Language Reactor | Exports distinguish phrases, words with or without context, and lemmas versus surface forms. [Language Reactor export guide](https://www.languagereactor.com/help/export) | Save the target and its original occurrence so users can recover both. |
 | Lute | Parent terms link inflections such as *hablo* to *hablar*. [Lute manual](https://luteorg.github.io/lute-manual/background.html) | Resolve inflections when the available language data supports it. |
 | jpdb | Tracks vocabulary across decks and selects examples around a target the learner is studying. [jpdb overview](https://www.jpdb.io/) | A vocabulary library becomes useful across decks and can help prioritize examples. |

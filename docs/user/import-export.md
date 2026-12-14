@@ -357,6 +357,16 @@ A deck with attachments in any of these formats exports as version 11 and
 needs a NeoAnki2 build that reads version 11 to import. Other decks keep their
 older version.
 
+Version 12 carries lesson documents, readings shown on request, links between
+items, and field captions on cards. A deck that uses any of them exports as
+version 12 and needs a NeoAnki2 build that reads version 12. When you import
+it, a link to another item in the same file points to that item's new copy. A
+link to an item outside the file keeps its text but stops being a link.
+A portable deck carries a course's lesson items but not the
+[course](../courses/) itself or your reading progress; a
+[library backup](../troubleshooting/#back-up-and-restore-your-library)
+includes both.
+
 Imported cards start as new, so the destination deck's home counts them as new
 cards rather than overdue reviews. Daily new-card limits are local and are not
 part of the file; set one in Deck Settings, where **Projected Workload**
