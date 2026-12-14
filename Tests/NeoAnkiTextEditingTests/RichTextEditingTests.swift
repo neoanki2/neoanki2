@@ -1,8 +1,9 @@
 import AppKit
 import NeoAnkiCore
+import SwiftUI
 import Testing
 
-@testable import NeoAnki2
+@testable import NeoAnkiTextEditing
 
 @MainActor
 private func makeTextView(text: String, selection: NSRange) -> NSTextView {
@@ -60,19 +61,42 @@ private func makeUndoableTextView(text: String, selection: NSRange) -> NSTextVie
     )
 }
 
-@Test func clozeTabCommandsNavigateFormFocus() {
-    #expect(
-        ClozeFocusNavigation.direction(for: #selector(NSResponder.insertTab(_:)))
-            == .forward
+@Test @MainActor func clozeEditorTabCommandsMoveFormFocusInsteadOfInsertingTabs() {
+    let editor = ClozeTextEditor(
+        text: .constant(""), selectionStart: .constant(nil), selectionLength: .constant(0),
+        accessibilityLabel: "Cloze", accessibilityIdentifier: "cloze"
     )
-    #expect(
-        ClozeFocusNavigation.direction(for: #selector(NSResponder.insertBacktab(_:)))
-            == .backward
+    let coordinator = editor.makeCoordinator()
+    let textView = NSTextView(frame: .zero)
+
+    #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertTab(_:))))
+    #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertBacktab(_:))))
+    #expect(!coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+}
+
+@Test @MainActor func clozeEditorReportsSelectionInCharactersNotUTF16Units() {
+    final class Box { var start: Int?; var length = 0; var text = "" }
+    let box = Box()
+    let editor = ClozeTextEditor(
+        text: Binding(get: { box.text }, set: { box.text = $0 }),
+        selectionStart: Binding(get: { box.start }, set: { box.start = $0 }),
+        selectionLength: Binding(get: { box.length }, set: { box.length = $0 }),
+        accessibilityLabel: "Cloze", accessibilityIdentifier: "cloze"
     )
-    #expect(
-        ClozeFocusNavigation.direction(for: #selector(NSResponder.insertNewline(_:)))
-            == nil
-    )
+    let coordinator = editor.makeCoordinator()
+    let textView = NSTextView(frame: .zero)
+    textView.string = "😀 café"
+    // "😀" is two UTF-16 units; "café" starts at UTF-16 offset 3, character offset 2.
+    textView.setSelectedRange(NSRange(location: 3, length: 4))
+    coordinator.textViewDidChangeSelection(Notification(name: NSTextView.didChangeSelectionNotification, object: textView))
+    #expect(box.start == 2)
+    #expect(box.length == 4)
+
+    textView.setSelectedRange(NSRange(location: 0, length: 0))
+    coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: textView))
+    #expect(box.text == "😀 café")
+    #expect(box.start == nil)
+    #expect(box.length == 0)
 }
 
 @Test @MainActor func toggleBoldRemovesFromSelectedText() {
@@ -344,7 +368,7 @@ private func makeUndoableTextView(text: String, selection: NSRange) -> NSTextVie
 @Test @MainActor func emptyEditorUsesAdaptiveTextColorForNextInsertion() {
     let textView = makeTextView(text: "", selection: NSRange(location: 0, length: 0))
     textView.typingAttributes = [
-        .font: DesignSystem.Typography.richTextFont,
+        .font: NSFont.systemFont(ofSize: AppKitSpanStyle.defaultPointSize),
         .foregroundColor: NSColor.black,
     ]
 

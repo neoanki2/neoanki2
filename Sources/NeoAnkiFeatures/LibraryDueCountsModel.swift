@@ -133,7 +133,7 @@ public final class LibraryDueCountsModel {
         } catch {
             guard requestedGeneration == generation else { return }
             showsPublishedCounts = false
-            state = .failed(error.localizedDescription)
+            state = .failed(UserFacingErrorMessages.message(from: error))
         }
     }
 

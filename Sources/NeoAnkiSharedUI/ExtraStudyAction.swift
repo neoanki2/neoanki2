@@ -193,7 +193,7 @@ private struct ExtraStudyBatchPicker: View {
                 } catch let error as UserFacingError {
                     errorMessage = error.message
                 } catch {
-                    errorMessage = error.localizedDescription
+                    errorMessage = UserFacingErrorMessages.message(from: error)
                 }
             }
         } label: {

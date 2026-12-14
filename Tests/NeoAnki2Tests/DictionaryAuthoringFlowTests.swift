@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiVocabularyKit
 import Testing
 @testable import NeoAnki2

@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiApplication
 import NeoAnkiVocabularyKit
 import Observation
 
@@ -93,7 +94,7 @@ public final class VocabularyPackLibraryModel {
             )
             return true
         } catch {
-            notice = .init(title: Self.importFailureTitle, message: error.localizedDescription, isFailure: true)
+            notice = .init(title: Self.importFailureTitle, message: UserFacingErrorMessages.importMessage(from: error), isFailure: true)
             return false
         }
     }

@@ -553,9 +553,7 @@ private struct StatisticsCardInspector: View {
                         ).font(.caption)
                         Text("Due \(entry.card.memory.due.formatted())").font(.caption).foregroundStyle(
                             .secondary)
-                        if let url = URL(string: "neoanki2://item/\(entry.card.itemID)") {
-                            Link("Open Item", destination: url)
-                        }
+                        Link("Open Item", destination: AppDeepLink.item(entry.card.itemID).url)
                     }.padding(.vertical, 6)
                 }
                 if group.cards.count > limit { Button("Show more") { limit += 100 } }

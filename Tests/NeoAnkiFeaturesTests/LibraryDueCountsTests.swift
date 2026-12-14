@@ -99,7 +99,9 @@ private actor DueWidgetRecorder: WidgetSnapshotPublishing {
         await reader.configure(value: 32, fails: true)
         await counts.refresh()
         guard case let .failed(message) = counts.state else { Issue.record("Expected an availability error"); return }
-        #expect(message.contains("Availability fixture failed"))
+        // The plain-language message, never the SQLite detail.
+        #expect(message == UserFacingErrorMessages.message(from: DatabaseError.queryFailed("")))
+        #expect(!message.contains("Availability fixture failed"))
         #expect(counts.count(for: .allDecks) == nil)
         await reader.configure(value: 32)
         await counts.refresh()

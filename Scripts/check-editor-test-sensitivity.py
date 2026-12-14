@@ -37,7 +37,7 @@ MUTANTS = (
                 "        textView.autoresizingMask = [.width]\n", "        textView.autoresizingMask = []\n"))),
     support.Mutant("stale-native-binding", "Keep the native coordinator attached to the previous draft binding.",
         "replacingAnEditorBindingRoutesNativeChangesOnlyToTheNewDraft", ("EDITOR_BINDING_TARGET",), (
-            support.Edit("Sources/NeoAnki2/RichTextFieldEditor.swift",
+            support.Edit("Sources/NeoAnkiTextEditing/RichText/RichTextFieldEditor.swift",
                 "        coordinator.updateBindings(spans: $spans, isFocused: isFocused, selectionFormatting: $selectionFormatting)\n",
                 "        // Mutant: retain the old draft binding.\n"),)),
     support.Mutant("await-device-before-completion", "Restore an OS barrier after the durable item edit.",

@@ -1,4 +1,6 @@
 import Foundation
+import NeoAnkiApplication
+import NeoAnkiVocabularyKit
 import Observation
 
 /// Source text remains editable content; no subject-specific fields or card recipes are inferred.
@@ -111,7 +113,7 @@ public final class DictionaryLookupModel {
             guard request == generation else { return }
             isSearching = false
             if !Task.isCancelled, !(error is CancellationError) {
-                errorMessage = error.localizedDescription
+                errorMessage = UserFacingErrorMessages.message(from: error)
             }
         }
     }

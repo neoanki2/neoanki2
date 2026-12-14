@@ -9,20 +9,6 @@ public enum FeatureLoadState: Sendable, Equatable {
     case failed(UserFacingError)
 }
 
-public enum ItemDraftError: LocalizedError, Sendable, Equatable {
-    case invalidNumber(String)
-    case missingMediaDescription(String)
-    case unsupportedValue(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case let .invalidNumber(field): "Enter a valid localized number for \(field)."
-        case let .missingMediaDescription(field): "Add a visual description for \(field)."
-        case let .unsupportedValue(field): "\(field) could not be converted to its field type."
-        }
-    }
-}
-
 /// Mobile library presentation and device publication. Both native shells use
 /// the shared application commands and read coordinator; navigation and native
 /// table/editor behavior remain in their presentation adapters.
@@ -577,37 +563,37 @@ public final class LibraryFeatureModel {
         await refresh()
     }
 
+    /// Shared deck commands; receipts and recovery warnings join the library's.
+    @ObservationIgnored private lazy var deckCommands = LibraryDeckCommands(library: library,
+        commandFinished: { [weak self] receipt, warnings in self?.recordCommand(receipt, warnings: warnings) })
+
     public func createDeck(name: String, parentID: UUID?, newCardsPerDay: Int?) async throws {
-        _ = try await command("create-deck") { try await library.createDeck(Deck(
-            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            parentID: parentID,
-            newCardsPerDay: newCardsPerDay
-        )) }
+        try await deckCommands.create(name: name, parentID: parentID, newCardsPerDay: newCardsPerDay)
         didMutate()
     }
 
     public func updateDeck(id: UUID, name: String, parentID: UUID?, newCardsPerDay: Int?,
                            includeInAllDecksStudy: Bool? = nil) async throws {
-        var deck = try await library.deck(id: id)
-        deck.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        deck.parentID = parentID
-        deck.newCardsPerDay = newCardsPerDay
-        if let includeInAllDecksStudy { deck.includeInAllDecksStudy = includeInAllDecksStudy }
-        _ = try await command("update-deck", input: try JSONEncoder().encode(deck)) { try await library.updateDeck(deck) }
+        try await deckCommands.update(id: id) { deck in
+            deck.name = name
+            deck.parentID = parentID
+            deck.newCardsPerDay = newCardsPerDay
+            if let includeInAllDecksStudy { deck.includeInAllDecksStudy = includeInAllDecksStudy }
+        }
         didMutate()
     }
 
     public func deckDeletionImpact(id: UUID, policy: DeckDeletionPolicy) async throws -> DeckDeletionImpact {
-        try await library.deckDeletionImpact(id: id, policy: policy)
+        try await deckCommands.deletionImpact(id: id, removal: .policy(policy))
     }
 
     public func deleteDeck(id: UUID, policy: DeckDeletionPolicy) async throws {
-        _ = try await command("delete-deck", input: Data(id.uuidString.utf8)) { try await library.commitDeckDeletion(id: id, policy: policy, asOf: .now) }
+        _ = try await deckCommands.delete(id: id, removal: .policy(policy))
         didMutate()
     }
 
     public func resetDeckProgress(id: UUID) async throws {
-        _ = try await command("reset-deck", input: Data(id.uuidString.utf8)) { try await library.resetDeckProgress(id: id, asOf: .now) }
+        _ = try await deckCommands.resetProgress(id: id)
         didMutate()
     }
 
@@ -624,7 +610,7 @@ public final class LibraryFeatureModel {
             deckID: deckID
         )
         let libraryWasEmpty = loadState == .ready && allDecksSummary.itemCount == 0
-        _ = try await command("create-item", input: try JSONEncoder().encode(item)) { try await library.createItem(item, asOf: .now) }
+        _ = try await itemCommands.create(item)
         firstStudy.itemCreated(libraryWasEmpty: libraryWasEmpty)
         didMutate()
     }
@@ -650,27 +636,16 @@ public final class LibraryFeatureModel {
     /// reread before acknowledging success and dismissing their presentation.
     @discardableResult
     public func commitItemEdit(_ item: Item) async throws -> Item {
-        let updated: Item
-        if let stored = try await library.item(id: item.id) {
-            updated = ContextDerivedContent.invalidatingSpeech(in: item, original: stored.item, type: stored.itemType)
-        } else { updated = item }
-        let outcome = try await command("update-item", input: try JSONEncoder().encode(updated)) { try await library.updateItem(updated, asOf: .now) }
-        if let saved = outcome.value, let index = items.firstIndex(where: { $0.id == saved.id }) {
+        let committed = try await itemCommands.commitEdit(item, stored: try await library.item(id: item.id))
+        if let saved = committed.row, let index = items.firstIndex(where: { $0.id == saved.id }) {
             items[index] = saved
         }
         didMutate()
-        return updated
+        return committed.item
     }
 
     public func moveItems(_ ids: Set<UUID>, to deckID: UUID?, rows: [SavedItemSummary]? = nil) async throws {
-        let selection = try NativeLibraryCommands.selection(ids, rows: rows ?? items)
-        if organizer.isSupported {
-            try await organizer.move(selection, ids: ids, to: deckID)
-        } else {
-            _ = try await command("move", input: Data(ids.sorted { $0.uuidString < $1.uuidString }.description.utf8), count: ids.count) {
-                try await NativeLibraryCommands.move(on: library, selection: selection, to: deckID)
-            }
-        }
+        _ = try await itemCommands.move(ids, rows: rows ?? items, to: deckID, organizer: organizer)
         didMutate()
     }
 
@@ -679,10 +654,7 @@ public final class LibraryFeatureModel {
     /// Shared batch commands and undo token; recovery warnings join the
     /// library's recovery message.
     @ObservationIgnored public private(set) lazy var organizer = LibraryItemOrganizer(library: library,
-        commandFinished: { [weak self] receipt, warnings in
-            self?.lastCommandReceipt = receipt
-            if let warning = warnings.first { self?.recoveryMessage = warning }
-        })
+        commandFinished: { [weak self] receipt, warnings in self?.recordCommand(receipt, warnings: warnings) })
 
     /// The most recent organization batch, offered for undo until another
     /// batch replaces it or the learner dismisses it.
@@ -730,17 +702,12 @@ public final class LibraryFeatureModel {
 
     /// Removes an item's source; fields, cards, and schedules are unchanged.
     public func removeItemSource(itemID: UUID) async throws {
-        let removed = try await command("remove-item-source", input: Data(itemID.uuidString.utf8)) {
-            try await library.setItemSource(nil, itemID: itemID, asOf: .now)
-        }
-        guard removed.value == true else { throw DatabaseError.itemNotFound(itemID) }
+        try await itemCommands.removeSource(itemID: itemID)
         didMutate()
     }
 
     public func deleteItems(_ ids: Set<UUID>) async throws {
-        _ = try await command("delete", input: Data(ids.sorted { $0.uuidString < $1.uuidString }.description.utf8), count: ids.count) {
-            try await NativeLibraryCommands.delete(on: library, ids: ids, asOf: .now)
-        }
+        _ = try await itemCommands.delete(ids)
         selectedItemIDs.subtract(ids)
         didMutate()
     }
@@ -842,13 +809,19 @@ public final class LibraryFeatureModel {
         refreshWorker?.request(())
     }
 
+    /// Shared item commands; every other library write runs through the same
+    /// receipt and recovery-warning handling.
+    @ObservationIgnored private lazy var itemCommands = LibraryItemCommands(library: library,
+        commandFinished: { [weak self] receipt, warnings in self?.recordCommand(receipt, warnings: warnings) })
+
     private func command<Value: Sendable>(_ name: String, input: Data = Data(), count: Int = 1,
         _ operation: () async throws -> Value) async throws -> CommandOutcome<Value> {
-        let outcome = try await NativeLibraryCommands.perform(on: library,
-            context: NativeCommandContext(operation: name, input: input, expectedCount: count), operation: operation)
-        lastCommandReceipt = outcome.receipt
-        if let warning = outcome.warnings.first { recoveryMessage = warning }
-        return outcome
+        try await itemCommands.perform(name, input: input, count: count, operation)
+    }
+
+    private func recordCommand(_ receipt: NativeCommandReceipt?, warnings: [String]) {
+        lastCommandReceipt = receipt
+        if let warning = warnings.first { recoveryMessage = warning }
     }
 
     private func studyDidMutate() async {

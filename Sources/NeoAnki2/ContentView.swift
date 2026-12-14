@@ -1026,7 +1026,7 @@ struct ContentView: View {
                     message: outcome.warnings.first ?? "\(outcome.result.itemCount) items imported.")
                 isShowingDeckBuilder = false
             } catch {
-                portableDeckTransfer.notice = PortableDeckTransferNotice(title: "Could Not Create Deck", message: error.localizedDescription)
+                portableDeckTransfer.notice = PortableDeckTransferNotice(title: "Could Not Create Deck", message: UserFacingErrorMessages.message(from: error))
             }
         }
     }

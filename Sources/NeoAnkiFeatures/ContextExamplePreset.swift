@@ -75,7 +75,7 @@ public enum ContextDerivedContent {
     /// Retain newly supplied media and edits that change formatting alone.
     public static func invalidatingSpeech(in candidate: Item, original: Item, type: ItemType) -> Item {
         guard let metadataField = type.fields.first(where: { $0.id == ContextExamplePreset.metadata.id || $0.name == ContextExamplePreset.metadata.name }),
-              case let .text(json, _)? = original.value(for: metadataField.id),
+              let json = original.text(for: metadataField.id),
               var metadata = try? JSONDecoder().decode(SavedContextMetadata.self, from: Data(json.utf8)),
               metadata.format == "neoanki-context-example",
               let (previousSentence, sentence) = sentences(original: original, candidate: candidate, type: type) else { return candidate }

@@ -102,7 +102,7 @@ public struct WordCaptureView: View {
             .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.folder]) { result in
                 switch result {
                 case let .success(url): Task { await model.importDictionary(from: url) }
-                case let .failure(error): model.errorMessage = error.localizedDescription
+                case let .failure(error): model.errorMessage = UserFacingErrorMessages.importMessage(from: error)
                 }
             }
             .interactiveDismissDisabled(hasUnsavedChanges || model.isSaving)

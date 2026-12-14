@@ -119,7 +119,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
         records.reserveCapacity(changes.count)
         for change in changes {
             try Task.checkCancellation()
-            let echoKey = key(kind: change.resourceType, id: change.resourceID)
+            let echoKey = SyncRecordEnvelope.syncKey(change.resourceType, change.resourceID)
             guard let kind = LibraryResourceKind(rawValue: change.resourceType) else {
                 throw SQLiteLibrarySyncError.unknownResourceKind(change.resourceType)
             }
@@ -269,7 +269,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
         let appliedCursor = try await repository.applySynchronizedBatch(mutations, expectedChangeCursor: expectedCursor)
         if expectedCursor == nil {
             for record in records {
-                echoedResources[key(kind: record.resourceKind, id: record.id)] = record
+                echoedResources[record.syncKey] = record
             }
         }
         return appliedCursor
@@ -392,13 +392,13 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
         try await repository.recordStatisticsEvents(statisticsAliases)
         statisticsAliases = []
         let serverByKey = Dictionary(
-            remote.map { (key(kind: $0.resourceKind, id: $0.id), $0) },
+            remote.map { ($0.syncKey, $0) },
             uniquingKeysWith: { $0.order >= $1.order ? $0 : $1 }
         )
         // Incoming records already exist on the server. Upload only additions
         // and canonicalized payloads, avoiding a full-library echo on first sync.
         return merge.accepted.filter { accepted in
-            guard let server = serverByKey[key(kind: accepted.resourceKind, id: accepted.id)] else { return true }
+            guard let server = serverByKey[accepted.syncKey] else { return true }
             return server.payload != accepted.payload || server.isTombstone != accepted.isTombstone
                 || server.asset != accepted.asset
         }.map {
@@ -447,7 +447,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
             LibraryResourceKind.reviewRevert.rawValue,
         ])
         let localByKey = Dictionary(
-            local.map { ("\($0.resourceKind):\($0.id)", $0) },
+            local.map { ($0.syncKey, $0) },
             uniquingKeysWith: { $0.order >= $1.order ? $0 : $1 }
         )
         var collisionRemaps: [String: [UUID: UUID]] = [:]
@@ -455,7 +455,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
             for record in remote where collisionKinds.contains(record.resourceKind) {
                 guard let id = UUID(uuidString: record.id),
                       typeRemap[id] == nil || record.resourceKind != LibraryResourceKind.itemType.rawValue,
-                      let localRecord = localByKey["\(record.resourceKind):\(record.id)"],
+                      let localRecord = localByKey[record.syncKey],
                       localRecord.payload != record.payload || localRecord.isTombstone != record.isTombstone
                 else { continue }
                 let replacement = deterministicID(
@@ -467,7 +467,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
                 // sync conflicts. Reuse a prior collision remap, but never
                 // manufacture another identity during a retry or re-upload.
                 guard !knownAliases.contains(sourceLibraryID)
-                    || localByKey["\(record.resourceKind):\(replacement.uuidString)"] != nil else { continue }
+                    || localByKey[SyncRecordEnvelope.syncKey(record.resourceKind, replacement.uuidString)] != nil else { continue }
                 collisionRemaps[record.resourceKind, default: [:]][id] = replacement
                 statisticsAliases.append(StatisticsEvent(id:"alias:\(sourceLibraryID):\(record.resourceKind):\(id)",kind:"alias",occurredAt:Date(timeIntervalSince1970:0),cardID:id,itemID:replacement,interaction:record.resourceKind,sourceLibraryID:sourceLibraryID))
                 if record.resourceKind == LibraryResourceKind.item.rawValue {
@@ -812,7 +812,6 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
         let order: [String: Int] = ["library": 0, "deck": 1, "itemType": 2, "itemTypeMembership": 3, "item": 4, "card": 5, "review": 6, "reviewRevert": 7, "media": 8, "schedulingSettings": 9, "portableTypeMapping": 10]
         return records.sorted { (order[$0.resourceKind] ?? 99, $0.order) < (order[$1.resourceKind] ?? 99, $1.order) }
     }
-    private func key(kind: String, id: String) -> String { "\(kind):\(id)" }
     private func contentType(for kind: MediaKind) -> String {
         switch kind { case .audio: "audio"; case .image: "image"; case .gif: "gif"; case .video: "video" }
     }

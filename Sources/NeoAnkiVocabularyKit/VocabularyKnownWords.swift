@@ -1,40 +1,18 @@
 import Foundation
+import NeoAnkiCore
 
-/// Compare spellings as a reader would. Must match `VocabularyTerm.matchKey` in NeoAnkiCore and
-/// `matchKey` in the Chrome companion; `NeoAnkiCore/Tests/Fixtures/vocabulary-match-keys.json`
-/// holds the shared test vectors.
+/// Dictionary spellings of a match key. Match keys themselves are `VocabularyTerm.matchKey`
+/// (NeoAnkiCore), which the Chrome companion's `matchKey` mirrors;
+/// `NeoAnkiCore/Tests/Fixtures/vocabulary-match-keys.json` holds the shared test vectors.
 public enum VocabularyMatchKey {
-    static let stressMarkedLanguages: Set<String> = ["uk", "ru", "be"]
-    static let apostropheLanguages: Set<String> = ["uk", "be"]
     static let stressableVowels: Set<Character> = ["а", "е", "є", "и", "і", "ї", "о", "у", "ю", "я", "ё", "э", "ы"]
-
-    public static func primaryLanguage(_ language: String) -> String {
-        language.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-")
-            .lowercased().split(separator: "-").first.map(String.init) ?? ""
-    }
-
-    public static func make(_ text: String, language: String) -> String {
-        let primary = primaryLanguage(language)
-        var value = text.precomposedStringWithCanonicalMapping.lowercased()
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            .replacingOccurrences(of: "\u{3C2}", with: "\u{3C3}")
-        if stressMarkedLanguages.contains(primary) {
-            let scalars = value.decomposedStringWithCanonicalMapping.unicodeScalars
-                .filter { $0.value != 0x301 && $0.value != 0x300 }
-            value = String(String.UnicodeScalarView(scalars)).precomposedStringWithCanonicalMapping
-        }
-        if apostropheLanguages.contains(primary) {
-            value = value.replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: "\u{02BC}", with: "'")
-        }
-        return value
-    }
 
     /// Spellings a dictionary may store for `key`: as written and, for languages whose dictionaries
     /// mark stress, with an acute accent on each vowel, and with each apostrophe variant.
     static func dictionarySpellings(of key: String, language: String) -> [String] {
-        let primary = primaryLanguage(language)
+        let primary = VocabularyTerm.primaryLanguage(language)
         var spellings = [key]
-        if stressMarkedLanguages.contains(primary) {
+        if VocabularyTerm.stressMarkedLanguages.contains(primary) {
             let characters = Array(key)
             for (index, character) in characters.enumerated() where stressableVowels.contains(character) {
                 var stressed = characters
@@ -42,7 +20,7 @@ public enum VocabularyMatchKey {
                 spellings.append(String(stressed))
             }
         }
-        if apostropheLanguages.contains(primary), key.contains("'") {
+        if VocabularyTerm.apostropheLanguages.contains(primary), key.contains("'") {
             spellings += spellings.flatMap { spelling in
                 ["\u{2019}", "\u{02BC}"].map { spelling.replacingOccurrences(of: "'", with: $0) }
             }
@@ -60,7 +38,7 @@ public enum VocabularyMatchKey {
 
     /// Modern spellings an older Ukrainian text may stand for, as match keys, most certain first.
     /// Used only for a word that resolves to nothing as written, so it never changes a word the
-    /// dictionary knows, and it never changes `make`, which keys stored judgments.
+    /// dictionary knows, and it never changes `VocabularyTerm.matchKey`, which keys stored judgments.
     ///
     /// - Kulishivka and Zhelekhivka: ї for і after a consonant (осїннї → осінні); ъ for the
     ///   apostrophe (кровъю → кров'ю); ь for it before я, ю, є, ї (сімьї → сім'ї).
@@ -69,7 +47,7 @@ public enum VocabularyMatchKey {
     ///   -ння (питаннє), -єть for -ється (спираєть), и for і in the suffixes of loanwords of eight
     ///   letters or more (публикацією, економики).
     static func modernSpellings(of key: String, language: String) -> [String] {
-        guard primaryLanguage(language) == "uk", !key.isEmpty else { return [] }
+        guard VocabularyTerm.primaryLanguage(language) == "uk", !key.isEmpty else { return [] }
         let letters = Array(key)
         var modern: [Character] = []
         for (index, letter) in letters.enumerated() {
@@ -163,7 +141,7 @@ enum DictionaryFormRanking {
     /// - headword matches come before matches of listed forms, otherwise in the given order;
     /// - one spelling per match key: the word as written, else the lowercase one, else the first.
     static func forms(_ matches: [DictionaryFormMatch], of word: String, language: String) -> [String] {
-        let primary = VocabularyMatchKey.primaryLanguage(language)
+        let primary = VocabularyTerm.primaryLanguage(language)
         let written = alphabets(of: word)
         var candidates = matches.filter { match in
             guard !written.isEmpty else { return true }
@@ -177,7 +155,7 @@ enum DictionaryFormRanking {
         var order: [String] = []
         var chosen: [String: String] = [:]
         for candidate in candidates.map(\.canonical) {
-            let key = VocabularyMatchKey.make(candidate, language: language)
+            let key = VocabularyTerm.matchKey(candidate, language: language)
             guard let current = chosen[key] else {
                 order.append(key)
                 chosen[key] = candidate
@@ -209,7 +187,7 @@ public extension VocabularyPack {
         guard offset >= 0, (1...20_000).contains(limit) else {
             throw VocabularyPackError.limitExceeded("choose a band of 1 to 20,000 words")
         }
-        let band = try database.rankedCanonicalForms(languagePrimary: VocabularyMatchKey.primaryLanguage(language),
+        let band = try database.rankedCanonicalForms(languagePrimary: VocabularyTerm.primaryLanguage(language),
                                                      offset: offset, limit: limit)
         guard let sample, sample > 0, sample < band.words.count else { return band }
         let step = Double(band.words.count) / Double(sample)
@@ -219,10 +197,10 @@ public extension VocabularyPack {
 
 extension VocabularySQLiteDatabase {
     func resolveDictionaryForms(of words: [String], language: String, entryCount: Int) throws -> [String: [String]] {
-        let primary = VocabularyMatchKey.primaryLanguage(language)
+        let primary = VocabularyTerm.primaryLanguage(language)
         var searchKeysByWord: [String: [String]] = [:]
         for word in Set(words) where !word.isEmpty && word.utf8.count <= 256 {
-            let key = VocabularyMatchKey.make(word, language: language)
+            let key = VocabularyTerm.matchKey(word, language: language)
             searchKeysByWord[word] = VocabularyMatchKey.dictionarySpellings(of: key, language: language)
                 .map(VocabularySearchKey.make)
         }
@@ -237,7 +215,7 @@ extension VocabularySQLiteDatabase {
         // spelling the pack knows, only when it resolves to nothing as written.
         var modernKeysByWord: [String: [[String]]] = [:]
         for word in searchKeysByWord.keys where result[word] == nil {
-            let spellings = VocabularyMatchKey.modernSpellings(of: VocabularyMatchKey.make(word, language: language), language: language)
+            let spellings = VocabularyMatchKey.modernSpellings(of: VocabularyTerm.matchKey(word, language: language), language: language)
             if !spellings.isEmpty {
                 modernKeysByWord[word] = spellings.map {
                     VocabularyMatchKey.dictionarySpellings(of: $0, language: language).map(VocabularySearchKey.make)
@@ -275,7 +253,7 @@ extension VocabularySQLiteDatabase {
         var candidates: [(word: String, key: String)] = []
         var keys: Set<String> = []
         for word in words {
-            let key = VocabularyMatchKey.make(word, language: language)
+            let key = VocabularyTerm.matchKey(word, language: language)
             let found = JapaneseDeinflection.candidates(of: key)
             guard !found.isEmpty || result[word] != nil || key == "し" else { continue }
             candidates.append((word, key))

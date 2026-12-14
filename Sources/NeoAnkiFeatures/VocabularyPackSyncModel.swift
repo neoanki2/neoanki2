@@ -1,4 +1,6 @@
 import Foundation
+import NeoAnkiApplication
+import NeoAnkiVocabularyKit
 import Observation
 
 public struct VocabularyPackTransferProgress: Sendable, Equatable {
@@ -88,10 +90,10 @@ public final class VocabularyPackSyncModel {
                     let descriptor = try await transfer.describe(at: pack.packageURL)
                     keys[pack.id] = descriptor.id; sizes[pack.id] = descriptor.byteCount
                 }
-                catch { errors[pack.id] = error.localizedDescription }
+                catch { errors[pack.id] = UserFacingErrorMessages.message(from: error) }
             }
             localPacks = packs; localKeys = keys; localSizes = sizes
-        } catch { catalogError = error.localizedDescription }
+        } catch { catalogError = UserFacingErrorMessages.message(from: error) }
     }
 
     public func refresh() async {
@@ -125,7 +127,7 @@ public final class VocabularyPackSyncModel {
             try check(epoch)
             startUploads(epoch: epoch)
         } catch {
-            if epoch == generation, !(error is CancellationError) { catalogError = error.localizedDescription }
+            if epoch == generation, !(error is CancellationError) { catalogError = UserFacingErrorMessages.message(from: error) }
         }
     }
 
@@ -147,7 +149,7 @@ public final class VocabularyPackSyncModel {
         guard isEnabled, let transport, catalog.contains(pack), downloads[pack.id] == nil, !isDownloaded(pack),
               !isTransferring(packID: pack.manifest.id) else { return }
         do { try pack.validate() }
-        catch { errors[pack.id] = error.localizedDescription; return }
+        catch { errors[pack.id] = UserFacingErrorMessages.message(from: error); return }
         let epoch = generation
         errors[pack.id] = nil
         transfers[pack.id] = .init(isUploading: false, completedBytes: 0, totalBytes: pack.byteCount)
@@ -185,7 +187,7 @@ public final class VocabularyPackSyncModel {
                 await self.reloadLocal()
             } catch {
                 if epoch == self.generation, !Task.isCancelled, !(error is CancellationError) {
-                    self.errors[pack.id] = error.localizedDescription
+                    self.errors[pack.id] = UserFacingErrorMessages.message(from: error)
                 }
             }
         }
@@ -202,7 +204,7 @@ public final class VocabularyPackSyncModel {
         if let key = localKeys[packID], transfers[key] != nil { return }
         guard !transfers.keys.contains(where: { key in catalog.first { $0.id == key }?.manifest.id == packID }) else { return }
         do { try await store.remove(id: packID); await reloadLocal() }
-        catch { errors[packID] = error.localizedDescription }
+        catch { errors[packID] = UserFacingErrorMessages.message(from: error) }
     }
 
     private func startUploads(epoch: Int) {
@@ -228,7 +230,7 @@ public final class VocabularyPackSyncModel {
                     self.catalog = self.sorted(self.catalog.filter { $0.id != pack.id } + [pack])
                     try self.saveCache()
                 } catch {
-                    if epoch == self.generation, !(error is CancellationError) { self.errors[local.id] = error.localizedDescription }
+                    if epoch == self.generation, !(error is CancellationError) { self.errors[local.id] = UserFacingErrorMessages.message(from: error) }
                 }
                 if epoch == self.generation { self.transfers[key] = nil }
             }

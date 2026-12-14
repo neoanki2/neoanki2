@@ -29,6 +29,7 @@ flowchart LR
     SharedUI --> Features[NeoAnkiFeatures]
     SharedUI --> TextEditing[NeoAnkiTextEditing]
     Builders --> TextEditing
+    TextEditing --> Core
     Builders --> Application[NeoAnkiApplication]
     Features --> Application
     CloudSync --> Application
@@ -39,6 +40,7 @@ flowchart LR
     Reading --> VocabularyKit
     Application --> Core["NeoAnkiCore<br/>domain, SQLite, scheduling"]
     Reading --> Core
+    VocabularyKit --> Core
     CloudSync --> CloudKit["CKSyncEngine<br/>private custom zone"]
 ```
 
@@ -51,6 +53,10 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
   UIKit, or CloudKit. `NeoAnkiCore`, `NeoAnkiReading`, `NeoAnkiAPI`,
   `NeoAnkiTimedMedia`, and `NeoAnkiVocabularyKit` are UI-free too, and
   `NeoAnkiCloudSync` owns no presentation code.
+- `NeoAnkiVocabularyKit` holds no observable models; pack sync and dictionary
+  lookup state live in `NeoAnkiFeatures`. It keys packs with Core's
+  `VocabularyTerm.matchKey`.
+- `NeoAnkiWidgetContract` imports only Foundation.
 - `NeoAnkiSharedUI` cannot import AppKit, UIKit, or CloudKit, or name platform
   views and services (`NSViewRepresentable`, pasteboards, `NSApplication`, …).
   Shells inject such actions, for example the pasteboard copy for Sync Issues.
@@ -64,13 +70,13 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 | Module | Responsibility | Must not own |
 | --- | --- | --- |
 | `NeoAnkiCore` | Domain values, schema validation, SQLite persistence, scheduling, generated-deck preparation | UI copy, navigation, CloudKit |
-| `NeoAnkiVocabularyKit` | Offline `.neovocab` dictionary packs: compile, install, lookup, known-word forms, pack transfer | UI, library persistence |
+| `NeoAnkiVocabularyKit` | Offline `.neovocab` dictionary packs: compile, install, lookup, known-word forms, pack transfer | UI, observable models, library persistence |
 | `NeoAnkiReading` | Reading Mode language analysis (vendored ICU segmentation) and dictionary lookup | UI, Application or API types |
 | `NeoAnkiTimedMedia` | Caption parsing, phrase planning, and browser audio/image decoding for mining videos | UI, persistence |
-| `NeoAnkiTextEditing` | Native plain-text editor, editing commands and policy, draft-dismissal protection | Library or domain access |
+| `NeoAnkiTextEditing` | Native plain-text, rich-text (Mac) and cloze (Mac) editors, the span attribute rules both platforms' rich-text editors share, editing commands and policy, draft-dismissal protection | Library access or persistence |
 | `NeoAnkiApplication` | Repository capabilities, `AppSession` and routes, editor drafts, sync-facing types, deck-builder contracts and `GeneratedDeckCreationController`, and each platform's persisted `LibraryStorageLayout` | SwiftUI/AppKit/UIKit/CloudKit |
 | `NeoAnkiWidgetContract` | Foundation-only due-widget snapshot, App Group identifiers, and `neoanki2://` link builder shared by the iOS app and widget | Any other module |
-| `NeoAnkiFeatures` | Observable library, authoring, study, transfer, reminder, and sync workflows plus shared wording such as `SyncStatusPresentation` | UI frameworks and direct SQLite access |
+| `NeoAnkiFeatures` | Observable library, authoring, study, transfer, reminder, sync, dictionary lookup, and vocabulary pack sync workflows plus shared wording such as `SyncStatusPresentation` | UI frameworks and direct SQLite access |
 | `PoemDeckBuilder`, `ProseDeckBuilder` | Bundled builders: SwiftUI forms that prepare a `GeneratedDeckCreation` | Persistence; registration |
 | `NeoAnkiSharedUI` | Adaptive SwiftUI screens and components for both shells, including the bundled `DeckBuilderRegistry` and `DeckBuilderImportHost` | File panels, Mac tables, menu commands, platform views, database access |
 | `NeoAnkiCloudSync` | CKSyncEngine transport, separate engine metadata, merge/conflict policy, the per-layout service factory and lazily prepared `LazySyncCoordinator` | Domain-table ownership, blocking startup, UI |

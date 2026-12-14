@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NeoAnkiApplication
 import Observation
 
 @MainActor
@@ -67,7 +68,7 @@ package final class SavedResponsePlayer {
         } catch {
             guard request == token else { return }
             stop()
-            errorMessage = error.localizedDescription
+            errorMessage = UserFacingErrorMessages.message(from: error)
         }
     }
 

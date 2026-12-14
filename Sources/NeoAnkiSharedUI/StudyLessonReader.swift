@@ -76,7 +76,7 @@ public struct StudyLessonReader<Block: View>: View {
             loadError = nil
             do { content = try await load() }
             catch is CancellationError { }
-            catch { loadError = error.localizedDescription }
+            catch { loadError = UserFacingErrorMessages.message(from: error) }
         }
     }
 }

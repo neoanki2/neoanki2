@@ -187,7 +187,7 @@ public struct ImageOcclusionFieldEditor: View {
                         let image = try result.get()
                         if content?.masks.isEmpty == false { pendingPaste = image; confirmReplacement = true }
                         else { await ingestPrepared(image) }
-                    } catch { self.error = error.localizedDescription }
+                    } catch { self.error = UserFacingErrorMessages.message(from: error) }
                 }
                 .onPreferenceChange(AttachmentProcessingPreferenceKey.self) { pasteProcessing = $0 }
                 if importingBytes { ProgressView("Preparing image…") }
@@ -221,7 +221,7 @@ public struct ImageOcclusionFieldEditor: View {
             case let .success(url):
                 importTask?.cancel()
                 importTask = Task { await ingestFile(url) }
-            case let .failure(failure): error = failure.localizedDescription
+            case let .failure(failure): error = UserFacingErrorMessages.importMessage(from: failure)
             }
         }
         #if os(iOS)
@@ -276,7 +276,7 @@ public struct ImageOcclusionFieldEditor: View {
             let ref = try await mediaStore.ingest(data: image.data, kind: .image, fileExtension: image.fileExtension)
             if Task.isCancelled || !isActive { try? await mediaStore.discardDraftReference(ref) }
             else { accept(ref) }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = UserFacingErrorMessages.message(from: error) } }
     }
 
     @MainActor private func ingestPrepared(_ image: PreparedAttachmentImage) async {
@@ -287,7 +287,7 @@ public struct ImageOcclusionFieldEditor: View {
             let ref = try await mediaStore.ingest(data: image.data, kind: .image, fileExtension: image.fileExtension)
             if Task.isCancelled || !isActive { try? await mediaStore.discardDraftReference(ref) }
             else { accept(ref) }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = UserFacingErrorMessages.message(from: error) } }
     }
 
     #if os(iOS)
@@ -300,7 +300,7 @@ public struct ImageOcclusionFieldEditor: View {
             let ref = try await mediaStore.ingest(data: imported.image.data, kind: .image, fileExtension: imported.image.fileExtension)
             if Task.isCancelled || !isActive { try? await mediaStore.discardDraftReference(ref) }
             else { accept(ref) }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = UserFacingErrorMessages.message(from: error) } }
     }
     #endif
 }

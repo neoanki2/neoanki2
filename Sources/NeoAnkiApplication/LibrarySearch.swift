@@ -1,13 +1,18 @@
 import Foundation
 import NeoAnkiCore
 
-/// Field-aware search and duplicate lookups. A separate capability keeps
-/// existing repository adapters source compatible; without it, search falls
+/// Field-aware search and duplicate lookups, part of every `LibraryBrowsing`
+/// library. Adapters without a search index keep the defaults: search falls
 /// back to the visible prompt, answer, and type name, and editors show no
 /// duplicate notice.
 public protocol LibrarySearching: Sendable {
     func resolveSearch(_ query: LibrarySearchQuery, asOf: Date) async throws -> LibrarySearchResolution
     func possibleDuplicates(of item: Item, limit: Int) async throws -> [ItemDuplicateMatch]
+}
+
+public extension LibrarySearching {
+    func resolveSearch(_: LibrarySearchQuery, asOf _: Date) async throws -> LibrarySearchResolution { .unresolved }
+    func possibleDuplicates(of _: Item, limit _: Int) async throws -> [ItemDuplicateMatch] { [] }
 }
 
 /// Native JSON/CSV import that reports rows skipped as already present.
@@ -48,20 +53,16 @@ extension SQLiteLibraryRepository: LibraryImportReporting {
 }
 
 public enum LibrarySearchExecution {
-    /// Resolves library facts through `library` when it can search, then
-    /// filters `items` off the caller's actor. Returns nil when cancelled.
+    /// Resolves library facts through `library`, then filters `items` off
+    /// the caller's actor. Returns nil when cancelled.
     public static func filter(
         _ items: [SavedItemSummary],
         query: LibrarySearchQuery,
-        library: any Sendable,
+        library: any LibrarySearching,
         asOf now: Date = .now
     ) async -> [SavedItemSummary]? {
         guard !query.isEmpty else { return items }
-        var resolution = LibrarySearchResolution.unresolved
-        if let searcher = library as? any LibrarySearching,
-           let resolved = try? await searcher.resolveSearch(query, asOf: now) {
-            resolution = resolved
-        }
+        let resolution = (try? await library.resolveSearch(query, asOf: now)) ?? .unresolved
         guard !Task.isCancelled else { return nil }
         let worker = Task.detached(priority: .userInitiated) { () -> [SavedItemSummary]? in
             let matcher = LibrarySearchMatcher(query: query, resolution: resolution, now: now)
@@ -77,9 +78,8 @@ public enum LibrarySearchExecution {
 
     /// Possible duplicates of a draft being created, or none when the
     /// library cannot answer.
-    public static func possibleDuplicates(of item: Item, library: any Sendable, limit: Int = 3) async -> [ItemDuplicateMatch] {
-        guard let searcher = library as? any LibrarySearching else { return [] }
-        return (try? await searcher.possibleDuplicates(of: item, limit: limit)) ?? []
+    public static func possibleDuplicates(of item: Item, library: any LibrarySearching, limit: Int = 3) async -> [ItemDuplicateMatch] {
+        (try? await library.possibleDuplicates(of: item, limit: limit)) ?? []
     }
 
     /// Filter-menu choices: `::` paths for nested decks so each is unique.

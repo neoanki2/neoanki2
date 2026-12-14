@@ -356,7 +356,7 @@ actor SQLiteDatabase {
                 guard let field = type.fields.first(where: { $0.name == "Order" && $0.type == .text }),
                       ["Front", "Back", "Attribution", "Separator"].allSatisfy({ name in type.fields.contains { $0.name == name } }) else { continue }
                 let values = entries.compactMap { record -> (UUID, Int)? in
-                    guard case let .text(value, _)? = record.item.value(for: field.id), let ordinal = Int(value), ordinal >= 0 else { return nil }
+                    guard let value = record.item.text(for: field.id), let ordinal = Int(value), ordinal >= 0 else { return nil }
                     return (record.item.id, ordinal)
                 }
                 guard values.count == entries.count, Set(values.map { $0.1 }).count == values.count else { continue }

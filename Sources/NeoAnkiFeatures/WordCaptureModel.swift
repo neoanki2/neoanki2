@@ -112,7 +112,7 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             dictionaryID = deckID.flatMap { preferences.lastDictionaryByDeck[$0] } ?? packs.first?.id
             rememberPair()
             await refreshAuthoringTypes()
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
 
     public func reloadCatalog() async throws {
@@ -138,7 +138,7 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             let choices = try await library.authoringItemTypes(for: requested)
             guard requested == deckID else { return }
             authoringTypes = choices.itemTypes
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
     public func attachAuthoringType(_ type: ItemType) async throws {
         guard let deckID else { return }
@@ -161,7 +161,7 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
     private func persistPreferences() {
         guard let libraryID else { return }
         do { try configurationStore.save(preferences, libraryID: libraryID) }
-        catch { errorMessage = "Could not save this pair’s setup: \(error.localizedDescription)" }
+        catch { errorMessage = "Could not save this pair’s setup: \(UserFacingErrorMessages.message(from: error))" }
     }
 
     public func saveConfiguration(_ configuration: VocabularyDeckConfiguration) -> Bool {
@@ -179,7 +179,7 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             // An explicit setup change may only replace content still owned by lookup.
             applyChoices()
             return true
-        } catch { errorMessage = "Could not save this pair’s setup: \(error.localizedDescription)"; return false }
+        } catch { errorMessage = "Could not save this pair’s setup: \(UserFacingErrorMessages.message(from: error))"; return false }
     }
 
     public func search() async {
@@ -407,7 +407,7 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             isSaving = false
             focusGeneration += 1
             notifySaved()
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
 
     /// Optional owner refresh is independent of the already committed capture.
@@ -434,7 +434,7 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             let installed = try await VocabularyPackSyncModel(rootURL: rootURL).installLocal(from: source)
             try await reloadCatalog()
             selectDictionary(installed.id)
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = UserFacingErrorMessages.importMessage(from: error) }
     }
 
     private func clearDerivedDraft() {

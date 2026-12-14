@@ -1,4 +1,5 @@
 import Foundation
+import NeoAnkiCore
 @testable import NeoAnkiReading
 import NeoAnkiVocabularyKit
 import Testing
@@ -446,9 +447,9 @@ private struct ListDictionary: ReadingDictionary {
 
     func exactEntries(for query: String, language: String?) async throws -> [LexicalEntry] {
         if fails { throw CocoaError(.fileReadUnknown) }
-        let key = VocabularyMatchKey.make(query, language: language ?? "")
+        let key = VocabularyTerm.matchKey(query, language: language ?? "")
         return entries.filter { entry in
-            ([entry.canonicalForm] + entry.forms).contains { VocabularyMatchKey.make($0.text.value, language: entry.language) == key }
+            ([entry.canonicalForm] + entry.forms).contains { VocabularyTerm.matchKey($0.text.value, language: entry.language) == key }
         }
     }
 

@@ -76,7 +76,7 @@ public final class DeckWorkloadPreviewModel {
                 return
             } catch {
                 guard token == self.generation else { return }
-                self.message = "Workload preview is unavailable. \(error.localizedDescription)"
+                self.message = "Workload preview is unavailable. \(UserFacingErrorMessages.message(from: error))"
             }
             if token == self.generation { self.isProjecting = false }
         }
@@ -108,7 +108,7 @@ public final class DeckWorkloadPreviewModel {
             } catch is CancellationError {
                 return
             } catch {
-                self.message = "Could not suggest a limit. \(error.localizedDescription)"
+                self.message = "Could not suggest a limit. \(UserFacingErrorMessages.message(from: error))"
             }
             self.isSuggesting = false
         }

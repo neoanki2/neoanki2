@@ -562,7 +562,7 @@ public final class ItemTypesFeatureModel {
                     if generation == catalogReadGeneration { catalogRefreshWarning = nil }
                 } catch {
                     if generation == catalogReadGeneration {
-                        catalogRefreshWarning = "Saved. Catalog refresh could not finish: \(error.localizedDescription)"
+                        catalogRefreshWarning = "Saved. Catalog refresh could not finish: \(UserFacingErrorMessages.message(from: error))"
                     }
                 }
             }
@@ -576,7 +576,7 @@ public final class ItemTypesFeatureModel {
         if ownerRefreshWorker == nil {
             ownerRefreshWorker = LatestAsyncWork { [weak self] callback in
                 do { try await callback(); self?.ownerRefreshWarning = nil }
-                catch { self?.ownerRefreshWarning = "Saved. Owner refresh could not finish: \(error.localizedDescription)" }
+                catch { self?.ownerRefreshWarning = "Saved. Owner refresh could not finish: \(UserFacingErrorMessages.message(from: error))" }
             }
         }
         ownerRefreshWorker?.request(callback)

@@ -2,6 +2,7 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
 import NeoAnkiSharedUI
+import NeoAnkiTextEditing
 import SwiftUI
 
 private struct PendingFieldRemoval {

@@ -21,7 +21,7 @@ public final class ItemTypeChooserFeatureModel {
     }
     public func load() async {
         do { catalog = try await authoring.catalog(); error = nil }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
     public func choose(_ type: ItemType, independentCopy: Bool = false,
                        onSelected: (ItemType) async -> Void = { _ in }) async -> ItemType? {
@@ -39,7 +39,7 @@ public final class ItemTypeChooserFeatureModel {
             await onSelected(selected)
             return selected
         }
-        catch { self.error = error.localizedDescription; return nil }
+        catch { self.error = UserFacingErrorMessages.message(from: error); return nil }
     }
 }
 
@@ -86,7 +86,7 @@ public final class DeckItemTypesFeatureModel {
             guard generation == loadGeneration else { return }
             self.choices = choices; sourceDeckName = name; affectedDeckCounts = counts
             self.hasParent = hasParent; error = nil
-        } catch { if generation == loadGeneration { self.error = error.localizedDescription } }
+        } catch { if generation == loadGeneration { self.error = UserFacingErrorMessages.message(from: error) } }
     }
     public func setInheritance(_ value: Bool) async { await change { try await authoring.setInheritance(value, for: deckID) } }
     public func setDefault(_ id: UUID) async { await change { try await authoring.setDefault(id, for: deckID) } }
@@ -98,6 +98,6 @@ public final class DeckItemTypesFeatureModel {
         isWorking = true; error = nil
         defer { isWorking = false }
         do { try await action(); await reload(); await onChanged() }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = UserFacingErrorMessages.message(from: error) }
     }
 }

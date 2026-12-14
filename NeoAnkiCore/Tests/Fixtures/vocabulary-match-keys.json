@@ -1,5 +1,5 @@
 {
-  "description": "Shared vectors for VocabularyTerm.matchKey (NeoAnkiCore), VocabularyMatchKey (NeoAnkiVocabularyKit), and matchKey (Chrome companion). All three must produce the same key.",
+  "description": "Shared vectors for VocabularyTerm.matchKey (NeoAnkiCore, which NeoAnkiVocabularyKit also uses) and matchKey (Chrome companion). Both must produce the same key.",
   "vectors": [
     { "language": "en", "input": "  Serendipity ", "key": "serendipity" },
     { "language": "en", "input": "in  spite\tof", "key": "in spite of" },
