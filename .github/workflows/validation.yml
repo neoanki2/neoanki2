@@ -116,7 +116,7 @@ jobs:
               'Sources/NeoAnkiTextEditing/NativeTextEditorPolicy.swift' \
               'Sources/NeoAnkiTextEditing/RichText/RichTextFieldEditor.swift' \
               'Sources/NeoAnkiTextEditing/ClozeTextEditor.swift' \
-              'Sources/NeoAnki2/ClozeFieldEditor.swift' \
+              'Sources/NeoAnkiSharedUI/ClozeFieldEditor.swift' \
               'Sources/NeoAnkiTextEditing/PlainTextEditor.swift' \
               'Sources/NeoAnkiApplication/LatestAsyncWork.swift' \
               'Sources/NeoAnkiFeatures/LibraryFeatureModel.swift' \

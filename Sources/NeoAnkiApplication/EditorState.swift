@@ -23,6 +23,7 @@ public struct ItemEditorSnapshot: Sendable, Equatable {
     public var fieldOcclusions: [UUID: ImageOcclusionContent]
     public var listRows: [UUID: [ItemListRow]]
     public var fieldClozeBlanks: [UUID: [ClozeSpan]]
+    public var fieldDocuments: [UUID: RichDocument]
     /// Organizational labels. They never affect generated cards.
     public var tags: [String]
 
@@ -34,9 +35,11 @@ public struct ItemEditorSnapshot: Sendable, Equatable {
         fieldClozeBlanks: [UUID: [ClozeSpan]],
         fieldOcclusions: [UUID: ImageOcclusionContent] = [:],
         listRows: [UUID: [ItemListRow]] = [:],
+        fieldDocuments: [UUID: RichDocument] = [:],
         tags: [String] = []
     ) {
         self.tags = tags
+        self.fieldDocuments = fieldDocuments
         self.listRows = listRows
         self.fieldSpans = fieldSpans
         self.fieldText = fieldText
@@ -44,6 +47,59 @@ public struct ItemEditorSnapshot: Sendable, Equatable {
         self.fieldMediaAltText = fieldMediaAltText
         self.fieldOcclusions = fieldOcclusions
         self.fieldClozeBlanks = fieldClozeBlanks
+    }
+}
+
+/// Field-level reads and writes every native item editor shares, keyed by
+/// field identifier. They edit the snapshot as entered, without validating
+/// or converting; `ItemEditorState.fields(from:itemType:)` does that on Save.
+public extension ItemEditorSnapshot {
+    /// The text a field shows: its spans joined, or its stored text.
+    func text(for fieldID: UUID) -> String {
+        if let spans = fieldSpans[fieldID] { return spans.map(\.text).joined() }
+        return fieldText[fieldID, default: ""]
+    }
+
+    /// Replaces a text or rich-text field with one unformatted run.
+    mutating func setPlainText(_ text: String, for fieldID: UUID) {
+        fieldSpans[fieldID] = text.isEmpty ? [] : [Span(text)]
+    }
+
+    func isChecked(_ fieldID: UUID) -> Bool { fieldText[fieldID] == "true" }
+
+    mutating func setChecked(_ checked: Bool, for fieldID: UUID) { fieldText[fieldID] = String(checked) }
+
+    /// An empty document is stored as no value, so adding and then removing
+    /// every block leaves the draft unchanged.
+    func document(for fieldID: UUID) -> RichDocument { fieldDocuments[fieldID] ?? RichDocument() }
+
+    mutating func setDocument(_ document: RichDocument, for fieldID: UUID) {
+        fieldDocuments[fieldID] = document.blocks.isEmpty ? nil : document
+    }
+
+    /// A description typed before or after the media is kept on the attachment.
+    mutating func setMediaDescription(_ description: String, for fieldID: UUID) {
+        fieldMediaAltText[fieldID] = description
+        if var reference = fieldMedia[fieldID] {
+            reference.altText = Self.altText(description)
+            fieldMedia[fieldID] = reference
+        }
+    }
+
+    /// Attaches newly reserved media, carrying over any description already entered.
+    mutating func attachMedia(_ reference: MediaRef, for fieldID: UUID) {
+        var reference = reference
+        reference.altText = Self.altText(fieldMediaAltText[fieldID, default: ""])
+        fieldMedia[fieldID] = reference
+    }
+
+    /// Removes the attachment. The description stays for a replacement.
+    mutating func removeMedia(for fieldID: UUID) {
+        fieldMedia[fieldID] = nil
+    }
+
+    private static func altText(_ description: String) -> String? {
+        description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : description
     }
 }
 
@@ -109,6 +165,7 @@ public enum ItemEditorState {
                 snapshot.fieldClozeBlanks[field.id] = blanks
             case let .imageOcclusion(content): snapshot.fieldOcclusions[field.id] = content
             case let .checkbox(checked): snapshot.fieldText[field.id] = String(checked)
+            case let .document(document): snapshot.fieldDocuments[field.id] = document
             case .rows, .empty: break
             }
         }
@@ -136,16 +193,15 @@ public enum ItemEditorState {
                 text[field.id] = String(number)
             }
         }
-        return ItemDraftValidation.issues(
-            in: ItemDraftContent(
-                text: text,
-                media: snapshot.fieldMedia,
-                mediaDescriptions: snapshot.fieldMediaAltText,
-                clozeBlanks: snapshot.fieldClozeBlanks,
-                occlusions: snapshot.fieldOcclusions
-            ),
-            itemType: itemType
+        var content = ItemDraftContent(
+            text: text,
+            media: snapshot.fieldMedia,
+            mediaDescriptions: snapshot.fieldMediaAltText,
+            clozeBlanks: snapshot.fieldClozeBlanks,
+            occlusions: snapshot.fieldOcclusions
         )
+        content.documents = snapshot.fieldDocuments
+        return ItemDraftValidation.issues(in: content, itemType: itemType)
     }
 
     /// One codec for native editors. Identity and metadata are supplied by the
@@ -207,6 +263,8 @@ public enum ItemEditorState {
                     try ClozeValidation.validate(text: text, blanks: blanks)
                     value = .cloze(text, blanks: blanks)
                 }
+            case .document:
+                value = snapshot.fieldDocuments[field.id].map(ContentValue.document) ?? .empty
             }
             if value.isEmpty, field.isRequired { throw DatabaseError.requiredFieldEmpty(field.name) }
             if let originalValue = original?.value(for: field.id), let initial,
@@ -233,6 +291,7 @@ public enum ItemEditorState {
             current.fieldMedia[field.id] == initial.fieldMedia[field.id]
                 && current.fieldMediaAltText[field.id] == initial.fieldMediaAltText[field.id]
         case .imageOcclusion: current.fieldOcclusions[field.id] == initial.fieldOcclusions[field.id]
+        case .document: current.fieldDocuments[field.id] == initial.fieldDocuments[field.id]
         }
     }
 }
@@ -316,10 +375,7 @@ public struct ItemEditorDraft: Sendable, Equatable {
         return result
     }
 
-    public func text(for fieldID: UUID) -> String {
-        if let spans = snapshot.fieldSpans[fieldID] { return spans.map(\.text).joined() }
-        return snapshot.fieldText[fieldID, default: ""]
-    }
+    public func text(for fieldID: UUID) -> String { snapshot.text(for: fieldID) }
 
     /// A projection of an editable value, including incomplete input. Validation
     /// and persistence conversion happen only in item(), never while rendering.
@@ -336,13 +392,14 @@ public struct ItemEditorDraft: Sendable, Equatable {
         case .studyExercise:
             return (try? StudyExercise(editorText: snapshot.fieldText[fieldID, default: ""])).map(ContentValue.studyExercise) ?? .empty
         case .checkbox:
-            return .checkbox(snapshot.fieldText[fieldID] == "true")
+            return .checkbox(snapshot.isChecked(fieldID))
         case .number:
             return ItemEditorState.number(from: snapshot.fieldText[fieldID, default: ""], locale: locale)
                 .map(ContentValue.number) ?? .empty
         case .cloze:
             return .cloze(snapshot.fieldText[fieldID, default: ""], blanks: snapshot.fieldClozeBlanks[fieldID, default: []])
         case .imageOcclusion: return snapshot.fieldOcclusions[fieldID].map(ContentValue.imageOcclusion) ?? .empty
+        case .document: return snapshot.fieldDocuments[fieldID].map(ContentValue.document) ?? .empty
         case .audio, .image, .gif, .video:
             guard var reference = snapshot.fieldMedia[fieldID] else { return .empty }
             reference.altText = snapshot.fieldMediaAltText[fieldID]
@@ -353,7 +410,7 @@ public struct ItemEditorDraft: Sendable, Equatable {
     public mutating func setText(_ text: String, for fieldID: UUID) {
         guard let field = itemType.fields.first(where: { $0.id == fieldID }) else { return }
         switch field.type {
-        case .text, .richText: snapshot.fieldSpans[fieldID] = text.isEmpty ? [] : [Span(text)]
+        case .text, .richText: snapshot.setPlainText(text, for: fieldID)
         case .cloze:
             let previous = snapshot.fieldText[fieldID, default: ""]
             snapshot.fieldClozeBlanks[fieldID] = ClozeSpanRebaser.rebase(
@@ -380,7 +437,8 @@ public struct ItemEditorDraft: Sendable, Equatable {
             snapshot.fieldMediaAltText[fieldID] = reference.altText ?? ""
         case let .imageOcclusion(content): snapshot.fieldOcclusions[fieldID] = content
         case let .rows(rows): snapshot.listRows[fieldID] = rows
-        case let .checkbox(checked): snapshot.fieldText[fieldID] = String(checked)
+        case let .checkbox(checked): snapshot.setChecked(checked, for: fieldID)
+        case let .document(document): snapshot.setDocument(document, for: fieldID)
         case .empty:
             let type = itemType.fields.first(where: { $0.id == fieldID })?.type
             snapshot.fieldSpans[fieldID] = type == .text || type == .richText ? [] : nil
@@ -389,33 +447,19 @@ public struct ItemEditorDraft: Sendable, Equatable {
             snapshot.fieldMediaAltText[fieldID] = nil
             snapshot.fieldClozeBlanks[fieldID] = type == .cloze ? [] : nil
             snapshot.fieldOcclusions[fieldID] = nil
+            snapshot.fieldDocuments[fieldID] = nil
         }
     }
 
-    /// A description typed before or after the media is kept on the attachment.
     public mutating func setMediaDescription(_ description: String, for fieldID: UUID) {
-        snapshot.fieldMediaAltText[fieldID] = description
-        if var reference = snapshot.fieldMedia[fieldID] {
-            reference.altText = Self.altText(description)
-            snapshot.fieldMedia[fieldID] = reference
-        }
+        snapshot.setMediaDescription(description, for: fieldID)
     }
 
-    /// Attaches newly reserved media, carrying over any description already entered.
     public mutating func attachMedia(_ reference: MediaRef, for fieldID: UUID) {
-        var reference = reference
-        reference.altText = Self.altText(snapshot.fieldMediaAltText[fieldID, default: ""])
-        snapshot.fieldMedia[fieldID] = reference
+        snapshot.attachMedia(reference, for: fieldID)
     }
 
-    /// Removes the attachment. The description stays for a replacement.
-    public mutating func removeMedia(for fieldID: UUID) {
-        snapshot.fieldMedia[fieldID] = nil
-    }
-
-    private static func altText(_ description: String) -> String? {
-        description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : description
-    }
+    public mutating func removeMedia(for fieldID: UUID) { snapshot.removeMedia(for: fieldID) }
 
     /// The message an editor shows under a field. A new draft does not flag
     /// required fields that are simply not filled in yet: Save stays disabled

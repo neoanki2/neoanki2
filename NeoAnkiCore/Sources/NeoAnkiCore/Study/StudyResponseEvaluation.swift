@@ -122,6 +122,7 @@ public enum StudyResponseEvaluator {
         case let .number(number): [number.formatted(.number.grouping(.never))]
         case let .media(reference): reference.altText.map { [$0] } ?? []
         case let .checkbox(value): [value ? "Yes" : "No"]
+        case let .document(document): [document.plainText]
         case .empty, .rows: []
         }
     }

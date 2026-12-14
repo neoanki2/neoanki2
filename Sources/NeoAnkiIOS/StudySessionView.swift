@@ -32,7 +32,8 @@ struct StudySessionView: View {
     var body: some View {
         sessionContent
         .preparingStudyAudio(current: session.currentCard, next: session.nextQueuedCard,
-                             store: session.mediaStore, enabled: scenePhase == .active && !isEditing && !showsFullContent)
+                             store: session.mediaStore, enabled: scenePhase == .active && !isEditing && !showsFullContent,
+                             playsSequentially: session.playsSequentialRevealAudio)
         .environment(\.learningTimeActivity, LearningTimeMediaActivity { id, active in
             session.learningTime.setMediaActivity(sourceID: id, isActive: active)
         })
@@ -76,7 +77,7 @@ struct StudySessionView: View {
                         canContinue: !session.isCompletingLesson && !session.isPreparingQueue && !session.isGrading,
                         onContinue: { Task { await session.completeLesson(lesson.id) } }
                     ) { value in
-                        MobileContentValueView(value: value, mediaStore: session.mediaStore, mediaBehavior: .playOnTap)
+                        ContentValueView(value: value, presentation: Presentation(media: .playOnTap), mediaStore: session.mediaStore)
                             .font(.body)
                     }
                     .id(lesson.id)
@@ -152,7 +153,7 @@ struct StudySessionView: View {
                                 mediaStore: session.mediaStore, isAnswerRevealed: session.isAnswerRevealed,
                                 occlusionGroup: card.card.occlusionGroup, clozeGroup: card.card.clozeGroup,
                                 response: session.reviewResponse, evaluation: session.answerEvaluation,
-                                inlineAnswer: session.isAnswerRevealed ? card.inlineStudyAnswer : nil)
+                                inlineAnswer: session.isAnswerRevealed ? card.inlineStudyAnswer : nil, itemType: card.itemType)
                                 .id(card.id)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(24)
@@ -293,8 +294,9 @@ struct StudySessionView: View {
                     .scrollDismissesKeyboard(.interactively)
                 }
             }
-            .playingAcademyCardAudio(
+            .playingSequentialRevealAudio(
                 card,
+                enabled: session.playsSequentialRevealAudio(card),
                 answerRevealed: session.isAnswerRevealed,
                 store: session.mediaStore,
                 allowsAutoplay: scenePhase == .active && !isEditing && !showsFullContent
@@ -327,7 +329,7 @@ struct StudySessionView: View {
                 template: card.template, item: card.studyItem, mediaStore: session.mediaStore,
                 isAnswerRevealed: session.isAnswerRevealed, occlusionGroup: card.card.occlusionGroup, clozeGroup: card.card.clozeGroup,
                 response: session.reviewResponse, evaluation: session.answerEvaluation,
-                inlineAnswer: session.isAnswerRevealed ? card.inlineStudyAnswer : nil
+                inlineAnswer: session.isAnswerRevealed ? card.inlineStudyAnswer : nil, itemType: card.itemType
             )
             .fixedSize(horizontal: false, vertical: !fitPrompt)
             .frame(maxHeight: fitPrompt ? .infinity : nil)
@@ -630,216 +632,4 @@ struct StudySessionView: View {
     }
 }
 
-struct MobileSideView: View {
-    let side: Side
-    let item: Item
-    let mediaStore: MediaStore?
-    let isAnswerRevealed: Bool
-
-    var body: some View {
-        VStack(spacing: 12) {
-            ForEach(Array(SideContent.resolvedSlots(for: side, from: item).enumerated()), id: \.offset) { _, slot in
-                MobileContentValueView(
-                    value: slot.value,
-                    mediaStore: mediaStore,
-                    mediaBehavior: slot.presentation.media,
-                    revealMode: slot.presentation.reveal,
-                    isAnswerRevealed: isAnswerRevealed
-                )
-            }
-        }
-    }
-}
-
-struct MobileContentValueView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let value: ContentValue
-    var mediaStore: MediaStore? = nil
-    var mediaBehavior: MediaBehavior = .default
-    var revealMode: RevealMode = .always
-    var isAnswerRevealed = true
-    var isStudyContent = false
-    var occlusionGroup: Int? = nil
-    var clozeGroup: Int? = nil
-    var textStyle: UIFont.TextStyle = .body
-    var textAlignment: TextAlignment = .leading
-
-    private var visibility: SharedStudyContentVisibility {
-        SharedStudyContentVisibilityPolicy.decision(
-            for: value,
-            revealMode: revealMode,
-            isAnswerRevealed: isAnswerRevealed
-        )
-    }
-
-    var body: some View {
-        switch visibility.rendering {
-        case .placeholder:
-            Label(
-                visibility.accessibilityLabel ?? "Content concealed until answer",
-                systemImage: "eye.slash"
-            )
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    visibility.accessibilityLabel ?? "Content concealed until answer"
-                )
-        case .blurredMedia:
-            contentBody
-                .blur(radius: 12)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(visibility.accessibilityLabel ?? "Blurred media")
-        case .content:
-            contentBody
-        }
-    }
-
-    @ViewBuilder
-    private var contentBody: some View {
-        switch value {
-        case let .text(text, language):
-            Text(LanguageMetadata.attributedString(text, language: language))
-        case let .rich(spans):
-            if spans.contains(where: { $0.ruby != nil }) {
-                // Resolve the same system text role as the surrounding SwiftUI card.
-                let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-                RubyText(spans, attributed: RichSpanTextEditor.attributed(spans, textStyle: textStyle, traits: traits),
-                         alignment: textAlignment)
-            } else {
-                Text(RichSpanText.attributed(spans))
-            }
-        case let .number(number):
-            Text(number, format: .number)
-        case let .imageOcclusion(content):
-            ImageOcclusionStudyView(content: content, mediaStore: mediaStore, group: content.displayGroup(cardGroup: occlusionGroup, allowsPreview: !isStudyContent && isAnswerRevealed), revealed: isAnswerRevealed)
-        case let .studyExercise(exercise):
-            Text(exercise.stimulus)
-        case let .cloze(text, blanks):
-            Text(SharedStudyClozePresentation.displayText(
-                from: text,
-                blanks: blanks,
-                isAnswerRevealed: isAnswerRevealed,
-                group: clozeGroup
-            ))
-        case let .media(reference):
-            MobileResolvedMediaView(
-                reference: reference,
-                store: mediaStore,
-                behavior: mediaBehavior,
-                isAnswerRevealed: isAnswerRevealed
-            )
-        case let .checkbox(checked):
-            Text(checked ? "Checked" : "Unchecked")
-        case .rows, .empty:
-            Text("No content")
-                .font(.body)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct MobileResolvedMediaView: View {
-    let reference: MediaRef
-    let store: MediaStore?
-    let behavior: MediaBehavior
-    let isAnswerRevealed: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var image: UIImage?
-    @State private var audioURL: URL?
-    @State private var player: AVPlayer?
-    @State private var failed = false
-    @State private var waitingForFile = false
-    @State private var loopObserver: NSObjectProtocol?
-
-    private var description: String {
-        ReviewMediaAccessibility.description(for: reference, isAnswerRevealed: isAnswerRevealed)
-    }
-    private struct LoadConfiguration: Equatable {
-        let reference: MediaRef
-        let behavior: MediaBehavior
-        let reduceMotion: Bool
-    }
-
-    var body: some View {
-        Group {
-            if let image {
-                imageContent(image).accessibilityLabel(description)
-            } else if let audioURL {
-                AudioClipView(url: audioURL, behavior: behavior, description: description)
-            } else if let player {
-                VideoPlayer(player: player).frame(minHeight: 220).accessibilityLabel(description)
-            } else if waitingForFile {
-                MissingMediaPlaceholder(reference: reference)
-            } else if failed {
-                Label("Media can’t be shown", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-            } else {
-                ProgressView().accessibilityLabel("Loading media")
-            }
-        }
-        .trackingLearningTimePlayback(player)
-        .task(id: LoadConfiguration(reference: reference, behavior: behavior, reduceMotion: reduceMotion)) { await load() }
-        .onDisappear { reset() }
-    }
-
-    @ViewBuilder
-    private func imageContent(_ image: UIImage) -> some View {
-        if reference.kind == .gif {
-            MobileAnimatedImage(image: image).scaledToFit().frame(maxHeight: 420)
-        } else {
-            Image(uiImage: image)
-                .resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 420)
-        }
-    }
-
-    private func reset() {
-        if let loopObserver { NotificationCenter.default.removeObserver(loopObserver) }
-        loopObserver = nil
-        player?.pause(); player?.replaceCurrentItem(with: nil); player = nil
-        image = nil; audioURL = nil; failed = false; waitingForFile = false
-    }
-
-    private func load() async {
-        reset()
-        guard let store else { failed = true; return }
-        do {
-            let resolved = try await store.resolveSynchronized(reference) { @MainActor in
-                if !Task.isCancelled { waitingForFile = true }
-            }
-            try Task.checkCancellation()
-            failed = false; waitingForFile = false
-            switch reference.kind {
-            case .image, .gif:
-                let loaded = UIImage(data: try Data(contentsOf: resolved, options: [.mappedIfSafe]))
-                try Task.checkCancellation()
-                image = loaded; failed = loaded == nil
-            case .audio:
-                audioURL = resolved
-            case .video:
-                let next = AVPlayer(url: resolved)
-                player = next
-                if !reduceMotion, behavior == .autoplay || behavior == .loop {
-                    next.play()
-                }
-                if behavior == .loop {
-                    loopObserver = NotificationCenter.default.addObserver(
-                        forName: .AVPlayerItemDidPlayToEndTime, object: next.currentItem, queue: .main
-                    ) { _ in next.seek(to: .zero); next.play() }
-                }
-            }
-        } catch { if !Task.isCancelled { failed = true } }
-    }
-}
-
-private struct MobileAnimatedImage: UIViewRepresentable {
-    let image: UIImage
-    func makeUIView(context: Context) -> UIImageView {
-        let view = UIImageView(image: image)
-        view.contentMode = .scaleAspectFit
-        view.clipsToBounds = true
-        view.startAnimating()
-        return view
-    }
-    func updateUIView(_ view: UIImageView, context: Context) { view.image = image; view.startAnimating() }
-}
 #endif

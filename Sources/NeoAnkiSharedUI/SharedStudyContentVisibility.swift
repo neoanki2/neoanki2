@@ -66,6 +66,7 @@ public enum SharedStudyContentVisibilityPolicy {
             case .gif: "Animation"
             case .video: "Video"
             }
+        case .document: "Document"
         case .rows: "List"
         case .empty: "Content"
         }

@@ -5,7 +5,8 @@ public enum ItemTypeValidation {
         _ = try validateName(itemType.name)
         try validateFields(itemType.fields)
 
-        guard !itemType.templates.isEmpty else {
+        // The built-in Lesson type is read, not practiced, so it has no card setups.
+        guard !itemType.templates.isEmpty || itemType.id == CourseLessonItemType.id else {
             throw DatabaseError.invalidItemType("An item type must have at least one template.")
         }
 
@@ -273,7 +274,7 @@ public enum TemplateBuilder {
 
     private static func modality(for fieldType: FieldType) -> Modality {
         switch fieldType {
-        case .text, .richText, .number, .cloze, .studyExercise, .checkbox:
+        case .text, .richText, .number, .cloze, .studyExercise, .checkbox, .document:
             return .text
         case .audio:
             return .audio

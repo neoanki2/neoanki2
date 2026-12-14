@@ -15,6 +15,8 @@ private enum SyncPayload: Codable, Equatable {
     case schedulingSettings(SchedulingSettingsRecord)
     case portableTypeMapping(PortableItemTypeMappingRecord)
     case metadata(kind: String, id: String)
+    case course(CourseRecord)
+    case lessonProgress(CourseLessonProgress)
 }
 
 public enum SQLiteLibrarySyncError: Error, LocalizedError, Sendable {
@@ -249,6 +251,11 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
                 case let .itemTypeMembership(value): mutations.append(.itemTypeMembership(value))
                 case let .schedulingSettings(value): mutations.append(.schedulingSettings(value))
                 case let .portableTypeMapping(value): mutations.append(.portableTypeMapping(value))
+                case let .course(value):
+                    do { try value.definition.validate() }
+                    catch { throw SQLiteLibrarySyncError.invalidPayload(record.id) }
+                    mutations.append(.course(value))
+                case let .lessonProgress(value): mutations.append(.lessonProgress(value))
                 case .metadata:
                     guard let asset = record.asset, asset.hash == record.id, asset.signature == asset.hash,
                           let size = Int(exactly: asset.byteSize), size >= 0,
@@ -346,7 +353,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
             })
         }
         let incoming = items.lazy.filter { $0.deckID.map(deckIDs.contains) ?? false }
-            .flatMap { $0.fields.compactMap { $0.value.mediaReference?.assetHash } }
+            .flatMap { $0.fields.flatMap(\.value.mediaReferences).map(\.assetHash) }
         return try await repository.synchronizedMediaHashes(deckIDs: deckIDs).union(incoming)
     }
 
@@ -494,6 +501,10 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
                     }
                     if record.resourceKind == LibraryResourceKind.portableTypeMapping.rawValue,
                        index == 0, id == sourceLibraryID { return canonicalLibraryID.uuidString }
+                    if record.resourceKind == LibraryResourceKind.course.rawValue { return mapped(id, kind: .deck).uuidString }
+                    if record.resourceKind == LibraryResourceKind.lessonProgress.rawValue {
+                        return mapped(id, kind: .item).uuidString
+                    }
                     return (collisionRemaps[record.resourceKind]?[id]
                         ?? (record.resourceKind == LibraryResourceKind.itemType.rawValue ? typeRemap[id] : nil)
                         ?? id).uuidString
@@ -623,6 +634,22 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
                     localTypeID: mapped(mapping.localTypeID, kind: .itemType)
                 )
                 transformed = .portableTypeMapping(value); transformedID = value.id
+            case let .course(course):
+                var definition = course.definition
+                for unit in definition.units.indices {
+                    for lesson in definition.units[unit].lessons.indices {
+                        let original = definition.units[unit].lessons[lesson]
+                        definition.units[unit].lessons[lesson] = CourseLesson(
+                            itemID: mapped(original.itemID, kind: .item),
+                            practiceItemIDs: original.practiceItemIDs.map { mapped($0, kind: .item) })
+                    }
+                }
+                let value = CourseRecord(deckID: mapped(course.deckID, kind: .deck), definition: definition)
+                transformed = .course(value); transformedID = value.id
+            case let .lessonProgress(progress):
+                let value = CourseLessonProgress(lessonItemID: mapped(progress.lessonItemID, kind: .item),
+                                                 readAt: progress.readAt, updatedAt: progress.updatedAt)
+                transformed = .lessonProgress(value); transformedID = value.lessonItemID.uuidString
             default:
                 return record
             }
@@ -650,7 +677,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
         }
         if kind == .studyResponse { return }
         if record.isTombstone {
-            if [.library, .deck, .itemType, .item, .card, .review, .reviewRevert].contains(kind),
+            if [.library, .deck, .itemType, .item, .card, .review, .reviewRevert, .course, .lessonProgress].contains(kind),
                UUID(uuidString: record.id) == nil { throw SQLiteLibrarySyncError.invalidPayload(record.id) }
             return
         }
@@ -669,6 +696,8 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
         case let .itemTypeMembership(value): expected = (.itemTypeMembership, value.id)
         case let .schedulingSettings(value): expected = (.schedulingSettings, value.id)
         case let .portableTypeMapping(value): expected = (.portableTypeMapping, value.id)
+        case let .course(value): expected = (.course, value.id)
+        case let .lessonProgress(value): expected = (.lessonProgress, value.lessonItemID.uuidString)
         case let .metadata(name, id):
             guard name == LibraryResourceKind.media.rawValue else { throw SQLiteLibrarySyncError.invalidPayload(record.id) }
             expected = (.media, id)
@@ -805,11 +834,19 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
             return (.schedulingSettings(try await repository.schedulingSettingsRecord(id: id)), nil, nil)
         case .portableTypeMapping:
             return (.portableTypeMapping(try await repository.portableItemTypeMappingRecord(id: id)), nil, nil)
+        case .course:
+            guard let uuid = UUID(uuidString: id) else { throw SQLiteLibrarySyncError.invalidPayload(id) }
+            return (.course(try await repository.courseRecord(deckID: uuid)), nil, nil)
+        case .lessonProgress:
+            guard let uuid = UUID(uuidString: id) else { throw SQLiteLibrarySyncError.invalidPayload(id) }
+            return (.lessonProgress(try await repository.lessonProgressRecord(itemID: uuid)), nil, nil)
         }
     }
 
     private func dependencyOrdered(_ records: [SyncRecordEnvelope]) -> [SyncRecordEnvelope] {
-        let order: [String: Int] = ["library": 0, "deck": 1, "itemType": 2, "itemTypeMembership": 3, "item": 4, "card": 5, "review": 6, "reviewRevert": 7, "media": 8, "schedulingSettings": 9, "portableTypeMapping": 10]
+        let order: [String: Int] = ["library": 0, "deck": 1, "itemType": 2, "itemTypeMembership": 3, "item": 4, "card": 5, "review": 6, "reviewRevert": 7, "media": 8, "schedulingSettings": 9, "portableTypeMapping": 10,
+                                     // Courses name lesson and practice items; progress names a lesson item.
+                                     "course": 11, "lessonProgress": 12]
         return records.sorted { (order[$0.resourceKind] ?? 99, $0.order) < (order[$1.resourceKind] ?? 99, $1.order) }
     }
     private func contentType(for kind: MediaKind) -> String {

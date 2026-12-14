@@ -232,7 +232,7 @@ struct MobileKeyboardDoneToolbar: ToolbarContent {
     }
 }
 
-/// The editor for one field, for every field type.
+/// The shared field editor with the iPhone and iPad media picker.
 private struct MobileItemFieldEditor: View {
     let field: FieldDef
     @Binding var draft: ItemEditorDraft
@@ -244,58 +244,13 @@ private struct MobileItemFieldEditor: View {
     private var mediaStore: MediaStore? { target.model.mediaStore }
 
     var body: some View {
-        switch field.type {
-        case .checkbox:
-            Toggle(field.name, isOn: Binding(
-                get: { draft.value(for: field.id) == .checkbox(true) },
-                set: { draft.setValue(.checkbox($0), for: field.id) }
-            ))
-        case .studyExercise:
-            StudyExerciseFieldEditor(label: field.name, text: textBinding,
-                                     defaultMode: draft.itemType.preferredStudyExerciseMode)
-        case .number:
-            TextField("Enter \(field.name.lowercased())", text: textBinding)
-                .keyboardType(.decimalPad)
-                .focused(focusedField, equals: field.id)
-                .accessibilityIdentifier(mode.identifier("field", for: field))
-        case .richText:
-            RichSpanTextEditor(spans: spansBinding)
-                .modifier(MobileTextEditorHeight())
-        case .text:
-            if draft.requiresSpanEditing(for: field.id) {
-                RichSpanTextEditor(spans: spansBinding)
-                    .modifier(MobileTextEditorHeight())
-                    .accessibilityIdentifier(mode.identifier("field", for: field))
-            } else {
-                TextField("Enter \(field.name.lowercased())", text: textBinding, axis: .vertical)
-                    .accessibilityIdentifier(mode.identifier("field", for: field))
-                    .focused(focusedField, equals: field.id)
-                    .lineLimit(2...6)
-            }
-        case .cloze:
-            ClozeSelectionEditor(text: textBinding, blanks: Binding(
-                get: { draft.snapshot.fieldClozeBlanks[field.id, default: []] },
-                set: { draft.setValue(.cloze(draft.text(for: field.id), blanks: $0), for: field.id) }
-            ))
-        case .imageOcclusion:
-            ImageOcclusionFieldEditor(label: field.name, content: Binding(
-                get: { draft.snapshot.fieldOcclusions[field.id] },
-                set: { content in
-                    if let content { importer.track(content.image) }
-                    draft.setValue(content.map(ContentValue.imageOcclusion) ?? .empty, for: field.id)
-                }
-            ), mediaStore: mediaStore)
-        case .audio, .image, .gif, .video:
-            mediaEditor
-        }
-    }
-
-    private var textBinding: Binding<String> {
-        Binding(get: { draft.text(for: field.id) }, set: { draft.setText($0, for: field.id) })
-    }
-
-    private var spansBinding: Binding<[Span]> {
-        Binding(get: { draft.snapshot.fieldSpans[field.id, default: []] }, set: { draft.setValue(.rich($0), for: field.id) })
+        FieldValueEditor(
+            field: field, label: nil, snapshot: $draft.snapshot, focus: focusedField,
+            accessibilityIdentifier: mode.identifier("field", for: field),
+            usesPlainTextInput: !draft.requiresSpanEditing(for: field.id),
+            studyExerciseMode: draft.itemType.preferredStudyExerciseMode, mediaStore: mediaStore,
+            trackDraftMedia: { importer.track($0) }
+        ) { mediaEditor }
     }
 
     private var mediaEditor: some View {
@@ -343,7 +298,7 @@ private struct MobileItemFieldEditor: View {
             .disabled(isProcessing)
             if let reference {
                 if [.image, .gif].contains(field.type) {
-                    MobileContentValueView(value: .media(reference), mediaStore: mediaStore, isAnswerRevealed: true)
+                    ContentValueView(value: .media(reference), mediaStore: mediaStore)
                         .frame(maxHeight: 160)
                         .accessibilityIdentifier(mode.identifier("preview", for: field))
                 }

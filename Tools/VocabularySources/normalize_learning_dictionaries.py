@@ -18,7 +18,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from english_usage import OEWN_POS, is_letter_sense  # noqa: E402
-import normalize_japanese_sources as japanese_sources  # noqa: E402
 
 
 WORDNET = {
@@ -273,32 +272,9 @@ def tanaka_words(line):
     return [match.groupdict() for token in line.split() if (match := TANAKA_WORD.match(token))]
 
 
-def _reading_pairs(entry, written):
-    """The (kanji spelling or None, reading) pairs JMdict allows (re_restr, re_nokanji)."""
-    pairs = set()
-    for reading in entry.findall("r_ele"):
-        kana = reading.findtext("reb")
-        writings = (None,) if reading.find("re_nokanji") is not None else values(reading, "re_restr") or written or (None,)
-        pairs.update((kanji, kana) for kanji in writings)
-    return pairs
-
-
-def _sense_members(sense, pairs, spellings):
-    """The spellings a sense applies to under its stagk and stagr restrictions."""
-    kanji_limits, kana_limits = set(values(sense, "stagk")), set(values(sense, "stagr"))
-    return {spelling for kanji, kana in pairs
-            if (not kanji_limits or kanji in kanji_limits) and (not kana_limits or kana in kana_limits)
-            for spelling in (kanji, kana) if spelling in spellings}
-
-
 def jmdict_spellings(path):
-    """An index of all of JMdict for linking Tatoeba sentences: ``by_spelling`` {spelling: {ent_seq}},
-    ``by_pair`` {(spelling, reading): {ent_seq}}, ``kana_only`` {kana: {ent_seq}} of entries without
-    kanji, and for exact-spelling links ``classes`` {spelling: word class} of the spellings of one
-    entry whose first sense is not a phrase, ``multi`` (those with several senses), ``common``
-    (spellings with a JMdict priority tag) and ``stems`` (the kanji part and dictionary ending of
-    every verb and adjective spelling: 支払, う)."""
-    by_spelling, by_pair, kana_only, single, inflecting, common, stems = {}, {}, {}, {}, {}, set(), []
+    """{spelling: {ent_seq}} and {(spelling, reading): {ent_seq}} over all of JMdict."""
+    by_spelling, by_pair = {}, {}
     for entry in elements(path, {"entry"}, "JMdict"):
         seq = entry.findtext("ent_seq")
         kanji, kana = values(entry, "k_ele/keb"), values(entry, "r_ele/reb")
@@ -307,79 +283,17 @@ def jmdict_spellings(path):
         for spelling in kanji or kana:
             for reading in kana:
                 by_pair.setdefault((spelling, reading), set()).add(seq)
-        if not kanji:
-            for spelling in kana:
-                kana_only.setdefault(spelling, set()).add(seq)
-        for node in entry.findall("k_ele") + entry.findall("r_ele"):
-            if node.find("ke_pri") is not None or node.find("re_pri") is not None:
-                common.add(node.findtext("keb") or node.findtext("reb"))
-        pairs, members = _reading_pairs(entry, kanji), {}
-        for sense in entry.findall("sense"):
-            if not values(sense, "gloss"):
-                continue
-            kind = japanese_sources.part_of_speech(values(sense, "pos"))
-            for spelling in _sense_members(sense, pairs, set(kanji + kana)):
-                members.setdefault(spelling, []).append(kind)
-        for spelling, kinds in members.items():
-            single[spelling] = len(kinds)
-            inflecting[spelling] = kinds[0]
-            if kinds[0] in ("verb", "adjective") and spelling in kanji:
-                if match := re.fullmatch(r"(.*[\u4e00-\u9fff\u3005])([\u3041-\u309f]+)", spelling):
-                    stems.append(match.groups())
-    classes, multi = {}, set()
-    for spelling, count in single.items():
-        if len(by_spelling[spelling]) != 1 or inflecting[spelling] in ("phrase", "interjection", None):
-            continue
-        if kind := japanese_sources.ExactLinker.word_class(spelling, inflecting[spelling] in ("verb", "adjective")):
-            classes[spelling] = kind
-            if count > 1:
-                multi.add(spelling)
-    return {"by_spelling": by_spelling, "by_pair": by_pair, "kana_only": kana_only, "classes": classes,
-            "multi": multi, "common": common, "stems": stems}
+    return by_spelling, by_pair
 
 
-def tanaka_entry(word, index):
-    """The JMdict entry a Tanaka index word names, or None: its #seq; else the one entry with its
-    spelling and reading, or with its spelling. A hiragana word without either names the one
-    kana-only entry spelled so when there is one (に the particle, not 二 or 荷): the index writes a
-    word with kanji under its kanji (彼の for あの), and on JMdict's own examples this choice agrees
-    with JMdict's entry 239 of 239 times (its 4 disagreements were katakana, which is left out)."""
-    if word["seq"]:
-        return word["seq"]
-    head = word["head"]
-    seqs = index["by_pair"].get((head, word["reading"]), set()) if word["reading"] else index["by_spelling"].get(head, set())
-    if len(seqs) > 1 and not word["reading"] and all("\u3041" <= character <= "\u309f" for character in head):
-        seqs = index["kana_only"].get(head, set())
-    return next(iter(seqs)) if len(seqs) == 1 else None
+def tanaka_examples(indices, jpn_details, jpn_cc0, eng_details, spellings):
+    """Tanaka corpus examples by JMdict entry: {ent_seq: [(sense number or None, example)]}.
 
-
-def tatoeba_example(sentence_id, sentence, target, owners, open_ids, translations, source_name):
-    provenance = {
-        "sourceID": "tatoeba", "sourceName": source_name, "recordID": sentence_id,
-        "license": "CC0 1.0" if sentence_id in open_ids else "CC BY 2.0 FR (Tatoeba default)",
-        "sourceURL": f"https://tatoeba.org/en/sentences/show/{sentence_id}",
-    }
-    if owner := owners.get(sentence_id):
-        provenance["attribution"] = owner
-    example = {"text": localized(sentence, "ja"), "provenance": provenance, "target": target}
-    if translations:
-        example["translations"] = [localized(text, "en") for text in translations]
-    return example
-
-
-def tanaka_examples(indices, jpn_details, jpn_cc0, eng_details, spellings, translations=None, exact=False):
-    """Tanaka corpus examples by JMdict entry: {ent_seq: [link]}, each link a dict with the sense
-    number the index gives (or None), whether the index checked it (~), the example, the word's
-    spelling and reading, and its source: "index", or "exact" for an exact-spelling link.
-
-    A word links to the entry ``tanaka_entry`` names. Each example keeps its Tatoeba sentence, owner
-    and license, its exact target (the form the sentence uses, when it occurs once), and as its
-    translations the English sentence the index pairs it with, then the other English sentences
-    Tatoeba links to it (``translations``, from japanese_sources.english_translations). With
-    ``exact``, Japanese sentences the index does not cover that have an English translation link the
-    words ``ExactLinker`` finds; ``add_tanaka_examples`` keeps those only for a single sense and,
-    unless a common all-kanji word, only with English-gloss evidence."""
-    translations = translations or {}
+    A word links to an entry when the index names it (#seq) or when its spelling, with its reading
+    if given, belongs to exactly one JMdict entry; a homograph without either stays unlinked. Each
+    example keeps its Tatoeba sentence, owner and license, its exact target (the form the sentence
+    uses, when it occurs once), and the English sentence it is paired with as its translation."""
+    by_spelling, by_pair = spellings
     rows = []
     with tarfile.open(indices, "r:bz2") as archive:
         member = next(item for item in archive.getmembers() if item.name.endswith("jpn_indices.csv"))
@@ -392,7 +306,7 @@ def tanaka_examples(indices, jpn_details, jpn_cc0, eng_details, spellings, trans
     with bz2.open(jpn_details, "rt", encoding="utf-8") as source:
         for line in source:
             sentence_id, _, text, username, *_ = line.rstrip("\n").split("\t")
-            if sentence_id in wanted_jpn or (exact and sentence_id in translations):
+            if sentence_id in wanted_jpn:
                 japanese[sentence_id] = text
                 if username and username != r"\N":
                     owners[sentence_id] = username
@@ -409,115 +323,46 @@ def tanaka_examples(indices, jpn_details, jpn_cc0, eng_details, spellings, trans
         sentence = japanese.get(japanese_id)
         if not sentence:
             continue
-        texts = japanese_sources.unique_texts(([english[english_id]] if english_id in english else [])
-                                              + translations.get(japanese_id, []))
         for word in tanaka_words(line):
-            seq = tanaka_entry(word, spellings)
-            if seq is None:
+            head = word["head"]
+            seqs = ({word["seq"]} if word["seq"] else by_pair.get((head, word["reading"]), set()) if word["reading"]
+                    else by_spelling.get(head, set()))
+            if len(seqs) != 1:
                 continue
-            target = unique_target(sentence, [word["surface"] or word["head"]], "ja")
+            target = unique_target(sentence, [word["surface"] or head], "ja")
             if not target:
                 continue
-            example = tatoeba_example(japanese_id, sentence, target, owners, open_ids, texts, "Tatoeba (Tanaka Corpus index)")
-            result.setdefault(seq, []).append({
-                "sense": int(word["sense"]) if word["sense"] else None, "good": bool(word["good"]), "example": example,
-                "spelling": word["head"], "reading": word["reading"], "source": "index"})
-    if exact:
-        linker = japanese_sources.ExactLinker(set(spellings["by_spelling"]), spellings["stems"])
-        for japanese_id, sentence in japanese.items():
-            if japanese_id in wanted_jpn or japanese_id not in translations:
-                continue
-            for spelling, start, kind in linker.find(sentence, spellings["classes"]):
-                target = unique_target(sentence, [spelling], "ja")
-                if not target:
-                    continue
-                example = tatoeba_example(japanese_id, sentence, target, owners, open_ids,
-                                          translations[japanese_id], "Tatoeba")
-                trusted = (kind == "kanji" and spelling in spellings["common"] and spelling not in spellings["multi"]
-                           and not linker.before_honorific(sentence, start, spelling))
-                seq, = spellings["by_spelling"][spelling]
-                result.setdefault(seq, []).append({
-                    "sense": None, "good": False, "example": example, "spelling": spelling, "reading": None,
-                    "source": "exact", "evidence": not trusted})
+            provenance = {
+                "sourceID": "tatoeba", "sourceName": "Tatoeba (Tanaka Corpus index)", "recordID": japanese_id,
+                "license": "CC0 1.0" if japanese_id in open_ids else "CC BY 2.0 FR (Tatoeba default)",
+                "sourceURL": f"https://tatoeba.org/en/sentences/show/{japanese_id}",
+            }
+            if owner := owners.get(japanese_id):
+                provenance["attribution"] = owner
+            example = {"text": localized(sentence, "ja"), "provenance": provenance, "target": target}
+            if text := english.get(english_id):
+                example["translations"] = [localized(text, "en")]
+            result.setdefault(next(iter(seqs)), []).append(
+                (int(word["sense"]) if word["sense"] else None, bool(word["good"]), example))
     return result
 
 
-def add_tanaka_examples(record_id, senses, examples, applicable=None, glosses=None):
-    """Adds an entry's Tanaka examples (``tanaka_examples``) to their sense, at most
-    MAX_TANAKA_EXAMPLES_PER_SENSE per sense, none the entry already has: indexed before exact links,
-    then checked (~) and shorter sentences first.
-
-    ``applicable(spelling, reading)`` gives the IDs of the senses JMdict allows for the word's
-    spelling and ``glosses`` each sense's English glosses, by JMdict sense number. The sense is:
-    - the one the index numbers, unless JMdict does not allow it for the spelling, or the English
-      translations name exactly one other sense (`gloss_evidence`): the index then says one sense and
-      the English another, and on the index's numbered words such conflicts are right about half the
-      time;
-    - the only sense the spelling allows;
-    - for an unnumbered word of several senses, the first, when the English names it and no other:
-      the index leaves about 22% of such words in a later sense, and the English names the first
-      sense for 92% of words in it and for 8% of words in later ones, so about 97.6% of these are right.
-    An exact link (Tatoeba or KFTT, ``japanese_sources.kftt_examples``) takes the only sense of its
-    spelling, with ``evidence`` only when the English names that sense, or for a spelling of several
-    senses the first, only when the English names it and no other. A Wiktionary example (``japanese_sources.wiktionary_examples``) takes
-    the only sense of its spelling when the Wiktionary word has one sense too or its Wiktionary
-    definition names that sense; else the one sense its definition names, unless its English
-    translation names another."""
+def add_tanaka_examples(record_id, senses, examples):
+    """Adds an entry's Tanaka examples to the sense they name, or to its only sense: checked (~)
+    and shorter sentences first, at most MAX_TANAKA_EXAMPLES_PER_SENSE per sense, none twice."""
     by_id = {sense["id"]: sense for sense in senses}
-    seen = {example["text"]["value"] for sense in senses for example in sense["examples"]}
     added = {}
-    sources = {"index": 0, "wiktionary": 1, "exact": 2, "kftt": 3}
-    order = sorted(examples, key=lambda link: (sources[link["source"]], not link["good"],
-                                               len(link["example"]["text"]["value"])))
-    for link in order:
-        example, number = link["example"], link["sense"]
-        if example["text"]["value"] in seen:
+    for number, _, example in sorted(examples, key=lambda item: (not item[1], len(item[2]["text"]["value"]))):
+        sense = by_id.get(f"{record_id}:{number}") if number else senses[0] if len(senses) == 1 else None
+        if sense is None or added.get(sense["id"], 0) >= MAX_TANAKA_EXAMPLES_PER_SENSE:
             continue
-        allowed = applicable(link["spelling"], link["reading"]) if applicable else None
-        evidence = (japanese_sources.gloss_evidence(glosses, [text["value"] for text in example.get("translations", [])])
-                    if glosses else [])
-        if link["source"] == "wiktionary":
-            definition = japanese_sources.gloss_evidence(glosses, link["definition"]) if glosses else []
-            if allowed and len(allowed) == 1:
-                sense_id, = allowed
-                if not link["one sense"] and int(sense_id.rsplit(":", 1)[1]) not in definition:
-                    continue
-            elif (len(definition) == 1 and (not allowed or f"{record_id}:{definition[0]}" in allowed)
-                  and evidence in ([], definition)):
-                sense_id = f"{record_id}:{definition[0]}"
-            else:
-                continue
-        elif number:
-            sense_id = f"{record_id}:{number}"
-            if (allowed and sense_id not in allowed) or (len(evidence) == 1 and evidence[0] != number):
-                continue
-        elif allowed and len(allowed) == 1:
-            sense_id, = allowed
-            if link.get("evidence") and int(sense_id.rsplit(":", 1)[1]) not in evidence:
-                continue
-        elif link["source"] in ("exact", "kftt"):
-            # A spelling of several senses: the first, when the English names it alone (as for
-            # unnumbered index words below).
-            if evidence != [1] or not allowed or f"{record_id}:1" not in allowed:
-                continue
-            sense_id = f"{record_id}:1"
-        elif not allowed and len(senses) == 1:
-            sense_id = senses[0]["id"]
-        elif evidence == [1] and (not allowed or f"{record_id}:1" in allowed):
-            sense_id = f"{record_id}:1"
-        else:
-            continue
-        sense = by_id.get(sense_id)
-        if sense is None or added.get(sense_id, 0) >= MAX_TANAKA_EXAMPLES_PER_SENSE:
+        if any(item["text"]["value"] == example["text"]["value"] for item in sense["examples"]):
             continue
         sense["examples"].append(example)
-        seen.add(example["text"]["value"])
-        added[sense_id] = added.get(sense_id, 0) + 1
+        added[sense["id"]] = added.get(sense["id"], 0) + 1
 
 
-def japanese_example(example, owners, open_ids, translations=None):
-    """A JMdict example with the English sentence JMdict prints, then the other English sentences
-    Tatoeba links to it (``translations``: {sentence ID: [English]})."""
+def japanese_example(example, owners, open_ids):
     sentence = example.findtext(f"ex_sent[@{XML_LANGUAGE}='jpn']", "").strip()
     if not sentence:
         return None
@@ -536,12 +381,11 @@ def japanese_example(example, owners, open_ids, translations=None):
         provenance["attribution"] = owner
     result = {"text": localized(sentence, "ja"), "provenance": provenance}
     # The Tatoeba pair's English sentence, which JMdict prints with the Japanese one.
-    english = list(dict.fromkeys(
+    translations = list(dict.fromkeys(
         node.text.strip() for node in example.findall("ex_sent")
-        if node.attrib.get(XML_LANGUAGE) == "eng" and node.text and node.text.strip()))
-    english = japanese_sources.unique_texts(english + (translations or {}).get(source_id, []))
-    if english:
-        result["translations"] = [localized(text, "en") for text in english]
+        if node.attrib.get(XML_LANGUAGE) == "eng" and node.text and node.text.strip()))[:32]
+    if translations:
+        result["translations"] = [localized(text, "en") for text in translations]
     if target := unique_target(sentence, values(example, "ex_text"), "ja"):
         result["target"] = target
     return result
@@ -753,56 +597,30 @@ def kanjium_accents(path):
     return accents
 
 
-def reading_pronunciations(entry, pairs, accents, unidic=None, families=()):
+def reading_pronunciations(entry, pairs, accents):
     """Kana readings (scheme ``kana``) and, with ``accents`` (``kanjium_accents``), their Tokyo pitch
     accent (scheme ``pitch-accent``) for an entry group. Each applies to the reading's form and to the
-    written forms JMdict pairs it with, so choosing 箸 offers はꜜし [1] and 橋 offers はしꜜ [2]. A
-    reading that JMdict gives a written form but that sense restrictions put in another group (鳶 read
-    とび) applies to that written form alone.
-
-    Kanjium comes first. For a spelling and reading it lacks, ``unidic``
-    (``japanese_sources.unidic_accents``) supplies UniDic's accent types of the same part-of-speech
-    families (``bccwj_families``: UniDic and BCCWJ share NINJAL's scheme); on the 72,254 pairs both
-    list, they share an accent 99.2% of the time."""
+    written forms JMdict pairs it with, so choosing 箸 offers はꜜし [1] and 橋 offers はしꜜ [2]."""
     ids = {entry["canonicalForm"]["text"]["value"]: entry["canonicalForm"]["id"]}
     for value in entry["forms"]:
         if value["kind"] in ("reading", "variant"):
             ids.setdefault(value["text"]["value"], value["id"])
-    readings = {kana for _, kana in pairs}
-    kana_forms = [spelling for spelling in ids if spelling in readings or (is_kana(spelling) and not readings)]
-    # Readings paired only with written forms of this group: 鳶's とび when とび is another group.
-    paired = list(dict.fromkeys(kana for kanji, kana in sorted(pairs, key=lambda pair: (pair[0] or "", pair[1]))
-                                if kanji in ids and kanji not in readings and kana not in ids))
+    kana_forms = [spelling for spelling in ids if is_kana(spelling)]
     result, accented = [], {}
-
-    def accent(spelling, kana, written):
-        found = accents.get((spelling, hiragana(kana))) if accents else None
-        if found:
-            return found, KANJIUM
-        # UniDic lists a kana spelling under every word written so (はし: 箸 1, 橋 2), so a reading
-        # of written forms takes their accents only.
-        if unidic and (spelling != kana or not written):
-            found = [(downstep, ()) for downstep, family in unidic.get((spelling, hiragana(kana)), ())
-                     if not families or family in families]
-            if found:
-                return list(dict.fromkeys(found)), japanese_sources.UNIDIC
-        return None, None
-
-    for kana in kana_forms + paired:
-        written = [kanji for kanji, reading in pairs if reading == kana and kanji in ids and kanji != kana]
-        own = [kana] if kana in ids else []
-        form_ids = [ids[spelling] for spelling in [*written, *own]]
+    for kana in kana_forms:
+        written = [kanji for kanji, reading in pairs if reading == kana and kanji in ids]
+        form_ids = [ids[spelling] for spelling in [*written, kana]]
         result.append({"scheme": "kana", "label": "Reading",
                        "representations": [{"text": {"_0": {"value": kana, "language": "ja"}}}],
                        "formIDs": form_ids, "provenance": {**JMDICT, "recordID": entry["provenance"]["recordID"]}})
-        if not accents and not unidic:
+        if not accents:
             continue
-        # A reading's own accent, or a kana word's, is listed under its kanji or under itself.
-        for spelling in [*written, *own] if written else own:
-            found, source = accent(spelling, kana, written)
+        for spelling in [*written, kana] if written else [kana]:
+            # A reading's own accent, or a kana word's, is listed under its kanji or under itself.
+            found = accents.get((spelling, hiragana(kana))) or (accents.get((kana, hiragana(kana))) if spelling == kana else None)
             if not found:
                 continue
-            targets = [ids[spelling]] + ([ids[kana]] if own and spelling != kana else [])
+            targets = [ids[spelling], ids[kana]] if spelling != kana else [ids[kana]]
             for downstep, parts in found:
                 if notation := accent_notation(kana, downstep):
                     label = "Pitch accent" + (f" ({', '.join(parts)})" if parts else "")
@@ -813,13 +631,12 @@ def reading_pronunciations(entry, pairs, accents, unidic=None, families=()):
                         "scheme": "pitch-accent", "label": label,
                         "representations": [{"text": {"_0": {"value": notation, "language": "ja"}}}],
                         "formIDs": list(dict.fromkeys(targets)),
-                        "provenance": {**source, "recordID": f"{spelling}\t{kana}"}}
+                        "provenance": {**KANJIUM, "recordID": f"{spelling}\t{kana}"}}
                     result.append(accented[(label, notation)])
     return result
 
 
-def jmdict_entries(path, owners, open_ids, frequencies=None, accents=None, tanaka=None, long_units=None,
-                   unidic=None, translations=None):
+def jmdict_entries(path, owners, open_ids, frequencies=None, accents=None, tanaka=None):
     """Normalized JMdict entries, with JMdict's priority score as their frequency or, with
     `frequencies` (`bccwj_frequencies`), their BCCWJ count (`corpus_frequency`). Each reading
     and variant form then also carries its own count as a `frequency` trait, which ranks a lookup
@@ -831,18 +648,12 @@ def jmdict_entries(path, owners, open_ids, frequencies=None, accents=None, tanak
     替える takes 変える's count, not 返る's), takes that entry's count: the corpus cannot tell them apart, so the ranking's other evidence decides.
     (付く, 8, keeps its count over 点く, also 8.) Any other entry the list does not match (BCCWJ files the
     kana entry いい under 良い) takes the median count of the matched entries with its priority
-    score, so it keeps its place among them instead of ranking below every corpus word.
-
-    ``long_units`` (``japanese_sources.long_unit_frequencies``) counts, by the same rules, an entry
-    the short-unit list does not (お客さん, which it splits into お, 客 and さん), before those
-    fallbacks. ``unidic`` adds UniDic pitch accents (``reading_pronunciations``) and ``translations``
-    Tatoeba's other English translations of JMdict's examples."""
+    score, so it keeps its place among them instead of ranking below every corpus word."""
     if frequencies is None:
-        for record in _jmdict_records(path, owners, open_ids, None, accents, tanaka, None, unidic, translations):
+        for record in _jmdict_records(path, owners, open_ids, None, accents, tanaka):
             yield {**record["entry"], **({"frequency": float(record["score"])} if record["score"] else {})}
         return
-    records = list(_jmdict_records(path, owners, open_ids, frequencies, accents, tanaka, long_units, unidic,
-                                   translations))
+    records = list(_jmdict_records(path, owners, open_ids, frequencies, accents, tanaka))
     matched = {}
     for record in records:
         if record["score"] and record["count"]:
@@ -886,13 +697,9 @@ def _conjugations(record):
                                  "adjective (keiyoushi)"))}
 
 
-def _jmdict_records(path, owners, open_ids, frequencies, accents=None, tanaka=None, long_units=None, unidic=None,
-                    translations=None):
+def _jmdict_records(path, owners, open_ids, frequencies, accents=None, tanaka=None):
     """Each JMdict entry group without its frequency, with its JMdict priority score, BCCWJ count
-    and counts by kana spelling, kana spellings, whether it has kanji, and BCCWJ families.
-
-    The group's canonical form has the ``partOfSpeech`` trait of its first sense
-    (``japanese_sources.part_of_speech``: noun, verb, adjective, na-adjective, ...)."""
+    and counts by kana spelling, kana spellings, whether it has kanji, and BCCWJ families."""
     for entry in elements(path, {"entry"}, "JMdict"):
         record_id = entry.findtext("ent_seq")
         provenance = {**JMDICT, "recordID": record_id}
@@ -903,45 +710,41 @@ def _jmdict_records(path, owners, open_ids, frequencies, accents=None, tanaka=No
             priority[node.findtext("keb")] = jmdict_priority(values(node, "ke_pri"))
         for node in entry.findall("r_ele"):
             priority.setdefault(node.findtext("reb"), jmdict_priority(values(node, "re_pri")))
-        pairs = _reading_pairs(entry, written)
+        pairs = set()
+        for reading in entry.findall("r_ele"):
+            kana = reading.findtext("reb")
+            writings = (None,) if reading.find("re_nokanji") is not None else values(reading, "re_restr") or written or (None,)
+            pairs.update((kanji, kana) for kanji in writings)
 
-        senses, glosses, kinds = [], [], []
+        senses = []
         membership = {spelling: [] for spelling in dict.fromkeys([*written, *readings])}
         for index, sense in enumerate(entry.findall("sense"), start=1):
-            sense_glosses = list(dict.fromkeys(
+            glosses = list(dict.fromkeys(
                 node.text.strip() for node in sense.findall("gloss")
                 if node.attrib.get(XML_LANGUAGE, "eng") == "eng" and node.text and node.text.strip()
             ))
-            glosses.append(sense_glosses)
-            if not sense_glosses:
+            if not glosses:
                 continue
-            members = _sense_members(sense, pairs, membership)
+            kanji_limits, kana_limits = set(values(sense, "stagk")), set(values(sense, "stagr"))
+            members = {
+                spelling for kanji, kana in pairs
+                if (not kanji_limits or kanji in kanji_limits) and (not kana_limits or kana in kana_limits)
+                for spelling in (kanji, kana) if spelling in membership
+            }
             examples = [result for example in sense.findall("example")
-                        if (result := japanese_example(example, owners, open_ids, translations)) is not None]
-            meaning = ", ".join(sense_glosses)
+                        if (result := japanese_example(example, owners, open_ids)) is not None]
+            meaning = ", ".join(glosses)
             senses.append({
                 "id": f"{record_id}:{index}",
                 "definitions": [{"text": localized(meaning, "en"), "provenance": provenance}],
                 "examples": examples,
                 "labels": values(sense, "pos") + values(sense, "misc"),
             })
-            kinds.append(japanese_sources.part_of_speech(values(sense, "pos")))
             for spelling in members:
                 membership[spelling].append(len(senses) - 1)
 
         if tanaka and record_id in tanaka:
-            def applicable(spelling, reading):
-                """The IDs of the senses JMdict allows for a spelling (and reading), or None."""
-                allowed = None
-                for value in (spelling, reading):
-                    if value in membership:
-                        ids = {senses[position]["id"] for position in membership[value]}
-                        allowed = ids if allowed is None else allowed & ids
-                return allowed
-
-            add_tanaka_examples(record_id, senses, tanaka[record_id], applicable, glosses)
-        for sense in senses:
-            sense["examples"].sort(key=japanese_sources.example_order)
+            add_tanaka_examples(record_id, senses, tanaka[record_id])
         by_sense = {}
         for spelling, indexes in membership.items():
             if indexes:
@@ -956,27 +759,25 @@ def _jmdict_records(path, owners, open_ids, frequencies, accents=None, tanaka=No
             forms.extend(form(value, "ja", "inflected") for value in attested if value not in membership)
             score = max((priority.get(spelling) or 0 for spelling in spellings), default=0)
             count, reading_counts, labels = 0, {}, [label for sense in group_senses for label in sense["labels"]]
-            for counts in (frequencies, long_units):
-                if counts is not None and not count:
-                    count, reading_counts = corpus_frequency(
-                        spellings, pairs, counts, labels,
-                        usually_kana="word usually written using kana alone" in labels,
-                        kanji_entry=bool(written))
+            if frequencies is not None:
+                count, reading_counts = corpus_frequency(
+                    spellings, pairs, frequencies, labels,
+                    usually_kana="word usually written using kana alone" in labels,
+                    kanji_entry=bool(written))
             entry = {
                 "id": f"jmdict:{record_id}:{index}",
                 "language": "ja",
-                "canonicalForm": {**form(headword, "ja", "lemma", kinds[indexes[0]]), "id": "canonical"},
+                "canonicalForm": {**form(headword, "ja", "lemma"), "id": "canonical"},
                 "forms": forms,
                 "senses": group_senses,
                 "pronunciations": [],
                 "provenance": provenance,
             }
-            families = bccwj_families(labels)
-            entry["pronunciations"] = reading_pronunciations(entry, pairs, accents, unidic, families)
+            entry["pronunciations"] = reading_pronunciations(entry, pairs, accents)
             yield {"entry": entry, "score": score, "count": count, "readings": reading_counts,
                    "kana": [spelling for spelling in spellings if is_kana(spelling)],
                    "kanji": [spelling for spelling in spellings if not is_kana(spelling)],
-                   "families": families}
+                   "families": bccwj_families(labels)}
 
 
 def main():
@@ -998,52 +799,19 @@ def main():
                         help="Tatoeba jpn_indices.tar.bz2: sense-linked JMdict examples (needs --tatoeba-english)")
     parser.add_argument("--tatoeba-english", type=Path,
                         help="Tatoeba eng_sentences_detailed.tsv.bz2, for the English translations of Tanaka examples")
-    parser.add_argument("--tatoeba-links", type=Path,
-                        help="Tatoeba jpn-eng_links.tsv.bz2: every English translation of a Japanese example "
-                             "(needs --tatoeba-english)")
-    parser.add_argument("--exact-links", action="store_true",
-                        help="Link JMdict words in Tatoeba sentences the Tanaka index lacks (needs --tanaka-indices "
-                             "and --tatoeba-links)")
-    parser.add_argument("--bccwj-long-units", type=Path,
-                        help="BCCWJ long-unit frequency list (zip or TSV) for entries the short-unit list lacks")
-    parser.add_argument("--unidic", type=Path,
-                        help="UniDic CWJ zip (lex_3_1.csv) for pitch accents Kanjium lacks")
-    parser.add_argument("--wiktionary", type=Path,
-                        help="Kaikki.org English Wiktionary Japanese JSONL (gzip) for usage examples")
-    parser.add_argument("--kftt", type=Path,
-                        help="KFTT kftt-data-1.0.tar.gz: Kyoto Wikipedia sentence pairs as exact-spelling examples")
     args = parser.parse_args()
     if args.dictionary == "jmdict" and (not args.tatoeba_details or not args.tatoeba_cc0):
         parser.error("JMdict requires both Japanese Tatoeba attribution exports.")
-    if (args.tanaka_indices or args.tatoeba_links) and not args.tatoeba_english:
-        parser.error("--tanaka-indices and --tatoeba-links require --tatoeba-english.")
-    if args.exact_links and not (args.tanaka_indices and args.tatoeba_links):
-        parser.error("--exact-links requires --tanaka-indices and --tatoeba-links.")
-    if args.dictionary == "wordnet":
-        entries = wordnet_entries(args.input, None if args.no_english_data else english_data(args.english_data))
-    else:
-        index = (jmdict_spellings(args.input)
-                 if args.tanaka_indices or args.bccwj_long_units or args.unidic or args.wiktionary or args.kftt
-                 else None)
-        translations = (japanese_sources.english_translations(args.tatoeba_links, args.tatoeba_english)
-                        if args.tatoeba_links else None)
-        links = (tanaka_examples(args.tanaka_indices, args.tatoeba_details, args.tatoeba_cc0, args.tatoeba_english,
-                                 index, translations, exact=args.exact_links) if args.tanaka_indices else {})
-        if args.wiktionary:
-            for seq, values in japanese_sources.wiktionary_examples(args.wiktionary, index["by_pair"]).items():
-                links.setdefault(seq, []).extend(values)
-        if args.kftt:
-            for seq, values in japanese_sources.kftt_examples(args.kftt, index).items():
-                links.setdefault(seq, []).extend(values)
-        entries = jmdict_entries(
-            args.input, *tatoeba_metadata(args.tatoeba_details, args.tatoeba_cc0),
-            frequencies=bccwj_frequencies(args.bccwj) if args.bccwj else None,
-            accents=kanjium_accents(args.accents) if args.accents else None,
-            tanaka=links or None,
-            long_units=japanese_sources.long_unit_frequencies(args.bccwj_long_units, set(index["by_spelling"]))
-            if args.bccwj_long_units else None,
-            unidic=japanese_sources.unidic_accents(args.unidic, set(index["by_spelling"])) if args.unidic else None,
-            translations=translations)
+    if args.tanaka_indices and not args.tatoeba_english:
+        parser.error("--tanaka-indices requires --tatoeba-english.")
+    entries = (wordnet_entries(args.input, None if args.no_english_data else english_data(args.english_data))
+               if args.dictionary == "wordnet"
+               else jmdict_entries(args.input, *tatoeba_metadata(args.tatoeba_details, args.tatoeba_cc0),
+                                   frequencies=bccwj_frequencies(args.bccwj) if args.bccwj else None,
+                                   accents=kanjium_accents(args.accents) if args.accents else None,
+                                   tanaka=tanaka_examples(args.tanaka_indices, args.tatoeba_details, args.tatoeba_cc0,
+                                                          args.tatoeba_english, jmdict_spellings(args.input))
+                                   if args.tanaka_indices else None))
     with args.output.open("x", encoding="utf-8") as output:
         for entry in entries:
             output.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")

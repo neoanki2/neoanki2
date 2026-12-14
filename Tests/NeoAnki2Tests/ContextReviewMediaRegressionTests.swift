@@ -4,18 +4,19 @@ import Foundation
 import NeoAnkiFeatures
 import NeoAnkiTestSupport
 import NeoAnkiCore
-import NeoAnkiSharedUI
+@testable import NeoAnkiPlatformViews
+@testable import NeoAnkiSharedUI
 import Testing
 @testable import NeoAnki2
 
 @Suite struct ContextReviewMediaRegressionTests {
     @Test @MainActor func macPlaybackUsesTheNativeAVKitView() {
         let player = AVPlayer()
-        let native = MacMediaPlayerView(player: player).makePlayerView()
+        let native = AppKitPlayerView(player: player).makePlayerView()
         #expect(native.player === player)
         #expect(native.controlsStyle == .inline)
 
-        MacMediaPlayerView.dismantleNSView(native, coordinator: ())
+        AppKitPlayerView.dismantleNSView(native, coordinator: ())
         #expect(native.player == nil)
     }
 

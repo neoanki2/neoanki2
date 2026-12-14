@@ -580,6 +580,85 @@ package enum APIOpenAPI {
                     "type": ["type": "string", "const": "number"],
                     "number": ["type": "number"],
                 ]),
+                object(["type", "document"], [
+                    "type": ["type": "string", "const": "document"],
+                    "document": reference("RichDocument"),
+                ]),
+            ],
+        ]
+        let documentInlines = array(reference("DocumentInline"), max: RichDocumentValidation.maximumInlines)
+        let documentBlocks = array(reference("DocumentBlock"))
+        let documentAlignment: [String: Any] = [
+            "type": "string", "enum": DocumentAlignment.allCases.map(\.rawValue), "default": "leading",
+        ]
+        func documentBlock(_ type: String, _ required: [String], _ properties: [String: Any]) -> [String: Any] {
+            object(["type"] + required, properties.merging(["type": ["type": "string", "const": type]]) { _, new in new })
+        }
+        let documentSchemas: [String: Any] = [
+            "RichDocument": [
+                "type": "object", "additionalProperties": false, "required": ["blocks"],
+                "properties": ["blocks": documentBlocks],
+                "description": """
+                    Structured long-form content. Limits: blocks nest at most \(RichDocumentValidation.maximumDepth) \
+                    levels; at most \(RichDocumentValidation.maximumNodes) blocks, list items, and table cells; \
+                    at most \(RichDocumentValidation.maximumEncodedBytes) bytes encoded. Links accept http, https, \
+                    mailto, and neoanki://item/<UUID>.
+                    """,
+            ] as [String: Any],
+            "DocumentInline": [
+                "oneOf": [
+                    object(["span"], ["span": reference("RichSpan")]),
+                    object(["audio"], ["audio": reference("DocumentMediaReference")]),
+                ],
+            ],
+            "DocumentMediaReference": object(["id", "kind", "assetHash", "fileExtension"], [
+                "id": ["type": "string", "format": "uuid"],
+                "kind": ["type": "string", "enum": ["audio", "image", "gif", "video"]],
+                "assetHash": sha256, "fileExtension": ["type": "string"],
+                "durationMs": nonnegative, "altText": ["type": "string"],
+            ]),
+            "DocumentTableRow": object(["cells"], ["cells": array(reference("DocumentTableCell"))]),
+            "DocumentTableCell": object(["blocks"], [
+                "blocks": documentBlocks,
+                "isHeader": ["type": "boolean", "default": false],
+                "rowSpan": ["type": "integer", "minimum": 1, "default": 1],
+                "columnSpan": ["type": "integer", "minimum": 1,
+                               "maximum": RichDocumentValidation.maximumTableColumns, "default": 1],
+                "alignment": documentAlignment,
+            ]),
+            "DocumentBlock": [
+                "oneOf": [
+                    documentBlock("paragraph", ["inlines"], ["inlines": documentInlines, "alignment": documentAlignment]),
+                    documentBlock("heading", ["inlines", "level"], [
+                        "inlines": documentInlines,
+                        "level": ["type": "integer", "minimum": RichDocumentValidation.headingLevels.lowerBound,
+                                  "maximum": RichDocumentValidation.headingLevels.upperBound],
+                        "number": ["type": "integer", "minimum": RichDocumentValidation.headingNumbers.lowerBound,
+                                   "maximum": RichDocumentValidation.headingNumbers.upperBound],
+                    ]),
+                    documentBlock("list", ["style", "items"], [
+                        "style": ["type": "string", "enum": DocumentListStyle.allCases.map(\.rawValue)],
+                        "start": ["type": "integer", "minimum": RichDocumentValidation.listStarts.lowerBound,
+                                  "maximum": RichDocumentValidation.listStarts.upperBound, "default": 1],
+                        "items": array(documentBlocks, min: 1),
+                    ]),
+                    documentBlock("table", ["rows"], [
+                        "rows": array(reference("DocumentTableRow"), min: 1, max: RichDocumentValidation.maximumTableRows),
+                    ]),
+                    documentBlock("callout", ["kind", "blocks"], [
+                        "kind": ["type": "string", "enum": DocumentCalloutKind.allCases.map(\.rawValue)],
+                        "title": documentInlines, "blocks": documentBlocks,
+                    ]),
+                    documentBlock("example", ["sentence"], [
+                        "sentence": documentInlines, "translation": documentInlines,
+                        "audio": reference("DocumentMediaReference"),
+                    ]),
+                    documentBlock("media", ["media"], [
+                        "media": reference("DocumentMediaReference"), "caption": documentInlines,
+                    ]),
+                    documentBlock("collapsible", ["title", "blocks"], ["title": documentInlines, "blocks": documentBlocks]),
+                    documentBlock("divider", [], [:]),
+                ],
             ],
         ]
         let itemInputProperties: [String: Any] = [
@@ -955,7 +1034,7 @@ package enum APIOpenAPI {
             "FieldDefinition": object(["id", "name", "type", "isRequired"], [
                 "id": uuid, "name": ["type": "string"],
                 "type": ["type": "string", "enum": ["text", "richText", "audio", "image",
-                                                          "gif", "video", "number", "checkbox", "cloze", "imageOcclusion", "studyExercise"]],
+                                                          "gif", "video", "number", "checkbox", "cloze", "imageOcclusion", "studyExercise", "document"]],
                 "isRequired": ["type": "boolean"],
             ]),
             "ListRow": object(["id", "values"], ["id": uuid, "values": array(reference("FieldValue"))]),
@@ -977,6 +1056,8 @@ package enum APIOpenAPI {
             "Presentation": object(["reveal", "media"], [
                 "reveal": ["type": "string", "enum": ["always", "hiddenUntilAnswer", "blurred"]],
                 "media": ["type": "string", "enum": ["default", "autoplay", "playOnTap", "loop"]],
+                "showsLabel": ["type": "boolean", "default": false,
+                               "description": "Shows the field name as a caption. Omitted when false."],
             ]),
             "Slot": object(["source", "presentation"], [
                 "source": reference("SlotSource"), "presentation": reference("Presentation"),
@@ -1029,6 +1110,8 @@ package enum APIOpenAPI {
                 "ruby": object(["reading"], [
                     "reading": ["type": "string", "minLength": 1, "maxLength": 1024,
                                 "description": "Single-line reading for the entire span. At most 1024 UTF-8 bytes."],
+                    "visibility": ["type": "string", "enum": ["always", "onDemand"], "default": "always",
+                                   "description": "onDemand readings appear when the learner asks. Omitted when always."],
                 ]),
             ]),
             "ClozeSpan": object(["group", "start", "length"], [
@@ -1351,6 +1434,6 @@ package enum APIOpenAPI {
                  "impact": reference("ImpactSummary"),
                  "impactToken": ["type": "string"]]
             ),
-        ]
+        ].merging(documentSchemas) { _, new in new }
     }
 }

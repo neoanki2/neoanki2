@@ -83,22 +83,6 @@ enum DesignSystem {
         static let emptyIcon = Font.system(.largeTitle, design: .default, weight: .light)
         static let emptyTitle = Font.body.weight(.semibold)
         static let emptyMessage = Font.subheadline
-
-        static var richTextPointSize: CGFloat {
-            AppKitSpanStyle.defaultPointSize
-        }
-
-        static var cardPromptPointSize: CGFloat {
-            NSFont.preferredFont(forTextStyle: .largeTitle).pointSize
-        }
-
-        static var cardAnswerPointSize: CGFloat {
-            NSFont.preferredFont(forTextStyle: .title1).pointSize
-        }
-
-        static var cardSecondaryPointSize: CGFloat {
-            NSFont.preferredFont(forTextStyle: .title2).pointSize
-        }
     }
 }
 

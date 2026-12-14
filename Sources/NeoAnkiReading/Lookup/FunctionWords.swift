@@ -1,5 +1,4 @@
 import Foundation
-import NeoAnkiVocabularyKit
 
 /// English function words whose Open English WordNet entries are other words, and the notes the
 /// word panel shows for them, ported from the Chrome companion's former JavaScript.

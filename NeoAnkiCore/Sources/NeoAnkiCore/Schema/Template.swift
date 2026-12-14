@@ -332,10 +332,31 @@ public enum SlotSource: Codable, Equatable, Sendable {
 public struct Presentation: Codable, Equatable, Sendable {
     public var reveal: RevealMode
     public var media: MediaBehavior
+    /// Shows the source field's name as a caption above the content.
+    public var showsLabel: Bool
 
-    public init(reveal: RevealMode = .always, media: MediaBehavior = .default) {
+    public init(reveal: RevealMode = .always, media: MediaBehavior = .default, showsLabel: Bool = false) {
         self.reveal = reveal
         self.media = media
+        self.showsLabel = showsLabel
+    }
+
+    private enum CodingKeys: String, CodingKey { case reveal, media, showsLabel }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reveal = try container.decode(RevealMode.self, forKey: .reveal)
+        media = try container.decode(MediaBehavior.self, forKey: .media)
+        showsLabel = try container.decodeIfPresent(Bool.self, forKey: .showsLabel) ?? false
+    }
+
+    /// `showsLabel` is written only when set, so existing card setups keep
+    /// their encoding and schema digests.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(reveal, forKey: .reveal)
+        try container.encode(media, forKey: .media)
+        if showsLabel { try container.encode(true, forKey: .showsLabel) }
     }
 }
 

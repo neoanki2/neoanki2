@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
     @Test func mediaFieldsStoreTheirOwnKindAndEverythingElseStoresAnImage() {
         let expected: [FieldType: MediaKind] = [
             .audio: .audio, .image: .image, .gif: .gif, .video: .video, .imageOcclusion: .image,
-            .text: .image, .richText: .image, .number: .image, .checkbox: .image, .cloze: .image, .studyExercise: .image,
+            .text: .image, .richText: .image, .number: .image, .checkbox: .image, .cloze: .image, .studyExercise: .image, .document: .image,
         ]
         #expect(Set(expected.keys) == Set(FieldType.allCases))
         for type in FieldType.allCases {

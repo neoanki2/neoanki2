@@ -120,7 +120,7 @@ public struct ReviewSubmission: Sendable, Equatable {
 private extension FieldType {
     var requiresStructuredImportValue: Bool {
         switch self {
-        case .audio, .image, .gif, .video, .cloze, .imageOcclusion, .checkbox:
+        case .audio, .image, .gif, .video, .cloze, .imageOcclusion, .checkbox, .document:
             true
         case .text, .richText, .number, .studyExercise:
             false
@@ -1618,10 +1618,7 @@ public actor ItemStore {
     }
 
     private func mediaReferences(in item: Item) -> [MediaRef] {
-        item.fields.compactMap { field in
-            guard let ref = field.value.mediaReference else { return nil }
-            return ref
-        }
+        item.fields.flatMap(\.value.mediaReferences)
     }
 
     private func mediaIdentity(_ ref: MediaRef) -> String {
@@ -1962,7 +1959,12 @@ public actor ItemStore {
                 guard spans.allSatisfy({ span in span.ruby?.isValid(for: span.text) ?? true }) else {
                     throw DatabaseError.invalidItem("A reading needs valid single-line base text and reading.")
                 }
-            default:
+            case let .document(document):
+                do { try RichDocumentValidation.validate(document) }
+                catch let error as RichDocumentValidationError {
+                    throw DatabaseError.invalidItem("\(definition.name): \(error.message)")
+                }
+            case .text, .checkbox, .rows, .empty:
                 break
             }
         }
@@ -1988,7 +1990,7 @@ public actor ItemStore {
              (.audio, .media),
              (.image, .media), (.gif, .media), (.video, .media),
              (.number, .number), (.cloze, .cloze), (.imageOcclusion, .imageOcclusion),
-             (.studyExercise, .studyExercise), (.checkbox, .checkbox):
+             (.studyExercise, .studyExercise), (.checkbox, .checkbox), (.document, .document):
             true
         default:
             false

@@ -233,54 +233,20 @@ struct AddItemView: View {
         Binding(get: { snapshot.listRows[id] ?? [] }, set: { snapshot.listRows[id] = $0 })
     }
 
-    @ViewBuilder
     private func fieldEditor(for field: FieldDef) -> some View {
-        switch field.type {
-        case .text, .richText:
-            RichTextFieldEditor(
-                label: fieldLabel(field),
-                spans: spanBinding(for: field.id),
-                accessibilityIdentifier: "field-\(field.name)",
-                isFocused: richTextFocusBinding(for: field.id)
-            )
-        case .studyExercise:
-            StudyExerciseFieldEditor(label: fieldLabel(field), text: textBinding(for: field.id),
-                                     defaultMode: itemType?.preferredStudyExerciseMode ?? .target)
-        case .checkbox:
-            Toggle(fieldLabel(field), isOn: Binding(
-                get: { snapshot.fieldText[field.id] == "true" },
-                set: { snapshot.fieldText[field.id] = String($0) }
-            ))
-        case .number:
-            TextField(fieldLabel(field), text: textBinding(for: field.id))
-                .focused($focusedFieldID, equals: field.id)
-                .accessibilityIdentifier("field-\(field.name)")
-        case .audio, .image, .gif, .video:
+        FieldValueEditor(
+            field: field, label: fieldLabel(field), snapshot: $snapshot, focus: $focusedFieldID,
+            accessibilityIdentifier: "field-\(field.name)",
+            studyExerciseMode: itemType?.preferredStudyExerciseMode ?? .target, mediaStore: model.mediaStore,
+            trackDraftMedia: { occlusionDraftReferences.append($0) }
+        ) {
             if let kind = field.type.mediaKind {
                 MediaFieldEditor(
-                    label: fieldLabel(field),
-                    kind: kind,
-                    media: mediaBinding(for: field.id),
-                    altText: mediaAltTextBinding(for: field.id),
-                    mediaStore: model.mediaStore,
+                    label: fieldLabel(field), kind: kind, media: $snapshot.fieldMedia[field.id],
+                    altText: $snapshot.value(\.fieldMediaAltText, field.id, default: ""), mediaStore: model.mediaStore,
                     accessibilityIdentifier: "field-\(field.name)"
                 )
             }
-        case .imageOcclusion:
-            ImageOcclusionFieldEditor(label: fieldLabel(field), content: Binding(
-                get: { snapshot.fieldOcclusions[field.id] }, set: { value in
-                    if let value { occlusionDraftReferences.append(value.image) }
-                    snapshot.fieldOcclusions[field.id] = value
-                }
-            ), mediaStore: model.mediaStore)
-        case .cloze:
-            ClozeFieldEditor(
-                label: fieldLabel(field),
-                text: textBinding(for: field.id),
-                blanks: clozeBlanksBinding(for: field.id),
-                accessibilityIdentifier: "field-\(field.name)"
-            )
-            .focused($focusedFieldID, equals: field.id)
         }
     }
 
@@ -331,54 +297,6 @@ struct AddItemView: View {
 
     private func fieldLabel(_ field: FieldDef) -> String {
         field.isRequired ? field.name : "\(field.name) (optional)"
-    }
-
-    private func spanBinding(for fieldID: UUID) -> Binding<[Span]> {
-        Binding(
-            get: { snapshot.fieldSpans[fieldID, default: []] },
-            set: { snapshot.fieldSpans[fieldID] = $0 }
-        )
-    }
-
-    private func richTextFocusBinding(for fieldID: UUID) -> Binding<Bool> {
-        Binding(
-            get: { focusedFieldID == fieldID },
-            set: { isFocused in
-                if isFocused {
-                    focusedFieldID = fieldID
-                } else if focusedFieldID == fieldID {
-                    focusedFieldID = nil
-                }
-            }
-        )
-    }
-
-    private func textBinding(for fieldID: UUID) -> Binding<String> {
-        Binding(
-            get: { snapshot.fieldText[fieldID, default: ""] },
-            set: { snapshot.fieldText[fieldID] = $0 }
-        )
-    }
-
-    private func mediaBinding(for fieldID: UUID) -> Binding<MediaRef?> {
-        Binding(
-            get: { snapshot.fieldMedia[fieldID] },
-            set: { snapshot.fieldMedia[fieldID] = $0 }
-        )
-    }
-
-    private func mediaAltTextBinding(for fieldID: UUID) -> Binding<String> {
-        Binding(
-            get: { snapshot.fieldMediaAltText[fieldID, default: ""] },
-            set: { snapshot.fieldMediaAltText[fieldID] = $0 }
-        )
-    }
-
-    private func clozeBlanksBinding(for fieldID: UUID) -> Binding<[ClozeSpan]> {
-        Binding(
-            get: { snapshot.fieldClozeBlanks[fieldID, default: []] },
-            set: { snapshot.fieldClozeBlanks[fieldID] = $0 }
-        )
     }
 
     private func resetFields() {
@@ -481,6 +399,7 @@ struct AddItemView: View {
                     fieldClozeBlanks: snapshot.fieldClozeBlanks,
                     fieldOcclusions: snapshot.fieldOcclusions,
                     listRows: snapshot.listRows,
+                    fieldDocuments: snapshot.fieldDocuments,
                     tags: snapshot.tags
                 )
             } else {

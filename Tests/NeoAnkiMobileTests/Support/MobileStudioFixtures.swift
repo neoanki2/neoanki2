@@ -230,6 +230,7 @@ enum MobileRedesignFixture {
         let imageData = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE1wAAAAASUVORK5CYII=")!
         let image = try await library.reserveMedia(data: imageData, kind: .image,
             altText: "Noun lesson illustration", asOf: .now).reference
+        var courseLessons: [CourseLesson] = []
         for number in 1...2 {
             let deck = try await library.createDeck(Deck(name: "Unit \(number)", parentID: chapter.id))
             var lessonFields: [FieldValue] = [
@@ -250,9 +251,11 @@ enum MobileRedesignFixture {
                     .init(fieldID: summary.id, value: .rich([Span("End of the noun lesson.")])),
                 ]
             }
-            _ = try await library.createItem(Item(itemTypeID: lesson.id, fields: lessonFields,
-                tags: ["lesson:1.\(number)", "migaku:unit-\(number)"], deckID: deck.id))
-            _ = try await library.createItem(Item(itemTypeID: vocabulary.id, fields: [
+            let lessonItem = Item(itemTypeID: lesson.id, fields: lessonFields, deckID: deck.id)
+            _ = try await library.createItem(lessonItem)
+            let wordID = UUID()
+            courseLessons.append(CourseLesson(itemID: lessonItem.id, practiceItemIDs: [wordID]))
+            _ = try await library.createItem(Item(id: wordID, itemTypeID: vocabulary.id, fields: [
                 .init(fieldID: word.id, value: .text(number == 1 ? "学校" : "公園", lang: "ja")),
                 .init(fieldID: sentence.id, value: .text(number == 1 ? "学校です。" : "公園です。", lang: "ja")),
                 .init(fieldID: answer.id, value: .text(number == 1 ? "It is a school." : "It is a park.")),
@@ -260,9 +263,13 @@ enum MobileRedesignFixture {
                     Span("学校", ruby: RubyAnnotation(reading: "がっこう"), language: "ja"),
                     Span("です。"),
                 ]) : .empty),
-            ], tags: ["lesson:1.\(number)", "migaku:word-\(number)"], deckID: deck.id),
+            ], deckID: deck.id),
                 asOf: .now.addingTimeInterval(Double(number - 10)))
         }
+        guard let courses = library as? any LibraryCourseManaging else { return }
+        try await courses.setCourseDefinition(CourseDefinition(title: course.name, units: [
+            CourseUnit(title: "Unit 1", lessons: courseLessons),
+        ]), deckID: course.id)
     }
 
     // Repository-only setup is also exercised headlessly on macOS, so a new

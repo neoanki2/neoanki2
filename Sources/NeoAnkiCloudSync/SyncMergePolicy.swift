@@ -13,6 +13,8 @@ public struct SyncMergeResult: Sendable, Equatable {
 
 /// Deterministic envelope-level policy. Review events and reverts are immutable
 /// union members; mutable collisions accept the server value and preserve local.
+/// Lesson progress is last-writer-wins: the repository keeps the newer state
+/// when it applies the server value and re-publishes it, so no copy is kept.
 public enum SyncMergePolicy {
     public static func merge(
         local: [SyncRecordEnvelope],
@@ -20,6 +22,7 @@ public enum SyncMergePolicy {
         preservedAt: Date = .now
     ) -> SyncMergeResult {
         let immutableKinds = Set(["review", "reviewRevert"])
+        let lastWriterWinsKinds = Self.lastWriterWinsKinds
         var acceptedByKey: [String: SyncRecordEnvelope] = [:]
         var conflicts: [SyncConflictCopy] = []
 
@@ -46,7 +49,8 @@ public enum SyncMergePolicy {
             switch (mutableLocal[key], mutableServer[key]) {
             case let (local?, server?):
                 acceptedByKey[key] = server
-                if local.payload != server.payload || local.isTombstone != server.isTombstone {
+                if !lastWriterWinsKinds.contains(local.resourceKind),
+                   local.payload != server.payload || local.isTombstone != server.isTombstone {
                     conflicts.append(SyncConflictCopy(
                         resourceKind: local.resourceKind,
                         originalResourceID: local.id,
@@ -69,6 +73,9 @@ public enum SyncMergePolicy {
         }
         return SyncMergeResult(accepted: accepted, conflictCopies: conflicts)
     }
+
+    /// Kinds whose collisions resolve by timestamp without a conflict copy.
+    public static let lastWriterWinsKinds: Set<String> = ["lessonProgress"]
 
     private static func deterministicWinner(
         _ first: SyncRecordEnvelope,

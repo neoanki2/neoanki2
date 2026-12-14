@@ -46,17 +46,17 @@ public enum ReadingMeanings {
     public static func definitions(_ entries: [LexicalEntry], language: String, meaningLanguage: String) -> [ReadingMeaning] {
         let meaningPrimary = LookupText.primaryCode(meaningLanguage)
         let hasText = { (sense: LexicalSense) in sense.definitions.contains { !LookupText.trim($0.text.value).isEmpty } }
-        let glossed = entries.contains { $0.senses.contains { !DictionaryEntryRanking.isFormOf($0) && hasText($0) } }
+        let glossed = entries.contains { $0.senses.contains { !ReadingEntryRanking.isFormOf($0) && hasText($0) } }
         // Letter senses ("the 1st letter of the Roman alphabet") too, when another sense has a meaning.
         let worded = entries.contains { $0.senses.contains {
-            !DictionaryEntryRanking.isFormOf($0) && !DictionaryEntryRanking.isLetter($0) && hasText($0)
+            !ReadingEntryRanking.isFormOf($0) && !ReadingEntryRanking.isLetter($0) && hasText($0)
         } }
         // Keyed by code units: JavaScript tells canonically equivalent spellings apart.
         var meanings: [ReadingMeaning] = []
         var seen = Set<[UInt16]>()
         for entry in entries {
             for sense in entry.senses {
-                if (glossed && DictionaryEntryRanking.isFormOf(sense)) || (worded && DictionaryEntryRanking.isLetter(sense)) { continue }
+                if (glossed && ReadingEntryRanking.isFormOf(sense)) || (worded && ReadingEntryRanking.isLetter(sense)) { continue }
                 let definitions = sense.definitions.filter { definition in
                     let code = LookupText.primaryCode(definition.text.language)
                     return (code.isEmpty ? meaningPrimary : code) != "uk" || ReadingEntryRanking.isUkrainianDefinition(definition.text.value)

@@ -5,6 +5,8 @@ import NeoAnkiCore
 import Testing
 
 @testable import NeoAnki2
+import NeoAnkiPlatformViews
+import NeoAnkiSharedUI
 
 // The loader's keying can be verified independently of NSCache's eviction policy.
 private final class RetainedThumbnailCache: NSCache<NSString, NSImage> {

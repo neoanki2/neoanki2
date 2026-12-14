@@ -16,6 +16,10 @@ public enum LibraryResourceKind: String, Codable, CaseIterable, Sendable {
     case itemTypeMembership
     case schedulingSettings
     case portableTypeMapping
+    /// One course definition per deck, identified by the deck.
+    case course
+    /// A learner's read state for one lesson item, identified by the item.
+    case lessonProgress
 }
 
 public enum LibraryChangeOrigin: String, Codable, Sendable {

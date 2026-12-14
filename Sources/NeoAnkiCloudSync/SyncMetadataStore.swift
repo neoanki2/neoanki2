@@ -1032,6 +1032,7 @@ public actor SyncMetadataStore {
             by: \.originalResourceID)
         for (local, server) in conflicts {
             guard let local, !Self.sameContent(local, server),
+                  !SyncMergePolicy.lastWriterWinsKinds.contains(local.resourceKind),
                   preserved[local.id]?.contains(where: {
                       $0.resourceKind == local.resourceKind && $0.payload == local.payload
                           && $0.wasTombstone == local.isTombstone

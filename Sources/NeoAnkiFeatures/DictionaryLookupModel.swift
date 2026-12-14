@@ -100,10 +100,7 @@ public final class DictionaryLookupModel {
         do {
             try await debounceSleep(delay)
             try Task.checkCancellation()
-            // Entries of the spelling itself come in Reading Mode's order, so the first is the
-            // meaning Reading would show (wherefore: "why" before "whys and wherefores"). A prefix
-            // search runs only without them and keeps the dictionary's order.
-            let exact = DictionaryEntryRanking.ranked(try await search(query, url: packURL, mode: .exact), for: query)
+            let exact = try await search(query, url: packURL, mode: .exact)
             try Task.checkCancellation()
             guard request == generation else { return }
             let entries = exact.isEmpty ? try await search(query, url: packURL, mode: .prefix) : exact

@@ -7,16 +7,16 @@ import Testing
 @testable import NeoAnki2
 @testable import NeoAnkiSharedUI
 
-@Test func academyAudioFollowsRevealAndKeepsWordBeforeSentence() {
+@Test @MainActor func sequentialRevealAudioFollowsRevealAndKeepsWordBeforeSentence() {
     let word = FieldDef(name: "Word audio", type: .audio)
     let sentence = FieldDef(name: "Sentence audio", type: .audio)
     let wordAudio = MediaRef(kind: .audio, assetHash: String(repeating: "a", count: 64), fileExtension: "m4a")
     let sentenceAudio = MediaRef(kind: .audio, assetHash: String(repeating: "b", count: 64), fileExtension: "m4a")
-    let type = ItemType(name: "Japanese Academy Vocabulary", fields: [word, sentence], templates: [])
+    let type = ItemType(name: "Course Vocabulary", fields: [word, sentence], templates: [])
     let item = Item(itemTypeID: type.id, fields: [
         .init(fieldID: word.id, value: .media(wordAudio)),
         .init(fieldID: sentence.id, value: .media(sentenceAudio)),
-    ], tags: ["migaku:vocabulary-fixture"])
+    ])
     let template = Template(name: "Word and sentence", layout: .focus, components: [
         .init(region: .supporting, purpose: .supporting, source: .field(word.id),
               presentation: .init(reveal: .hiddenUntilAnswer)),
@@ -26,23 +26,26 @@ import Testing
     var due = DueCard(card: Card(itemID: item.id, templateID: template.id, skill: template.skill),
                       item: item, itemType: type, template: template)
 
-    #expect(AcademyCardAudio.clips(for: due, answerRevealed: false).isEmpty)
-    #expect(AcademyCardAudio.clips(for: due, answerRevealed: true) == [wordAudio, sentenceAudio])
+    #expect(SequentialRevealAudio.clips(for: due, answerRevealed: false).isEmpty)
+    #expect(SequentialRevealAudio.clips(for: due, answerRevealed: true) == [wordAudio, sentenceAudio])
 
     due.template.components[0].presentation.reveal = .always
-    #expect(AcademyCardAudio.clips(for: due, answerRevealed: false) == [wordAudio])
+    #expect(SequentialRevealAudio.clips(for: due, answerRevealed: false) == [wordAudio])
     due.template.components[1].presentation.media = .playOnTap
-    #expect(AcademyCardAudio.clips(for: due, answerRevealed: true) == [wordAudio])
+    #expect(SequentialRevealAudio.clips(for: due, answerRevealed: true) == [wordAudio])
 
-    due.itemType.name = "Other Vocabulary"
-    #expect(AcademyCardAudio.clips(for: due, answerRevealed: true).isEmpty)
+    // Preparation uses the sequential first clip only for cards the session
+    // marks as course practice.
+    due.template.components[1].presentation.media = .autoplay
+    #expect(StudyAudioPreparation.promptClip(for: due, sequential: true) == wordAudio)
+    #expect(StudyAudioPreparation.promptClip(for: due) == nil)
 }
 
-@Test @MainActor func academyAudioQueuesEachClipOncePerAttemptAndStopsOnCardExit() async throws {
-    let root = TestTemporaryDirectory.url.appendingPathComponent("academy-audio-\(UUID())")
+@Test @MainActor func sequentialRevealAudioQueuesEachClipOncePerAttemptAndStopsOnCardExit() async throws {
+    let root = TestTemporaryDirectory.url.appendingPathComponent("reveal-audio-\(UUID())")
     let store = try MediaStore(rootDirectory: root)
     defer { try? FileManager.default.removeItem(at: root) }
-    let playback = AcademyCardAudioQueue(autoplay: false)
+    let playback = SequentialRevealAudioQueue(autoplay: false)
     playback.player.isMuted = true
     defer { playback.reset() }
 

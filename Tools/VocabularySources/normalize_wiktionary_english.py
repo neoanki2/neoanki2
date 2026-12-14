@@ -36,21 +36,14 @@ import hashlib
 import json
 import re
 import sys
-import tarfile
 import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from english_examples import (GLOSS_CORPUS, MAX_GLOSS_EXAMPLES_PER_SENSE, MAX_SEMCOR_EXAMPLES_PER_SENSE,  # noqa: E402
-                              SEMCOR, SpellingIndex, add_matched_examples, add_tagged_examples, gloss_attribution,
-                              gloss_definitions, gloss_examples, leipzig_sentences, oewn_senses, readable,
-                              semcor_examples, semcor_sentences, semcor_tag_counts)
-from english_frequency import wordfreq_frequencies, wordfreq_table  # noqa: E402
-from english_senses import Synsets, paraphrased_sense  # noqa: E402
 from english_usage import LETTER_SENSE  # noqa: E402
 from normalize_kaikki import STRUCTURAL_FORM_TAGS, is_lexical_surface, valid_bold_target  # noqa: E402
-from normalize_learning_dictionaries import (SENSE_TAG_COUNT, USAGE_COUNT, english_data, localized,  # noqa: E402
-                                             unique_target, usage_count, word_frequencies, wordnet_records)
+from normalize_learning_dictionaries import (USAGE_COUNT, english_data, localized,  # noqa: E402
+                                             unique_target, word_frequencies, wordnet_records)
 
 WIKTIONARY_LICENSE = "CC BY-SA 4.0 and GFDL"
 WIKTIONARY = {
@@ -109,10 +102,6 @@ DUPLICATE_SIMILARITY = 0.5
 MAX_EXAMPLES_PER_SENSE = 6
 MAX_EXAMPLE_CODEPOINTS = 600
 MAX_ATTRIBUTION_CODEPOINTS = 300
-# Kaikki lists some relation notes as examples ("Near-synonyms: lockkeeper, locktender"); they are
-# not uses of the word.
-RELATION_NOTE = re.compile(r"^(?:Near-)?(?:synonyms?|antonyms?|meronyms?|holonyms?|hypernyms?|hyponyms?|"
-                           r"coordinate terms?|troponyms?)\s*:", re.IGNORECASE)
 
 
 def content_words(text):
@@ -160,38 +149,13 @@ def wiktionary_pronunciations(sounds, record_id):
     return result
 
 
-# Early modern typography: long s, VV for W, u for v between vowels (liue, haue, loue), v for u
-# at the start of a word (vnto, vpon). A quotation dated before 1700 is early modern too.
-EARLY_MODERN_TEXT = re.compile(r"ſ|VV|\b[a-z]*[aeio]u[aeio][a-z]*\b|\b[Vv][np][a-z]")
-EARLY_MODERN_YEAR = 1700
-
-
-def early_modern(example):
-    """Whether an example is an early modern quotation: its text uses early modern typography, or
-    its reference starts with a year before 1700 ("1611, The Holy Bible ...")."""
-    text = example["text"]["value"]
-    if EARLY_MODERN_TEXT.search(text) and not re.search(r"\b(?:queue|queued|queues|onomatopoeia)\b", text, re.IGNORECASE):
-        return True
-    reference = (example.get("provenance") or {}).get("attribution") or ""
-    year = re.match(r"\s*(?:[ac]\.\s*)?(\d{3,4})\b", reference)
-    return bool(year) and int(year[1]) < EARLY_MODERN_YEAR
-
-
-def order_examples(entries):
-    """Puts each sense's examples with a cloze target first, then modern ones before early modern
-    quotations, keeping the order otherwise; no text is changed."""
-    for entry in entries:
-        for sense in entry["senses"]:
-            sense["examples"].sort(key=lambda example: ("target" not in example, early_modern(example)))
-
-
 def sense_examples(sense, spellings):
     """A Wiktionary sense's examples: short usage examples before quotations, with an exact cloze
     target from Wiktionary's bold span or, failing that, the one occurrence of a spelling."""
     candidates = []
     for example in sense.get("examples", []):
         text = example.get("text") if isinstance(example, dict) else None
-        if not isinstance(text, str) or not text.strip() or len(text) > MAX_EXAMPLE_CODEPOINTS or RELATION_NOTE.match(text):
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_EXAMPLE_CODEPOINTS:
             continue
         result = {"text": localized(text, "en"), "provenance": dict(EXAMPLE_SOURCE)}
         target = valid_bold_target(example, text) or unique_target(text, spellings, "en")
@@ -201,7 +165,7 @@ def sense_examples(sense, spellings):
         if isinstance(reference, str) and reference.strip():
             result["provenance"]["attribution"] = reference.strip()[:MAX_ATTRIBUTION_CODEPOINTS]
         quotation = example.get("type") == "quotation"
-        candidates.append(((target is None, early_modern(result), quotation, len(text)), result))
+        candidates.append(((target is None, quotation, len(text)), result))
     candidates.sort(key=lambda item: item[0])
     return [result for _, result in candidates[:MAX_EXAMPLES_PER_SENSE]]
 
@@ -277,9 +241,6 @@ class Wiktionary:
     def __init__(self):
         self.groups = {}
         self.folded = {}  # (target word, pos) -> [(form, kind, tags)]
-        # word -> [pronunciations of one form-of record]: the IPA Wiktionary gives a spelling on a
-        # page whose entries are all forms of other words (bombing: the verb form of bomb).
-        self.form_pronunciations = {}
         self.records = 0
         self.form_of_records = 0
 
@@ -291,9 +252,6 @@ class Wiktionary:
         targets = form_of_targets(record)
         if targets is not None:
             self.form_of_records += 1
-            pronunciations = wiktionary_pronunciations(record.get("sounds", []), f"{word}|{pos}|{record.get('etymology_number', 1)}")
-            if any(pronunciation["scheme"] == "ipa" for pronunciation in pronunciations):
-                self.form_pronunciations.setdefault(word, []).append(pronunciations)
             for target, kind, tags in targets:
                 self.folded.setdefault((target, pos), []).append((word, kind, tags))
             return
@@ -358,41 +316,25 @@ def add_forms(entry, forms):
         entry["forms"].append(form)
 
 
-def add_senses(entry, senses, synsets=None, pos=None):
-    """Appends senses that do not repeat an OEWN definition; a repeat lends its examples instead. A
-    repeat shares at least half its content words with the definition, or names a synonym only that
-    OEWN sense has (``english_senses.paraphrased_sense``: portent's "...; an omen.")."""
+def add_senses(entry, senses):
+    """Appends senses that do not repeat an OEWN definition; a repeat lends its examples instead."""
     own = [(sense, content_words(" ".join(definition["text"]["value"] for definition in sense["definitions"])))
            for sense in entry["senses"]]
-    headword = entry["canonicalForm"]["text"]["value"]
     added = duplicates = 0
     for sense in senses:
-        gloss = sense["definitions"][0]["text"]["value"]
-        words = content_words(gloss)
+        words = content_words(sense["definitions"][0]["text"]["value"])
         match = max(own, key=lambda item: similarity(words, item[1]), default=None)
-        repeated = match[0] if match and similarity(words, match[1]) >= DUPLICATE_SIMILARITY else None
-        if repeated is None and synsets is not None and pos:
-            repeated = paraphrased_sense(gloss, [item[0] for item in own], headword, pos, synsets)
-        if repeated is not None:
+        if match and similarity(words, match[1]) >= DUPLICATE_SIMILARITY:
             duplicates += 1
-            known = {example["text"]["value"] for example in repeated["examples"]}
-            repeated["examples"] += [example for example in sense["examples"] if example["text"]["value"] not in known]
+            known = {example["text"]["value"] for example in match[0]["examples"]}
+            match[0]["examples"] += [example for example in sense["examples"] if example["text"]["value"] not in known]
             continue
         entry["senses"].append(sense)
         added += 1
     return added, duplicates
 
 
-# Wiktionary senses with these labels come after a word's other Wiktionary senses: a reader looking
-# a word up wants its current meaning first (may: "To be able to" before obsolete "To be strong").
-LATER_LABELS = frozenset({"obsolete", "archaic", "dated", "rare"})
-
-
-def current_first(senses):
-    return sorted(senses, key=lambda sense: bool(LATER_LABELS.intersection(sense["labels"])))
-
-
-def merged_entries(wordnet, wiktionary, oanc=None, stats=None, synsets=None):
+def merged_entries(wordnet, wiktionary, oanc=None, stats=None):
     """OEWN entries enriched from Wiktionary, then Wiktionary-only entries."""
     stats = stats if stats is not None else {}
     used = set()
@@ -415,7 +357,7 @@ def merged_entries(wordnet, wiktionary, oanc=None, stats=None, synsets=None):
             used.add((word, pos))
             add_pronunciations(target, group["pronunciations"])
             add_forms(target, group["forms"])
-            added, duplicates = add_senses(target, current_first(group["senses"]), synsets, letter)
+            added, duplicates = add_senses(target, group["senses"])
             stats["senses_added_to_oewn"] = stats.get("senses_added_to_oewn", 0) + added
             stats["senses_repeating_oewn"] = stats.get("senses_repeating_oewn", 0) + duplicates
             stats["oewn_entries_enriched"] = stats.get("oewn_entries_enriched", 0) + 1
@@ -436,7 +378,7 @@ def merged_entries(wordnet, wiktionary, oanc=None, stats=None, synsets=None):
             "language": "en",
             "canonicalForm": {"text": localized(word, "en"), "kind": "lemma", "grammaticalFeatures": traits},
             "forms": [],
-            "senses": current_first(group["senses"]),
+            "senses": group["senses"],
             "pronunciations": [],
             "provenance": {**WIKTIONARY_SOURCE, "recordID": group["ids"][0],
                            "sourceURL": "https://en.wiktionary.org/wiki/" + urllib.parse.quote(word, safe="")},
@@ -526,32 +468,27 @@ def has_ipa(entry):
     return any(pronunciation["scheme"] == "ipa" for pronunciation in entry["pronunciations"])
 
 
-def ipa_set(pronunciations):
-    return frozenset(bare_ipa(representation["text"]["_0"]["value"]) for pronunciation in pronunciations
-                     if pronunciation["scheme"] == "ipa" for representation in pronunciation["representations"])
-
-
-def fill_pronunciations(entries, cmudict=None, form_pronunciations=None):
-    """Gives an entry without IPA its spelling's IPA from other entries, and from Wiktionary's form-of
-    records of the same spelling (``form_pronunciations``), when they all agree (few: its noun and
-    adjective share /fju/; bombing: the noun takes the IPA of the verb form; the noun and verb record
-    differ, so neither lends), then a CMUdict pronunciation: every variant when the entry is its
-    spelling's only one, else one when CMUdict has one. Returns (shared, from CMUdict)."""
+def fill_pronunciations(entries, cmudict=None):
+    """Gives an entry without IPA its spelling's IPA from other entries when they all agree (few:
+    its noun and adjective share /fju/; the noun and verb record differ, so neither lends), then a
+    CMUdict pronunciation: every variant when the entry is its spelling's only one, else one when
+    CMUdict has one. Returns (shared, from CMUdict)."""
     by_word = {}
     for entry in entries:
         by_word.setdefault(entry["canonicalForm"]["text"]["value"], []).append(entry)
     shared = cmu = 0
     for word, group in by_word.items():
-        records = (form_pronunciations or {}).get(word, [])
-        sets = {ipa_set(entry["pronunciations"]) for entry in group if has_ipa(entry)} | {ipa_set(record) for record in records}
-        lender = next((entry["pronunciations"] for entry in group if has_ipa(entry)), None) or (records[0] if records else None)
+        sets = {frozenset(bare_ipa(representation["text"]["_0"]["value"]) for pronunciation in entry["pronunciations"]
+                          if pronunciation["scheme"] == "ipa" for representation in pronunciation["representations"])
+                for entry in group if has_ipa(entry)}
+        lender = next((entry for entry in group if has_ipa(entry)), None)
         # An all-caps headword is usually an initialism (IT, SET), which CMUdict does not spell out.
         variants = (cmudict or {}).get(word.lower(), []) if " " not in word and not word.isupper() else []
         for entry in group:
             if has_ipa(entry):
                 continue
             if len(sets) == 1:
-                entry["pronunciations"] += [pronunciation for pronunciation in lender
+                entry["pronunciations"] += [pronunciation for pronunciation in lender["pronunciations"]
                                             if pronunciation["scheme"] in ("ipa", "enpr")]
                 shared += 1
             elif not sets and variants and (len(group) == 1 or len(variants) == 1):
@@ -560,82 +497,6 @@ def fill_pronunciations(entries, cmudict=None, form_pronunciations=None):
                                              "provenance": dict(CMUDICT)} for value in variants]
                 cmu += 1
     return shared, cmu
-
-
-BRITFONE = {"sourceID": "britfone", "sourceName": "Britfone", "attribution": "Britfone by Jose Llarena",
-            "license": "MIT"}
-# Britfone's consonants; every other phone is a vowel or diphthong, which may carry a stress mark.
-IPA_CONSONANTS = set(ARPABET_CONSONANTS.values()) | {"g"}
-IPA_ONSETS = {tuple(ARPABET_CONSONANTS[phone] for phone in onset) for onset in LEGAL_ONSETS}
-
-
-def britfone_ipa(phones):
-    """A Britfone pronunciation in IPA with ˈ and ˌ moved from the stressed vowel, where Britfone puts
-    them, to the start of its syllable by the maximal onset principle, as ``arpabet_ipa`` places them:
-    ɹ ˈeɪ n b ˌəʊ -> /ˈɹeɪnˌbəʊ/, ə f ˈɛ n s -> /əˈfɛns/; a word of one syllable has no mark."""
-    phones = ["ɡ" if phone == "g" else phone for phone in phones]
-    marks, bare = [], []
-    for phone in phones:
-        mark = phone[0] if phone[:1] in "ˈˌ" else ""
-        marks.append(mark)
-        bare.append(phone[len(mark):])
-    if not all(bare):
-        return None
-    vowels = [index for index, phone in enumerate(bare) if phone not in IPA_CONSONANTS]
-    if not vowels:
-        return None
-    placed = {}
-    if len(vowels) > 1:
-        previous = -1
-        for vowel in vowels:
-            cluster = bare[previous + 1:vowel]
-            start = previous + 1
-            if previous >= 0:
-                for split in range(len(cluster) + 1):
-                    rest = tuple(cluster[split:])
-                    if not rest or len(rest) == 1 and rest[0] != "ŋ" or rest in IPA_ONSETS:
-                        start = previous + 1 + split
-                        break
-            if marks[vowel]:
-                placed[start] = marks[vowel]
-            previous = vowel
-    return "/" + "".join(placed.get(index, "") + phone for index, phone in enumerate(bare)) + "/"
-
-
-def britfone_pronunciations(path):
-    """Britfone as {lowercase word or phrase: [IPA]}, variants in file order."""
-    result = {}
-    with open(path, encoding="utf-8") as source:
-        for line in source:
-            word, _, phones = line.strip().partition(",")
-            word = re.sub(r"\(\d+\)$", "", word.strip()).replace("_", " ").lower()
-            if word and phones.strip() and (ipa := britfone_ipa(phones.split())):
-                if ipa not in result.setdefault(word, []):
-                    result[word].append(ipa)
-    return result
-
-
-def add_britfone(entries, britfone):
-    """Gives a UK Britfone pronunciation to entries of a spelling that neither OEWN nor Wiktionary
-    pronounce (their only IPA, if any, is CMUdict's): every variant when the entry is its spelling's
-    only one, else one when Britfone has one. Returns the number of entries that gained one."""
-    by_word = {}
-    for entry in entries:
-        by_word.setdefault(entry["canonicalForm"]["text"]["value"], []).append(entry)
-    gained = 0
-    for word, group in by_word.items():
-        if word.isupper() or any(pronunciation["scheme"] == "ipa" and pronunciation.get("provenance", {}).get("sourceID") != "cmudict"
-                                 for entry in group for pronunciation in entry["pronunciations"]):
-            continue
-        variants = britfone.get(word.lower(), [])
-        if not variants or len(group) > 1 and len(variants) > 1:
-            continue
-        for entry in group:
-            entry["pronunciations"] += [{"scheme": "ipa", "label": "UK (Britfone)",
-                                         "representations": [{"text": {"_0": {"value": value}}}],
-                                         "provenance": dict(BRITFONE)} for value in variants]
-            gained += 1
-    return gained
 
 
 def tatoeba_sentences(details, cc0):
@@ -650,127 +511,43 @@ def tatoeba_sentences(details, cc0):
                 yield columns[0], columns[2], owner, "CC0 1.0" if columns[0] in open_ids else "CC BY 2.0 FR"
 
 
-def tatoeba_provenance(record):
-    sentence_id, owner, license_name = record
-    provenance = {**TATOEBA, "recordID": sentence_id, "license": license_name,
-                  "sourceURL": f"https://tatoeba.org/en/sentences/show/{sentence_id}"}
-    if owner:
-        provenance["attribution"] = owner
-    return provenance
-
-
-def add_tatoeba_examples(entries, sentences, maximum=3, index=None):
-    """Gives a single-sense entry with no example, whose spelling no other sense in the pack shares,
-    up to ``maximum`` Tatoeba sentences that contain it once (``english_examples.add_matched_examples``).
-    Returns the number of entries that gained one."""
-    return add_matched_examples(entries, ((text, (sentence_id, owner, license_name))
-                                          for sentence_id, text, owner, license_name in sentences),
-                                tatoeba_provenance, maximum, index)
-
-
-LEIPZIG = {"sourceID": "leipzig-wikipedia", "sourceName": "Wikipedia (Leipzig Corpora Collection)",
-           "attribution": "Wikipedia contributors; sentences compiled by the Leipzig Corpora Collection",
-           "license": "CC BY-SA"}
-
-
-def leipzig_sources(path):
-    """{sentence number: Wikipedia article URL} from a Leipzig archive's ``-inv_so`` and ``-sources``."""
-    urls, sentence_source = {}, {}
-    with tarfile.open(path, "r:*") as archive:
-        for member in archive:
-            if member.name.endswith("-sources.txt") or member.name.endswith("-inv_so.txt"):
-                for line in archive.extractfile(member).read().decode("utf-8").splitlines():
-                    first, _, second = line.partition("\t")
-                    if member.name.endswith("-sources.txt"):
-                        urls[first] = second.split("\t")[0]
-                    else:
-                        sentence_source[second] = first
-    return {sentence: urls[source] for sentence, source in sentence_source.items() if source in urls}
-
-
-def add_leipzig_examples(entries, path, maximum=3, index=None):
-    """``add_tatoeba_examples`` for the Wikipedia sentences of a Leipzig Corpora Collection archive;
-    each example links its Wikipedia article. Returns the number of entries that gained one."""
-    urls = leipzig_sources(path)
-
-    def provenance(number):
-        result = {**LEIPZIG, "recordID": number}
-        url = urls.get(number, "")
-        if url.startswith("http://en.wikipedia.org/"):
-            url = "https://" + url[len("http://"):]
-        if url.startswith("https://en.wikipedia.org/"):
-            result["sourceURL"] = url
-        return result
-
-    return add_matched_examples(entries, ((text, number) for text, number in leipzig_sentences(path) if clean_wikipedia(text)),
-                                provenance, maximum, index)
-
-
-def clean_wikipedia(text):
-    """A readable Wikipedia sentence of at most 30 words, with at most one parenthesis and without
-    leftovers of article markup: templates ("... fell by 2.2%. citation United Kingdom During ...",
-    "Click here for more information. main infobox Fermium is ..."), a section heading run into the
-    sentence ("Application software The subroutine concept ..."), or a sentence break before a
-    lowercase word."""
-    return (readable(text) and len(text.split()) <= 30 and text.count("(") <= 1
-            and not re.search(r"\b(?:citation|infobox|main|Click here)\b|ISBN|\[|\]|[.!?] [a-z]", text)
-            and not re.search(r"[a-z] (?:The|A|An|In|On|At|This|These|It|He|She|They|During|After|Since|When) ", text))
-
-
-def add_semcor_counts(entries, counts):
-    """Gives a lowercase Wiktionary-only entry of an open part of speech the number of words SemCor
-    tags with that lemma and part of speech (``english_examples.semcor_tag_counts``) as its
-    ``neoanki.senseTagCount``: the same SemCor evidence the OEWN entries' counts come from, so
-    Reading Mode ranks the adverb *wherefore* (2 tags) before the noun (none). Returns the number of
-    entries that gained one."""
-    gained = 0
+def add_tatoeba_examples(entries, sentences, maximum=3):
+    """Gives a single-sense entry with no example up to ``maximum`` sentences containing one of its
+    spellings exactly once. Returns the number of entries that gained one."""
+    wanted = {}
     for entry in entries:
-        canonical = entry["canonicalForm"]
-        word, traits = canonical["text"]["value"], canonical["grammaticalFeatures"]
-        if not entry["id"].startswith("wiktionary:") or word != word.lower() or any(t["name"] == SENSE_TAG_COUNT for t in traits):
+        if len(entry["senses"]) == 1 and not entry["senses"][0]["examples"]:
+            headword = entry["canonicalForm"]["text"]["value"]
+            if " " not in headword:
+                wanted.setdefault(headword.lower(), []).append(entry)
+    if not wanted:
+        return 0
+    found = {}
+    for sentence_id, text, owner, license_name in sentences:
+        if len(text) > MAX_EXAMPLE_CODEPOINTS:
             continue
-        part = next((trait["value"] for trait in traits if trait["name"] == "partOfSpeech"), None)
-        if count := counts.get((word, part)):
-            traits.append({"name": SENSE_TAG_COUNT, "value": str(count)})
-            gained += 1
+        for token in set(re.findall(r"[A-Za-z][A-Za-z'-]*", text)):
+            key = token.lower()
+            if key in wanted and len(found.setdefault(key, [])) < maximum:
+                found[key].append((sentence_id, text, owner, license_name))
+    gained = 0
+    for key, entries in wanted.items():
+        for entry in entries:
+            spellings = [entry["canonicalForm"]["text"]["value"]] + [form["text"]["value"] for form in entry["forms"]]
+            examples = []
+            for sentence_id, text, owner, license_name in found.get(key, []):
+                target = unique_target(text, spellings, "en")
+                if not target:
+                    continue
+                provenance = {**TATOEBA, "recordID": sentence_id, "license": license_name,
+                              "sourceURL": f"https://tatoeba.org/en/sentences/show/{sentence_id}"}
+                if owner:
+                    provenance["attribution"] = owner
+                examples.append({"text": localized(text, "en"), "target": target, "provenance": provenance})
+            if examples:
+                entry["senses"][0]["examples"] = examples
+                gained += 1
     return gained
-
-
-def add_sense_tagged_examples(entries, semcor=None, gloss_corpus=None, stats=None):
-    """SemCor sentences for the OEWN senses they tag, then Gloss Corpus definitions for OEWN senses
-    still without an example (``english_examples``)."""
-    stats = stats if stats is not None else {}
-    senses = oewn_senses(entries)
-    if semcor:
-        stats["wiktionary_entries_with_semcor_counts"] = add_semcor_counts(entries, semcor_tag_counts(semcor_sentences(semcor)))
-        stats["senses_gaining_semcor_examples"], stats["semcor_examples"] = add_tagged_examples(
-            senses, semcor_examples(semcor_sentences(semcor)), SEMCOR, MAX_SEMCOR_EXAMPLES_PER_SENSE)
-    if gloss_corpus:
-        examples = ((key, text, start, end, synset_id, gloss_attribution(term, synset_id))
-                    for key, text, start, end, synset_id, term in gloss_examples(gloss_definitions(gloss_corpus)))
-        stats["senses_gaining_gloss_examples"], stats["gloss_examples"] = add_tagged_examples(
-            senses, examples, GLOSS_CORPUS, MAX_GLOSS_EXAMPLES_PER_SENSE, only_empty=True)
-    return stats
-
-
-def oanc_sample_size(path):
-    """The number of tokens in OANC's written sample: a lemma's count over its count per million."""
-    with open(path, encoding="utf-8", newline="") as source:
-        for row in csv.DictReader(source):
-            if float(row["per_million"]) > 1000:
-                return round(int(row["count"]) * 1_000_000 / float(row["per_million"]))
-    raise ValueError(f"no frequent lemma in {path}")
-
-
-def inflections_of_others(entries):
-    """Lowercase spellings that are an inflected form of another lowercase entry (putting: put)."""
-    result = set()
-    for entry in entries:
-        headword = entry["canonicalForm"]["text"]["value"]
-        if headword == headword.lower():
-            result.update(form["text"]["value"] for form in entry["forms"]
-                          if form["kind"] == "inflected" and form["text"]["value"] != headword)
-    return result
 
 
 def main():
@@ -782,35 +559,20 @@ def main():
     parser.add_argument("--tatoeba-cc0", type=Path, help="eng_sentences_CC0.tsv.bz2")
     parser.add_argument("--tatoeba-max-examples", type=int, default=3)
     parser.add_argument("--cmudict", type=Path, help="cmudict.dict: US IPA for entries Wiktionary and OEWN leave without")
-    parser.add_argument("--britfone", type=Path, help="britfone.main.3.0.1.csv: UK IPA for entries Wiktionary and OEWN leave without")
-    parser.add_argument("--semcor", type=Path, help="NLTK semcor.zip (SemCor 3.0): sense-tagged Brown Corpus sentences")
-    parser.add_argument("--gloss-corpus", type=Path, help="WordNet-3.0-glosstag.tar.bz2 (Princeton WordNet Gloss Corpus)")
-    parser.add_argument("--leipzig", type=Path, help="eng_wikipedia_2016_1M.tar.gz (Leipzig Corpora Collection)")
-    parser.add_argument("--wordfreq", type=Path, help="wordfreq large_en.msgpack.gz: frequencies for words OANC lacks")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     data = english_data()
     oanc = oanc_counts(args.oanc)
     wiktionary = Wiktionary.read(args.wiktionary)
     stats = {"wiktionary_records": wiktionary.records, "wiktionary_form_of_records": wiktionary.form_of_records}
-    entries = list(merged_entries(wordnet_records(args.wordnet, data), wiktionary, oanc, stats, Synsets.read(args.wordnet)))
-    add_sense_tagged_examples(entries, args.semcor, args.gloss_corpus, stats)
-    index = SpellingIndex(entries)
+    entries = list(merged_entries(wordnet_records(args.wordnet, data), wiktionary, oanc, stats))
     if args.tatoeba_details and args.tatoeba_cc0:
         stats["entries_with_tatoeba_examples"] = add_tatoeba_examples(
-            entries, tatoeba_sentences(args.tatoeba_details, args.tatoeba_cc0), args.tatoeba_max_examples, index)
-    if args.leipzig:
-        stats["entries_with_leipzig_examples"] = add_leipzig_examples(entries, args.leipzig, args.tatoeba_max_examples, index)
-    order_examples(entries)
+            entries, tatoeba_sentences(args.tatoeba_details, args.tatoeba_cc0), args.tatoeba_max_examples)
     stats["entries_sharing_ipa"], stats["entries_with_cmudict_ipa"] = fill_pronunciations(
-        entries, cmudict_pronunciations(args.cmudict) if args.cmudict else None, wiktionary.form_pronunciations)
-    if args.britfone:
-        stats["entries_with_britfone_ipa"] = add_britfone(entries, britfone_pronunciations(args.britfone))
+        entries, cmudict_pronunciations(args.cmudict) if args.cmudict else None)
     totals = {word: sum(counts.values()) for word, counts in oanc.items()}
     word_frequencies(entries, data["usage"], totals)
-    if args.wordfreq:
-        stats["entries_with_wordfreq_frequency"] = wordfreq_frequencies(
-            entries, wordfreq_table(args.wordfreq), oanc_sample_size(args.oanc), usage_count, inflections_of_others(entries))
     with args.output.open("x", encoding="utf-8") as output:
         for entry in entries:
             output.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")

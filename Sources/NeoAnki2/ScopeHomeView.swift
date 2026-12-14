@@ -9,8 +9,7 @@ import SwiftUI
 /// start. Enumerating items is a separate, deliberate mode.
 struct ScopeHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var hasStandaloneLesson = false
-    @State private var courseProgress: CourseProgress?
+    @State private var course: CourseFeatureModel
     @State private var statistics: StatisticsFeatureModel
     @Bindable var itemsModel: ItemBrowserFeatureModel
     let scope: StudyScope
@@ -29,7 +28,7 @@ struct ScopeHomeView: View {
 
     private var presentation: ScopeHomePresentation {
         ScopeHomePresentation(summary: summary, scope: scope.filter, isLoading: itemsModel.isLoading,
-                              hasStandaloneLesson: hasStandaloneLesson)
+                              hasStandaloneLesson: course.isLessonReady)
     }
 
     init(
@@ -54,6 +53,7 @@ struct ScopeHomeView: View {
         self.onAddItem = onAddItem
         self.onOpenBacklog = onOpenBacklog
         _statistics = State(initialValue: statistics)
+        _course = State(initialValue: CourseFeatureModel { [itemsModel] in await itemsModel.courseProgress(in: $0) })
     }
 
     var body: some View {
@@ -85,15 +85,7 @@ struct ScopeHomeView: View {
         }
         .background(DesignSystem.detailBackground)
         .navigationTitle(scope.label)
-        .task(id: scope.filter) {
-            hasStandaloneLesson = false
-            courseProgress = nil
-            let progress = await itemsModel.courseProgress(in: scope.filter)
-            if !Task.isCancelled {
-                courseProgress = progress
-                hasStandaloneLesson = progress?.isLessonReady ?? false
-            }
-        }
+        .task(id: scope.filter) { await course.load(scope: scope.filter) }
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 // Shortcuts live on the menu commands, which is where macOS
@@ -139,8 +131,8 @@ struct ScopeHomeView: View {
                     }
                     // Lessons read and material introduced, kept apart from the
                     // card memory counts above.
-                    if let courseProgress {
-                        CourseProgressView(progress: courseProgress)
+                    if let progress = course.progress {
+                        CourseProgressView(progress: progress)
                     }
                     if let snapshot = statistics.snapshot, !snapshot.todayDeckActivity.isEmpty {
                         StatisticsDeckActivityView("Today by deck", activity: snapshot.todayDeckActivity)
@@ -254,7 +246,7 @@ struct ScopeHomeView: View {
             }
 
             if case .deck = scope.filter {
-                ExtraStudyAction(regularStudyReady: summary.hasDueCards || hasStandaloneLesson,
+                ExtraStudyAction(regularStudyReady: summary.hasDueCards || course.isLessonReady,
                                  availability: extraStudyAvailability, prepare: prepareExtraStudy)
                     .buttonStyle(.bordered)
             }

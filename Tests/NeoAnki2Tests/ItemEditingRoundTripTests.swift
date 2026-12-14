@@ -48,6 +48,8 @@ import Testing
             case .imageOcclusion: value = .imageOcclusion(.init(image: imageRef, masks: [.init(group: 1, rect: .init(x: 0.1, y: 0.1, width: 0.2, height: 0.2), answerText: "Bridge")], nextGroup: 2))
             case .studyExercise:
                 value = .studyExercise(.init(mode: .rewrite, prompt: "Write in the past tense.", answers: [["I walked."]]))
+            case .document:
+                value = .document(RichDocument(blocks: [.heading([.span(Span("Міст"))], level: 1, number: nil), .divider]))
             case .image, .audio, .gif, .video:
                 let kind = try #require(field.type.mediaKind)
                 value = .media(try #require(references[kind]))
@@ -95,6 +97,10 @@ import Testing
                 let exercise = StudyExercise(mode: .rewrite, prompt: "Write in the future tense.", answers: [["I will walk."]])
                 snapshot.fieldText[field.id] = exercise.editorText
                 expected.fields[index].value = .studyExercise(exercise)
+            case .document:
+                let document = RichDocument(blocks: [.callout(kind: .incorrect, title: nil, blocks: [.paragraph([.span(Span("Виправлено"))])])])
+                snapshot.fieldDocuments[field.id] = document
+                expected.fields[index].value = .document(document)
             case .image, .audio, .gif, .video:
                 snapshot.fieldMediaAltText[field.id] = "Corrected description"
                 var ref = try #require(snapshot.fieldMedia[field.id])
@@ -107,7 +113,7 @@ import Testing
         #expect(await model.updateItem(id: item.id, fieldSpans: snapshot.fieldSpans,
             fieldText: snapshot.fieldText, fieldMedia: snapshot.fieldMedia,
             fieldMediaAltText: snapshot.fieldMediaAltText, fieldClozeBlanks: snapshot.fieldClozeBlanks,
-            fieldOcclusions: snapshot.fieldOcclusions))
+            fieldOcclusions: snapshot.fieldOcclusions, fieldDocuments: snapshot.fieldDocuments))
         #expect(model.errorMessage == nil)
         let reopened = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
         #expect(try await reopened.fetchItem(id: item.id)?.item == expected)

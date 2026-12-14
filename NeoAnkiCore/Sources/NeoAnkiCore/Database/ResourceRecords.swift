@@ -179,6 +179,8 @@ public enum SynchronizedLibraryMutation: Sendable {
     case itemTypeMembership(ItemTypeMembershipRecord)
     case schedulingSettings(SchedulingSettingsRecord)
     case portableTypeMapping(PortableItemTypeMappingRecord)
+    case course(CourseRecord)
+    case lessonProgress(CourseLessonProgress)
     case tombstone(kind: LibraryResourceKind, id: String)
 }
 
@@ -208,9 +210,7 @@ public extension ItemStore {
             reviewCount += try await database.countRawReviewLogs(for: card.id)
         }
         let mediaCount = items.reduce(0) { total, record in
-            total + record.item.fields.count { field in
-                field.value.mediaReference != nil
-            }
+            total + record.item.fields.reduce(0) { $0 + $1.value.mediaReferences.count }
         }
         return DeckDeletionImpact(
             deckCount: descendants.count,
@@ -308,7 +308,7 @@ public extension ItemStore {
 
     func synchronizedMediaHashes(deckIDs: Set<UUID>) async throws -> Set<String> {
         let items = try await database.fetchItems(deckIDs: deckIDs)
-        return Set(items.flatMap { $0.item.fields.compactMap { $0.value.mediaReference?.assetHash } })
+        return Set(items.flatMap { $0.item.fields.flatMap(\.value.mediaReferences).map(\.assetHash) })
     }
 
     func synchronizedReviewRecord(id: UUID) async throws -> SynchronizedReviewRecord {

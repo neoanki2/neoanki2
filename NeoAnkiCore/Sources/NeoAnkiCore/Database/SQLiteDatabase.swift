@@ -509,7 +509,8 @@ actor SQLiteDatabase {
             let resolved = try extraStudyScope(scope)
             guard let candidates = try extraStudyCandidates(scope: resolved, asOf: now) else { return [] }
             let hasWork = try hasDueStudyWork(scope: resolved, asOf: now, newOnly: true)
-            let sql = "SELECT cards.* " + candidates.sql + " ORDER BY cards.due_at, cards.id"
+            let courseRank = courseNewCardRankSQL(itemColumn: "cards.item_id").map { $0 + ", " } ?? ""
+            let sql = "SELECT cards.* " + candidates.sql + " ORDER BY \(courseRank)cards.due_at, cards.id"
                 + studyQueueLimitSQL(hasWork ? nil : limit)
             var cards = try query(sql, bindings: candidates.bindings).map { try decodeCard(from: $0) }
             if hasWork {
@@ -751,22 +752,6 @@ actor SQLiteDatabase {
         for observer in changeObservers.values { observer.continuation.yield(cursor) }
         for observer in vocabularyObservers.values { observer.yield(()) }
         for observer in learningTimeObservers.values { observer.yield(()) }
-    }
-
-    func applyAcademyRuby(_ plan: AcademyRubyMigrationPlan) throws -> AcademyRubyMigrationResult {
-        let version = try schemaVersion()
-        guard version == Schema.version, try tableExists("api_transaction_context") else {
-            throw DatabaseError.unsupportedSchemaVersion(version)
-        }
-        changeTrackingReady = true
-        return try performAcademyRuby(plan)
-    }
-
-    func updateAcademyItemFields(_ item: Item, type: ItemType, createdAt: Date, fields: Data, at now: Date) throws {
-        try execute("UPDATE items SET fields = ?, updated_at = ? WHERE id = ?;", bindings: [
-            .blob(fields), .double(now.timeIntervalSince1970), .text(item.id.uuidString),
-        ])
-        try upsertBrowseProjection(item, itemType: type, createdAt: createdAt)
     }
 
     func migrate() throws {
@@ -1135,6 +1120,11 @@ actor SQLiteDatabase {
             }
             if current < 42, try tableExists("items"), try !columnExists("source", in: "items") {
                 try execute("ALTER TABLE items ADD COLUMN source BLOB;")
+            }
+            if current < 43, try tableExists("decks"), try tableExists("items"), try tableExists("cards"),
+               try tableExists("item_types"), try tableExists("api_changes") {
+                for sql in Schema.courseStatements { try execute(sql) }
+                try migrateLegacyCoursesV43()
             }
 
             try execute(
@@ -4531,6 +4521,10 @@ actor SQLiteDatabase {
         ]
 
         var previousStage = "limited_new_0"
+        // Which survivors a stage admits does not change how many survive, so
+        // counts keep the plain due order. Courses introduce in course order.
+        let courseRank = countsOnly ? nil : courseNewCardRankSQL(itemColumn: "candidates.item_id")
+        let rankOrder = (courseRank.map { $0 + ", " } ?? "") + "candidates.due_at ASC, candidates.id ASC"
         for (offset, depth) in limiters.depths.enumerated() {
             let stage = offset + 1
             let rankedStage = "ranked_new_\(stage)"
@@ -4544,7 +4538,7 @@ actor SQLiteDatabase {
                         limiter.remaining_capacity,
                         ROW_NUMBER() OVER (
                             PARTITION BY limiter.limiter_id
-                            ORDER BY candidates.due_at ASC, candidates.id ASC
+                            ORDER BY \(rankOrder)
                         ) AS limiter_rank
                     FROM \(previousStage) AS candidates
                     LEFT JOIN card_limiters AS limiter
@@ -4601,6 +4595,7 @@ actor SQLiteDatabase {
     ) -> (sql: String, bindings: [Binding]) {
         let deckValues = Array(repeating: "(?)", count: limiter.deckIDs.count)
             .joined(separator: ", ")
+        let courseRank = courseNewCardRankSQL(itemColumn: "cards.item_id").map { $0 + ", " } ?? ""
         // Uncorrelated membership tests let SQLite build each lookup once.
         // A correlated EXISTS can rerun the ordered top-K query for every due card.
         return (
@@ -4618,7 +4613,7 @@ actor SQLiteDatabase {
                   AND cards.phase = 'new'
                   AND (\(familyEligibility))
                   AND cards.due_at <= ?
-                ORDER BY cards.due_at ASC, cards.id ASC
+                ORDER BY \(courseRank)cards.due_at ASC, cards.id ASC
                 LIMIT ?
             ),
             eligible_due AS (
@@ -5919,6 +5914,12 @@ actor SQLiteDatabase {
     ) throws -> (sql: String, bindings: [Binding]) {
         if isNew {
             let studyDay = studyDay ?? ""
+            // A deck's course decides the order its new cards appear in. Study
+            // across all decks keeps the library-wide due order between decks.
+            let courseRank: (String) -> String = { column in
+                guard case .decks = scope else { return "" }
+                return self.courseNewCardRankSQL(itemColumn: column).map { $0 + ", " } ?? ""
+            }
             if case .none = try newCardLimitShape(scope: scope, studyDay: studyDay) {
                 let filter = scopeClause(scope, column: "cards.deck_id")
                 let family = try newFamilyEligibilitySQL(scope: scope, asOf: now)
@@ -5940,7 +5941,7 @@ actor SQLiteDatabase {
                     WHERE cards.is_suspended = 0 AND cards.phase = 'new'
                       AND \(usableStudyCardSQL()) AND cards.due_at <= ?
                       AND \(filter.sql) AND (\(family))
-                    ORDER BY cards.due_at ASC, cards.id ASC
+                    ORDER BY \(courseRank("cards.item_id"))cards.due_at ASC, cards.id ASC
                     """ + studyQueueLimitSQL(limit),
                     [.double(now.timeIntervalSince1970)] + filter.bindings)
             }
@@ -5956,7 +5957,7 @@ actor SQLiteDatabase {
                        memory_parameter_set_id, scheduling_history_origin
                 FROM eligible_due
                 WHERE phase = 'new'
-                ORDER BY due_at ASC, id ASC
+                ORDER BY \(courseRank("eligible_due.item_id"))due_at ASC, id ASC
                 """
             sql += studyQueueLimitSQL(limit)
             return (sql, eligible.bindings)
@@ -7340,9 +7341,8 @@ actor SQLiteDatabase {
 
     private func mediaReferenceCounts(in item: Item) -> [String: Int] {
         var counts: [String: Int] = [:]
-        for field in item.fields {
-            guard let ref = field.value.mediaReference,
-                  isValidMediaHash(ref.assetHash),
+        for ref in item.fields.flatMap(\.value.mediaReferences) {
+            guard isValidMediaHash(ref.assetHash),
                   MediaValidation.allowedExtensions(for: ref.kind)
                       .contains(ref.fileExtension.lowercased())
             else {
@@ -7378,10 +7378,7 @@ actor SQLiteDatabase {
     }
 
     private func mediaReservationIDs(in item: Item) -> Set<UUID> {
-        Set(item.fields.compactMap { field in
-            guard let ref = field.value.mediaReference else { return nil }
-            return ref.reservationID
-        })
+        Set(item.fields.flatMap(\.value.mediaReferences).compactMap(\.reservationID))
     }
 
     private func applyMediaReferenceDeltas(
@@ -7462,8 +7459,7 @@ actor SQLiteDatabase {
         now: Date
     ) throws {
         var existingCounts = previous.map(mediaReferenceCounts(in:)) ?? [:]
-        for field in item.fields {
-            guard let ref = field.value.mediaReference else { continue }
+        for ref in item.fields.flatMap(\.value.mediaReferences) {
             if existingCounts[ref.assetHash, default: 0] > 0 {
                 existingCounts[ref.assetHash, default: 0] -= 1
                 continue
@@ -7535,9 +7531,8 @@ actor SQLiteDatabase {
         guard try tableExists("items") else { return }
         for persisted in try fetchItems() {
             var descriptors: [String: MediaAssetDescriptor] = [:]
-            for field in persisted.item.fields {
-                guard let ref = field.value.mediaReference,
-                      isValidMediaHash(ref.assetHash),
+            for ref in persisted.item.fields.flatMap(\.value.mediaReferences) {
+                guard isValidMediaHash(ref.assetHash),
                       MediaValidation.allowedExtensions(for: ref.kind)
                           .contains(ref.fileExtension.lowercased())
                 else {
@@ -8769,6 +8764,10 @@ actor SQLiteDatabase {
                     }
                 case let .portableTypeMapping(record):
                     try persistPortableItemTypeMapping(originLibraryID: record.originLibraryID, originTypeID: record.originTypeID, schemaDigest: record.schemaDigest, localTypeID: record.localTypeID)
+                case let .course(record):
+                    try applySynchronizedCourse(record)
+                case let .lessonProgress(record):
+                    try applySynchronizedLessonProgress(record)
                 case let .tombstone(kind, id):
                     try applySynchronizedTombstone(kind: kind, id: id)
                 }
@@ -8890,6 +8889,10 @@ actor SQLiteDatabase {
         case .portableTypeMapping:
             let parts = id.split(separator: ":", maxSplits: 2).map(String.init)
             if parts.count == 3 { try execute("DELETE FROM portable_item_type_mappings WHERE origin_library_id = ? AND origin_type_id = ? AND schema_digest = ?;", bindings: [.text(parts[0]), .text(parts[1]), .text(parts[2])]) }
+        case .course:
+            if let uuid = UUID(uuidString: id) { try execute("DELETE FROM deck_courses WHERE deck_id = ?;", bindings: [.text(uuid.uuidString)]) }
+        case .lessonProgress:
+            if let uuid = UUID(uuidString: id) { try execute("DELETE FROM course_lesson_progress WHERE item_id = ?;", bindings: [.text(uuid.uuidString)]) }
         case .library, .review, .studyResponse, .media:
             break
         }

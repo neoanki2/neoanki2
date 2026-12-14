@@ -126,38 +126,6 @@ package struct ScopeUpcomingChart: View {
     }
 }
 
-/// Position in an ordered course and the new material it has introduced.
-/// Kept apart from card counts: reading a lesson is not remembering a card.
-package struct CourseProgressView: View {
-    private let progress: CourseProgress
-
-    package init(progress: CourseProgress) { self.progress = progress }
-
-    package var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Course progress")
-                .font(.body.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-            Text(positionText)
-                .font(.subheadline)
-            Text("\(progress.lessonsRead) of \(progress.lessonCount) lessons read · "
-                 + "\(progress.introducedCards) of \(progress.courseCards) course cards introduced")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("scopeHomeCourseProgress")
-    }
-
-    private var positionText: String {
-        guard let next = progress.nextLesson else { return "Every lesson is read." }
-        let place = "Unit \(next.unit), lesson \(next.lesson)"
-        return progress.isLessonReady ? "\(place) is ready to read." : "\(place) is next, after today's new cards."
-    }
-}
-
 /// Deck Settings' projection of the coming weeks for the limit being edited.
 package struct DeckWorkloadPreviewSection: View {
     @Bindable private var model: DeckWorkloadPreviewModel

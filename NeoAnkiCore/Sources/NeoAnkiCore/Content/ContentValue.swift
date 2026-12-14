@@ -22,6 +22,8 @@ public enum ContentValue: Codable, Equatable, Sendable {
     case checkbox(Bool)
     case rows([ItemListRow])
     case studyExercise(StudyExercise)
+    /// Structured long-form content such as a lesson.
+    case document(RichDocument)
     /// No content.
     case empty
 
@@ -41,6 +43,8 @@ public enum ContentValue: Codable, Equatable, Sendable {
             return string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case let .rows(rows):
             return rows.isEmpty
+        case let .document(document):
+            return document.isEmpty
         case .imageOcclusion, .number, .checkbox, .media, .studyExercise:
             return false
         }
@@ -184,9 +188,34 @@ public struct Span: Codable, Equatable, Sendable {
 public struct RubyAnnotation: Codable, Equatable, Sendable {
     public static let maximumReadingBytes = 1_024
     public let reading: String
+    /// Whether the reading is always drawn or revealed when the learner asks.
+    public var visibility: Visibility
 
-    public init(reading: String) {
+    public enum Visibility: String, Codable, Sendable, CaseIterable {
+        case always
+        /// Shown on tap or click, or always when the reader shows all readings.
+        case onDemand
+    }
+
+    public init(reading: String, visibility: Visibility = .always) {
         self.reading = reading
+        self.visibility = visibility
+    }
+
+    private enum CodingKeys: String, CodingKey { case reading, visibility }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reading = try container.decode(String.self, forKey: .reading)
+        visibility = try container.decodeIfPresent(Visibility.self, forKey: .visibility) ?? .always
+    }
+
+    /// `always` is omitted so content written before on-demand readings
+    /// existed keeps its byte-identical encoding and digests.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(reading, forKey: .reading)
+        if visibility != .always { try container.encode(visibility, forKey: .visibility) }
     }
 
     public func isValid(for base: String) -> Bool {
@@ -233,9 +262,46 @@ public enum RichTextValidation {
             return components.host?.isEmpty == false
         case "mailto":
             return !components.path.isEmpty
+        case InternalItemLink.scheme:
+            return InternalItemLink(url: value) != nil
         default:
             return false
         }
+    }
+}
+
+/// A link from rich text to another item in the library, written as
+/// `neoanki://item/<UUID>`. It is the only accepted `neoanki` link form;
+/// a query, fragment, port, credentials, or extra path segments are rejected.
+public struct InternalItemLink: Equatable, Hashable, Sendable {
+    public static let scheme = "neoanki"
+    static let host = "item"
+
+    public let itemID: UUID
+
+    public init(itemID: UUID) {
+        self.itemID = itemID
+    }
+
+    /// Parses `neoanki://item/<UUID>`. The UUID may use either letter case.
+    public init?(url value: String) {
+        guard value.utf8.count <= RichTextValidation.maximumLinkBytes,
+              value.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
+              let components = URLComponents(string: value),
+              components.scheme?.lowercased() == Self.scheme,
+              components.host?.lowercased() == Self.host,
+              components.user == nil, components.password == nil, components.port == nil,
+              components.query == nil, components.fragment == nil,
+              components.percentEncodedPath.hasPrefix("/")
+        else { return nil }
+        let identifier = components.percentEncodedPath.dropFirst()
+        guard identifier.count == 36, let itemID = UUID(uuidString: String(identifier)) else { return nil }
+        self.itemID = itemID
+    }
+
+    /// The canonical form, with a lowercase identifier.
+    public var url: String {
+        "\(Self.scheme)://\(Self.host)/\(itemID.uuidString.lowercased())"
     }
 }
 

@@ -31,6 +31,8 @@ public enum ItemDisplay {
             return exercise.stimulus.isEmpty ? exercise.options.map(\.label).joined(separator: " / ") : exercise.stimulus
         case let .checkbox(checked):
             return checked ? "Checked" : "Unchecked"
+        case let .document(document):
+            return document.plainText
         case .rows, .empty:
             return ""
         }
@@ -58,7 +60,7 @@ public extension FieldDef {
         switch type {
         case .text, .richText, .number, .cloze, .studyExercise:
             return true
-        case .audio, .image, .gif, .video, .imageOcclusion, .checkbox:
+        case .audio, .image, .gif, .video, .imageOcclusion, .checkbox, .document:
             return false
         }
     }
@@ -101,6 +103,8 @@ public extension FieldDef {
             return (try? StudyExercise(editorText: plain)).map(ContentValue.studyExercise) ?? .empty
         case .cloze:
             return plain.isEmpty ? .empty : .cloze(plain, blanks: [])
+        case .document:
+            return plain.isEmpty ? .empty : .document(RichDocument(blocks: [.paragraph(merged.map(DocumentInline.span))]))
         case .audio, .image, .gif, .video, .imageOcclusion, .checkbox:
             return .empty
         }

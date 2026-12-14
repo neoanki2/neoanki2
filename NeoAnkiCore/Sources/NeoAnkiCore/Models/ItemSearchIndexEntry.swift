@@ -92,6 +92,8 @@ public struct ItemSearchIndexEntry: Sendable, Equatable {
             return ""
         case let .rows(rows):
             return rows.flatMap(\.values).map { searchableText($0.value) }.joined(separator: " ")
+        case let .document(document):
+            return document.plainText
         case .empty:
             return ""
         }
@@ -118,6 +120,15 @@ public struct ItemSearchIndexEntry: Sendable, Equatable {
                 row.values.sorted { $0.fieldID.uuidString < $1.fieldID.uuidString }
                     .map { identityText($0.value) }.joined(separator: "\u{1F}")
             }.joined(separator: "\u{1E}")
+        case let .document(document):
+            // Media is identified by its bytes, as for media fields, not by
+            // the per-reference identifier a re-upload or import assigns.
+            let unidentified = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+            return "document:" + encoded(document.transformed(media: { reference in
+                MediaRef(id: unidentified, kind: reference.kind, assetHash: reference.assetHash,
+                         fileExtension: reference.fileExtension, durationMs: reference.durationMs,
+                         altText: reference.altText)
+            }))
         case .text, .rich, .number, .empty:
             return searchableText(value)
         }

@@ -169,81 +169,13 @@ open sources offer:
   of the word they name, so a lookup gives that word's meanings. Proper nouns that only say what kind of name they are ("A
   surname.", "A town in Essex, England.") are left out to keep the pack within
   the 4 GB limit; Wiktionary records carry only their source and record IDs, and
-  the manifest names every source's attribution and license. Kaikki's relation
-  notes listed as examples ("Near-synonyms: lockkeeper, locktender") are dropped.
-
-  A Wiktionary sense also repeats an OEWN sense when it paraphrases it
-  (`english_senses.py`): one of its gloss parts is a synonym from that sense's
-  synset with no other sense in OEWN (*portent*: "...; an omen." is OEWN's "a sign
-  of something about to happen", whose synset holds *omen*; "a marvel; prodigy"
-  stays a sense of its own, because *prodigy* is also a gifted child), or, for a
-  word OEWN gives one sense, the whole gloss names that sense's hypernym (*mom*:
-  "Mother."). A gloss that names two OEWN senses so is not merged. Within a part of
-  speech, Wiktionary's obsolete, archaic, dated and rare senses follow its other
-  senses (*may*: "To be able" before "To be strong"). Each sense lists examples
-  with a cloze target first, then modern ones before early modern quotations
-  (long s, "VV" for W, *liue* and *vnto* spellings, or a reference dated before
-  1700); quoted text is never changed.
-
-  A lowercase Wiktionary-only entry of an open part of speech takes SemCor's count
-  of words tagged with that lemma and part of speech as its
-  `neoanki.senseTagCount`, the evidence OEWN entries' counts come from, including
-  tags of WordNet 1.6 senses that WordNet 3.0 dropped: SemCor tags *wherefore* as an
-  adverb twice and never as a noun, so Reading Mode shows the adverb ("Why, for
-  what reason") before the OEWN noun of "the whys and wherefores".
-
-  More examples come only where their sense is known (`english_examples.py`):
-
-  - **SemCor 3.0** sentences give each Open English WordNet sense the Brown Corpus
-    words Princeton tagged with it by hand, up to three per sense and six in all
-    (*poet*, *bombing*, phrasal verbs such as *take off* and *add up* when written
-    together). OEWN sense IDs are escaped WordNet sense keys
-    (`oewn-poet__1.18.00..` is `poet%1:18:00::`), so SemCor's WordNet 3.0 keys
-    map directly; a key OEWN no longer has is skipped. A tag whose surface is not
-    written like its lemma (as many words, capitals only for a capitalized entry)
-    is skipped too: SemCor tags the blood groups "ABO" with *Abo*.
-  - The **Princeton WordNet Gloss Corpus** tags words in WordNet 3.0 definitions
-    by hand. A sense with no other example gets up to two definitions that use it,
-    attributed to the defined word: *lagoon* — "an island consisting of a circular
-    coral reef surrounding a lagoon" (definition of *atoll*). The corpus's usage
-    examples carry only automatic tags of the synset's own words, which OEWN already
-    shows, and are not used.
-  - **Tatoeba** and **Wikipedia** sentences (the Leipzig Corpora Collection's
-    `eng_wikipedia_2016_1M`) carry no sense, so up to three go only to an entry with
-    one sense whose spelling no other sense in the pack shares, counting every
-    entry's canonical and inflected and variant forms (the noun *felt* gets none:
-    *felt* is also a form of *feel*). The spelling must occur once, as the entry
-    writes it, and not inside a longer phrase the pack lists (*Blue Lagoon*).
-    Plain text cannot tell a word's other uses apart, so these are left out:
-    capitalized words and abbreviations (Wikipedia's *Arava* is an aircraft, the
-    pack's a drug), a capitalized first word, spellings with digits ("on April 14"
-    is a date, not the holiday), lowercase phrases ("Some fish fly.", "Does this
-    insect bite?") and verb phrases (*run across* the street). Capitalized phrases
-    (*Republican Party*) are matched. Wikipedia sentences have at most 30 words and
-    no markup leftovers, and link their article.
-
-  An entry without IPA takes the IPA of its spelling's other entries and of
-  Wiktionary's form-of records of that spelling when they all agree (*few*;
-  *bombing* from the verb form), else a CMUdict pronunciation converted to IPA with
-  stress marks (`/ˌsɛɹənˈdɪpɪti/`), and a spelling OEWN and Wiktionary do not
-  pronounce also takes Britfone's UK pronunciation, its stress marks moved from
-  the vowel to the syllable's onset (`/ˈɔːɡəˌnaɪzd/`). Both follow the same rule:
-  every variant for a spelling's only entry, else only a single variant, because
-  the variants of a heteronym (*record*) belong to different parts of speech. No
-  pronunciation is generated from spelling: a grapheme-to-phoneme guess is not
-  reliable for English. Phrases and phrasal verbs keep only the IPA Wiktionary
-  gives them, because joining their words' IPA would guess both the stress and the
-  form of words such as *live* and *close*.
-
-  Each lowercase word has one `frequency` on its most used entry: its total OANC
-  written count over every tag or, for a word the OANC list lacks (*theatre*,
-  *smartphone*, *lagoon*), the count wordfreq's estimate predicts in a sample of
-  OANC's size (3.89 million tokens), so both share one scale and the frequency
-  bands list them together. A spelling that is an inflected form of another
-  lowercase entry (*putting*) gets none from wordfreq, which counts surface
-  spellings and would credit it with the other word's uses. wordfreq lowercases
-  everything, so a lowercase word OANC lacks also counts its capitalized uses.
-  The usage-count traits Reading Mode ranks homographs by are unchanged.
+  the manifest names every source's attribution and license. A single-sense entry with no example gains up to three Tatoeba
+  sentences that contain it exactly once; a word with several senses gets none,
+  so no sentence shows under the wrong meaning. An entry without IPA takes the
+  IPA of its spelling's other entries when they all agree (*few*), else a CMUdict
+  pronunciation converted to IPA with stress marks (`/ˌsɛɹənˈdɪpɪti/`). Each
+  lowercase word has one `frequency`, its total OANC written count over every
+  tag, on its most used entry.
 - **NeoAnki Japanese–English Dictionary** (`neoanki.dictionary.ja-en`) is the
   JMdict pack with BCCWJ frequencies plus each reading as a `kana`
   pronunciation and its Tokyo pitch accent from Kanjium as a `pitch-accent`
@@ -254,101 +186,6 @@ open sources offer:
   belongs to one entry, and only to the sense the index numbers or the entry's
   only sense, at most five per sense. Every Japanese example carries the
   English sentence it is paired with as a translation.
-
-  The Japanese sources module (`normalize_japanese_sources.py`) adds, each
-  measured before use (the build script passes every option):
-
-  - **More sense links** (`--tanaka-indices`). A hiragana index word without a
-    reading names the one kana-only JMdict entry spelled so (に the particle, not
-    二): the index writes words with kanji under their kanji, and on JMdict's own
-    examples this agrees with JMdict 239 of 239 times (katakana disagreed and is
-    left out). A sense is taken from the spelling when JMdict allows it only one
-    (stagk/stagr). English-gloss evidence (`gloss_evidence`: a sense's gloss,
-    with regular endings, in the English translation) names the index's sense
-    for 91% of its numbered words when it names exactly one, so it is used only
-    with other evidence: an unnumbered word of several senses takes the first
-    sense when the English names it and no other. About 22% of unnumbered words
-    are in a later sense, and the English names the first for 92% of words in it
-    but 8% of words in later ones, so about 97.6% of these are right; the other
-    unnumbered words stay unlinked. A numbered link whose English names exactly
-    one other sense is dropped (such conflicts are right about half the time),
-    and so is a numbered sense JMdict does not allow for the spelling. An entry
-    never shows the same sentence twice, so JMdict's own placement wins.
-  - **All English translations** (`--tatoeba-links`): each example carries every
-    English sentence Tatoeba links to it (at most 32), the index's pair first.
-  - **Exact-spelling links** (`--exact-links`, `ExactLinker`) in the about 95,000
-    Tatoeba sentences the index does not cover, for spellings of one JMdict
-    entry: a whole word by its script (two or more kanji not inside a longer
-    kanji run or a conjugated stem, 支払 in 支払った; three or more katakana not
-    next to kanji, Latin letters or digits; a verb or adjective in its dictionary
-    form before a particle), once, with no longer JMdict spelling around it, not
-    after a digit. On the indexed sentences all-kanji words agree with the index
-    98.2% of the time (98.7% with gloss evidence), and the disagreements are
-    mostly correct words the index omits or puts in a phrase (約束を破る). Only
-    common all-kanji words of one sense (a JMdict priority tag, not before さん)
-    link without gloss evidence; the others need it. A spelling of several
-    senses takes the first only when the English names it alone: those links
-    agree with the index's sense number 98.6% of the time (19,828 of 20,109).
-  - **English Wiktionary examples** (`--wiktionary`, Kaikki.org): a usage
-    example with an English translation links when its word's spelling and ruby
-    reading belong to one JMdict entry and the example shows the word (its bold
-    span or the word once). It takes the spelling's only sense when the
-    Wiktionary word has one sense or its definition names that sense, else the
-    one sense its definition names, unless its English names another.
-    Romanized, untranslated and pre-1900 quotations are left out.
-  - **KFTT examples** (`--kftt`): whole sentences of at most 60 characters from
-    the Kyoto Free Translation Task's Wikipedia pairs, linked like exact
-    links but always with gloss evidence, which leaves out names.
-  - Examples sort short, whole, translated Tatoeba sentences first, then
-    Wiktionary's, then KFTT's (`example_order`).
-  - **Long-unit frequencies** (`--bccwj-long-units`): an entry the short-unit
-    list does not count (お客さん, which it splits into お, 客 and さん; 黒歴史)
-    takes its count in the BCCWJ long-unit list of the same corpus, by the same
-    rules, before the priority-score fallbacks.
-  - **UniDic pitch accents** (`--unidic`): for a spelling and reading Kanjium
-    lacks, UniDic's accent type (`aType`) of its dictionary form, in the
-    entry's part-of-speech families (UniDic and BCCWJ share NINJAL's scheme),
-    without proper nouns; a reading of written forms takes their accents only
-    (UniDic's kana はし is both 箸 and 橋). On the 72,254 pairs both list, they
-    share an accent 99.2% of the time.
-  - **Readings in another group**: a reading that JMdict pairs with a written
-    form but that sense restrictions put in another entry group (鳶 read とび)
-    is that written form's `kana` pronunciation too.
-  - **Part of speech**: each entry's canonical form has the `partOfSpeech`
-    trait of its first sense as JMdict lists it (noun, verb, adjective,
-    na-adjective, adverb, phrase, ...); the sense labels keep every JMdict tag.
-
-  What stays uncovered is beyond these sources. Tatoeba has about 250,000
-  Japanese sentences, Wiktionary 21,000 translated Japanese examples, and KFTT
-  is about Kyoto's history, so most of JMdict's rarer words occur in none of
-  them. Without a morphological analyzer, conjugated forms in unindexed
-  sentences and single-kanji words are not linked, and an entry of several
-  senses gets an example only when the index numbers it or the English names
-  its sense. Frequent BCCWJ short units that are only parts of compounds (具体
-  of 具体的, 積極 of 積極的, 府 of 政府) and auxiliaries (れる, せる) have no
-  example of their own word. Compounds neither Kanjium nor UniDic lists have no
-  pitch accent (inventing one from its parts would often be wrong), and words
-  rarer than once in BCCWJ's 100 million words have no frequency. wordfreq's
-  Japanese list was evaluated: it would count only 3,811 more entries, by a
-  different tokenization (々 and ○ as 11,000 and 19,000 uses), so it is not
-  used. JESC (film subtitles, unclear rights) and JParaCrawl (non-commercial,
-  noisy web text) were not used.
-
-Sources evaluated and not used for the English pack: OMSTI and eXtended WordNet
-tag senses automatically (by word alignment or a parser), which would put some
-examples under the wrong sense; UNISYN's license does not allow redistribution;
-the Moby Pronunciator and ipa-dict add no reliable IPA beyond CMUdict and
-Britfone (ipa-dict's US list is CMUdict); SUBTLEX-US and Google Books counts are
-already part of wordfreq. Separated phrasal verbs ("took it off") are not used as
-examples: a pack example has one contiguous target, so the parts of a separated
-phrase cannot both be marked.
-
-What stays without an example is mostly beyond any open sense-linked source:
-Wiktionary-only words with one sense and a unique spelling that wordfreq does
-not list (rarer than once in 100 million words, so a 25-million-word corpus has
-none), lowercase phrases, names and abbreviations that plain text cannot tell
-apart, and polysemous words that SemCor does not tag (the British *theatre*, a
-Wiktionary entry of its own, while SemCor tags American *theater*).
 
 Pronunciation audio is not included. Wiktionary's recordings are individual
 Wikimedia Commons files, and downloading hundreds of thousands of them was
@@ -361,18 +198,8 @@ intentionally avoided.
 | `english/eng_sentences_detailed.tsv.bz2` | [Tatoeba English sentence details](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2) (35,046,045 bytes), CC BY 2.0 FR | `e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3` |
 | `english/eng_sentences_CC0.tsv.bz2` | [Tatoeba English CC0 sentences](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2) (1,288,887 bytes) | `5f618742ccf2485934b2f56573d6b4f61bc7a6ccc6e87e0c12ddb6a47f554cfa` |
 | `english/cmudict.dict` | [CMU Pronouncing Dictionary](https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict) at commit `74790861` (3,618,488 bytes), BSD-style license | `81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22` |
-| `english/britfone/britfone.main.3.0.1.csv` | [Britfone 3.0.1](https://raw.githubusercontent.com/JoseLlarena/Britfone/1062be14adc96c358f2087ac5449d72130c7a6f4/britfone.main.3.0.1.csv) at commit `1062be14` (433,285 bytes), MIT license (stated in its README) | `59f197e98520856d1cc88e380beb54e4314d8712efc4d588b6778819c502d920` |
-| `english/semcor/semcor.zip` | [SemCor 3.0, NLTK data](https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/semcor.zip) (4,397,021 bytes; the SHA-256 NLTK's index lists), WordNet license | `126fa2e829ab63edd5b3fd9de45ef1d60d6880e01e25abc55b5ac7918a824655` |
-| `english/glosstag/WordNet-3.0-glosstag.tar.bz2` | [Princeton WordNet Gloss Corpus](https://wordnetcode.princeton.edu/glosstag-files/WordNet-3.0-glosstag.tar.bz2) (57,291,600 bytes), WordNet license | `c7b8318ac873ecbea14b225f33465210ec20ce19d9c6f7fc82bbbbe1e6b3080a` |
-| `english/leipzig/eng_wikipedia_2016_1M.tar.gz` | [Leipzig Corpora Collection, English Wikipedia 2016, 1M sentences](https://downloads.wortschatz-leipzig.de/corpora/eng_wikipedia_2016_1M.tar.gz) (267,337,192 bytes); Wikipedia text CC BY-SA, collection CC BY per its download page (behind a browser check; the archive has no license file) | `42cc4e689b93a320151fa4378572db9d6c5a5eee6e13c966fdefe77954d6596d` |
-| `english/wordfreq/large_en.msgpack.gz` | [wordfreq `large_en`](https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_en.msgpack.gz) at commit `912caf64` (1,494,836 bytes), CC BY-SA 4.0; credits SUBTLEX (Marc Brysbaert et al.), OpenSubtitles, Google Books Ngrams | `dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c` |
 | `japanese/kanjium-accents.txt` | [Kanjium `accents.txt`](https://raw.githubusercontent.com/mifunetoshiro/kanjium/9ebca4589565c696e7c39e089e2e928ad65f678c/data/source_files/raw/accents.txt) at commit `9ebca458` (3,226,405 bytes), CC BY-SA 4.0 | `8bd0dd127dab32ceec94cb03ab1ba6b68858ea73421dfa1731af2f373deb4f20` |
 | `japanese/jpn_indices.tar.bz2` | [Tatoeba Japanese indices (Tanaka Corpus B-lines)](https://downloads.tatoeba.org/exports/jpn_indices.tar.bz2) (3,006,844 bytes), CC BY 2.0 FR | `3ac694cdad7ace5d837856335493d55a0fcc0d090d8392dbd0a5d1eae4077cf3` |
-| `japanese/jpn-eng_links.tsv.bz2` | [Tatoeba Japanese–English links](https://downloads.tatoeba.org/exports/per_language/jpn/jpn-eng_links.tsv.bz2), December 12, 2026 (1,456,855 bytes), CC BY 2.0 FR | `0a378ced15449eddfa73c37a38206b195336eb8b7d6f4cc059ca2182053e13a5` |
-| `japanese/BCCWJ_frequencylist_luw_ver1_0.zip` | [BCCWJ long-unit word frequency list 1.0](https://repository.ninjal.ac.jp/record/3228/files/BCCWJ_frequencylist_luw_ver1_0.zip), NINJAL (57,027,696 bytes), CC BY-NC-ND 3.0 like the short-unit list; the TSV inside is `8e00b668c5ef71586c275cfa3e49cf6cb0bc1de3ede6f2182cc709e8725ddf8d` | `0a23e56283187ed4f65d70b89919e05652470474855e1d35566d4039ecb7973a` |
-| `japanese/unidic-cwj-3.1.1.zip` | [UniDic for contemporary written Japanese 3.1.1](https://clrd.ninjal.ac.jp/unidic_archive/cwj/3.1.1/unidic-cwj-3.1.1.zip), NINJAL (551,323,689 bytes), BSD 3-Clause, LGPL or GPL; its `lex_3_1.csv` is `887bc6dc865d7b839193d03bda50c50f1a36926cb84b567c39ac758da0b8d87d` | `6f547a3e715639a3e0178a22df94223a147d95aceb112a590f2d684c644ad310` |
-| `japanese/kaikki.org-dictionary-Japanese.jsonl.gz` | [Kaikki.org English Wiktionary Japanese extract](https://kaikki.org/dictionary/Japanese/kaikki.org-dictionary-Japanese.jsonl.gz), October 30, 2026 (48,618,944 bytes), CC BY-SA 4.0 and GFDL | `1e0b1e48498e5af6665bad258c5b713b824ff6cc8f6b7d8d9e33c2ad89838158` |
-| `japanese/kftt-data-1.0.tar.gz` | [Kyoto Free Translation Task 1.0](https://www.phontron.com/kftt/download/kftt-data-1.0.tar.gz) (99,246,893 bytes), CC BY-SA 3.0 (its README), from the NICT Japanese-English Bilingual Corpus of Wikipedia's Kyoto Articles | `fcfcaa670d6d59aa691b0e909c0d7c393852dd2fb1d6310fda9b3282dc6d1638` |
 
 Kaikki and Tatoeba republish their exports, so these URLs are not immutable;
 the build verifies every input against the table and stops on a mismatch.
@@ -384,8 +211,7 @@ Tools/VocabularySources/build-english-japanese-packs.sh [english|japanese]
 ```
 
 The English pack combines CC BY-SA Wiktionary content and the Japanese pack
-CC BY-SA Kanjium, Wiktionary and KFTT data and NC-licensed BCCWJ counts (short
-and long units); keep both for personal use.
+CC BY-SA Kanjium data and NC-licensed BCCWJ counts; keep both for personal use.
 
 ## Build an offline pack from the local Kaikki artifact
 
@@ -527,34 +353,19 @@ Tools/VocabularySources/download-ukrainian.sh
 Tools/VocabularySources/build-ukrainian-offline-packs.sh --complete
 ```
 
-The build reads about 3.5 GB of sources, needs about 7 GB of memory and
-35 minutes, and writes
+The build reads about 1 GB of sources, needs about 7 GB of memory and six
+minutes, and writes
 `.local/vocab-packs/NeoAnki-Ukrainian-Dictionary.neovocab` plus a
 `NeoAnki-Ukrainian-Dictionary.stats.json` coverage report.
 `build_ukrainian_dictionary.py` assembles the entries in this order:
 
-- **Meanings.** СУМ-11 comes first. Its StarDict articles sometimes leave
-  header grammar in the first meaning; the builder returns it to the
-  `dictionaryHeader` trait: inflections (`роблю́, ро́биш; …; недок.`), the
-  paired-aspect headword (`РОЗДЯГТИ́, …; док., перех.`), a plural (`ді́ти, е́й).`),
-  a preposition's case preamble (`Сполучення з прийм. на виражають:`) and
-  leading labels (`а, с.`, `розм.`). Case government (`із знах. в.`) stays with
-  its meaning. The letter homograph of *і*, *з*, *й* moves after the word's
-  meanings, and a leading `див. …` reference moves after the meanings that
-  other sources give, so the first meaning shown is a definition. A Ukrainian
-  Wiktionary sense that matches
+- **Meanings.** СУМ-11 comes first. A Ukrainian Wiktionary sense that matches
   a СУМ-11 meaning lends it its examples and its synonyms, antonyms, hypernyms
   and hyponyms, kept as sense labels (`синоніми: гай, бір`). A Wiktionary sense
   that shares neither words nor stems with any СУМ-11 meaning becomes a sense
   labelled `Вікісловник`, and a page СУМ-11 lacks becomes its own entry
   (*протокол*, *банер*). Other Ukrainian definitions come from the dictionary
-  of foreign words (Мельничук): its origin (`лат. actio – дія`) becomes a trait
-  and its gender sign (`♂`, `♀`, `⚲`) a noun gender. A common noun that no
-  dictionary defines takes the lead sentence of the Ukrainian Wikipedia article
-  with its exact title (UberText 2 Wikipedia layer) as a sense labelled
-  `Вікіпедія`, and the article's stressed title as a pronunciation. Leads about
-  places, people, works and organizations, and leads with digits (a lost
-  formula or unit template), are skipped.
+  of foreign words (Мельничук): its origin (`лат. actio – дія`) becomes a trait.
   The phraseological dictionary adds idioms with attributed quotations, the
   dictionary of ancient mythology adds names, and the supplement adds sourced
   headwords. A ВЕСУМ lemma that no dictionary defines but that UberText counts
@@ -562,25 +373,14 @@ The build reads about 3.5 GB of sources, needs about 7 GB of memory and
   examples.
 - **Grammar.** The canonical form carries `partOfSpeech`, `gender`, `animacy`,
   `aspect` and `number` traits. Each comes from the first source that has a
-  single reading of the word: the СУМ-11 header (`ч.`, `недок.`; the first
-  aspect label is the headword's own, and only `док. і недок.` is biaspectual),
-  a СУМ-11 meaning formula (`Присл. до …` → adverb, `Жін. до …` → feminine
-  noun), ВЕСУМ lemma
+  single reading of the word: the СУМ-11 header (`ч.`, `недок.`), ВЕСУМ lemma
   features in UniMorph's fourth column, Ukrainian Wiktionary templates, the
   ВЕСУМ lemma lists, and Kaikki tags. Every ВЕСУМ form is an `inflected` form.
   Each of its analyses is an `analysis` trait (`genitive plural`,
   `past feminine singular`), and its stressed spelling is a `stressed` trait.
   The stressed spelling comes from Kaikki's paradigm for that word, else the
-  stress dictionary. Where neither has the form, four grammar rules derive it,
-  each recorded in a `stressDerivation` trait: an analytic future joins the
-  stress of `бу́ду` and the infinitive; a synthetic future (`чита́тиму`) keeps
-  the infinitive's stress; a `-сь` form keeps the stress of its `-ся` twin; a
-  full adjective keeps fixed stem or ending stress. Hiding each form of the
-  stress dictionary in turn, the rules agree with it on 94,287 of 94,287
-  synthetic futures, 114,945 of 114,983 `-сь` forms and 2,339,754 of 2,339,783
-  adjective forms. Stress for hyphenated compounds and phrases from their
-  parts was rejected: it conflicts with the dictionary in 4.2% and 4.4% of
-  cases. The text of each form stays unstressed, so lookups match it. Wiktionary etymology, phraseologisms and related words become
+  stress dictionary. The text of each form stays unstressed, so lookups match
+  it. Wiktionary etymology, phraseologisms and related words become
   `etymology`, `phrase` and `relatedWord` traits.
 - **Pronunciation.** Pronunciations attached to the headword come in this
   order: the stressed СУМ-11 headword, then other stressed spellings from
@@ -589,43 +389,24 @@ The build reads about 3.5 GB of sources, needs about 7 GB of memory and
   spelling, then IPA from Ukrainian and English Wiktionary when it differs.
   Last are MFA phone sequences (`mfa-phones`). Every pronunciation has a label
   naming its source.
-- **Examples.** СУМ-11 literary quotations stay with their meanings.
-  Phraseology quotations target the idiom from its first to its last bold
-  word. A quotation without an exact form of the headword targets the aspect
-  partner named by `Док. до …`/`Недок. до …`, else the one word sharing all but
-  two letters of the lemma's stem (at least five) that is not a known form of
-  another part of speech: on quotations that already have a target this picks
-  another word in 11 of 251,865 cases. Ukrainian
+- **Examples.** СУМ-11 literary quotations stay with their meanings. Ukrainian
   Wiktionary examples join the meaning they illustrate, with the highlighted
   word as the exact cloze target. Examples that repeat a СУМ-11 quotation are
   skipped. An entry with fewer than five examples takes unlinked Wiktionary and
   Kaikki examples (Ukrainian text only). It then takes corpus sentences, in
-  order, from Tatoeba, UD Ukrainian-IU, UD Ukrainian-ParlaMint, BRUK, Leipzig
-  news 2020, Wikiquote, Wikisource (modern orthography only), UberText 2
-  fiction, the other Leipzig corpora and UberText 2 Wikipedia, until it has
-  five. Sentences in pre-1920s, Russian or Zhelekhivka spelling are skipped. A sentence qualifies only when it
+  order, from Tatoeba, UD Ukrainian-IU, UD Ukrainian-ParlaMint, BRUK and the
+  Leipzig news corpus, until it has five. A sentence qualifies only when it
   contains the word exactly once. UD and BRUK sentences match by their
   annotated lemma. Tatoeba and Leipzig sentences match through a word form
   that belongs to only one entry. Corpus sentences go to the entry's only
   meaning. When an entry has several meanings, they go to a separate
   definition-less `corpus-example` sense, so a sentence never shows under the
-  wrong meaning. Within a meaning, examples with a cloze target come first,
-  then modern sentences (Tatoeba, then UD, BRUK, Leipzig and UberText
-  fiction), then dictionary quotations, then Wikipedia and Wikisource text.
+  wrong meaning.
 - **Frequency.** The entry `frequency` is the UberText 2 lemma count for its
   part of speech.
 
-Some gaps cannot be closed from open data. UberText counts lemmas, not
-phrases, so idioms have no frequency. A meaning of a several-meaning entry
-gets no corpus sentence because no reliable word-sense disambiguation exists
-for Ukrainian. СУМ-11 lists homograph meanings in its own order, and no open
-source gives per-meaning frequencies to reorder them. Abbreviations (`с.`,
-`див.`) take no corpus examples because their expansion is ambiguous.
-
 The pack mixes non-commercial (ВЕСУМ, UD-IU and BRUK are CC BY-NC-SA 4.0),
-share-alike and undeclared terms. Wikiquote, Wikisource and Wikipedia text is
-CC BY-SA 4.0, the Leipzig corpora are CC BY 4.0, and UberText 2 fiction is
-third-party copyrighted text distributed for research. Keep it for personal local use. The tracked
+share-alike and undeclared terms. Keep it for personal local use. The tracked
 lock pins the Kaikki and Tatoeba exports of 14 December 2026: their URLs do not
 keep older snapshots.
 
@@ -660,10 +441,8 @@ DSL, VESUM, and corpus files cannot be selected directly in NeoAnki.
 
 ## Downloaded inventory
 
-Retrieval date: **2026-07-31**; Wikiquote, Wikisource, UberText 2 sentence
-layers and the Leipzig corpora other than news 2020: **2026-12-14**. Locked
-logical payload: **3,552,089,622 bytes**. The present snapshot occupies
-approximately **3.4 GiB**; `.git` metadata and
+Retrieval date: **2026-07-31**. Locked logical payload: **955,684,791 bytes**.
+The present snapshot occupies approximately **1.0 GiB**; `.git` metadata and
 filesystem allocation make installed size environment-dependent.
 
 ### Archives and individual files
@@ -676,17 +455,6 @@ filesystem allocation make installed size environment-dependent.
 | `tatoeba-ukr-sentences.tsv.bz2` | `https://downloads.tatoeba.org/exports/per_language/ukr/ukr_sentences.tsv.bz2` | 1,993,125 | `c9c469b4bef33475526c76e9693a846fb83a498d48d8eb31005a5f924ae90e53` |
 | `tatoeba-ukr-sentences-CC0.tsv.bz2` | `https://downloads.tatoeba.org/exports/per_language/ukr/ukr_sentences_CC0.tsv.bz2` | 7,887 | `194ae135aafe303a2350909455b909d8e31341170e9d2b7f9a6956f0a1d4e267` |
 | `leipzig-ukr-news-2020-1M.tar.gz` | `https://downloads.wortschatz-leipzig.de/corpora/ukr_news_2020_1M.tar.gz` | 197,202,391 | `d384692acbd7fe72409d53b92f1dd00feb48447c0a61158b560e6613079e6b5a` |
-| `leipzig-ukr-news-2024-1M.tar.gz` | `https://downloads.wortschatz-leipzig.de/corpora/ukr_news_2024_1M.tar.gz` | 216,049,271 | `b3a5436a0f44c891f8beb71c1d7a2b0c038dafe25d4705b35fe378cb698fbb0d` |
-| `leipzig-ukr-newscrawl-2018-1M.tar.gz` | `https://downloads.wortschatz-leipzig.de/corpora/ukr_newscrawl_2018_1M.tar.gz` | 225,919,426 | `f7ac7122a35fc287cb0d8cb550ac68dccc59de8d91d81518a36a19d14cf723bd` |
-| `leipzig-ukr-ua-web-2015-1M.tar.gz` | `https://downloads.wortschatz-leipzig.de/corpora/ukr-ua_web_2015_1M.tar.gz` | 238,815,760 | `8822890ca5098d93e9be7dd4ca4c29de86e33bd23d96a86236841caa3d7eba81` |
-| `leipzig-ukr-web-2012-1M.tar.gz` | `https://downloads.wortschatz-leipzig.de/corpora/ukr_web_2012_1M.tar.gz` | 233,398,357 | `a2b25a56307103b9d18feb9a555f8f0dbcc26812c1bcf911ea3c56582c76da4b` |
-| `leipzig-ukr-mixed-2012-1M.tar.gz` | `https://downloads.wortschatz-leipzig.de/corpora/ukr_mixed_2012_1M.tar.gz` | 237,514,500 | `6aa6632c6bc6e1b60bb4a515774789eb4da6cac20c4af65bf54ac7375f855a5d` |
-| `ukwikiquote-pages-articles.xml.bz2` | `https://dumps.wikimedia.org/ukwikiquote/20261201/ukwikiquote-20261201-pages-articles.xml.bz2` | 20,384,918 | `5f53d9c91c9bb1f31ba67d97b3e37dc57beec88646ac36e2148befd5f81c67e9` |
-| `ukwikiquote-sha1sums.txt` | `https://dumps.wikimedia.org/ukwikiquote/20261201/ukwikiquote-20261201-sha1sums.txt` | 3,366 | `8423cd42e1936371535b66a156244fd15c0e8fd7acc14d636a70cc0e887829b5` |
-| `ukwikisource-pages-articles.xml.bz2` | `https://dumps.wikimedia.org/ukwikisource/20261201/ukwikisource-20261201-pages-articles.xml.bz2` | 157,990,155 | `fb4fed15d8f5ce99daab58e1bac3ace8d7162bea782f7e0cfd29ca647c608289` |
-| `ukwikisource-sha1sums.txt` | `https://dumps.wikimedia.org/ukwikisource/20261201/ukwikisource-20261201-sha1sums.txt` | 3,406 | `c2c0202db78124663f0b4eecef1fb21bb64b8ea263f265329667d177fd3e023d` |
-| `ubertext-2-fiction-sentenced.txt.bz2` | `https://lang.org.ua/static/downloads/ubertext2.0/fiction/sentenced/ubertext.fiction.filter_rus_gcld+short.text_only.txt.bz2` | 416,647,281 | `ccd8eb85a36b0ce9d027a9f7755aa8207c8e8ff40641dafd76dcccfd702a49b5` |
-| `ubertext-2-wikipedia-sentenced.txt.bz2` | `https://lang.org.ua/static/downloads/ubertext2.0/wikipedia/sentenced/ubertext.wikipedia.filter_rus_gcld+short.text_only.txt.bz2` | 841,639,138 | `7e774e3bf510b08c9ab3fa49dd4f7b990ba1667492bca3b2121932f1a96d8f3b` |
 | `ubertext-2-frequency.csv.xz` | `https://lang.org.ua/static/downloads/ubertext2.0/dicts/ubertext_freq.csv.xz` | 89,035,796 | `407f0c0babbea71f6910dc31fee67bd2dfc9644d4278322acd834322d73536c3` |
 | `Stardict.Ukr.zip` | `https://github.com/bakustarver/ukr-dictionaries-list-opensource/releases/download/0.1/Stardict.Ukr.zip` | 56,417,949 | `3e2fb0b5a8da41efcaaf2cf60c8e13f02b1150b3232acd29dff7cecdedba15f3` |
 | `ABBYY.Lingvo.DSL.Ukr.zip` | `https://github.com/bakustarver/ukr-dictionaries-list-opensource/releases/download/0.1/ABBYY.Lingvo.DSL.Ukr.zip` | 93,437,034 | `0c63dad301370853e4ade8710935cfd0074da744b7b9f55cbf2013b2a06902bb` |
@@ -741,10 +509,6 @@ filter. A future distributable pack must perform its own license review.
 | UD Ukrainian ParlaMint | Ukrainian parliamentary examples with manually checked lemmas/morphosyntax; CoNLL-U | CC BY-SA 4.0; source transcripts include parliamentary provenance. |
 | Brown Ukrainian corpus | Balanced, curated Ukrainian text fragments usable for example extraction; plain text | CC BY-NC-SA 4.0. Per-text source metadata remains relevant. |
 | Leipzig Ukrainian News 2020 1M | One million shuffled news sentences, source map, word frequencies and co-occurrence tables; TSV-like text in TAR/GZip | Leipzig download terms state downloadable text corpora are CC BY; source sentences originated in news material and retain source metadata. |
-| Leipzig Ukrainian news 2024, newscrawl 2018, web 2012 and 2015, mixed 2012 (1M each) | One million shuffled sentences per corpus with source maps; TSV-like text in TAR/GZip | Leipzig download terms: CC BY 4.0 for the collection; sentences keep their source metadata. |
-| Ukrainian Wikiquote dump | Quotations (`{{Q|Цитата=…}}` and bulleted quotes) attributed to their page; MediaWiki XML | CC BY-SA 4.0; the dump's SHA-1 manifest is cross-checked. |
-| Ukrainian Wikisource dump | Public-domain and freely licensed texts; only sentences in modern orthography are used, attributed to author and title; MediaWiki XML | Wikisource content terms (CC BY-SA 4.0; most texts public domain); SHA-1 manifest cross-checked. |
-| UberText 2 fiction and Wikipedia `sentenced` layers | One sentence per line, documents separated by blank lines; BZip2 text | Wikipedia layer CC BY-SA 4.0. The fiction layer is third-party copyrighted literature that lang-uk distributes for research and fair use; personal local use only. |
 | UberText 2 frequency dictionary | Lemma/POS counts, document counts and normalized frequency; CSV/XZ | Statistical derivative of the mixed-source UberText 2 corpus. The project describes fair-use/scientific-analysis conditions for some source text; review before redistribution. |
 | FrequencyWords Ukrainian | Surface-word frequencies from OpenSubtitles 2018; plain `word count` text | Content CC BY-SA 4.0; generator code MIT. |
 | Ukrajinet | Ukrainian WordNet definitions, lemmas, synsets and relations; WN-LMF XML | XML declares CC BY-SA 4.0; built from Ukrainian physics dictionaries plus an automatic Open English WordNet translation. |
@@ -776,13 +540,6 @@ filter. A future distributable pack must perform its own license review.
   traversal paths or links were found, and expansion ratios were below 6.3x.
 - The Wiktionary archive's SHA-1 matched Wikimedia's dated dump entry
   (`010480761e7c2e54d494d7b583e489f322a929c6`).
-- The Wikiquote and Wikisource archives' SHA-1s matched their dated Wikimedia
-  manifests (`af6cf52c2222b702a27a28ba54356932d335cc5a` and
-  `6798392f060b7216943a653d991856e2628b7aa7`); `download-ukrainian.sh` repeats the
-  check for all three Wikimedia dumps, and `build-ukrainian-offline-packs.sh
-  --complete` verifies the SHA-256 of every locked archive it reads.
-- The five added Leipzig archives each contained a `*-sentences.txt` member,
-  and both UberText 2 sentence layers decompressed to one sentence per line.
 - Kaikki's first record parsed as JSON and contained word, form, sense and sound
   structures.
 - Tatoeba full and CC0 exports yielded valid Ukrainian TSV records.
@@ -805,7 +562,7 @@ filter. A future distributable pack must perform its own license review.
 |---|---|
 | Mozilla Common Voice Ukrainian 23 | Optional, about 2.55 GB. CC0 sentence audio is useful for listening cards but is not a word-pronunciation dictionary, requires accepting dataset conditions, and prohibits rehosting. Download manually from Mozilla Data Collective when needed. |
 | Voice of America Ukrainian ASR corpus | Optional, about 15.1 GB/398 hours. Broadcast audio is valuable for speech research but disproportionate for word-card generation. |
-| Other UberText 2 layers | Optional, up to 3.5 GB per layer. The lemma-frequency dictionary and the fiction and Wikipedia sentence layers are locked; the news, social and court layers are not: news is already covered by six Leipzig corpora, and social and court text is a poor source of learner examples. |
+| Full UberText 2 layers | Optional, from roughly 87 MB to 3.5 GB per layer. The compact 89 MB lemma-frequency dictionary was downloaded; use the source page to select a sentence/token layer only if Leipzig/UD/Brown are insufficient. |
 | GRAC | Not downloaded. It is an excellent online corpus, but no supported bulk dataset download suitable for an offline adapter was found. |
 | Lingua Libre/Wikimedia Commons Ukrainian pronunciation audio | Not downloaded. More than 16K individual Commons pronunciation files exist, but no verified Ukrainian bulk package was found; crawling individual files was intentionally avoided. |
 | FreeDict Ukrainian dictionary | Not found in the current FreeDict API catalog. |

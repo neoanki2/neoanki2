@@ -16,7 +16,7 @@ import Testing
     let source = Item(itemTypeID: legacy.id, fields: [
         .init(fieldID: BuiltInItemTypes.frontFieldID, value: .text("ねこが昼寝する。")),
         .init(fieldID: BuiltInItemTypes.backFieldID, value: .text("A cat takes a nap."))
-    ], tags: ["migaku:vocabulary-fixture"])
+    ], tags: ["source:vocabulary-fixture"])
     try await database.createScopedType(legacy, deckID: nil, shared: false)
     let previous = try #require(CardGenerator.cards(for: source, type: legacy, now: start).first)
     try await database.insertItemWithCards(source, cards: [previous], createdAt: start, updatedAt: start)
@@ -131,4 +131,85 @@ import Testing
     let regular = try VocabularySet.makeItem(draft, id: UUID())
     #expect(CardGenerator.cards(for: regular, type: merged).map(\.templateID)
             == CardGenerator.cards(for: regular, type: base).map(\.templateID))
+}
+
+@Test func legacyCourseMigrationIgnoresPositionTaggedVocabularyWithoutLessons() async throws {
+    let root = TestTemporaryDirectory.url.appendingPathComponent("legacy-course-vocabulary-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"), starterItemTypes: [])
+    try await store.bootstrap()
+    let database = await store.database
+    let start = Date(timeIntervalSince1970: 1_767_225_600)
+
+    // A Vocabulary Set with a course-recognition template, as the course import set it up.
+    var type = VocabularySet.itemType
+    let setup = try #require(type.templates.first?.cardCreation)
+    let recognition = try #require(setup.checkedFieldIDs?.first)
+    let answer = try #require(type.field(named: "Meaning"))
+    let template = Template(name: "Course recognition", layout: .focus, components: [
+        .init(region: .primary, purpose: .question, source: .field(VocabularySet.courseSentence.id)),
+        .init(region: .secondary, purpose: .expectedAnswer, source: .field(answer.id),
+              presentation: .init(reveal: .hiddenUntilAnswer))
+    ], interaction: .reveal, skill: Skill(input: .text, output: .text, operation: .recognize),
+       generateWhen: .fieldNotEmpty(VocabularySet.courseSentence.id), cardCreation: setup)
+    var list = VocabularySet.examples
+    list.columns += [VocabularySet.courseSentence, VocabularySet.importedRecognitionPrompt]
+    type.lists = [list]
+    type.templates.append(template)
+    try await database.createScopedType(type, deckID: nil, shared: false)
+
+    func addWord(_ expression: String, to deck: UUID, index: Double) async throws -> UUID {
+        let draft = VocabularySetDraft(term: VocabularyTerm(language: "ja", expression: expression),
+                                       meaning: "meaning", meaningLanguage: "en", sentence: "\(expression)です。")
+        var item = try VocabularySet.makeItem(draft, id: UUID())
+        item.fields.removeAll { $0.fieldID == list.id }
+        item.fields.append(.init(fieldID: list.id, value: .rows([ItemListRow(values: [
+            .init(fieldID: VocabularySet.courseSentence.id, value: .text("\(expression)です。")),
+            .init(fieldID: recognition, value: .checkbox(true)),
+        ])])))
+        item.tags = ["lesson:1.1", "source:word-\(expression)"]
+        item.deckID = deck
+        let cards = CardGenerator.cards(for: item, type: type, now: start).map { card -> Card in
+            var card = card
+            card.deckID = deck
+            return card
+        }
+        #expect(cards.contains { $0.templateID == template.id })
+        let at = start.addingTimeInterval(index)
+        try await database.insertItemWithCards(item, cards: cards, createdAt: at, updatedAt: at)
+        return item.id
+    }
+
+    // Position-tagged vocabulary alone never forms a course.
+    let words = try await store.createDeck(Deck(name: "Words"))
+    let stray = try await addWord("いぬ", to: words.id, index: 0)
+    try await database.migrateLegacyCoursesV43()
+    #expect(try await store.courseRecords().isEmpty)
+
+    // A recognized lesson forms a course from the vocabulary in its own deck only.
+    let title = FieldDef(name: "Lesson", type: .text, isRequired: true)
+    let lessonType = ItemType(name: "Japanese Academy Lesson", fields: [title], templates: [
+        Template(name: "Reader", layout: .focus, components: [
+            .init(region: .primary, purpose: .question, source: .field(title.id)),
+            .init(region: .secondary, purpose: .expectedAnswer, source: .field(title.id),
+                  presentation: .init(reveal: .hiddenUntilAnswer)),
+        ], interaction: .reveal, skill: Skill(input: .text, output: .text, operation: .recall)),
+    ])
+    try await database.createScopedType(lessonType, deckID: nil, shared: false)
+    let course = try await store.createDeck(Deck(name: "Course"))
+    let lesson = Item(itemTypeID: lessonType.id, fields: [.init(fieldID: title.id, value: .text("1.1"))],
+                      tags: ["lesson:1.1", "source:lesson-1"], deckID: course.id)
+    _ = try await store.createItem(lesson)
+    let practiced = try await addWord("ねこ", to: course.id, index: 1)
+    try await database.migrateLegacyCoursesV43()
+
+    let records = try await store.courseRecords()
+    #expect(records.map(\.deckID) == [course.id])
+    #expect(records.first?.definition.lessons == [CourseLesson(itemID: lesson.id, practiceItemIDs: [practiced])])
+    #expect(records.first?.definition.practiceAudio == .sequential)
+    #expect(try await store.courseDefinition(deckID: words.id) == nil)
+    #expect(try await store.courseMembership(itemID: stray) == nil)
+    let sequential = try await store.studyCourseLessons(in: .allDecks)
+        .filter { $0.practiceAudio == .sequential }.flatMap(\.practiceItemIDs)
+    #expect(sequential == [practiced])
 }

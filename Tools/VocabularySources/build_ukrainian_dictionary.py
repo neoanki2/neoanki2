@@ -81,9 +81,8 @@ def key(word: str) -> str:
 
 
 def text_key(sentence: str) -> str:
-    """A de-duplication key for example sentences: letters and digits only, so the same sentence
-    with another apostrophe, dash or spacing (`подвір'ї`, `подвір’ї`) is one example."""
-    return re.sub(r"[^0-9a-zа-яіїєґ]+", "", key(sentence))
+    """A de-duplication key for example sentences."""
+    return re.sub(r"[^0-9a-zа-яіїєґ']+", " ", key(sentence)).strip()
 
 
 def localized(value: str, language: str | None = LANGUAGE) -> dict[str, str]:
@@ -156,76 +155,6 @@ def example_record(sentence: str, spellings: set[str], source: dict[str, str],
     return {"id": identity, "text": localized(sentence), "target": target, "provenance": source}
 
 
-VOWELS = set("аеєиіїоуюя")
-
-
-def euphonic(word: str) -> str:
-    """Fold the alternating initial у/в and і/й before a consonant: `вражав` and `уражати`."""
-    if len(word) > 2 and word[0] in "ув" and word[1] not in VOWELS:
-        return "у" + word[1:]
-    if len(word) > 2 and word[0] in "ій" and word[1] not in VOWELS:
-        return "і" + word[1:]
-    return word
-
-
-def lemma_core(lemma: str) -> str:
-    """The lemma without its infinitive, adjective or final-vowel ending: `розстіба` for `розстібати`."""
-    for suffix in ("тися", "тись", "ться", "ти", "ть"):
-        if lemma.endswith(suffix) and len(lemma) - len(suffix) >= 3:
-            return lemma[:-len(suffix)]
-    for suffix in ("ий", "ій", "ся"):
-        if lemma.endswith(suffix):
-            return lemma[:-len(suffix)]
-    return lemma[:-1] if lemma[-1:] in VOWELS or lemma[-1:] in ("й", "ь") else lemma
-
-
-def common_prefix(left: str, right: str) -> int:
-    length = 0
-    for a, b in zip(left, right):
-        if a != b:
-            break
-        length += 1
-    return length
-
-
-def fuzzy_target(sentence: str, canonical: str, pos: str | None,
-                 spelling_pos: dict[str, set[str]]) -> dict[str, Any] | None:
-    """The one word of a dictionary quotation that shares the headword's stem.
-
-    СУМ-11 quotations often show another aspect or a variant spelling of the headword
-    (`розстібнув` under `розстібати`, `вражав` under `уражати`). A word qualifies when it shares
-    all but two letters of the lemma's stem, at least five, and is not a known form of a word
-    with another part of speech. On СУМ-11 quotations that already have an exact target this rule
-    picks the same word 85% of the time and another word in 0.01% of cases.
-    """
-    lemma = key(canonical)
-    if " " in lemma or len(lemma) < 4:
-        return None
-    folded = euphonic(lemma)
-    needed = max(5, len(lemma_core(lemma)) - 2)
-    hits = []
-    for match in EXAMPLE_WORD_RE.finditer(sentence):
-        word = key(match.group())
-        if len(word) < 4 or common_prefix(euphonic(word), folded) < needed:
-            continue
-        others = spelling_pos.get(word)
-        if pos and others and pos not in others and "?" not in others:
-            continue
-        hits.append(match)
-    if len(hits) != 1:
-        return None
-    match = hits[0]
-    return {"exactText": match.group(), "scalarRange": {"location": match.start(), "length": len(match.group())}}
-
-
-# СУМ-11 meaning formulas that name an aspect partner or the article to see.
-PARTNER_RE = re.compile(r"^(?:(?:Док|Недок|Однокр)\.\s+до|див\.)\s+([^\s.,;:()]+)")
-
-
-def partner_key(value: str) -> str:
-    return key(re.sub(r"[\d¹²³⁴⁵⁶⁷⁸⁹⁰]+", "", value))
-
-
 # --------------------------------------------------------------------------------------
 # Grammar: СУМ-11 header labels, ВЕСУМ lemma lists, UniMorph analyses
 
@@ -240,141 +169,32 @@ SUM_POS = {
 def sum_header_traits(header: str) -> dict[str, str]:
     """Part of speech, gender and aspect from labels after a СУМ-11 headword."""
     traits: dict[str, str] = {}
-    # `мин. ч.` is the past tense and `с. г.` agriculture, not masculine or neuter gender.
-    header = re.sub(r"\b(?:мин|теп|майб)\.\s*ч\.|\bс\.\s*г\.", " ", header.lower())
-    header = re.sub(r",\s*мн$", ", мн.", header.strip())
-    # `у сполуч. із займ. я` names a governed word, not the headword's part of speech.
-    header = re.sub(r"\b(?:із|з|до|від)\s+(?:займ|прикм|числ|присл|ім)\.", " ", header)
-    tokens = re.findall(r"[а-яіїєґ]+\.", header)
+    tokens = re.findall(r"[а-яіїєґ]+\.", header.lower())
     genders = [SUM_GENDER[token] for token in tokens if token in SUM_GENDER]
-    if genders and ("займ." in tokens or "числ." in tokens):
-        # A pronoun or numeral header lists its gender forms (`ВЕСЬ, …, ч., вся, …, ж., все, …, с.`).
-        if len(set(genders)) == 1:
-            traits["gender"] = genders[0]
-    elif genders:
+    if genders:
         traits["gender"] = "common" if len(set(genders)) > 1 else genders[-1]
         traits["partOfSpeech"] = "noun"
     elif "мн." in tokens and tokens[-1:] == ["мн."]:
         traits["number"] = "plural only"
         traits["partOfSpeech"] = "noun"
-    # `док. і недок.` marks a biaspectual verb; `…, недок., ЗРОБИ́ТИ, …, док.` pairs the headword with
-    # its partner, so the first aspect label is the headword's own.
-    aspects = [token for token in tokens if token in ("док.", "недок.")]
-    if re.search(r"\b(?:док\.\s*(?:і|й|та)\s*недок|недок\.\s*(?:і|й|та)\s*док)\.", header):
+    if "док." in tokens and "недок." in tokens:
         traits["aspect"] = "biaspectual"
-    elif aspects:
-        traits["aspect"] = "imperfective" if aspects[0] == "недок." else "perfective"
+    elif "недок." in tokens:
+        traits["aspect"] = "imperfective"
+    elif "док." in tokens:
+        traits["aspect"] = "perfective"
     if "aspect" in traits:
         traits["partOfSpeech"] = "verb"
-        traits.pop("gender", None)
     for token in tokens:
         if token in SUM_POS and "partOfSpeech" not in traits:
             traits["partOfSpeech"] = SUM_POS[token]
     return traits
 
 
-# Grammar that the СУМ-11 header parser leaves at the start of the first meaning:
-# `а, с. Те саме, що голубівни́цтво.`, `влю, виш; мн. опроти́влять, док., перех., діал. Спротивити.`
-SUM_DEFINITION_PREFIX_RE = re.compile(r"^((?:[^А-ЯІЇЄҐ]*?[а-яіїєґ]\.[,;]?\s+)+)(?=[А-ЯІЇЄҐ«(])")
-SUM_DEFINITION_TRAITS = [
-    (re.compile(r"^Присл\. до\b"), {"partOfSpeech": "adv"}),
-    (re.compile(r"^(?:Прикм\.|Стос\.) до\b"), {"partOfSpeech": "adj"}),
-    (re.compile(r"^Дієпр\. "), {"partOfSpeech": "participle"}),
-    (re.compile(r"^Недок\. до\b"), {"partOfSpeech": "verb", "aspect": "imperfective"}),
-    (re.compile(r"^(?:Док|Однокр)\. до\b"), {"partOfSpeech": "verb", "aspect": "perfective"}),
-    (re.compile(r"^Жін\. до\b"), {"partOfSpeech": "noun", "gender": "feminine"}),
-    (re.compile(r"^Дія за знач\."), {"partOfSpeech": "noun"}),
-]
-# A headword in -ий/-ій followed by its feminine and neuter endings: `НЕВЖИ́ВЧИВИЙ, а, е.`
-SUM_ADJECTIVE_HEADER_RE = re.compile(r"^[^\s,]*(?:ий|ій|їй)\b[^,]*,\s*[а-яіїєґ]*[ая],\s*[а-яіїєґ]*[еє](?:[.,;\s]|$)")
-
-
-# Words a СУМ-11 header continuation consists of besides stressed or capitalized forms and short endings.
-SUM_HEADER_WORDS = {
-    "і", "й", "та", "або", "у", "в", "на", "по", "за", "до", "від", "з", "із", "про", "тільки", "рідко", "рідше",
-    "розм", "мн", "одн", "ч", "ж", "с", "док", "недок", "перех", "неперех", "мин", "теп", "майб", "род", "числ",
-    "кільк", "збірн", "діал", "заст", "безос", "кого", "що", "чого", "чим", "кому", "чому", "ким", "чий", "невідм",
-    "займ", "означ", "особ", "присв", "пит", "вказ", "ос", "запереч", "заперечн", "неознач", "зворот", "наказ", "сп",
-    "прийм", "ін", "відм", "форма",
-}
-SUM_POINTER_RE = re.compile(r"^див\.\s+[^.;:]{1,60}\.?$")
-# The case preamble of a preposition: `Уживається із знах. і місц. відмінками. Сполучення з прийм. на виражають:`
-SUM_PREAMBLE_RE = re.compile(r"\bвиражають:(?:\s+[А-ЯІЇЄҐ][^.:;]{0,40}\.?)?\s*$")
-# The letter homograph (`Одинадцята літера українського алфавіту…`) of `і`, `з`, `й`.
-SUM_LETTER_RE = re.compile(r"\bлітера українського алфавіту\b")
-
-
-def join_header(header: str, part: str, separator: str = ", ") -> str:
-    """A СУМ-11 header extended by grammar recovered from the first meaning."""
-    part = part.strip()
-    if not header:
-        return part
-    if separator.startswith(".") or header.endswith(":"):
-        header, separator = header.rstrip(" ,;"), (" " if header.endswith(":") else separator)
-        if separator.startswith(".") and header.endswith("."):
-            separator = " "
-    return f"{header}{separator}{part}"
-
-
-def sum_header_remnant(definition: str) -> bool:
-    """A first `meaning` that only continues the header: `роблю́, ро́биш; мн. ро́блять; недок.`,
-    a paired headword `РОЗДЯГТИ́, дягну́, дя́гнеш; …; док., перех.`, or `ді́ти, е́й).`"""
-    text = unicodedata.normalize("NFC", definition)
-    # A capitalized word starts a meaning or formula (`Те саме, що …`, `Пас. до …`); `див.` is a reference.
-    if "див." in text or re.search(r"[А-ЯІЇЄҐ]́?[а-яіїєґ'’]", text):
-        return False
-    words = re.findall(r"[А-ЯІЇЄҐа-яіїєґ'’́-]+", re.sub(r"\([^()]*\)", " ", text))
-    if not words:
-        return False
-    for word in words:
-        plain = key(word).strip("-")
-        if not (ACUTE in unicodedata.normalize("NFD", word) or len(plain) <= 5 or plain in SUM_HEADER_WORDS
-                or (len(plain) > 1 and word.replace(ACUTE, "").isupper())):
-            return False
-    return True
-
-
-def split_sum_definition_prefix(definition: str) -> tuple[str, str]:
-    """(grammar prefix, meaning) of a СУМ-11 first meaning; the prefix is empty when there is none."""
-    match = SUM_DEFINITION_PREFIX_RE.match(definition)
-    if not match:
-        return "", definition
-    prefix, rest = match.group(1).strip(), definition[match.end():]
-    # A cross-reference (`див. ВИПІРНА́ТИ.`) or a paired headword (`НАМО́РЩИТИ, шу, …`) is not a meaning.
-    # A case government (`із знах. і місц. в.`) belongs to its meaning, not to the headword.
-    if ("див." in prefix or re.match(r"[А-ЯІЇЄҐ]\W*[А-ЯІЇЄҐ]", rest) or not has_definition_words(rest)
-            or re.search(r"\b(?:род|дав|знах|оруд|місц|кл)\.", prefix)):
-        return "", definition
-    return prefix, rest
-
-
-def sum_definition_traits(header: str, definition: str) -> dict[str, str]:
-    """Part of speech from a СУМ-11 meaning formula (`Присл. до …`) or an adjective header."""
-    for pattern, traits in SUM_DEFINITION_TRAITS:
-        if pattern.match(definition):
-            return dict(traits)
-    if SUM_ADJECTIVE_HEADER_RE.match(key(header)):
-        return {"partOfSpeech": "adj"}
-    return {}
-
-
 VESUM_FILES = (
     "base.lst", "base-compound.lst", "base-composite.lst", "slang.lst", "colors.lst",
     "lang.lst", "alt.lst", "arch.lst", "rare.lst", "base-abbr.lst", "pharm.lst",
-    # Proper names, place names, calques flagged as non-normative, and vulgar words.
-    "names-anim.lst", "names-other.lst", "geo-ukr-koatuu.lst", "geo-other.lst", "geo-ukr-hydro.lst",
-    "twisters.lst", "vulgar.lst", "vulgar_obsc.lst", "base-compound_1992.lst",
 )
-
-
-def agreed_traits(readings: list[dict[str, str]]) -> dict[str, str]:
-    """The traits every reading shares: two ВЕСУМ readings of `с.` disagree on gender."""
-    if not readings:
-        return {}
-    shared = dict(readings[0])
-    for reading in readings[1:]:
-        shared = {name: value for name, value in shared.items() if reading.get(name) == value}
-    return shared
 VESUM_UNINFLECTED_POS = {
     "adv": "adv", "intj": "intj", "conj": "conj", "prep": "prep", "part": "particle",
     "numr": "num", "noun": "noun", "adj": "adj", "verb": "verb", "noninfl": "particle",
@@ -542,90 +362,6 @@ def load_unimorph(path: pathlib.Path, wanted: set[str]) -> tuple[dict[str, dict[
 
 # --------------------------------------------------------------------------------------
 # Stress, IPA and phones
-
-
-def stressed_vowel_indexes(stressed: str) -> list[int]:
-    """Indexes (among the word's vowels) of the vowels that carry a stress mark."""
-    indexes, count = [], -1
-    # NFC keeps the acute separate from every Cyrillic vowel, and й and ї whole.
-    for char in unicodedata.normalize("NFC", stressed.lower()):
-        if char == ACUTE:
-            if count >= 0 and count not in indexes:
-                indexes.append(count)
-        elif char in VOWELS:
-            count += 1
-    return indexes
-
-
-def place_stress(word: str, vowel_index: int) -> str | None:
-    """`word` with a stress mark after its vowel number `vowel_index` (counted from zero)."""
-    count = -1
-    for position, char in enumerate(word):
-        if char.lower() in VOWELS:
-            count += 1
-            if count == vowel_index:
-                return unicodedata.normalize("NFC", word[:position + 1] + ACUTE + word[position + 1:])
-    return None
-
-
-def unique_stress(word: str, stress: dict[str, list[str]], heteronyms: dict[str, list[str]] | None = None) -> str | None:
-    """The one stressed spelling the stress dictionary gives a word, or the word itself if it has one vowel."""
-    if vowel_count(word) <= 1:
-        return word
-    if heteronyms and key(word) in heteronyms:
-        return None
-    variants = stress.get(key(word), [])
-    if len(variants) != 1 or len(stressed_vowel_indexes(variants[0])) != 1:
-        return None
-    return place_stress(word, stressed_vowel_indexes(variants[0])[0])
-
-
-ANALYTIC_FUTURE = {"буду", "будеш", "буде", "будемо", "будем", "будете", "будуть"}
-SYNTHETIC_FUTURE_ENDINGS = ("му", "меш", "ме", "мемо", "мем", "мете", "муть")
-
-
-def derived_form_stress(form: str, analyses: list[str], lemma: str, lemma_stressed: str | None, pos: str | None,
-                        stress: dict[str, list[str]]) -> tuple[str, str] | None:
-    """(stressed spelling, rule) for a ВЕСУМ form the stress dictionary lacks, where grammar fixes it.
-
-    - an analytic future (`бу́ду чита́ти`) joins the stress of its two words;
-    - a synthetic future (`чита́тиму`) keeps the infinitive's stress;
-    - a `-сь` form (`мию́сь`) keeps the stress of its `-ся` twin (`мию́ся`);
-    - a full adjective keeps its stem stress (`жесто́вий`, `жесто́вої`) or stresses the
-      first vowel of every ending (`молоди́й`, `молодо́го`).
-    Checked against the stress dictionary's own forms, hiding each form in turn: 94,287 of 94,287
-    synthetic futures, 114,945 of 114,983 `-сь` forms and 2,339,754 of 2,339,783 adjective forms agree.
-    """
-    lemma_key = key(lemma)
-    if lemma_stressed is not None and len(stressed_vowel_indexes(lemma_stressed)) != 1:
-        lemma_stressed = None
-    words = form.split()
-    if len(words) == 2 and key(words[0]) in ANALYTIC_FUTURE and pos == "verb" and key(words[1]) == lemma_key:
-        auxiliary = unique_stress(words[0], stress)
-        infinitive = place_stress(words[1], stressed_vowel_indexes(lemma_stressed)[0]) if lemma_stressed else None
-        return (f"{auxiliary} {infinitive}", "analytic future: бути + infinitive") if auxiliary and infinitive else None
-    if " " in form:
-        return None
-    form_key = key(form)
-    if form_key.endswith("сь"):
-        twin = stress.get(form_key[:-2] + "ся", [])
-        if len(twin) == 1 and len(stressed_vowel_indexes(twin[0])) == 1:
-            value = place_stress(form, stressed_vowel_indexes(twin[0])[0])
-            return (value, "-сь form: stress of its -ся twin") if value else None
-    if pos == "verb" and lemma_stressed and any(a.startswith("future") for a in analyses):
-        infinitive = re.sub(r"(?:ся|сь)$", "", lemma_key)
-        base = re.sub(r"(?:ся|сь)$", "", form_key)
-        if infinitive.endswith("ти") and base.startswith(infinitive) and base[len(infinitive):] in SYNTHETIC_FUTURE_ENDINGS:
-            value = place_stress(form, stressed_vowel_indexes(lemma_stressed)[0])
-            return (value, "synthetic future: stress of the infinitive") if value else None
-    if pos == "adj" and lemma_stressed and re.search(r"(?:ий|ій|їй)$", lemma_key):
-        stem = lemma_key[:-2]
-        index = stressed_vowel_indexes(lemma_stressed)[0]
-        stem_vowels = vowel_count(stem)
-        if form_key.startswith(stem) and form_key != lemma_key and vowel_count(form_key) > stem_vowels:
-            value = place_stress(form, index if index < stem_vowels else stem_vowels)
-            return (value, "adjective: fixed stem or ending stress") if value else None
-    return None
 
 
 def load_stress(path: pathlib.Path) -> dict[str, list[str]]:
@@ -859,41 +595,11 @@ def wiki_examples(line: str, page: str) -> tuple[str, list[dict[str, Any]], dict
     return "".join(remainder), examples, relations
 
 
-def has_definition_words(definition: str) -> bool:
-    """A meaning: one Cyrillic word of two letters that is not an abbreviated label (`розм.`)."""
-    return any(not definition[m.end():m.end() + 1] == "."
-               for m in re.finditer(r"[а-яіїєґА-ЯІЇЄҐ'’]{2,}", definition))
-
-
-def phrase_template_stress(named: dict[str, str], title: str) -> str | None:
-    """The stressed spelling of a multi-word page from its `{{phrase|слово1=...}}` syllables."""
-    words = []
-    for number in range(1, 12):
-        value = named.get(f"слово{number}", "").strip()
-        if not value:
-            continue
-        word = unicodedata.normalize("NFC", clean_wikitext(value).replace("-", "").replace(" ", ""))
-        if vowel_count(word) > 1 and ACUTE not in unicodedata.normalize("NFD", word):
-            return None
-        words.append(word)
-    stressed = " ".join(words)
-    return stressed if len(words) > 1 and stress_matches(stressed, title) else None
-
-
 def parse_wiktionary_block(title: str, block: str) -> dict[str, Any] | None:
     result: dict[str, Any] = {"title": title, "traits": {}, "stressed": [], "ipa": [], "senses": [],
                               "etymology": "", "phrases": [], "related": [], "unlinked": []}
-    if re.search(r"^\s*Абревіатура\b|\[\[Категорія:Абревіатури", block, re.M):
-        result["traits"] = {"partOfSpeech": "abbreviation"}
     for start, end in find_templates(block):
         name, positional, named = template(block, start, end)
-        if name == "phrase" and " " in title.strip():
-            if not result["traits"]:
-                result["traits"] = {"partOfSpeech": "phrase"}
-            stressed = phrase_template_stress(named, title)
-            if stressed:
-                result["stressed"].append(stressed)
-            continue
         match = MORPH_TEMPLATE_RE.match(name)
         if match and not result["traits"]:
             words = name.split()
@@ -936,7 +642,7 @@ def parse_wiktionary_block(title: str, block: str) -> dict[str, Any] | None:
                 if stripped.startswith("#") and not stripped.startswith(("#:", "#*")):
                     content, examples, relations = wiki_examples(stripped.lstrip("#").strip(), title)
                     definition = clean_wikitext(content)
-                    if has_definition_words(definition) and key(definition).strip(" .") != key(title):
+                    if sum(1 for _ in re.finditer(r"[а-яіїєґА-ЯІЇЄҐ]{2,}", definition)) >= 2:
                         current = {"definition": definition, "examples": examples, "relations": relations}
                         result["senses"].append(current)
                     else:
@@ -957,8 +663,7 @@ def parse_wiktionary_block(title: str, block: str) -> dict[str, Any] | None:
                             result["senses"][index]["relations"][heading].append(value)
         elif heading.startswith("етимологія"):
             value = re.sub(r"^Від\s+від\s+", "Від ", clean_wikitext(body))
-            # An empty etymology template leaves a dangling preposition: `Скороч. від`.
-            if len(value) > 8 and not re.fullmatch(r"Від\.?", value) and not re.search(r"\b(?:від|з|до)\s*[.:]?$", value):
+            if len(value) > 8 and not re.fullmatch(r"Від\.?", value):
                 result["etymology"] = value[:2000]
         elif "фразеологізми" in heading or "словосполучення" in heading:
             for line in body.splitlines():
@@ -1046,103 +751,34 @@ def sense(identity: Any, definition: str, source: dict[str, str], labels: list[s
     }
 
 
-FOREIGN_GENDER = {"♂": "masculine", "♀": "feminine", "⚲": "neuter"}
-
-
 def foreign_words(archive: zipfile.ZipFile) -> Iterator[dict[str, Any]]:
-    """Словник іншомовних слів: stressed headword, gender sign, origin and Ukrainian definitions."""
+    """Словник іншомовних слів: stressed headword, origin and Ukrainian definitions."""
     for word, article, offset, size in read_stardict(archive, FOREIGN_BASE):
         word = unicodedata.normalize("NFC", word.strip())
         divs = DIV_RE.findall(article)
         secs = [plain_inline(s) for s in SEC_RE.findall(divs[0][1])] if divs else []
         stressed = unicodedata.normalize("NFC", secs[0]) if secs else ""
-        # Variant spellings share the heading: `ісі́да, ізі́да`.
-        stressed = next((part.strip() for part in stressed.split(",") if stress_matches(part.strip(), word)), "")
-        content = divs[1:]
-        if not stressed:
-            # Many proper names and some terms (`лінеїт`) start with their origin or meaning.
-            content = divs
+        if not stressed or not stress_matches(stressed, word):
+            continue
         source = provenance("stardict-foreign-words", f"melnychuk:{offset}:{size}",
                             sourceName="Словник іншомовних слів (за ред. О. С. Мельничука)")
-        origin, definitions, gender = "", [], ""
-        for indent, markup in content:
+        origin, definitions = "", []
+        for indent, markup in divs[1:]:
             text = plain_inline(markup)
-            if text in FOREIGN_GENDER:
-                gender = gender or FOREIGN_GENDER[text]
+            if not text or text in ("♀", "♂", "⚲") or text.startswith("Див. також") or "<a " in markup:
                 continue
-            if not text or text.startswith("Див. також") or "<a " in markup:
-                continue
-            labelled = re.match(r'\s*<span class="sec">\s*<i class="p"><font color="green">', markup) is not None
-            if (ORIGIN_RE.match(text) or labelled) and not origin:
+            if ORIGIN_RE.match(text) and not origin:
                 origin = text.strip("() ")
                 continue
-            if labelled or (not stressed and markup.lstrip().startswith('<span class="sec">')):
-                continue
             text = re.sub(r"^\(\d+\)\s*", "", text)
-            if len(re.findall(r"[а-яіїєґ]{2,}", text.lower())) >= 2 and has_definition_words(text) and not ORIGIN_RE.match(text):
+            if len(re.findall(r"[а-яіїєґ]{2,}", text.lower())) >= 2 and not ORIGIN_RE.match(text):
                 definitions.append(text)
         if not definitions:
             continue
         yield {
-            "word": word, "stressed": stressed if ACUTE in unicodedata.normalize("NFD", stressed) else "",
-            "origin": origin, "source": source, "gender": gender,
+            "word": word, "stressed": stressed, "origin": origin, "source": source,
             "senses": [sense(["foreign", offset, index], value, source, ["іншомовне"]) for index, value in enumerate(definitions)],
         }
-
-
-# A bold span with stress marks heads a variant of the idiom: `<b>з вітерц[']е[/']м у голов[']і[/'].</b>`.
-PHRASE_VARIANT_RE = re.compile(r"<b>((?:(?!</b>).)*?\[(?:'|&#x27;)\](?:(?!</b>).)*)</b>", re.S)
-BOLD_SPAN_RE = re.compile(r"<b>(.*?)</b>", re.S)
-CITATION_RE = re.compile(r"\(([^()]*)\)\s*[;.]?\s*$")
-
-
-def phrase_text(markup: str) -> str:
-    return plain_inline(stardict_stress(markup)).replace("≤", "[").replace("≥", "]")
-
-
-def phraseology_quotes(markup: str) -> tuple[list[str], list[tuple[str, dict[str, Any] | None, str]]]:
-    """Variant headings and (quotation, target, citation) of one phraseology line.
-
-    The dictionary prints the idiom in a quotation in bold, sometimes split by other words
-    (`<b>вилити</b> на противників <b>помиїв</b>`); the target spans the first to the last bold word.
-    """
-    markup = html.unescape(markup)
-    variants, pieces, last = [], [], 0
-    for match in PHRASE_VARIANT_RE.finditer(markup):
-        pieces.append(markup[last:match.start()])
-        variants.append(phrase_text(match.group(1)).strip(" .;,"))
-        last = match.end()
-    pieces.append(markup[last:])
-    quotes = []
-    for piece in pieces:
-        # After a variant heading: `, безос. Затуманилося Остапові в голові.`
-        text = re.sub(r"^[\s,;.:]*(?:[а-яіїєґ]+\.\s*)*(?=[А-ЯІЇЄҐ«\[—\"(])", "", phrase_text(piece)).strip(" ;")
-        if not CYRILLIC_RE.search(text) or len(text) < 3:
-            continue
-        citation = CITATION_RE.search(text)
-        sentence = text[:citation.start()].strip(" ;") if citation else text
-        if not CYRILLIC_RE.search(sentence):
-            continue
-        spans: list[tuple[int, int]] | None = []
-        cursor = 0
-        for bold in BOLD_SPAN_RE.finditer(piece):
-            exact = phrase_text(bold.group(1)).strip(" ,.;:")
-            if not exact:
-                continue
-            location = sentence.find(exact, cursor)
-            if location < 0:
-                spans = None
-                break
-            spans.append((location, location + len(exact)))
-            cursor = location + len(exact)
-        target = None
-        if spans:
-            start, end = spans[0][0], spans[-1][1]
-            exact = sentence[start:end]
-            if len(exact.split()) <= 12:
-                target = {"exactText": exact, "scalarRange": {"location": start, "length": len(exact)}}
-        quotes.append((sentence, target, citation.group(1).strip() if citation else ""))
-    return variants, quotes
 
 
 def phraseology(archive: zipfile.ZipFile) -> Iterator[dict[str, Any]]:
@@ -1168,20 +804,23 @@ def phraseology(archive: zipfile.ZipFile) -> Iterator[dict[str, Any]]:
                 current = sense(["phrase", offset, index], meaning, source)
                 senses.append(current)
             elif current is not None and CYRILLIC_RE.search(text):
-                variants, quotes = phraseology_quotes(markup)
-                for variant in variants:
-                    label = f"варіант: {variant}"
-                    if variant and label not in current["labels"] and len(current["labels"]) < 40:
-                        current["labels"].append(label)
-                for sentence, target, attribution in quotes:
-                    record = dict(source)
-                    record["recordID"] = f"{source['recordID']}:{len(current['examples'])}"
-                    if attribution:
-                        record["attribution"] = attribution
-                    example = {"id": stable_id("example", [record["recordID"], sentence]), "text": localized(sentence), "provenance": record}
-                    if target:
-                        example["target"] = target
-                    current["examples"].append(example)
+                citation = re.search(r"\(([^()]*)\)\s*[;.]?\s*$", text)
+                sentence = text[:citation.start()].strip(" ;") if citation else text.strip(" ;")
+                bold = re.findall(r"<b>(.*?)</b>", html.unescape(markup), flags=re.S)
+                target = None
+                if len(bold) == 1:
+                    exact = plain_inline(bold[0])
+                    location = sentence.find(exact)
+                    if exact and location >= 0 and sentence.count(exact) == 1:
+                        target = {"exactText": exact, "scalarRange": {"location": location, "length": len(exact)}}
+                record = dict(source)
+                record["recordID"] = f"{source['recordID']}:{len(current['examples'])}"
+                if citation:
+                    record["attribution"] = citation.group(1).strip()
+                example = {"id": stable_id("example", [record["recordID"], sentence]), "text": localized(sentence), "provenance": record}
+                if target:
+                    example["target"] = target
+                current["examples"].append(example)
         if senses:
             yield {"word": canonical, "stressed": stressed if ACUTE in unicodedata.normalize("NFD", stressed) else "",
                    "header": header, "source": source, "senses": senses}
@@ -1213,21 +852,6 @@ KAIKKI_TRAITS = {
 KAIKKI_POS = {"noun": "noun", "verb": "verb", "adj": "adj", "adv": "adv", "pron": "pron", "prep": "prep",
               "conj": "conj", "particle": "particle", "intj": "intj", "num": "num", "name": "noun"}
 KAIKKI_IGNORED_FORM_TAGS = {"table-tags", "inflection-template", "class", "romanization"}
-KAIKKI_ANALYSIS_ORDER = [
-    "infinitive", "impersonal", "present", "past", "future", "imperative", "comparative", "superlative",
-    "first-person", "second-person", "third-person", "nominative", "genitive", "dative", "accusative",
-    "instrumental", "locative", "vocative", "masculine", "feminine", "neuter", "singular", "plural",
-]
-UNSTRESSED_FORM_RE = re.compile(r"^[А-Яа-яІіЇїЄєҐґ'’ʼ-]+(?: [А-Яа-яІіЇїЄєҐґ'’ʼ-]+)?$")
-
-
-def kaikki_analysis(tags: set[str]) -> str:
-    """An analysis in the words UniMorph forms use: `genitive singular`, `past feminine singular`."""
-    return " ".join(tag for tag in KAIKKI_ANALYSIS_ORDER if tag in tags)
-
-
-def unstressed(value: str) -> str:
-    return unicodedata.normalize("NFC", "".join(c for c in unicodedata.normalize("NFD", value) if c not in "́̀"))
 
 
 def parse_kaikki(path: pathlib.Path) -> dict[str, list[dict[str, Any]]]:
@@ -1251,7 +875,6 @@ def parse_kaikki(path: pathlib.Path) -> dict[str, list[dict[str, Any]]]:
             if record.get("pos") in KAIKKI_POS:
                 traits["partOfSpeech"] = KAIKKI_POS[record["pos"]]
             stressed_forms: dict[str, set[str]] = collections.defaultdict(set)
-            inflections: dict[str, dict[str, set[str]]] = {}
             canonical_stressed = []
             for form in record.get("forms", []) or []:
                 value = form.get("form")
@@ -1259,13 +882,6 @@ def parse_kaikki(path: pathlib.Path) -> dict[str, list[dict[str, Any]]]:
                 if not isinstance(value, str) or form_tags & KAIKKI_IGNORED_FORM_TAGS or not CYRILLIC_RE.search(value):
                     continue
                 value = unicodedata.normalize("NFC", value)
-                plain = unstressed(value)
-                analysis = kaikki_analysis(form_tags)
-                if "canonical" not in form_tags and analysis and UNSTRESSED_FORM_RE.match(plain):
-                    inflection = inflections.setdefault(plain, {"analyses": set(), "stressed": set()})
-                    inflection["analyses"].add(analysis)
-                    if ACUTE in unicodedata.normalize("NFD", value):
-                        inflection["stressed"].add(value)
                 if ACUTE not in unicodedata.normalize("NFD", value):
                     continue
                 if "canonical" in form_tags:
@@ -1281,7 +897,7 @@ def parse_kaikki(path: pathlib.Path) -> dict[str, list[dict[str, Any]]]:
             ipa = [sound["ipa"] for sound in record.get("sounds", []) or [] if isinstance(sound, dict) and isinstance(sound.get("ipa"), str)]
             result[key(record["word"])].append({
                 "line": line_number, "traits": traits, "stressed": canonical_stressed,
-                "forms": stressed_forms, "inflections": inflections, "examples": examples, "ipa": ipa,
+                "forms": stressed_forms, "examples": examples, "ipa": ipa,
             })
     return result
 
@@ -1337,17 +953,9 @@ def acceptable_sentence(sentence: str) -> bool:
         return False
     if len(re.findall(r"[A-Za-z]", sentence)) > 3 or len(re.findall(r"\d", sentence)) > 4:
         return False
-    if re.search(r"[ыэъё]", sentence.lower()) or OLD_ORTHOGRAPHY_RE.search(sentence):
+    if re.search(r"[ыэъё]", sentence.lower()):
         return False
     return True
-
-
-def sentence_keys(sentence: str) -> Iterator[str]:
-    """The lookup key of every word of a sentence, faster than `key()` word by word."""
-    folded = sentence.lower().replace("’", "'").replace("ʼ", "'")
-    for match in EXAMPLE_WORD_RE.finditer(folded):
-        word = match.group()
-        yield word.replace(ACUTE, "") if ACUTE in word else word
 
 
 def tatoeba_sentences(path: pathlib.Path) -> Iterator[tuple[str, dict[str, str], dict[str, str] | None]]:
@@ -1408,180 +1016,15 @@ def brown_sentences(directory: pathlib.Path) -> Iterator[tuple[str, dict[str, st
 
 
 def leipzig_sentences(path: pathlib.Path) -> Iterator[tuple[str, dict[str, str], dict[str, str] | None]]:
-    """The `*-sentences.txt` member of a Leipzig Corpora Collection archive, read as a stream."""
-    with tarfile.open(path, "r|gz") as archive:
-        for member in archive:
-            if not member.isfile() or not member.name.endswith("-sentences.txt"):
-                continue
-            corpus = pathlib.PurePosixPath(member.name).name[:-len("-sentences.txt")]
-            # The first locked corpus keeps the source ID that earlier packs used.
-            source_id = "leipzig-news-2020" if corpus == "ukr_news_2020_1M" else f"leipzig-{corpus}"
-            name = f"Leipzig Corpora Collection, {corpus}"
-            handle = archive.extractfile(member)
-            assert handle is not None
-            # A stream-mode member cannot back a TextIOWrapper on Python 3.9, so lines decode one by one.
-            for raw in handle:
-                number, _, sentence = raw.decode("utf-8").rstrip("\n").partition("\t")
-                if sentence:
-                    yield unicodedata.normalize("NFC", sentence.strip()), provenance(
-                        source_id, f"{corpus}:{number}", sourceName=name), None
-            return
-
-
-def ubertext_sentences(path: pathlib.Path, layer: str) -> Iterator[tuple[str, dict[str, str], dict[str, str] | None]]:
-    """UberText 2.0 `sentenced` layer: one sentence per line, documents separated by blank lines."""
-    source_id = f"ubertext-{layer}"
-    name = f"UberText 2.0, {layer} subcorpus (lang-uk)"
-    with open_text(path) as source:
-        for number, line in enumerate(source, 1):
-            sentence = line.strip()
-            # A section heading glued to its first sentence: `Фізична географія Фізична географія вивчає …`.
-            repeated = re.match(r"^(\S+(?: \S+){0,3}) \1 ", sentence)
-            if repeated:
-                sentence = sentence[len(repeated.group(1)) + 1:]
-            # A capitalized story title glued to its first sentence: `ОМЕЛЮХИ На нашому подвір'ї …`.
-            title = re.match(r"^(?:[А-ЯІЇЄҐ'’-]{2,} )+(?=[А-ЯІЇЄҐ][а-яіїєґ'’])", sentence)
-            if title:
-                sentence = sentence[title.end():]
+    with tarfile.open(path, "r:gz") as archive:
+        member = next(m for m in archive.getmembers() if m.name.endswith("-sentences.txt"))
+        handle = archive.extractfile(member)
+        assert handle is not None
+        for line in io.TextIOWrapper(handle, encoding="utf-8"):
+            number, _, sentence = line.rstrip("\n").partition("\t")
             if sentence:
-                yield unicodedata.normalize("NFC", sentence), provenance(source_id, f"{layer}:{number}", sourceName=name), None
-
-
-# Leads of articles about places, people, works and organizations, not about a common noun's meaning.
-WIKIPEDIA_PROPER_LEAD_RE = re.compile(
-    r"^(?:\S+\s+){0,2}(?:село|селище|місто|містечко|річка|озеро|гора|острів|прізвище|ім'я|чоловіче|жіноче|фільм|"
-    r"мультфільм|телесеріал|серіал|альбом|сингл|пісня|роман|повість|оповідання|гурт|група|компанія|футбольний|"
-    r"клуб|станція|вулиця|площа|район|громада|муніципалітет|комуна|округ|провінція|штат|країна|держава|"
-    r"населений|хутір|присілок|аул|журнал|газета|телеканал|видавництво|банк|бренд|торгова марка|організація|підприємство|книга|відеогра|гра|персонаж|"
-    r"[а-яіїєґ'-]+ськ(?:ий|а|е)\s+(?:актор|актриса|співак|співачка|письменник|поет|політик|футболіст|художник))\b")
-WIKIPEDIA_LEAD_RE = re.compile(r"^(?P<subject>[^—()]{1,60}?)\s*(?:\([^()]*\)\s*)*[,;]?\s*(?:або[^—]{0,60})?—\s+(?P<definition>.+)$")
-
-
-def wikipedia_lead(title: str, lead: str) -> tuple[str, str] | None:
-    """(stressed subject, definition) from an article's first sentence: `Фентані́л (…) — синтетичний …`."""
-    lead = " ".join(lead.replace("\xa0", " ").split())
-    match = WIKIPEDIA_LEAD_RE.match(lead)
-    if not match:
-        return None
-    subject = match.group("subject").strip()
-    first = subject.split()[0] if subject.split() else ""
-    definition = match.group("definition").strip()
-    if key(first) != key(title) or not re.match(r"[а-яіїєґ]", definition) or "означати" in definition[:40]:
-        return None
-    # Digits mostly survive a lost formula or unit template (`дорівнює 1 метра`), so such leads are skipped.
-    if (WIKIPEDIA_PROPER_LEAD_RE.match(definition) or len(definition) > 400 or re.search(r"\d", definition)
-            or not re.search(r"[.!?…]$", definition)):
-        return None
-    return unicodedata.normalize("NFC", first), definition
-
-
-def wikipedia_leads(path: pathlib.Path, wanted: set[str]) -> Iterator[tuple[str, str, str, int]]:
-    """(title, stressed subject, definition, line) of the UberText 2.0 Wikipedia articles titled by a wanted key.
-
-    The `sentenced` layer starts every article with its title line, a blank line and the lead sentence.
-    """
-    previous_blank, title = True, None
-    with open_text(path) as source:
-        for number, line in enumerate(source, 1):
-            text = line.strip()
-            if not text:
-                previous_blank = True
-                continue
-            if title is not None:
-                if key(title) in wanted:
-                    lead = wikipedia_lead(title, text)
-                    if lead:
-                        yield title, lead[0], lead[1], number
-                title = None
-            elif previous_blank:
-                title = text
-            previous_blank = False
-
-
-# Russian, Belarusian and pre-1920s letters, and the Zhelekhivka `ї` after a consonant (`сїм`, `дїло`).
-OLD_ORTHOGRAPHY_RE = re.compile(r"[ъыэёѣѳѵўЪЫЭЁѢѲѴЎ]|[бвгґджзклмнпрстфхцчшщБВГҐДЖЗКЛМНПРСТФХЦЧШЩ]ї")
-SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+(?=[«\"„—–-]?\s*[А-ЯІЇЄҐ])")
-WIKI_SECTION_STOP_RE = re.compile(r"^=+\s*(?:Джерела|Примітки|Посилання|Література|Див\. також|Виноски)\b", re.I)
-
-
-def strip_wiki_markup(text: str) -> str:
-    """Wikitext to plain text quickly, keeping paragraph breaks as blank lines."""
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
-    text = re.sub(r"<ref[^>]*/>|<ref[^>]*>.*?</ref>", "", text, flags=re.S)
-    for _ in range(12):
-        reduced = re.sub(r"\{\{[^{}]*\}\}|\{\|[^{}]*?\|\}", "", text)
-        if reduced == text:
-            break
-        text = reduced
-    text = re.sub(r"\[\[(?:Файл|File|Зображення|Image|Категорія|Category|w|wikt|s):[^\]]*\]\]", "", text)
-    text = re.sub(r"\[\[([^\]|]*)\|([^\]]*)\]\]", r"\2", text)
-    text = re.sub(r"\[\[([^\]]*)\]\]", r"\1", text)
-    text = re.sub(r"\[https?://\S+\s*([^\]]*)\]", r"\1", text)
-    text = text.replace("'''", "").replace("''", "")
-    text = re.sub(r"<br\s*/?>", "\n", text)
-    text = re.sub(r"</?poem[^>]*>", "\n\n", text)
-    text = re.sub(r"<[^>]+>", " ", text)
-    return html.unescape(text).replace("\xa0", " ")
-
-
-def wiki_paragraphs(text: str) -> Iterator[str]:
-    """Paragraphs of a page's plain text; verse lines join into their stanza."""
-    lines: list[str] = []
-    for line in strip_wiki_markup(text).split("\n"):
-        stripped = line.strip()
-        if WIKI_SECTION_STOP_RE.match(stripped):
-            break
-        if not stripped or re.match(r"^=+.*=+$", stripped) or stripped.startswith(("{|", "|", "!")):
-            if lines:
-                yield " ".join(lines)
-            lines = []
-            continue
-        lines.append(re.sub(r"^[:*#;]+\s*", "", stripped))
-    if lines:
-        yield " ".join(lines)
-
-
-def modern_sentences(paragraph: str) -> Iterator[str]:
-    for sentence in SENTENCE_SPLIT_RE.split(" ".join(paragraph.split())):
-        sentence = sentence.strip(" -–")
-        if sentence and not OLD_ORTHOGRAPHY_RE.search(sentence) and re.search(r"[іїєґІЇЄҐ']", sentence):
-            yield unicodedata.normalize("NFC", sentence)
-
-
-def wikisource_sentences(path: pathlib.Path) -> Iterator[tuple[str, dict[str, str], dict[str, str] | None]]:
-    """Ukrainian Wikisource texts in modern orthography, attributed to their author and title."""
-    for title, text in wiktionary_pages(path):
-        if re.match(r"\s*#(?:REDIRECT|ПЕРЕНАПРАВЛЕННЯ)", text, re.I) or "{{неоднозначність" in text.lower():
-            continue
-        author = re.search(r"\|\s*[Аа]втор\s*=\s*([^|}\n]+)", text)
-        author_name = clean_wikitext(author.group(1)) if author else ""
-        attribution = ", ".join(part for part in (author_name, f"«{title}»") if part)
-        url = "https://uk.wikisource.org/wiki/" + title.replace(" ", "_")
-        number = 0
-        for paragraph in wiki_paragraphs(text):
-            for sentence in modern_sentences(paragraph):
-                number += 1
-                yield sentence, provenance("uk-wikisource", f"{title}:{number}", sourceName="Вікіджерела (uk.wikisource.org)",
-                                           attribution=attribution, sourceURL=url), None
-
-
-def wikiquote_sentences(path: pathlib.Path) -> Iterator[tuple[str, dict[str, str], dict[str, str] | None]]:
-    """Ukrainian Wikiquote quotations: `{{Q|Цитата=…}}` and bulleted quotes, attributed to their page."""
-    for title, text in wiktionary_pages(path):
-        if re.match(r"\s*#(?:REDIRECT|ПЕРЕНАПРАВЛЕННЯ)", text, re.I):
-            continue
-        stop = WIKI_SECTION_STOP_RE.search(text)
-        body = text[:stop.start()] if stop else text
-        quotes = [match.group(1) for match in re.finditer(r"\|\s*Цитата\s*=\s*(.*?)(?=\n\s*\||\n?\s*\}\})", body, re.S)]
-        quotes += [line.lstrip("*: ") for line in body.split("\n") if re.match(r"^\*(?!\*)", line)]
-        url = "https://uk.wikiquote.org/wiki/" + title.replace(" ", "_")
-        number = 0
-        for quote in quotes:
-            for paragraph in wiki_paragraphs(quote):
-                for sentence in modern_sentences(paragraph):
-                    number += 1
-                    yield sentence, provenance("uk-wikiquote", f"{title}:{number}", sourceName="Вікіцитати (uk.wikiquote.org)",
-                                               attribution=title, sourceURL=url), None
+                yield unicodedata.normalize("NFC", sentence.strip()), provenance(
+                    "leipzig-news-2020", f"ukr_news_2020_1M:{number}", sourceName="Leipzig Corpora Collection, Ukrainian news 2020"), None
 
 
 # --------------------------------------------------------------------------------------
@@ -1697,35 +1140,6 @@ def sense_definition(sense_record: dict[str, Any]) -> str:
     return " ".join(d["text"]["value"] for d in sense_record["definitions"])
 
 
-def defer_pointer_senses(senses: list[dict[str, Any]]) -> bool:
-    """Move leading `див. …` references without examples after the entry's own meanings, so the first
-    meaning shown is a definition: `ВІДПОВІСТИ́ див. відповіда́ти` before Wiktionary's `дати відповідь`."""
-    def pointer(record: dict[str, Any]) -> bool:
-        return bool(record["definitions"]) and not record["examples"] and bool(SUM_POINTER_RE.match(sense_definition(record).strip()))
-    count = 0
-    while count < len(senses) and pointer(senses[count]):
-        count += 1
-    rest = senses[count:]
-    defined = [i for i, record in enumerate(rest) if record["definitions"] and not pointer(record)]
-    if not count or not defined:
-        return False
-    senses[:] = rest[:defined[-1] + 1] + senses[:count] + rest[defined[-1] + 1:]
-    return True
-
-
-# Modern, natural sentences first, then dictionary quotations (largely 19th–20th-century literature),
-# then encyclopedic and pre-modern text.
-EXAMPLE_SOURCE_RANKS = (("tatoeba", 0), ("ud-uk-", 1), ("brown-uk", 1), ("leipzig-", 1), ("ubertext-fiction", 1),
-                        ("ubertext-wikipedia", 3), ("uk-wikisource", 3))
-
-
-def example_rank(example: dict[str, Any]) -> tuple[int, int]:
-    """Targeted examples first, then by source era and register; ties keep their order."""
-    source = (example.get("provenance") or {}).get("sourceID", "")
-    rank = next((value for prefix, value in EXAMPLE_SOURCE_RANKS if source.startswith(prefix)), 2)
-    return (0 if example.get("target") else 1, rank)
-
-
 class Builder:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
@@ -1756,46 +1170,7 @@ class Builder:
             # A comparative or ending list the header parser left behind is not a meaning.
             entry["senses"] = [s for s in entry["senses"] if not ENDING_ONLY_SENSE_RE.match(sense_definition(s))]
             header = next((t["value"] for t in entry["canonicalForm"]["grammaticalFeatures"] if t["name"] == "dictionaryHeader"), "")
-            defined = [s for s in entry["senses"] if s["definitions"]]
-            # A header continuation the parser took for the first meaning joins the header.
-            # After a leading `ПІТИ́¹ див. пія́ти` reference it is the second homograph's header (`піду́, …`).
-            position = 1 if defined and SUM_POINTER_RE.match(sense_definition(defined[0]).strip()) else 0
-            if (len(defined) > position + 1 and not defined[position]["examples"]
-                    and sum_header_remnant(sense_definition(defined[position]))):
-                header = join_header(header, sense_definition(defined[position]))
-                entry["senses"].remove(defined[position])
-                defined = defined[:position] + defined[position + 1:]
-                self.stats["sum11.header_remnant_moved"] += 1
-            # The letter `і` comes after the conjunction `і`: lookups mean the word far more often.
-            letters = [s for s in defined if not s["examples"] and SUM_LETTER_RE.search(sense_definition(s))]
-            if letters and defined[0] is letters[0] and len(letters) < len(defined):
-                last = entry["senses"].index(defined[-1])
-                entry["senses"][:] = ([s for s in entry["senses"][:last + 1] if all(s is not l for l in letters)]
-                                      + letters + entry["senses"][last + 1:])
-                defined = [s for s in entry["senses"] if s["definitions"]]
-                self.stats["sum11.letter_senses_deferred"] += 1
-            # A preposition's case preamble is grammar, not a meaning.
-            if (len(defined) > 1 and not defined[0]["examples"]
-                    and SUM_PREAMBLE_RE.search(sense_definition(defined[0]))):
-                header = join_header(header, sense_definition(defined[0]), ". ")
-                entry["senses"].remove(defined[0])
-                defined = defined[1:]
-                self.stats["sum11.preamble_moved"] += 1
-            first = defined[0]["definitions"][0]["text"] if defined else None
-            if first is not None:
-                prefix, meaning = split_sum_definition_prefix(first["value"])
-                if prefix:
-                    first["value"] = meaning
-                    header = join_header(header, prefix)
-                    self.stats["sum11.definition_prefix_moved"] += 1
-            if header:
-                self.dictionary.set_trait(entry, "dictionaryHeader", header, replace=True)
-            traits = sum_header_traits(header)
-            if "partOfSpeech" not in traits and first is not None:
-                traits = {**sum_definition_traits(header, first["value"]), **traits}
-                if "partOfSpeech" in traits:
-                    self.stats["sum11.trait.partOfSpeech_from_meaning"] += 1
-            for name, value in traits.items():
+            for name, value in sum_header_traits(header).items():
                 self.dictionary.set_trait(entry, name, value)
             self.dictionary.add(entry)
             self.stats["sum11.entries"] += 1
@@ -1923,18 +1298,9 @@ class Builder:
                     if not any(s["definitions"] for s in entry["senses"]):
                         entry["senses"][:0] = record["senses"]
                         self.stats["foreign.senses_added"] += len(record["senses"])
-                    if record["gender"] and len(candidates) == 1 and dictionary.traits(entry).get("partOfSpeech", "noun") == "noun":
-                        dictionary.set_trait(entry, "partOfSpeech", "noun")
-                        if dictionary.set_trait(entry, "gender", record["gender"]):
-                            self.stats["foreign.trait.gender"] += 1
                     continue
                 entry = new_entry(record["word"], record["source"], ["foreign", record["word"]], record["senses"])
-                if record["stressed"]:
-                    entry["_stressed"] = [("Stressed headword (Словник іншомовних слів)", record["stressed"])]
-                if record["gender"]:
-                    dictionary.set_trait(entry, "partOfSpeech", "noun")
-                    dictionary.set_trait(entry, "gender", record["gender"])
-                    self.stats["foreign.trait.gender"] += 1
+                entry["_stressed"] = [("Stressed headword (Словник іншомовних слів)", record["stressed"])]
                 if record["origin"]:
                     dictionary.set_trait(entry, "origin", record["origin"])
                 dictionary.add(entry)
@@ -1986,21 +1352,6 @@ class Builder:
             self.dictionary.add(entry)
             self.stats["vesum.new_entries"] += 1
 
-    @staticmethod
-    def lemma_stress(entry: dict[str, Any], canonical: str, stress: dict[str, list[str]],
-                     heteronyms: dict[str, list[str]], kaikki_record: dict[str, Any] | None) -> str | None:
-        """The headword's stressed spelling when every source that stresses it agrees on one."""
-        values = {lower_stressed(f["text"]["value"], canonical) for f in entry["forms"] if f.get("kind") == "stressed"}
-        values.update(value for _, value in entry.get("_stressed", []))
-        if kaikki_record:
-            values.update(value for value in kaikki_record["stressed"] if stress_matches(value, canonical))
-        if not heteronyms.get(key(canonical)):
-            values.update(stress.get(key(canonical), []))
-        positions = {tuple(stressed_vowel_indexes(value)) for value in values if stress_matches(value, canonical)}
-        if len(positions) != 1 or len(next(iter(positions))) != 1:
-            return None
-        return place_stress(canonical, next(iter(positions))[0])
-
     def enrich(self) -> None:
         args, dictionary = self.args, self.dictionary
         wanted = set(dictionary.by_key)
@@ -2049,7 +1400,7 @@ class Builder:
             if pos:
                 infos = [info for info in infos if info.get("partOfSpeech") == pos] or ([] if homographs > 1 else infos)
             if len({info.get("partOfSpeech") for info in infos}) == 1:
-                for name, value in agreed_traits(infos).items():
+                for name, value in infos[0].items():
                     if dictionary.set_trait(entry, name, value):
                         self.stats[f"vesum.trait.{name}"] += 1
             if "partOfSpeech" not in dictionary.traits(entry) and len(unimorph_pos.get(lemma_key, ())) == 1:
@@ -2065,12 +1416,6 @@ class Builder:
                     if dictionary.set_trait(entry, name, value):
                         self.stats[f"kaikki.trait.{name}"] += 1
             pos = dictionary.traits(entry).get("partOfSpeech")
-            if pos and pos not in ("noun", "pron", "num", "phrase"):
-                # Kaikki tags an adjective's or verb's citation form as masculine; that is not a gender.
-                features = entry["canonicalForm"]["grammaticalFeatures"]
-                if any(f["name"] == "gender" for f in features):
-                    features[:] = [f for f in features if f["name"] != "gender"]
-                    self.stats["traits.gender_removed_from_non_noun"] += 1
 
             # Frequency.
             if homographs == 1 or pos:
@@ -2088,8 +1433,6 @@ class Builder:
             lemma_forms = forms.get(lemma_key, {}) if homographs == 1 or pos in unimorph_pos.get(lemma_key, set()) else {}
             if lemma_forms:
                 self.stats["vesum.entries_with_forms"] += 1
-            lemma_stressed = self.lemma_stress(entry, canonical, stress, heteronyms,
-                                               kaikki_records[0] if len(kaikki_records) == 1 else None)
             for form, analyses in lemma_forms.items():
                 features = [{"name": "analysis", "value": analysis} for analysis in analyses]
                 form_key = key(form)
@@ -2099,12 +1442,6 @@ class Builder:
                         features.append({"name": "stressed", "value": variant})
                     if variants:
                         self.stats["stress.forms_stressed"] += 1
-                    else:
-                        derived = derived_form_stress(form, analyses, canonical, lemma_stressed, pos, stress)
-                        if derived:
-                            features.append({"name": "stressed", "value": derived[0]})
-                            features.append({"name": "stressDerivation", "value": derived[1]})
-                            self.stats["stress.forms_derived"] += 1
                 if form.lower() == canonical.lower():
                     if analyses:
                         for analysis in analyses:
@@ -2118,22 +1455,6 @@ class Builder:
                 })
                 existing.add(form.lower())
                 self.stats["vesum.forms"] += 1
-            if not lemma_forms and len(kaikki_records) == 1:
-                # Proper names and other words UniMorph lacks: the declension or conjugation table of
-                # English Wiktionary (Ukrainian forms and their grammatical tags only).
-                record = kaikki_records[0]
-                for form, inflection in sorted(record["inflections"].items()):
-                    if form.lower() in existing or form.lower() == canonical.lower():
-                        continue
-                    features = [{"name": "analysis", "value": analysis} for analysis in sorted(inflection["analyses"])]
-                    if vowel_count(form) > 1:
-                        features += [{"name": "stressed", "value": value} for value in sorted(inflection["stressed"])[:4]]
-                    entry["forms"].append({
-                        "text": localized(form), "kind": "inflected", "grammaticalFeatures": features[:200],
-                        "provenance": provenance("kaikki-wiktionary", f"kaikki-uk:{record['line']}"),
-                    })
-                    existing.add(form.lower())
-                    self.stats["kaikki.forms"] += 1
 
             # Pronunciations: stressed spellings, then IPA and phones.
             stressed: list[tuple[str, str]] = []
@@ -2223,52 +1544,6 @@ class Builder:
             for record in kaikki_records[:1] if len(kaikki_records) == 1 else []:
                 entry.setdefault("_unlinked", []).extend(("kaikki", record["line"], example) for example in record["examples"])
 
-    def add_wikipedia_definitions(self) -> None:
-        """A Ukrainian Wikipedia lead for a common noun that no dictionary defines (`фентаніл`, `роумінг`)."""
-        if not self.args.ubertext_wikipedia:
-            return
-        dictionary = self.dictionary
-        wanted: dict[str, int] = {}
-        for lemma_key, indices in dictionary.by_key.items():
-            entry = dictionary.entries[indices[0]]
-            canonical = entry["canonicalForm"]["text"]["value"]
-            if (len(indices) == 1 and not any(s["definitions"] for s in entry["senses"]) and canonical.islower()
-                    and " " not in canonical and dictionary.traits(entry).get("partOfSpeech") in (None, "noun")):
-                wanted[lemma_key] = indices[0]
-        print(f"wikipedia leads: {len(wanted):,} undefined common nouns", file=sys.stderr)
-        for title, subject, definition, number in wikipedia_leads(self.args.ubertext_wikipedia, set(wanted)):
-            index = wanted.pop(key(title), None)
-            if index is None or title != title[:1].upper() + key(title)[1:]:
-                continue
-            entry = dictionary.entries[index]
-            source = provenance("uk-wikipedia", f"ubertext-wikipedia:{number}",
-                                sourceName="Українська Вікіпедія (via UberText 2.0)",
-                                sourceURL="https://uk.wikipedia.org/wiki/" + title.replace(" ", "_"))
-            entry["senses"].insert(0, sense(["uk-wikipedia", entry["id"], title], definition, source, ["Вікіпедія"]))
-            if ACUTE in unicodedata.normalize("NFD", subject) and stress_matches(subject, title):
-                stressed = lower_stressed(subject, entry["canonicalForm"]["text"]["value"])
-                self.add_late_stress(entry, stressed)
-            self.stats["wikipedia.definitions"] += 1
-
-    def add_late_stress(self, entry: dict[str, Any], stressed: str) -> None:
-        """A stressed spelling found after enrichment, with the IPA ipa-uk derives from it."""
-        if any(p["scheme"] == "orthographic-respelling" for p in entry["pronunciations"]):
-            return
-        entry["pronunciations"].insert(0, {
-            "id": stable_id("pronunciation", ["orthographic-respelling", stressed, "wikipedia"]),
-            "scheme": "orthographic-respelling", "label": "Stressed spelling (Ukrainian Wikipedia)",
-            "representations": [text_representation(stressed, LANGUAGE)], "formIDs": ["canonical"],
-            "provenance": provenance("uk-wikipedia"),
-        })
-        ipa = self.ipa(stressed)
-        if ipa and not any(p["scheme"] == "ipa" for p in entry["pronunciations"]):
-            entry["pronunciations"].insert(1, {
-                "id": stable_id("pronunciation", ["ipa", ipa]), "scheme": "ipa", "label": f"IPA (ipa-uk, from {stressed})",
-                "representations": [text_representation(f"[{ipa}]", None)], "formIDs": ["canonical"],
-                "provenance": provenance("ipa-uk"),
-            })
-        self.stats["wikipedia.stressed"] += 1
-
     # ---- examples ------------------------------------------------------------------
 
     def add_unlinked_examples(self) -> None:
@@ -2318,20 +1593,8 @@ class Builder:
                 sources.append((source_id, conllu_sentences(directory, source_id, name)))
         if self.args.brown:
             sources.append(("brown-uk", brown_sentences(self.args.brown)))
-        # Then the larger corpora, the more curated first: news, quotations, literature, the web, Wikipedia.
-        leipzig = list(self.args.leipzig or [])
-        if leipzig:
-            sources.append(("leipzig", leipzig_sentences(leipzig[0])))
-        if self.args.wikiquote:
-            sources.append(("uk-wikiquote", wikiquote_sentences(self.args.wikiquote)))
-        if self.args.wikisource:
-            sources.append(("uk-wikisource", wikisource_sentences(self.args.wikisource)))
-        if self.args.ubertext_fiction:
-            sources.append(("ubertext-fiction", ubertext_sentences(self.args.ubertext_fiction, "fiction")))
-        for path in leipzig[1:]:
-            sources.append((f"leipzig:{path.name}", leipzig_sentences(path)))
-        if self.args.ubertext_wikipedia:
-            sources.append(("ubertext-wikipedia", ubertext_sentences(self.args.ubertext_wikipedia, "wikipedia")))
+        if self.args.leipzig:
+            sources.append(("leipzig", leipzig_sentences(self.args.leipzig)))
         for name, sentences in sources:
             used = 0
             for sentence, source, lemmas in sentences:
@@ -2346,8 +1609,8 @@ class Builder:
                         if len(indices) == 1 and indices[0] in need and key(surface) in dictionary.spellings(indices[0]):
                             candidates.add(indices[0])
                 else:
-                    for word in sentence_keys(sentence):
-                        index = unique.get(word)
+                    for match in EXAMPLE_WORD_RE.finditer(sentence):
+                        index = unique.get(key(match.group()))
                         if index is not None and index in need:
                             candidates.add(index)
                 for index in candidates:
@@ -2365,48 +1628,14 @@ class Builder:
 
     # ---- output --------------------------------------------------------------------
 
-    def partner_target(self, sentence: str, entry: dict[str, Any], partners: dict[str, set[str]]) -> dict[str, Any] | None:
-        """The single form of an aspect partner (`розстібнув` of `розстібнути`, док. до `розстібати`)."""
-        spellings: set[str] = set()
-        for partner in partners.get(key(entry["canonicalForm"]["text"]["value"]), ()):
-            for index in self.dictionary.by_key.get(partner, []):
-                spellings |= self.entry_spellings(self.dictionary.entries[index])
-        if not spellings:
-            return None
-        matches = [m for m in EXAMPLE_WORD_RE.finditer(sentence) if key(m.group()) in spellings]
-        if len(matches) != 1:
-            return None
-        match = matches[0]
-        return {"exactText": match.group(), "scalarRange": {"location": match.start(), "length": len(match.group())}}
-
     @staticmethod
     def entry_spellings(entry: dict[str, Any]) -> set[str]:
         values = {key(entry["canonicalForm"]["text"]["value"])}
         values.update(key(form["text"]["value"]) for form in entry["forms"])
         return {value for value in values if value and " " not in value}
 
-    def target_indexes(self) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-        """Every single-word spelling's parts of speech, and СУМ-11 aspect and cross-reference partners."""
-        spelling_pos: dict[str, set[str]] = collections.defaultdict(set)
-        partners: dict[str, set[str]] = collections.defaultdict(set)
-        for entry in self.dictionary.entries:
-            pos = self.dictionary.traits(entry).get("partOfSpeech") or "?"
-            for spelling in self.entry_spellings(entry):
-                spelling_pos[spelling].add(pos)
-            if entry["provenance"].get("sourceID") != "stardict-sum11":
-                continue
-            lemma_key = key(entry["canonicalForm"]["text"]["value"])
-            for sense_record in entry["senses"]:
-                for definition in sense_record["definitions"]:
-                    match = PARTNER_RE.match(definition["text"]["value"])
-                    if match and partner_key(match.group(1)) != lemma_key:
-                        partners[lemma_key].add(partner_key(match.group(1)))
-                        partners[partner_key(match.group(1))].add(lemma_key)
-        return spelling_pos, partners
-
     def write(self, output: pathlib.Path) -> None:
         temporary = output.with_name(output.name + ".part")
-        spelling_pos, partners = self.target_indexes()
         with temporary.open("w", encoding="utf-8", newline="\n") as destination:
             for entry in self.dictionary.entries:
                 for private in [name for name in entry if name.startswith("_")]:
@@ -2428,24 +1657,6 @@ class Builder:
                         if target:
                             example["target"] = target
                             self.stats["output.targets_recomputed"] += 1
-                            continue
-                        target = self.partner_target(example["text"]["value"], entry, partners)
-                        if target:
-                            example["target"] = target
-                            self.stats["output.targets_partner"] += 1
-                            continue
-                        target = fuzzy_target(example["text"]["value"], entry["canonicalForm"]["text"]["value"],
-                                              self.dictionary.traits(entry).get("partOfSpeech"), spelling_pos)
-                        if target:
-                            example["target"] = target
-                            self.stats["output.targets_stem"] += 1
-                for sense_record in entry["senses"]:
-                    ordered = sorted(sense_record["examples"], key=example_rank)
-                    if ordered != sense_record["examples"]:
-                        sense_record["examples"] = ordered
-                        self.stats["output.senses_examples_reordered"] += 1
-                if defer_pointer_senses(entry["senses"]):
-                    self.stats["output.pointer_senses_deferred"] += 1
                 # Homonym sections of one Wiktionary page can add senses with the same identity.
                 for records in (entry["senses"], entry["pronunciations"], entry["forms"]):
                     seen_ids: set[str] = {"canonical"} if records is entry["forms"] else set()
@@ -2478,7 +1689,6 @@ class Builder:
         print("merging foreign-word, phraseological and mythology dictionaries…", file=sys.stderr)
         self.merge_stardict_extras()
         self.enrich()
-        self.add_wikipedia_definitions()
         self.add_unlinked_examples()
         self.add_corpus_examples()
         print("writing…", file=sys.stderr)
@@ -2505,12 +1715,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--ud-iu", type=path)
     parser.add_argument("--ud-parlamint", type=path)
     parser.add_argument("--brown", type=path, help="brown-uk/corpus checkout")
-    parser.add_argument("--leipzig", type=path, action="append",
-                        help="Leipzig Corpora Collection archive; repeat for more, the first is read first")
-    parser.add_argument("--wikiquote", type=path, help="ukwikiquote pages-articles .xml.bz2")
-    parser.add_argument("--wikisource", type=path, help="ukwikisource pages-articles .xml.bz2")
-    parser.add_argument("--ubertext-fiction", type=path, help="UberText 2.0 fiction `sentenced` layer .txt.bz2")
-    parser.add_argument("--ubertext-wikipedia", type=path, help="UberText 2.0 wikipedia `sentenced` layer .txt.bz2")
+    parser.add_argument("--leipzig", type=path)
     parser.add_argument("--minimum-unlisted-count", type=int, default=200,
                         help="UberText count needed to add a ВЕСУМ lemma that no dictionary defines")
     parser.add_argument("--stats", type=path, help="write coverage statistics as JSON")

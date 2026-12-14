@@ -185,7 +185,10 @@ struct PortableDeckTypeMapping: Sendable {
 public enum PortableDeck {
     public static let fileExtension = "neodeck"
     public static let applicationID: Int32 = 0x4E44454B // "NDEK"
-    public static let version = 11
+    /// Version 12 added document values and fields, on-demand readings,
+    /// internal item links, and field captions. Exports still write the
+    /// oldest version that can represent the deck.
+    public static let version = 12
     fileprivate static let supportedVersions = 1...version
     /// Media formats the library accepts that version 11 added to the
     /// portable format. Earlier readers reject their MIME types, so a deck
@@ -877,6 +880,7 @@ private final class PortableDeckDatabase {
                       let required = fieldRow.integer(5), required == 0 || required == 1
                 else { throw PortableDeckError.invalidPackage("Field row is invalid.") }
                 guard formatVersion >= 6 || kind != .imageOcclusion else { throw PortableDeckError.invalidPackage("Image occlusion requires version 6.") }
+                guard formatVersion >= 12 || kind != .document else { throw PortableDeckError.invalidPackage("Document fields require version 12.") }
                 return FieldDef(id: fieldID, name: fieldName, type: kind, isRequired: required == 1)
             }
             let lists: [ItemList] = try (formatVersion >= 9 ? row.text(5) : nil).map { try portableDecode($0) } ?? []
@@ -884,6 +888,12 @@ private final class PortableDeckDatabase {
                 ContentValue.rows(list.sharedRows ?? []).requiresPortableRichTextVersion10
             }) {
                 throw PortableDeckError.invalidPackage("Annotated rich text requires version 10.")
+            }
+            if formatVersion < 12, lists.contains(where: { list in
+                list.columns.contains { $0.type == .document }
+                    || ContentValue.rows(list.sharedRows ?? []).requiresPortableVersion12
+            }) {
+                throw PortableDeckError.invalidPackage("Documents, on-demand readings, and item links require version 12.")
             }
             guard decodedFields.count + lists.flatMap(\.columns).count <= limits.maximumFieldsPerType else {
                 throw PortableDeckError.limitExceeded("An item type has too many list columns.")
@@ -914,7 +924,8 @@ private final class PortableDeckDatabase {
                         layout: layout,
                         components: try PortableJSON.decodeComponents(
                             componentsJSON,
-                            fields: sourceFields
+                            fields: sourceFields,
+                            formatVersion: formatVersion
                         ),
                         interaction: interaction,
                         skill: try PortableJSON.decodeSkill(skill),
@@ -1076,6 +1087,7 @@ private final class PortableDeckDatabase {
                       guard validLists.contains(field.fieldID), case let .rows(rows) = field.value else { return false }
                       return rows.count <= 4096
                           && (formatVersion >= 10 || !field.value.requiresPortableRichTextVersion10)
+                          && (formatVersion >= 12 || !field.value.requiresPortableVersion12)
                   })
             else { throw PortableDeckError.invalidPackage("Item list values are invalid.") }
             let tagRows = tagsByItem.removeValue(forKey: itemKey) ?? []
@@ -1193,8 +1205,7 @@ private final class PortableDeckDatabase {
     ) throws {
         let byHash = Dictionary(uniqueKeysWithValues: media.map { ($0.descriptor.hash, $0.descriptor) })
         for record in items {
-            for field in record.item.fields {
-                guard let ref = field.value.mediaReference else { continue }
+            for ref in record.item.fields.flatMap(\.value.mediaReferences) {
                 guard let descriptor = byHash[ref.assetHash],
                       descriptor.kind == ref.kind,
                       descriptor.fileExtension == ref.fileExtension
@@ -1455,17 +1466,25 @@ enum PortableJSON {
                 "region": component.region.rawValue,
                 "purpose": component.purpose.rawValue,
                 "source": source,
-                "presentation": [
-                    "reveal": component.presentation.reveal.rawValue,
-                    "media": component.presentation.media.rawValue,
-                ],
+                "presentation": presentationObject(component.presentation),
             ]
         })
     }
 
+    /// `showsLabel` (version 12) is written only when set, like its Codable form.
+    private static func presentationObject(_ presentation: Presentation) -> [String: Any] {
+        var object: [String: Any] = [
+            "reveal": presentation.reveal.rawValue,
+            "media": presentation.media.rawValue,
+        ]
+        if presentation.showsLabel { object["showsLabel"] = true }
+        return object
+    }
+
     static func decodeComponents(
         _ json: String,
-        fields: [FieldDef]
+        fields: [FieldDef],
+        formatVersion: Int = PortableDeck.version
     ) throws -> [TemplateComponent] {
         guard let values = try object(json) as? [Any], values.count <= 512 else {
             throw invalid()
@@ -1497,11 +1516,12 @@ enum PortableJSON {
             } else {
                 throw invalid()
             }
-            let presentation = try dictionary(
-                required(component["presentation"]),
-                keys: ["reveal", "media"]
-            )
-            guard let revealText = presentation["reveal"] as? String,
+            let presentation = try dictionary(required(component["presentation"]))
+            let presentationKeys = Set(presentation.keys)
+            guard presentationKeys == ["reveal", "media"]
+                    || (formatVersion >= 12 && presentationKeys == ["reveal", "media", "showsLabel"]
+                        && isTrue(presentation["showsLabel"])),
+                  let revealText = presentation["reveal"] as? String,
                   let reveal = RevealMode(rawValue: revealText),
                   let mediaText = presentation["media"] as? String,
                   let media = MediaBehavior(rawValue: mediaText) else {
@@ -1512,7 +1532,8 @@ enum PortableJSON {
                 region: region,
                 purpose: purpose,
                 source: source,
-                presentation: Presentation(reveal: reveal, media: media)
+                presentation: Presentation(reveal: reveal, media: media,
+                                           showsLabel: presentationKeys.contains("showsLabel"))
             )
         }
     }
@@ -1578,7 +1599,9 @@ enum PortableJSON {
                     }
                     if let ruby = span.ruby {
                         guard ruby.isValid(for: span.text) else { throw invalid() }
-                        object["ruby"] = ["reading": ruby.reading]
+                        var annotation: [String: Any] = ["reading": ruby.reading]
+                        if ruby.visibility != .always { annotation["visibility"] = ruby.visibility.rawValue }
+                        object["ruby"] = annotation
                     }
                     if let language = span.language {
                         try validateText(language)
@@ -1597,6 +1620,9 @@ enum PortableJSON {
             value = ["type": "studyExercise", "exercise": try JSONSerialization.jsonObject(with: JSONEncoder().encode(exercise))]
         case let .checkbox(checked):
             value = ["type": "checkbox", "value": checked]
+        case let .document(document):
+            do { try RichDocumentValidation.validate(document) } catch { throw invalid() }
+            value = ["type": "document", "document": try JSONSerialization.jsonObject(with: JSONEncoder().encode(document))]
         case let .rows(rows):
             value = ["type": "rows", "rows": try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows))]
         case let .number(number):
@@ -1704,16 +1730,26 @@ enum PortableJSON {
                     return size
                 }
                 let link = try span["link"].map { raw -> String in
-                    guard let value = raw as? String, RichTextValidation.isValidLink(value)
+                    guard let value = raw as? String, RichTextValidation.isValidLink(value),
+                          formatVersion >= 12 || InternalItemLink(url: value) == nil
                     else { throw invalid() }
                     return value
                 }
                 let ruby = try span["ruby"].map { raw -> RubyAnnotation in
                     let value = try dictionary(raw)
-                    guard Set(value.keys) == ["reading"], let reading = value["reading"] as? String else {
+                    let keys = Set(value.keys)
+                    guard keys == ["reading"] || (formatVersion >= 12 && keys == ["reading", "visibility"]),
+                          let reading = value["reading"] as? String else {
                         throw invalid()
                     }
-                    let annotation = RubyAnnotation(reading: reading)
+                    var visibility = RubyAnnotation.Visibility.always
+                    if let raw = value["visibility"] {
+                        // `always` is the default and is never written.
+                        guard let text = raw as? String, let parsed = RubyAnnotation.Visibility(rawValue: text),
+                              parsed != .always else { throw invalid() }
+                        visibility = parsed
+                    }
+                    let annotation = RubyAnnotation(reading: reading, visibility: visibility)
                     guard annotation.isValid(for: text) else { throw invalid() }
                     return annotation
                 }
@@ -1743,8 +1779,22 @@ enum PortableJSON {
             let value = ContentValue.rows(
                 try JSONDecoder().decode([ItemListRow].self, from: JSONSerialization.data(withJSONObject: rows))
             )
-            guard formatVersion >= 10 || !value.requiresPortableRichTextVersion10 else { throw invalid() }
+            guard formatVersion >= 10 || !value.requiresPortableRichTextVersion10,
+                  formatVersion >= 12 || !value.requiresPortableVersion12 else { throw invalid() }
             return value
+        case "document":
+            guard formatVersion >= 12, Set(value.keys) == ["type", "document"],
+                  let payload = value["document"] as? [String: Any] else { throw invalid() }
+            let document: RichDocument
+            do {
+                document = try JSONDecoder().decode(RichDocument.self, from: JSONSerialization.data(withJSONObject: payload))
+                try RichDocumentValidation.validate(document)
+            } catch { throw invalid() }
+            // Only the canonical encoding is accepted, so unknown keys and
+            // explicitly written defaults are rejected like other values.
+            let canonical = try JSONSerialization.jsonObject(with: JSONEncoder().encode(document))
+            guard (canonical as? NSDictionary)?.isEqual(to: payload) == true else { throw invalid() }
+            return .document(document)
         case "number":
             guard Set(value.keys) == ["type", "value"],
                   let number = value["value"] as? NSNumber,
@@ -1885,6 +1935,11 @@ enum PortableJSON {
         return number.intValue
     }
 
+    private static func isTrue(_ raw: Any?) -> Bool {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
+    }
+
     private static func required(_ value: Any?) throws -> Any {
         guard let value else { throw invalid() }
         return value
@@ -1963,7 +2018,7 @@ private func schema(formatVersion: Int) -> [String] { [
         id TEXT PRIMARY KEY NOT NULL CHECK(length(id) = 36),
         item_type_id TEXT NOT NULL REFERENCES item_types(id) ON DELETE CASCADE,
         ordinal INTEGER NOT NULL CHECK(ordinal >= 0), name TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK(kind IN ('text','richText','audio','image','gif','video','number','checkbox','cloze','imageOcclusion','studyExercise')),
+        kind TEXT NOT NULL CHECK(kind IN ('text','richText','audio','image','gif','video','number','checkbox','cloze','imageOcclusion','studyExercise','document')),
         is_required INTEGER NOT NULL CHECK(is_required IN (0,1)),
         UNIQUE(item_type_id, ordinal), UNIQUE(item_type_id, id)
     );

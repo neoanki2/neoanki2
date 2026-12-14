@@ -1034,3 +1034,44 @@ func synchronizedImagesSurviveExpiryAndUnrelatedDeletion(mediaArrivesLater: Bool
     #expect(try await target.repository.item(id: item.id)?.item == item)
     #expect(try await target.repository.cards().filter { $0.itemID == item.id } == oldCards)
 }
+
+@Test func documentSyncRoundTripKeepsStructureReadingsLinksAndMedia() async throws {
+    let source = try await makeSyncRepository(), destination = try await makeSyncRepository()
+    defer {
+        try? FileManager.default.removeItem(at: source.directory)
+        try? FileManager.default.removeItem(at: destination.directory)
+    }
+    let title = FieldDef(name: "Title", type: .text, isRequired: true)
+    let lesson = FieldDef(name: "Lesson", type: .document)
+    let type = ItemType(name: "Lesson", fields: [title, lesson], templates: [
+        Template(name: "Lesson", prompt: Side(slots: [.init(source: .field(title.id))]),
+                 answer: Side(slots: [.init(source: .field(lesson.id))]), interaction: .reveal,
+                 skill: Skill(input: .text, output: .text, operation: .recall)),
+    ])
+    _ = try await source.repository.createItemType(type)
+    let image = try await source.repository.reserveMedia(
+        data: Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), kind: .image, altText: "Map", asOf: .now
+    ).reference
+    let document = RichDocument(blocks: [
+        .heading([.span(Span("Particles"))], level: 2, number: 1),
+        .paragraph([.span(Span("猫", ruby: RubyAnnotation(reading: "ねこ", visibility: .onDemand), language: "ja")),
+                    .span(Span(" see", link: InternalItemLink(itemID: UUID()).url))]),
+        .table(rows: [
+            DocumentTableRow(cells: [DocumentTableCell([.span(Span("Head"))], isHeader: true, columnSpan: 2)]),
+            DocumentTableRow(cells: [DocumentTableCell([.span(Span("a"))]), DocumentTableCell([.span(Span("b"))])]),
+        ]),
+        .callout(kind: .incorrect, title: [.span(Span("Avoid"))], blocks: [.media(image, caption: [.span(Span("Map"))])]),
+    ])
+    let item = Item(itemTypeID: type.id, fields: [
+        .init(fieldID: title.id, value: .text("Lesson 1")),
+        .init(fieldID: lesson.id, value: .document(document)),
+    ])
+    _ = try await source.repository.createItem(item, asOf: .now)
+    let records = try await SQLiteLibrarySyncAdapter(repository: source.repository).initialMerge(remote: [], deviceID: "source")
+    // The document's image travels as a media record, like a media field's.
+    #expect(records.contains { $0.resourceKind == "media" && $0.id == image.assetHash })
+    _ = try await SQLiteLibrarySyncAdapter(repository: destination.repository).initialMerge(remote: records, deviceID: "destination")
+    let restored = try #require(try await destination.repository.item(id: item.id))
+    #expect(restored.item.fields == item.fields)
+    #expect(restored.item.value(for: lesson.id) == .document(document))
+}
