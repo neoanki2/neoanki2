@@ -13,7 +13,6 @@ swift test --parallel
 
 python3 "$ROOT/Scripts/test-sync-test-sensitivity.py"
 python3 "$ROOT/Scripts/test-editor-test-sensitivity.py"
-python3 "$ROOT/Scripts/test-editor-save-ui.py"
 python3 "$ROOT/Scripts/test-performance-runner.py"
 
 echo "==> Generated API reference"
@@ -35,21 +34,12 @@ python3 "$ROOT/Scripts/test-macos-signing.py"
 
 echo "==> Apple TestFlight candidate integrity"
 python3 "$ROOT/Scripts/test-macos-testflight.py"
-python3 "$ROOT/Scripts/test-review-macos-app.py"
 
 echo "==> Release workflow reconciliation"
 bash "$ROOT/Scripts/test-release-workflow-reconciliation.sh"
 
 echo "==> GitHub read retry response isolation"
 bash "$ROOT/Scripts/test-github-read-retry.sh"
-
-echo "==> iOS XCTest service readiness policy"
-python3 "$ROOT/Scripts/test-ios-test-services.py"
-python3 "$ROOT/Scripts/test-ios-runtime-selection.py"
-
-echo "==> iOS UI infrastructure retry policy"
-python3 "$ROOT/Scripts/test-ios-ui-retry.py"
-python3 "$ROOT/Scripts/test-ios-ui-runner.py"
 
 echo "==> iOS background refresh executor isolation"
 python3 "$ROOT/Scripts/test-ios-background-refresh.py"

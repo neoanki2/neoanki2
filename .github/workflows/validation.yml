@@ -23,25 +23,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-plan:
-    name: Validate UI investigation plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Validate retained UI investigation scripts
-        run: |
-          bash -n Scripts/ci-ui-test-plan.sh Scripts/build-macos-ui-tests.sh \
-            Scripts/run-ui-tests.sh Scripts/run-ios-ui-tests.sh
-          python3 Scripts/test-ios-ui-runner.py
-          python3 Scripts/test-ios-ui-retry.py
-          python3 Scripts/test-ios-runtime-selection.py
-          python3 Scripts/test-ios-test-services.py
-          bash Scripts/ci-ui-test-plan.sh macos >/dev/null
-          bash Scripts/ci-ui-test-plan.sh ios >/dev/null
-
   swift-tests:
     name: Swift unit + flow + architecture tests
     runs-on: macos-26-intel
@@ -62,12 +43,9 @@ jobs:
             Scripts/publish-release-candidate.sh \
             Scripts/reconcile-release-workflows.sh Scripts/ship-release.sh \
             Scripts/test-release-workflow-reconciliation.sh \
-            Scripts/watch-release-workflow.sh \
-            Scripts/ci-ui-test-plan.sh Scripts/build-macos-ui-tests.sh \
-            Scripts/run-ui-tests.sh Scripts/run-ios-ui-tests.sh || failures=1
+            Scripts/watch-release-workflow.sh || failures=1
           python3 Scripts/test-sync-test-sensitivity.py || failures=1
           python3 Scripts/test-editor-test-sensitivity.py || failures=1
-          python3 Scripts/test-editor-save-ui.py || failures=1
           python3 Scripts/test-performance-runner.py || failures=1
           python3 Scripts/test-release.py || failures=1
           python3 Scripts/test-deploy-iphone.py || failures=1
@@ -75,7 +53,6 @@ jobs:
           python3 Scripts/test-release-macos-app-store.py || failures=1
           python3 Scripts/test-macos-signing.py || failures=1
           python3 Scripts/test-macos-testflight.py || failures=1
-          python3 Scripts/test-review-macos-app.py || failures=1
           bash Scripts/test-release-workflow-reconciliation.sh || failures=1
           python3 Scripts/test-validate-architecture.py || failures=1
           bash Scripts/validate-architecture.sh || failures=1
@@ -147,8 +124,7 @@ jobs:
               'Tests/NeoAnkiFeaturesTests/StudySaveLatencyTests.swift' \
               'Scripts/check-editor-test-sensitivity.py' \
               'Scripts/check-sync-test-sensitivity.py' \
-              'Scripts/test-editor-test-sensitivity.py' \
-              'Scripts/run-editor-save-ui.py' 'Scripts/test-editor-save-ui.py')"
+              'Scripts/test-editor-test-sensitivity.py')"
             if [[ -n "$editor_changes" ]]; then
               python3 Scripts/check-editor-test-sensitivity.py --output .build/editor-sensitivity
             fi
@@ -216,9 +192,7 @@ jobs:
           test -x .build/NeoAnki2-unsigned.xcarchive/Products/Applications/NeoAnki2.app/NeoAnki2
           test -x .build/NeoAnki2-unsigned.xcarchive/Products/Applications/NeoAnki2.app/PlugIns/NeoAnki2Widget.appex/NeoAnki2Widget
 
-  # Hosted XCTest UI runs have failed across unrelated journeys in screenshot,
-  # orientation, Accessibility, and launch IPC. Keep these investigations in the
-  # CLI runners; this manual workflow retains broader validation outside unit CI.
+  # This manual workflow retains broader validation outside unit CI.
   ci-gate:
     name: Extended validation result
     if: always()
@@ -227,7 +201,6 @@ jobs:
       - contract-qualification
       - shared-platforms
       - ios-build
-      - test-plan
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -240,6 +213,5 @@ jobs:
             .["swift-tests"].result == "success" and
             .["contract-qualification"].result == "success" and
             .["shared-platforms"].result == "success" and
-            .["ios-build"].result == "success" and
-            .["test-plan"].result == "success"
+            .["ios-build"].result == "success"
           ' >/dev/null

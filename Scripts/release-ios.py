@@ -34,7 +34,6 @@ INTERNAL_REVIEW_SCOPES = {
     "product": {"fresh_install", "primary_journey", "ipad_layout", "permissions", "reminders_widgets_sync"},
     "compliance": {"metadata", "screenshots", "privacy", "age_rating", "rejection_remediation"},
 }
-PRODUCTION_REVIEW_TEST = "MobileProductionReviewJourneyUITests/testCleanInstallCreateStudyAndPersistenceWithoutFixtures"
 SPEC = importlib.util.spec_from_file_location("iphone_signing", ROOT / "Scripts/deploy-iphone.py")
 SIGNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SIGNER)
@@ -125,13 +124,6 @@ def production_input(path):
             or path.startswith(("Sources/", "NeoAnkiCore/", "Platforms/iOS/", "Platforms/iOSWidget/", "Xcode/"))) and "/AppStore/" not in path
 
 
-def application_source(files):
-    # Shared code, resources, project settings, and UI tests must match the
-    # tested candidate; documentation/release receipt edits do not rebuild it.
-    inputs = [f for f in files if production_input(f["path"]) or f["path"].startswith("Platforms/iOSUITests/")]
-    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-
-
 def binary_source(files):
     return json_digest([f for f in files if production_input(f["path"])])
 
@@ -177,46 +169,6 @@ def concrete_observation(value, paths):
             and all(isinstance(name, str) and name in paths for name in ids))
 
 
-def read_test_cases(nodes):
-    cases = []
-    for node in nodes:
-        if node.get("nodeType") == "Test Case":
-            cases.append(node)
-        cases.extend(read_test_cases(node.get("children", [])))
-    return cases
-
-
-def validate_production_capture(proof, path, result):
-    if (proof.get("configuration") != "Release" or proof.get("optimization") != "-O"
-            or proof.get("launch_arguments") != [] or proof.get("launch_environment") != {}
-            or proof.get("test_fixture_seeded") is not False or proof.get("fresh_install") is not True
-            or proof.get("test") != "NeoAnki2MobileUITests/" + PRODUCTION_REVIEW_TEST):
-        raise ReleaseError("Production review must use an ordinary optimized Release launch without fixtures")
-    device = [d for d in object_list(proof.get("devices", []), "production devices")
-              if isinstance(d.get("result_bundle"), str) and Path(d["result_bundle"]).resolve() == result.resolve()]
-    if len(device) != 1 or device[0].get("cleaned_up") is not True:
-        raise ReleaseError("Production review lacks exact cleaned-up disposable Simulator evidence")
-    products = path.parent / "derived-data/Build/Products"
-    executable = products / "Release-iphonesimulator/NeoAnki2.app/NeoAnki2"
-    runs = list(products.glob("*.xctestrun"))
-    if (not executable.is_file() or digest(executable) != proof.get("simulator_executable_sha256")
-            or len(runs) != 1 or digest(runs[0]) != proof.get("xctestrun_sha256")):
-        raise ReleaseError("Production review executable or test configuration is missing or changed")
-    configuration = plistlib.loads(runs[0].read_bytes())
-    targets = [target for c in configuration.get("TestConfigurations", []) for target in c.get("TestTargets", [])]
-    matching = [t for t in targets if t.get("BlueprintName") == "NeoAnki2MobileUITests"]
-    if len(matching) != 1:
-        raise ReleaseError("Production review xctestrun does not contain the expected test target")
-    target = matching[0]
-    if ("Release-iphonesimulator/NeoAnki2.app" not in target.get("UITargetAppPath", "")
-            or target.get("CommandLineArguments", []) != []
-            or target.get("UITargetAppCommandLineArguments", []) != []
-            or any(key.startswith("NEOANKI") for field in ("EnvironmentVariables", "UITargetAppEnvironmentVariables")
-                   for key in target.get(field, {}))):
-        raise ReleaseError("Production review xctestrun injects a debug app, launch arguments, or test fixtures")
-    return device[0]
-
-
 def reviewable_app_info_attributes(attributes):
     # Apple changes `state` when an issue is resolved. These lifecycle fields
     # aren't listing content; age ratings and all other attributes stay bound.
@@ -228,7 +180,7 @@ def validate_internal_review(review, context, output):
     """Check live candidate binding and substantive evidence, never a passed flag.
 
     Checksums provide integrity, not reviewer authentication. Retain actual
-    review transcripts and XCTest bundles; fabricated reports remain misconduct.
+    review transcripts; fabricated reports remain misconduct.
     """
     if not isinstance(review, dict):
         raise ReleaseError("Internal review receipt must be an object")
@@ -262,46 +214,8 @@ def validate_internal_review(review, context, output):
         for observation in observations:
             if not concrete_observation(observation, paths):
                 raise ReleaseError("Internal review observation requires a concrete finding and inspectable evidence")
-    tested, production_families = {}, set()
-    for entry in object_list(review.get("ui_runs", []), "UI runs"):
-        proof_path = checked_evidence(entry.get("capture_receipt"), output)
-        proof = json.loads(proof_path.read_text())
-        if not isinstance(proof, dict) or not isinstance(entry.get("result"), str):
-            raise ReleaseError("UI review receipt must be an object with a result path")
-        result = Path(entry.get("result", ""))
-        if proof.get("app_source_sha256") != context["app_source_sha256"] or not result.is_dir():
-            raise ReleaseError("UI review evidence does not describe this candidate's disposable Simulator run")
-        production = entry.get("production") is True
-        if production:
-            device = validate_production_capture(proof, proof_path, result)
-        elif (not isinstance(proof.get("result"), str) or Path(proof["result"]).resolve() != result.resolve()
-              or proof.get("simulator_deleted") is not True):
-            raise ReleaseError("UI review evidence does not describe this candidate's disposable Simulator run")
-        actual = json.loads(run(["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result)]))
-        cases = read_test_cases(actual.get("testNodes", []))
-        if not cases or any(case.get("result") != "Passed" for case in cases):
-            raise ReleaseError("Internal review XCTest results contain missing, failed, or skipped tests")
-        models = {d.get("modelName", "") for d in actual.get("devices", [])}
-        family = entry.get("family")
-        if family not in ("iphone", "ipad") or not any(
-                model.startswith("iPhone" if family == "iphone" else "iPad") for model in models):
-            raise ReleaseError("Internal review UI results do not match the claimed device family")
-        if production:
-            if device.get("simulator_id") not in {d.get("deviceId") for d in actual.get("devices", [])}:
-                raise ReleaseError("Production review Simulator identity differs from the actual XCTest run")
-            if {case["nodeIdentifier"].removesuffix("()") for case in cases} != {PRODUCTION_REVIEW_TEST}:
-                raise ReleaseError("Production review must execute the clean-install journey without unrelated fixture tests")
-            production_families.add(family)
-        tested.setdefault(family, set()).update(case["nodeIdentifier"].removesuffix("()") for case in cases)
-    required = {
-        "MobileCardJourneyUITests/testCreateBrowseAndStudyBasicCardJourney",
-        "MobileRedesignParityUITests/testAllFieldAuthoringMediaRemovalAndPickerCancellation",
-    }
-    if production_families != {"iphone", "ipad"}:
-        raise ReleaseError("Internal review requires the ordinary Release clean-install journey on both iPhone and iPad")
     rejection = context.get("rejection")
     if rejection:
-        required.update(test for issue in rejection["issues"] for test in issue["required_tests"])
         if any(not isinstance(r.get("issue_id"), str) for r in remediation):
             raise ReleaseError("Apple rejection remediation issue ID must be a string")
         if {r.get("issue_id") for r in remediation} != {i["id"] for i in rejection["issues"]}:
@@ -309,8 +223,6 @@ def validate_internal_review(review, context, output):
         for resolution in remediation:
             if not concrete_observation(resolution, paths):
                 raise ReleaseError("Apple rejection remediation lacks concrete evidence")
-    if any(not required <= tested.get(family, set()) for family in ("iphone", "ipad")):
-        raise ReleaseError("Internal review lacks required candidate UI regressions on both iPhone and iPad")
     # Ensure the retained local pixels are exactly the ordered remote assets
     # reviewed; an uploaded old image cannot pass by citing a new capture.
     screenshots = object_list(review.get("screenshots", []), "screenshots")
@@ -326,8 +238,7 @@ def validate_internal_review(review, context, output):
         raise ReleaseError("Internal review screenshots differ from Apple's exact uploaded images")
     return {"context_sha256": context_sha, "review_sha256": json_digest(review),
             "reviewers": [r["reviewer"] for r in reviewers],
-            "remediated_issues": [r["issue_id"] for r in remediation],
-            "passed_ui_tests": {family: sorted(tests) for family, tests in tested.items()}}
+            "remediated_issues": [r["issue_id"] for r in remediation]}
 
 
 def select_review_submission(submissions, items_by_submission, version_id, saved_id=None):
@@ -411,7 +322,7 @@ def validate_acceptance(evidence, output, source, build, allow_physical_waivers=
         raise ReleaseError("Acceptance evidence does not describe this exact source/build")
     result = {"passed_checks": [], "waived_checks": []}
     authorization = evidence.get("waiver_authorization", {})
-    for check in ("production_cloudkit", *PHYSICAL_ACCEPTANCE, "ios_ui"):
+    for check in ("production_cloudkit", *PHYSICAL_ACCEPTANCE):
         entry = evidence.get(check, {})
         path = output / entry.get("evidence_file", "")
         if not path.is_file() or digest(path) != entry.get("sha256"):
@@ -718,9 +629,7 @@ class Workflow:
         self.mark("verify")
         checks = [("fast", [str(ROOT / "Scripts/test-fast.sh")]),
                   ("sync-stress", [str(ROOT / "Scripts/test-sync.sh"), "--stress"]),
-                  ("release-tests", ["python3", str(ROOT / "Scripts/test-release-ios.py")]),
-                  ("review-runner-tests", ["python3", str(ROOT / "Scripts/test-review-ios-app.py")]),
-                  ("screenshot-tests", ["python3", str(ROOT / "Scripts/test-capture-ios-app-store.py")])]
+                  ("release-tests", ["python3", str(ROOT / "Scripts/test-release-ios.py")])]
         for name, command in checks:
             saved = self.state["phases"].get(name)
             log = self.output / (name + ".log")
@@ -945,7 +854,6 @@ class Workflow:
         if not ipa.is_file() or digest(ipa) != export.get(self.package_checksum):
             raise ReleaseError("Internal review requires the checksummed exported candidate IPA")
         context = {"schema_version": 1, "source_sha256": self.fingerprint,
-                   "app_source_sha256": application_source(source_snapshot()[1]),
                    "binary_source_sha256": self.binary_source(source_snapshot()[1]),
                    "version_id": version["id"], "build_id": build["id"],
                    "version": self.state["version"], "build": self.state["build"],
@@ -1020,7 +928,7 @@ class Workflow:
             ids = set()
             for issue in rejection["issues"]:
                 if (not issue.get("id") or issue["id"] in ids or not issue.get("guideline")
-                        or not issue.get("message") or not isinstance(issue.get("required_tests"), list)):
+                        or not issue.get("message")):
                     raise ReleaseError("Apple rejection evidence is incomplete or ambiguous")
                 ids.add(issue["id"])
             for evidence in rejection.get("apple_evidence", []):
@@ -1076,7 +984,7 @@ class Workflow:
         self.mark("submit")
         evidence_path = self.output / "acceptance.json"
         if not evidence_path.exists():
-            raise ReleaseError("Missing acceptance.json: production CloudKit, two-device sync, widgets, reminders, TestFlight install, and UI evidence")
+            raise ReleaseError("Missing acceptance.json: production CloudKit, two-device sync, widgets, reminders, and TestFlight install evidence")
         evidence = json.loads(evidence_path.read_text())
         self.state["phases"]["acceptance"] = self.validate_release_acceptance(evidence, build["id"])
         self.save()

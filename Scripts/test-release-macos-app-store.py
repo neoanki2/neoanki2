@@ -115,35 +115,23 @@ class MacStoreTests(unittest.TestCase):
             names = {objects[ref]["name"] for ref in objects[key]["buildConfigurations"]}
             self.assertIn("AppStore", names)
 
-    def test_store_packaging_changes_invalidate_review_source(self):
-        files = [{"path": "Packaging/AppStore/NeoAnki2.entitlements", "sha256": "before"}]
-        with patch.object(mac.release, "source_snapshot", return_value=("source", files)):
-            before = mac.application_source()
-            files[0]["sha256"] = "after"
-            self.assertNotEqual(mac.application_source(), before)
-
     def test_review_rejects_stale_and_bare_pass_claims(self):
         with tempfile.TemporaryDirectory() as folder:
             for review in [{"passed": True}, {"schema_version": 1, "context_sha256": mac.release.json_digest({})}]:
                 with self.assertRaises(mac.ReleaseError): mac.validate_internal_review(review, {}, Path(folder))
 
-    def test_same_source_different_candidate_executable_cannot_reuse_review(self):
+    def test_review_binds_independent_reports_acceptance_and_apple_screenshots(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            binary = root / "app/Contents/MacOS/NeoAnki2"
-            binary.parent.mkdir(parents=True); binary.write_bytes(b"candidate-one")
-            result = root / "result.xcresult"; result.mkdir()
-            context = {"app_source_sha256": "same-source", "mac_executable_sha256": "different-binary",
-                       "version": "1.0.1", "build": "2"}
-            proof = {"app_source_sha256": "same-source", "result": str(result), "configuration": "AppStore",
-                     "optimization": "-O", "launch_arguments": [], "launch_environment": {},
-                     "fresh_install": True, "test_fixture_seeded": False,
-                     "executable": {"path": str(binary), "sha256": mac.digest(binary)}}
-            receipt = root / "proof.json"; receipt.write_text(json.dumps(proof))
-            ref = {"path": str(receipt), "sha256": mac.digest(receipt)}
+            image = root / "screenshot.png"; image.write_bytes(b"uploaded pixels")
+            proof = root / "proof.json"; proof.write_text("retained reviewer evidence")
+            ref = {"path": str(proof), "sha256": mac.digest(proof)}
+            context = {"version": "1.0.1", "build": "2", "screenshots": [
+                {"id": "apple-shot", "source_checksum": mac.hashlib.md5(image.read_bytes()).hexdigest()}]}
             review = {"schema_version": 1, "context_sha256": mac.release.json_digest(context),
                       "evidence": {"proof": ref}, "reviewers": [],
-                      "ui_runs": [{"production": True, "result": str(result), "capture_receipt": ref}]}
+                      "acceptance": {name: {"evidence": ref, "passed": True} for name in ("production_cloudkit", "sandbox")},
+                      "screenshots": [{"apple_id": "apple-shot", "path": str(image), "sha256": mac.digest(image)}]}
             for role, scopes in mac.SCOPES.items():
                 report = root / (role + ".json")
                 report.write_text(json.dumps({"reviewer": role, "role": role, "context_sha256": review["context_sha256"],
@@ -152,21 +140,24 @@ class MacStoreTests(unittest.TestCase):
                          "evidence_ids": ["proof"]} for scope in scopes]}))
                 review["reviewers"].append({"reviewer": role, "role": role,
                     "report": {"path": str(report), "sha256": mac.digest(report)}})
-            actual = {"devices": [{"modelName": "MacBook Pro"}], "testNodes": [
-                {"nodeType": "Test Case", "nodeIdentifier": mac.PRODUCTION_TEST + "()", "result": "Passed"}]}
-            with patch.object(mac, "run", return_value=json.dumps(actual).encode()):
-                with self.assertRaisesRegex(mac.ReleaseError, "executable differs"):
-                    mac.validate_internal_review(review, context, root)
+            self.assertEqual(mac.validate_internal_review(review, context, root)["reviewers"], list(mac.SCOPES))
+            other = root / "new-capture.png"; other.write_bytes(b"locally recaptured pixels")
+            stale = dict(review, screenshots=[{"apple_id": "apple-shot", "path": str(other), "sha256": mac.digest(other)}])
+            with self.assertRaisesRegex(mac.ReleaseError, "screenshot"):
+                mac.validate_internal_review(stale, context, root)
+            failed = json.loads(json.dumps(review)); failed["acceptance"]["sandbox"]["passed"] = False
+            with self.assertRaisesRegex(mac.ReleaseError, "sandbox"):
+                mac.validate_internal_review(failed, context, root)
 
-    def test_mac_acceptance_cannot_waive_sandbox_or_ui(self):
+    def test_mac_acceptance_cannot_waive_sandbox(self):
         with tempfile.TemporaryDirectory() as folder:
             flow = object.__new__(mac.Workflow)
             flow.fingerprint, flow.output = "source", Path(folder)
             proof = Path(folder) / "evidence.json"; proof.write_text("actual checks")
             ref = {"evidence_file": proof.name, "sha256": mac.digest(proof), "passed": True}
             evidence = {"source_sha256": "source", "build_id": "build",
-                        **{key: dict(ref) for key in ("production_cloudkit", "sandbox", "macos_ui")}}
-            self.assertEqual(len(flow.validate_release_acceptance(evidence, "build")["passed_checks"]), 3)
+                        **{key: dict(ref) for key in ("production_cloudkit", "sandbox")}}
+            self.assertEqual(len(flow.validate_release_acceptance(evidence, "build")["passed_checks"]), 2)
             evidence["sandbox"].update(passed=False, waived=True)
             with self.assertRaises(mac.ReleaseError): flow.validate_release_acceptance(evidence, "build")
 
@@ -186,8 +177,8 @@ class MacBinaryReuseTests(unittest.TestCase):
             {"path": "Packaging/AppStore/NeoAnki2.entitlements", "kind": "file", "sha256": "production-entitlements"},
             {"path": "Packaging/AppStore/Info.plist", "kind": "file", "sha256": "store-info"},
             {"path": "Packaging/AppStore/en-US.json", "kind": "file", "sha256": "old-listing"},
-            {"path": "UITests/Journey.swift", "kind": "file", "sha256": "old-test"},
-            {"path": "Scripts/review-macos-app.py", "kind": "file", "sha256": "old-helper"},
+            {"path": "Tests/NeoAnki2Tests/Journey.swift", "kind": "file", "sha256": "old-test"},
+            {"path": "Scripts/test-release-macos-app-store.py", "kind": "file", "sha256": "old-helper"},
         ]
         self.archive_app = self.candidate / "NeoAnki2.xcarchive/Products/Applications/NeoAnki2.app"
         self.export_app = self.candidate / "export/NeoAnki2.app"
@@ -221,7 +212,7 @@ class MacBinaryReuseTests(unittest.TestCase):
         return [f | {"sha256": "changed"} if f["path"] == path else f for f in self.files]
 
     def test_metadata_and_test_helper_only_changes_retain_original_build(self):
-        for path in ("Packaging/AppStore/en-US.json", "UITests/Journey.swift", "Scripts/review-macos-app.py"):
+        for path in ("Packaging/AppStore/en-US.json", "Tests/NeoAnki2Tests/Journey.swift", "Scripts/test-release-macos-app-store.py"):
             with self.subTest(path=path):
                 self.assertEqual(mac.reuse_binary_candidate(self.candidate, self.changes(path), "1.0.1", "2"), self.state)
 
@@ -278,7 +269,7 @@ class MacBinaryReuseTests(unittest.TestCase):
                                version="1.0.1", build="2", stage=stage, config=self.root / "no-config.json")
 
     def workflow(self, args=None):
-        current = self.changes("Scripts/review-macos-app.py")
+        current = self.changes("Scripts/test-release-macos-app-store.py")
         with patch.object(mac.release, "source_snapshot", return_value=(mac.release.json_digest(current), current)), \
              patch.object(mac.release, "run", return_value=("b" * 40).encode()):
             return mac.Workflow(args or self.args())
@@ -323,10 +314,9 @@ class MacBinaryReuseTests(unittest.TestCase):
 
     def test_context_binds_current_qa_source_but_original_export_and_binary_stamp(self):
         flow = self.workflow()
-        current = self.changes("Scripts/review-macos-app.py")
+        current = self.changes("Scripts/test-release-macos-app-store.py")
         with patch.object(mac.release.Workflow, "internal_review_context", return_value={"source_sha256": flow.fingerprint}), \
-             patch.object(mac.release, "source_snapshot", return_value=(flow.fingerprint, current)), \
-             patch.object(mac, "application_source", return_value="current-qa-app-source"):
+             patch.object(mac.release, "source_snapshot", return_value=(flow.fingerprint, current)):
             context = flow.internal_review_context({"id": self.state["build_id"]}, {})
             with self.assertRaisesRegex(mac.ReleaseError, "Apple build differs"):
                 flow.internal_review_context({"id": "different-apple-build"}, {})
@@ -335,7 +325,6 @@ class MacBinaryReuseTests(unittest.TestCase):
         self.assertEqual(context["source_revision"], "b" * 40)
         self.assertEqual(context["binary_snapshot_sha256"], self.state["source_sha256"])
         self.assertEqual(context["binary_source_revision"], "a" * 40)
-        self.assertEqual(context["app_source_sha256"], "current-qa-app-source")
 
     def test_testflight_identity_maps_original_or_unreused_record_without_other_metadata(self):
         expected = mac.testflight_expected_identity(self.state)

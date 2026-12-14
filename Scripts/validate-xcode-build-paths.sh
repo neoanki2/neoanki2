@@ -27,6 +27,5 @@ check_project() {
 }
 
 check_project "Xcode/NeoAnkiMac.xcodeproj" "NeoAnkiMac"
-check_project "UITests/NeoAnki2UITests.xcodeproj" "NeoAnki2UITests"
 
 echo "Xcode build products stay under .build/xcode-products."

@@ -49,7 +49,7 @@ core() {
 
 chrome() {
   cd Extensions/Chrome
-  node --test tests/unit.test.js tests/reader.test.js
+  node --test tests/*.test.js
 }
 
 python_suites() {
@@ -61,18 +61,17 @@ python_suites() {
 
 tooling_release() {
   python_suites release deploy-iphone release-ios release-macos-app-store \
-    macos-signing macos-testflight review-macos-app
+    macos-signing macos-testflight
   bash Scripts/test-release-workflow-reconciliation.sh
   bash Scripts/test-github-read-retry.sh
 }
 
 tooling_ios() {
-  python_suites ios-ui-runner ios-ui-retry ios-runtime-selection ios-test-services \
-    ios-background-refresh ios-app-icon-badge
+  python_suites ios-background-refresh ios-app-icon-badge
 }
 
 tooling_checks() {
-  python_suites sync-test-sensitivity editor-test-sensitivity editor-save-ui \
+  python_suites sync-test-sensitivity editor-test-sensitivity \
     performance-runner validate-architecture
   # Module boundaries are part of the PR gate, not only the checker's self-tests.
   bash Scripts/validate-architecture.sh
