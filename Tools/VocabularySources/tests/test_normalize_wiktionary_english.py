@@ -3,8 +3,9 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
-from normalize_wiktionary_english import (Wiktionary, add_tatoeba_examples, arpabet_ipa,  # noqa: E402
-                                          fill_pronunciations, merged_entries, wiktionary_pronunciations)
+from normalize_wiktionary_english import (Wiktionary, add_britfone, add_tatoeba_examples, arpabet_ipa,  # noqa: E402
+                                          britfone_ipa, fill_pronunciations, merged_entries,
+                                          wiktionary_pronunciations)
 from normalize_learning_dictionaries import word_frequencies  # noqa: E402
 
 
@@ -95,12 +96,46 @@ class WiktionaryMergeTests(unittest.TestCase):
 
     def test_tatoeba_examples_only_for_single_sense_entries_without_examples(self):
         entries, _ = self.merge([], [IT_PRONOUN, COME_VERB])
-        sentences = [("1", "It is raining.", "owner", "CC BY 2.0 FR"), ("2", "Come here and come now.", None, "CC0 1.0")]
+        # A capitalized first word could be a name (It, the novel), so only "Is it raining?" counts.
+        sentences = [("1", "It is snowing.", None, "CC0 1.0"), ("2", "Is it raining?", "owner", "CC BY 2.0 FR"),
+                     ("3", "Come here and come now.", None, "CC0 1.0")]
         self.assertEqual(add_tatoeba_examples(entries, sentences), 1)
         it = next(entry for entry in entries if entry["canonicalForm"]["text"]["value"] == "it")
         example, = it["senses"][0]["examples"]
-        self.assertEqual(example["target"]["exactText"], "It")
+        self.assertEqual(example["target"], {"exactText": "it", "scalarRange": {"location": 3, "length": 2}})
         self.assertEqual(example["provenance"]["attribution"], "owner")
+        self.assertEqual(example["provenance"]["sourceURL"], "https://tatoeba.org/en/sentences/show/2")
+
+    def test_tatoeba_skips_a_spelling_another_entry_shares(self):
+        it_noun = {"word": "it", "pos": "noun", "lang_code": "en", "senses": [{"id": "n1", "glosses": ["Sex appeal."]}]}
+        entries, _ = self.merge([], [IT_PRONOUN, it_noun])
+        self.assertEqual(add_tatoeba_examples(entries, [("1", "Is it raining?", None, "CC0 1.0")]), 0)
+
+    def test_relation_notes_are_not_examples(self):
+        record = {"word": "lockmaster", "pos": "noun", "lang_code": "en", "senses": [
+            {"id": "l1", "glosses": ["A lock keeper."], "examples": [
+                {"text": "Near-synonyms: lockkeeper, locktender, lockman"},
+                {"text": "The lockmaster opened the gates."}]}]}
+        entries, _ = self.merge([], [record])
+        self.assertEqual([example["text"]["value"] for example in entries[0]["senses"][0]["examples"]],
+                         ["The lockmaster opened the gates."])
+
+    def test_form_of_records_lend_agreeing_ipa_to_the_spelling(self):
+        bombing_form = {"word": "bombing", "pos": "verb", "lang_code": "en", "sounds": [{"ipa": "/ˈbɒmɪŋ/"}],
+                        "senses": [{"glosses": ["present participle of bomb"], "tags": ["form-of"],
+                                    "form_of": [{"word": "bomb"}]}]}
+        wound_form = {"word": "wound", "pos": "verb", "lang_code": "en", "sounds": [{"ipa": "/waʊnd/"}],
+                      "senses": [{"glosses": ["past of wind"], "tags": ["form-of"], "form_of": [{"word": "wind"}]}]}
+        wiktionary = Wiktionary()
+        for record in (bombing_form, wound_form):
+            wiktionary.add(record)
+        bombing = oewn("bombing-n", "bombing", "noun", ["an attack with bombs"])
+        wound_noun = oewn("wound-n", "wound", "noun", ["an injury"], pronunciations=["wuːnd"])
+        wound_verb = oewn("wound-v", "wound", "verb", ["cause injury"])
+        self.assertEqual(fill_pronunciations([bombing, wound_noun, wound_verb], None, wiktionary.form_pronunciations), (1, 0))
+        self.assertEqual(bombing["pronunciations"][0]["representations"][0]["text"]["_0"]["value"], "/ˈbɒmɪŋ/")
+        # The noun's /wuːnd/ and the past tense's /waʊnd/ disagree, so the verb gets neither.
+        self.assertEqual(wound_verb["pronunciations"], [])
 
     def test_cmudict_pronunciations_become_ipa_with_stress_before_the_onset(self):
         self.assertEqual(arpabet_ipa("S EH2 R AH0 N D IH1 P IH0 T IY0".split()), "/ˌsɛɹənˈdɪpɪti/")
@@ -121,6 +156,27 @@ class WiktionaryMergeTests(unittest.TestCase):
         # The noun and verb record disagree, so the adjective gets neither.
         self.assertEqual(record_a["pronunciations"], [])
         self.assertEqual(thousand["pronunciations"][0]["label"], "US (CMUdict)")
+
+    def test_britfone_stress_moves_to_the_syllable_onset(self):
+        self.assertEqual(britfone_ipa("ɹ ˈeɪ n b ˌəʊ".split()), "/ˈɹeɪnˌbəʊ/")
+        self.assertEqual(britfone_ipa("ˈɔː g ə n ˌaɪ z d".split()), "/ˈɔːɡəˌnaɪzd/")
+        self.assertEqual(britfone_ipa("ɪ k s t ɹ ˈɔː d ɪ n ə ɹ i".split()), "/ɪkˈstɹɔːdɪnəɹi/")
+        self.assertEqual(britfone_ipa("ɹ ˈeɪ z".split()), "/ɹeɪz/")
+
+    def test_britfone_fills_only_spellings_wiktionary_and_oewn_leave_without(self):
+        organised = oewn("organised-a", "organised", "adjective", ["methodical"])
+        theatre = oewn("theatre-n", "theatre", "noun", ["a building"], pronunciations=["ˈθɪətə"])
+        jewelry_n, jewelry_v = oewn("jewelry-n", "jewelry", "noun", ["adornments"]), oewn("jewelry-v", "jewelry", "verb", ["adorn"])
+        thousand = oewn("thousand-n", "thousand", "noun", ["the number"])
+        fill_pronunciations([thousand], {"thousand": ["/ˈθaʊzənd/"]})
+        britfone = {"organised": ["/ˈɔːɡəˌnaɪzd/"], "theatre": ["/ˈθɪətə/"], "jewelry": ["/ˈdʒuːəlɹi/", "/ˈdʒuːlɹi/"],
+                    "thousand": ["/ˈθaʊzənd/"]}
+        self.assertEqual(add_britfone([organised, theatre, jewelry_n, jewelry_v, thousand], britfone), 2)
+        self.assertEqual(organised["pronunciations"][0]["label"], "UK (Britfone)")
+        self.assertEqual(len(theatre["pronunciations"]), 1)
+        # Two entries and two variants: which goes with which is unknown.
+        self.assertEqual(jewelry_n["pronunciations"], [])
+        self.assertEqual([p["label"] for p in thousand["pronunciations"]], ["US (CMUdict)", "UK (Britfone)"])
 
     def test_a_sense_repeated_by_two_etymologies_is_kept_once(self):
         second = {**IT_PRONOUN, "etymology_number": 2}

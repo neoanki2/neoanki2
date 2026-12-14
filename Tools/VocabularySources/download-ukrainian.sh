@@ -448,15 +448,20 @@ preflight_locked_size
 while IFS= read -r record; do ensure_locked_file "$record"; done < <(jq -c '.files[]' "$LOCK_FILE")
 while IFS= read -r record; do ensure_locked_repository "$record"; done < <(jq -c '.repositories[]' "$LOCK_FILE")
 
-# Cross-check the locked Wikimedia archive against the locked publisher manifest.
-WIKTIONARY="$ARCHIVES/ukwiktionary-latest-pages-articles.xml.bz2"
-EXPECTED_SHA1="$(awk '$2 ~ /-pages-articles.xml.bz2$/ { print $1; exit }' \
-  "$METADATA/ukwiktionary-latest-sha1sums.txt")"
-ACTUAL_SHA1="$(shasum -a 1 "$WIKTIONARY" | awk '{print $1}')"
-[[ -n "$EXPECTED_SHA1" && "$EXPECTED_SHA1" == "$ACTUAL_SHA1" ]] || {
-  echo "Wiktionary publisher SHA-1 verification failed." >&2
-  exit 1
-}
+# Cross-check each locked Wikimedia archive against its locked publisher manifest.
+for wikimedia_pair in \
+  "ukwiktionary-latest-pages-articles.xml.bz2:ukwiktionary-latest-sha1sums.txt" \
+  "ukwikisource-pages-articles.xml.bz2:ukwikisource-sha1sums.txt" \
+  "ukwikiquote-pages-articles.xml.bz2:ukwikiquote-sha1sums.txt"; do
+  WIKIMEDIA_ARCHIVE="$ARCHIVES/${wikimedia_pair%%:*}"
+  EXPECTED_SHA1="$(awk '$2 ~ /-pages-articles.xml.bz2$/ { print $1; exit }' \
+    "$METADATA/${wikimedia_pair##*:}")"
+  ACTUAL_SHA1="$(shasum -a 1 "$WIKIMEDIA_ARCHIVE" | awk '{print $1}')"
+  [[ -n "$EXPECTED_SHA1" && "$EXPECTED_SHA1" == "$ACTUAL_SHA1" ]] || {
+    echo "Wikimedia publisher SHA-1 verification failed: ${wikimedia_pair%%:*}" >&2
+    exit 1
+  }
+done
 
 write_inventory
 echo "Verified locked Ukrainian sources in: $DESTINATION"
