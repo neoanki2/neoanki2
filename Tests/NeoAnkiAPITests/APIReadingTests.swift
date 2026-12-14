@@ -529,6 +529,14 @@ private func libraryLookup(_ reader: Reader, text: String, language: String, pac
         let answer = try await status("/v1/reading/analysis", body)
         #expect(answer.0 == 200 && answer.1["packIds"] as? [String] == ["fixture.oewn.en"])
     }
+    // Without a selected pack, or with one not installed, a lookup uses the pack whose target and
+    // host languages fit the request (Let NeoAnki2 choose).
+    for packID in [nil, "missing.pack"] as [String?] {
+        var body: [String: Any] = ["text": "cat", "language": "en", "meaningLanguage": "en"]
+        if let packID { body["packId"] = packID }
+        let answer = try await status("/v1/reading/lookups", body)
+        #expect(answer.0 == 200 && !(answer.1["meanings"] as? [Any] ?? []).isEmpty)
+    }
     let swahili = try await status("/v1/reading/analysis", ["language": "sw", "blocks": [["id": "a", "text": "Habari yako"]]])
     #expect(swahili.0 == 200 && (swahili.1["packIds"] as? [String])?.isEmpty == true)
     #expect((swahili.1["coverage"] as? [String: Any])?["counted"] as? Int == 2)

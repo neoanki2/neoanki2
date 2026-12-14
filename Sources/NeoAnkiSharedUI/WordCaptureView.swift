@@ -209,8 +209,8 @@ public struct WordCaptureView: View {
                     guard pack.id != model.dictionaryID else { return }
                     requestChange { model.selectDictionary(pack.id) }
                 } label: {
-                    if pack.id == model.dictionaryID { Label(pack.title, systemImage: "checkmark") }
-                    else { Text(pack.title) }
+                    if pack.id == model.dictionaryID { Label(pack.titleWithLanguages(), systemImage: "checkmark") }
+                    else { Text(pack.titleWithLanguages()) }
                 }
             }
             Divider()
@@ -444,7 +444,7 @@ private struct WordCaptureSetupView: View {
                                         ForEach(variants(for: binding), id: \.self) { value in Text(value).tag(Optional(value)) }
                                     }.accessibilityIdentifier("word-capture-variant-\(field.name)")
                                 }
-                                if [.meaning, .example, .form, .pronunciationText].contains(binding.source) {
+                                if [.meaning, .example, .exampleTranslation, .form, .pronunciationText].contains(binding.source) {
                                     Picker("Content language", selection: variantBinding(field, language: true)) {
                                         Text("Any supplied language").tag(String?.none)
                                         ForEach(languages(for: binding), id: \.self) { value in Text(Locale.current.localizedString(forIdentifier: value) ?? value).tag(Optional(value)) }
@@ -520,11 +520,19 @@ private struct WordCaptureSetupView: View {
     }
     private func languages(for binding: VocabularyFieldBinding) -> [String] {
         let entry = model.selectedEntry
-        let supplied = (entry?.senses.flatMap { $0.definitions.compactMap { $0.text.language } + $0.examples.compactMap { $0.text.language } } ?? [])
-            + (entry?.forms.compactMap { $0.text.language } ?? [])
-            + (entry?.pronunciations.flatMap { $0.representations.compactMap { representation -> String? in
+        let senses: [LexicalSense] = entry?.senses ?? []
+        let examples: [UsageExample] = senses.flatMap(\.examples)
+        let definitionLanguages: [String] = senses.flatMap { $0.definitions.compactMap(\.text.language) }
+        let exampleLanguages: [String] = examples.compactMap(\.text.language)
+        let translationLanguages: [String] = examples.flatMap { $0.translations.compactMap(\.language) }
+        let formLanguages: [String] = entry?.forms.compactMap(\.text.language) ?? []
+        let pronunciationLanguages: [String] = (entry?.pronunciations ?? []).flatMap { pronunciation in
+            pronunciation.representations.compactMap { representation -> String? in
                 if case let .text(value) = representation { return value.language }; return nil
-            }} ?? [])
+            }
+        }
+        var supplied: [String] = definitionLanguages + exampleLanguages
+        supplied += translationLanguages + formLanguages + pronunciationLanguages
         return Array(Set(supplied + [binding.language].compactMap { $0 })).sorted()
     }
     private func save() {

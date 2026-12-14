@@ -36,7 +36,8 @@ globalThis.NeoAnkiReadingComposer = page => {
       dictionaryChoice = node('select', '', node('label', label, form));
       dictionaryChoice.add(new Option(pageSentence ? 'Use the reading sentence' : 'Enter a sentence', ''));
       for (const [index, example] of examples.entries()) {
-        dictionaryChoice.add(new Option([example.sentence, example.source].filter(Boolean).join(' — '), String(index)));
+        dictionaryChoice.add(new Option([example.sentence, example.translation, example.source].filter(Boolean).join(' — '),
+          String(index)));
       }
       if (readingExample) dictionaryChoice.value = '0';
       dictionaryChoice.addEventListener('change', () => {

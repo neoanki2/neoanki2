@@ -69,7 +69,7 @@ SOURCES = {
 
 PACKS = [
     dict(id="fixture.oewn.en", file="oewn-en", title="English → English — Open English WordNet 2025 (corpus extract)",
-         languages=["en"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
+         languages=["en"], targetLanguage="en", hostLanguage="en", capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
          # WORDNET_PACK_LICENSE in normalize_learning_dictionaries.py: the adapter adds usage counts
          # (traits) and archaic Wiktionary spellings (variant forms) from Tools/VocabularySources/data/english.
          provenance=dict(sourceID="open-english-wordnet", sourceName="Open English WordNet",
@@ -89,7 +89,7 @@ PACKS = [
                              license="CC BY-SA 4.0 and GFDL", sourceURL="https://en.wiktionary.org/wiki/{recordID}"),
          sources=["oewn"]),
     dict(id="fixture.jmdict.ja-en", file="jmdict-ja", title="Japanese → English — JMdict with examples (corpus extract)",
-         languages=["ja"], capabilities=["lexicon", "corpus", "morphology"],
+         languages=["ja"], targetLanguage="ja", hostLanguage="en", capabilities=["lexicon", "corpus", "morphology"],
          provenance=dict(sourceID="edrdg-jmdict", sourceName="JMdict and Tatoeba",
                          attribution="Electronic Dictionary Research and Development Group (EDRDG), with Tatoeba contributors",
                          license="JMdict CC BY-SA 4.0; Tatoeba sentences CC BY 2.0 FR or CC0 per sentence",
@@ -116,7 +116,7 @@ PACKS = [
                                  "econd-tier tag, 49 - NN for nfNN)")),
          sources=["jmdict", "tatoeba-details", "tatoeba-cc0", "bccwj"]),
     dict(id="fixture.kaikki.uk", file="kaikki-uk", title="Kaikki / English Wiktionary — Ukrainian (corpus extract)",
-         languages=["uk"], capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
+         languages=["uk"], targetLanguage="uk", hostLanguage="en", capabilities=["lexicon", "pronunciation", "morphology", "corpus"],
          provenance=dict(sourceID="kaikki-wiktionary", sourceName="Kaikki.org extraction of Wiktionary",
                          attribution="Wiktextract/Kaikki.org extraction of collaboratively authored Wiktionary content",
                          license="CC BY-SA 4.0 and GFDL", sourceURL="https://kaikki.org/dictionary/Ukrainian/"),
@@ -393,6 +393,7 @@ def main() -> int:
             target.write_text(body, encoding="utf-8")
         manifest.append({
             "id": pack["id"], "file": target.name, "title": pack["title"], "languages": pack["languages"],
+            "targetLanguage": pack["targetLanguage"], "hostLanguage": pack["hostLanguage"],
             "capabilities": pack["capabilities"], "provenance": pack["provenance"],
             "exampleProvenance": pack["exampleProvenance"],
             **({"formProvenance": pack["formProvenance"]} if "formProvenance" in pack else {}),

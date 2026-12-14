@@ -21,15 +21,20 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
     private var downloadGate: CheckedContinuation<Void, Never>?
     private var downloadObservers: [CheckedContinuation<Void, Never>] = []
     func accountIdentifier() -> String { account }
-    func catalog() async -> [CloudVocabularyPack] {
+    var deletedPackIDs: Set<String> = []
+    var deletedChunks: [String] = []
+    var failedChunkDeletion: String?
+    func catalog() async -> VocabularyPackCloudCatalog {
         catalogRequests += 1
         let observers = catalogObservers; catalogObservers = []
         for observer in observers { observer.resume() }
         if pauseCatalog { await withCheckedContinuation { gate = $0 } }
-        return Array(packs.values)
+        return .init(packs: Array(packs.values), deletedPackIDs: deletedPackIDs, unreadableEntries: unreadable)
     }
+    var unreadable: [String: String] = [:]
+    func setUnreadable(_ id: String) { unreadable[id] = "A newer format." }
     func publish(_ pack: CloudVocabularyPack) throws {
-        try pack.validate(); packs[pack.id] = pack
+        try pack.validate(); deletedPackIDs.remove(pack.id); packs[pack.id] = pack
         let observers = publicationObservers; publicationObservers = []
         for observer in observers { observer.resume() }
     }
@@ -62,6 +67,16 @@ private actor MemoryPackCloud: VocabularyPackCloudTransport {
         #expect(data.count <= maximumBytes)
         return data
     }
+    // Mirrors the CloudKit order: chunks, then the tombstone, then the catalog entry.
+    func deletePack(_ pack: CloudVocabularyPack) throws {
+        for id in pack.chunkIDs {
+            if id == failedChunkDeletion { throw TestCloudError.offline }
+            if chunks.removeValue(forKey: id) != nil { deletedChunks.append(id) }
+        }
+        deletedPackIDs.insert(pack.id)
+        packs[pack.id] = nil
+    }
+    func failChunkDeletion(_ id: String?) { failedChunkDeletion = id }
     func pauseDownload(_ id: String) { pausedDownload = id }
     func waitForPausedDownload() async {
         if downloadGate == nil { await withCheckedContinuation { downloadObservers.append($0) } }
@@ -107,7 +122,8 @@ private func fixturePack(at root: URL, large: Bool = false, definition: String =
     let url = root.appendingPathComponent("Fixture.neovocab")
     _ = try VocabularyPackCompiler.compile(jsonlURL: jsonl, to: url,
         descriptor: .init(id: "fixture.uk", title: "My dictionary", languages: ["uk"], capabilities: [.lexicon, .pronunciation]),
-        options: .init(mediaDirectoryURL: media))
+        // The large pack spans several transfer chunks; format 1 keeps its repetitive text uncompressed.
+        options: .init(mediaDirectoryURL: media, formatVersion: large ? 1 : VocabularyPackManifest.currentFormatVersion))
     return url
 }
 
@@ -341,4 +357,155 @@ private func workspace() throws -> URL {
     model.download(original)
     #expect(model.transfers.isEmpty)
     #expect(await cloud.reads.isEmpty)
+}
+
+@Test func packChunkIDsCoverEveryUploadedChunkExactlyOnce() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"), large: true)
+    let pack = try await VocabularyPackCloudTransfer().describe(at: source)
+    let cloud = MemoryPackCloud()
+    try await VocabularyPackCloudTransfer().upload(pack, from: source, transport: cloud) { _, _ in }
+    #expect(Set(pack.chunkIDs) == Set(await cloud.chunks.keys))
+    #expect(pack.chunkIDs.count == Set(pack.chunkIDs).count)
+}
+
+@Test @MainActor func deletingFromICloudRemovesEveryDeviceCopyFromUploadWithoutResurrection() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"), large: true)
+    let cloud = MemoryPackCloud()
+    let first = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("first", isDirectory: true), transport: cloud)
+    let second = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("second", isDirectory: true), transport: cloud)
+    defer { first.setEnabled(false); second.setEnabled(false) }
+    _ = try await first.installLocal(from: source)
+    first.setEnabled(true)
+    await cloud.waitForPublishedPacks(1)
+    await waitForPackState { first.catalog.count == 1 && first.transfers.isEmpty && !first.isRefreshing }
+    second.setEnabled(true)
+    await waitForPackState { second.catalog.count == 1 && !second.isRefreshing }
+    let uploaded = try #require(second.catalog.first)
+    second.download(uploaded)
+    await waitForPackState { second.isDownloaded(uploaded) && second.transfers.isEmpty }
+    let chunkCount = await cloud.chunks.count
+
+    // The first device holds the same version, so its offline copy goes too.
+    await first.deleteFromCloud(id: uploaded.id)
+    #expect(first.errors.isEmpty)
+    #expect(first.catalog.isEmpty)
+    #expect(first.localPacks.isEmpty)
+    #expect(await cloud.packs.isEmpty)
+    #expect(await cloud.chunks.isEmpty)
+    #expect(await cloud.deletedChunks.count == chunkCount)
+    await first.refresh()
+    #expect(first.catalog.isEmpty)
+    #expect(first.deletedPackIDs == [uploaded.id])
+    let restarted = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("first", isDirectory: true), transport: cloud)
+    #expect(restarted.catalog.isEmpty && restarted.deletedPackIDs == [uploaded.id])
+
+    // Another device keeps its download offline but never uploads it again on its own.
+    await second.refresh()
+    await waitForPackState { !second.isRefreshing && second.transfers.isEmpty }
+    #expect(second.catalog.isEmpty)
+    #expect(second.localPacks.count == 1)
+    #expect(second.isDeletedFromCloud(packID: uploaded.manifest.id))
+    await second.refresh()
+    #expect(await cloud.packs.isEmpty)
+    #expect(await cloud.chunks.isEmpty)
+}
+
+@Test @MainActor func explicitReimportAfterICloudDeletionUploadsAgain() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"))
+    let cloud = MemoryPackCloud()
+    let model = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("installed", isDirectory: true), transport: cloud)
+    defer { model.setEnabled(false) }
+    _ = try await model.installLocal(from: source)
+    model.setEnabled(true)
+    await cloud.waitForPublishedPacks(1)
+    await waitForPackState { model.catalog.count == 1 && model.transfers.isEmpty && !model.isRefreshing }
+    let id = try #require(model.catalog.first?.id)
+    await model.deleteFromCloud(id: id)
+    #expect(await cloud.packs.isEmpty)
+    #expect(model.localPacks.isEmpty)
+    _ = try await model.installLocal(from: source)
+    await cloud.waitForPublishedPacks(1)
+    await waitForPackState { model.catalog.count == 1 && model.transfers.isEmpty && !model.isRefreshing }
+    #expect(await cloud.deletedPackIDs.isEmpty)
+    #expect(!model.deletedPackIDs.contains(id))
+}
+
+@Test @MainActor func iCloudDeletionWaitsForTransfersAndCanBeRetriedAfterFailure() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"), large: true)
+    let cloud = MemoryPackCloud()
+    let transfer = VocabularyPackCloudTransfer()
+    let pack = try await transfer.describe(at: source)
+    try await transfer.upload(pack, from: source, transport: cloud) { _, _ in }
+    let model = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("installed", isDirectory: true), transport: cloud)
+    model.setEnabled(true)
+    defer { model.setEnabled(false) }
+    await waitForPackState { model.catalog.contains(pack) && !model.isRefreshing }
+
+    await cloud.pauseDownload(pack.chunkID(file: 1, chunk: 1))
+    model.download(pack)
+    await cloud.waitForPausedDownload()
+    await model.deleteFromCloud(id: pack.id)
+    #expect(await cloud.packs[pack.id] != nil, "A pack must not be deleted while it is transferring.")
+    #expect(model.catalog.contains(pack))
+    await cloud.releaseDownload()
+    await waitForPackState { model.isDownloaded(pack) && model.transfers.isEmpty }
+
+    await cloud.failChunkDeletion(pack.chunkID(file: 1, chunk: 1))
+    await model.deleteFromCloud(id: pack.id)
+    #expect(model.errors[pack.id] != nil)
+    #expect(model.catalog.contains(pack), "A failed deletion stays listed so it can be retried.")
+    #expect(await cloud.packs[pack.id] != nil)
+    #expect(!model.deletedPackIDs.contains(pack.id))
+    await cloud.failChunkDeletion(nil)
+    await model.deleteFromCloud(id: pack.id)
+    #expect(model.errors[pack.id] == nil)
+    #expect(model.catalog.isEmpty && model.localPacks.isEmpty)
+    #expect(await cloud.packs.isEmpty)
+    #expect(await cloud.chunks.isEmpty)
+}
+
+@Test @MainActor func unreadableCatalogEntriesAreReportedAndNotUploadedAgain() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"))
+    let key = try await VocabularyPackCloudTransfer().describe(at: source).id
+    let cloud = MemoryPackCloud()
+    await cloud.setUnreadable(key)
+    let model = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("device"), transport: cloud)
+    defer { model.setEnabled(false) }
+    _ = try await model.installLocal(from: source)
+    model.setEnabled(true)
+    await waitForPackState { !model.unreadableCatalogIDs.isEmpty && !model.isRefreshing }
+    #expect(model.unreadableCatalogIDs == [key])
+    #expect(model.catalogError == nil)
+    await model.refresh()
+    #expect(await cloud.packs.isEmpty, "A version iCloud already holds is not uploaded again.")
+}
+
+@Test @MainActor func manifestKeysFromALaterVersionSurviveUploadAndDownload() async throws {
+    let root = try workspace(); defer { try? FileManager.default.removeItem(at: root) }
+    let source = try fixturePack(at: root.appendingPathComponent("source"))
+    let manifestURL = source.appendingPathComponent("manifest.json")
+    var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
+    object["aKeyFromALaterVersion"] = "kept"
+    try JSONSerialization.data(withJSONObject: object).write(to: manifestURL)
+    let cloud = MemoryPackCloud()
+    let first = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("first"), transport: cloud)
+    let second = VocabularyPackSyncModel(rootURL: root.appendingPathComponent("second"), transport: cloud)
+    defer { first.setEnabled(false); second.setEnabled(false) }
+    _ = try await first.installLocal(from: source)
+    first.setEnabled(true)
+    await cloud.waitForPublishedPacks(1)
+    second.setEnabled(true)
+    await waitForPackState { second.catalog.count == 1 && !second.isRefreshing }
+    second.download(try #require(second.catalog.first))
+    await waitForPackState { second.localPacks.count == 1 && second.transfers.isEmpty }
+    #expect(second.errors.isEmpty)
+    let installed = try #require(second.localPacks.first)
+    let downloaded = try #require(JSONSerialization.jsonObject(
+        with: Data(contentsOf: installed.packageURL.appendingPathComponent("manifest.json"))) as? [String: Any])
+    #expect(downloaded["aKeyFromALaterVersion"] as? String == "kept")
 }

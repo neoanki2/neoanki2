@@ -288,8 +288,10 @@ automatically; the dictionary files download only when you choose **Download**.
 
 Open **Library → Vocabulary Packs…** on Mac or **Settings → Vocabulary Packs** on
 iOS. **On This Device** lists packs available offline. **In iCloud** shows the
-available dictionaries and their download sizes. Choose **Download** to install
-one. On iOS and iPadOS 26 or later, a download you start can continue when you
+available dictionaries and their download sizes. Each pack shows the language
+it teaches and the language of its meanings, such as "Japanese → English" or
+"Ukrainian → Ukrainian"; an older pack that does not declare its meaning language
+shows only the language it teaches. Choose **Download** to install one. On iOS and iPadOS 26 or later, a download you start can continue when you
 lock the device or switch apps. If a download stops, return to **Vocabulary
 Packs** and start it again. NeoAnki2 reuses the saved progress.
 
@@ -299,10 +301,24 @@ If the list is empty, use **Refresh from iCloud** or **Retry iCloud Sync** in
 the empty state.
 
 **Remove from Device** frees local storage and keeps the uploaded copy and saved
-cards. Disabling sync stops transfers; installed dictionaries remain available
+cards.
+
+To stop storing a pack in iCloud, choose **Delete from iCloud** under **In
+iCloud**, or **Delete from iCloud and This Device** for a downloaded pack, and
+confirm. This deletes that uploaded version for all your devices; when it is
+the version on this device, the local copy is removed too. Other devices drop
+it from their catalog when they next refresh. A device that already downloaded
+it keeps an offline copy marked **Deleted from iCloud**, and never uploads it
+again on its own. Saved cards are kept. Importing the pack again uploads it
+again. Each version is deleted separately, so delete every listed version to
+remove a pack completely. Disabling sync stops transfers; installed dictionaries remain available
 offline. If another version of the same pack is available, **Replace Download**
 asks before replacing it. The existing version stays usable until the new copy
 has downloaded and passed validation.
+
+A dictionary uploaded by a newer NeoAnki2 that this version cannot read is
+left out of the list, with a note that it needs a newer version. The rest of
+the list keeps working. Update NeoAnki2 on every device to see it.
 
 Large packs consume iCloud storage, network bandwidth, and temporary local
 storage during installation. Uploads retry automatically. A pack appears on

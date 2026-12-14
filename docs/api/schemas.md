@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3
+contract_digest: sha256:0cb0e69d65508cbfd7de95b40a7366ab8c526998b1311f7440f1a6cbe30b35f1
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -1066,6 +1066,7 @@ Type: **object**.
 - `minable` — boolean; optional
 - `sentence` — string; required
 - `source` — string; required
+- `translation` — string; optional
 
 ## ReadingLookup {#schema-readinglookup}
 
@@ -1638,6 +1639,7 @@ Type: **object**.
 - `capabilities` — array of string; required
 - `databaseSha256` — string; required
 - `entryCount` — integer; required
+- `hostLanguage` — string or null; optional
 - `id` — string; required
 - `languages` — array of string; required
 - `mediaByteCount` — integer; required
@@ -1645,6 +1647,7 @@ Type: **object**.
 - `provenance` — VocabularyProvenance or null; optional
 - `revision` — integer; required
 - `summary` — string or null; optional
+- `targetLanguage` — string; required
 - `title` — string; required
 
 ## VocabularyPackCollection {#schema-vocabularypackcollection}
@@ -1763,6 +1766,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3`.
+Contract digest: `sha256:0cb0e69d65508cbfd7de95b40a7366ab8c526998b1311f7440f1a6cbe30b35f1`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

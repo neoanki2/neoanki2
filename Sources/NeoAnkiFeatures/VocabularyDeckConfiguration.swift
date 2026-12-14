@@ -3,7 +3,7 @@ import NeoAnkiCore
 
 /// A semantic source, never a language-specific card recipe.
 public enum VocabularyFieldSource: String, Codable, CaseIterable, Sendable, Identifiable {
-    case manual, typedWord, headword, form, pronunciationText, pronunciationAudio, meaning, example
+    case manual, typedWord, headword, form, pronunciationText, pronunciationAudio, meaning, example, exampleTranslation
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -15,6 +15,7 @@ public enum VocabularyFieldSource: String, Codable, CaseIterable, Sendable, Iden
         case .pronunciationAudio: "Pronunciation audio"
         case .meaning: "Meaning"
         case .example: "Example"
+        case .exampleTranslation: "Example translation"
         }
     }
     public func supports(_ type: FieldType) -> Bool {
@@ -58,10 +59,16 @@ public struct VocabularyDeckConfiguration: Codable, Sendable, Equatable {
                 return kept
             }
             let source: VocabularyFieldSource = [.text, .richText].contains(field.type)
-                ? (index == 0 ? .typedWord : index == 1 ? .meaning : .manual)
+                ? (index == 0 ? .typedWord : index == 1 ? .meaning
+                    : Self.isTranslationField(field.name) ? .exampleTranslation : .manual)
                 : (field.type == .audio ? .pronunciationAudio : .manual)
             return VocabularyFieldBinding(fieldID: field.id, fieldType: field.type, source: source)
         }
+    }
+    /// A later field named for a translation ("Sentence translation", "Translation") starts from
+    /// the dictionary example's translation.
+    static func isTranslationField(_ name: String) -> Bool {
+        name.range(of: "translation", options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }
     public func issue(itemTypes: [ItemType]) -> String? {
         guard let type = itemTypes.first(where: { $0.id == itemTypeID }) else {

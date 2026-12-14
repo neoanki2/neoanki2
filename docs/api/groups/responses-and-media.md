@@ -2,7 +2,7 @@
 title: Responses and media
 description: Generated NeoAnki local API operations for responses and media.
 audience: api
-contract_digest: sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3
+contract_digest: sha256:0cb0e69d65508cbfd7de95b40a7366ab8c526998b1311f7440f1a6cbe30b35f1
 parent: Local API reference
 permalink: /api/responses-and-media/
 ---
@@ -223,6 +223,6 @@ curl --request HEAD \
   --header 'Authorization: Bearer <token>'
 ```
 
-Contract digest: `sha256:fe918e81432b41774267f29a07cd8c8a253694603937ec06965dd9a019a556f3`.
+Contract digest: `sha256:0cb0e69d65508cbfd7de95b40a7366ab8c526998b1311f7440f1a6cbe30b35f1`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

@@ -182,18 +182,47 @@ public struct UsageExample: Codable, Hashable, Sendable {
     public var id: String?
     public var text: LocalizedText
     public var target: ExampleTarget?
+    /// The example rendered in other languages, for example the English of a Japanese sentence.
+    /// Translations are display text only; they are never indexed for lookup.
+    public var translations: [LocalizedText]
     public var provenance: Provenance?
 
     public init(
         id: String? = nil,
         text: LocalizedText,
         target: ExampleTarget? = nil,
+        translations: [LocalizedText] = [],
         provenance: Provenance? = nil
     ) {
         self.id = id
         self.text = text
         self.target = target
+        self.translations = translations
         self.provenance = provenance
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, target, translations, provenance
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decodeIfPresent(String.self, forKey: .id),
+            text: try container.decode(LocalizedText.self, forKey: .text),
+            target: try container.decodeIfPresent(ExampleTarget.self, forKey: .target),
+            translations: try container.decodeIfPresent([LocalizedText].self, forKey: .translations) ?? [],
+            provenance: try container.decodeIfPresent(Provenance.self, forKey: .provenance)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(id, forKey: .id)
+        try container.encode(text, forKey: .text)
+        try container.encodeIfPresent(target, forKey: .target)
+        if !translations.isEmpty { try container.encode(translations, forKey: .translations) }
+        try container.encodeIfPresent(provenance, forKey: .provenance)
     }
 }
 

@@ -7,12 +7,19 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
     public static let zoneName = "NeoAnkiVocabulary"
     public static let packResourceKind = "vocabularyPack"
     public static let chunkResourceKind = "vocabularyPackChunk"
+    /// Tombstones are ignored by older app versions, which only read `vocabularyPack` records.
+    public static let deletionResourceKind = "vocabularyPackDeletion"
+    static let deletionRecordPrefix = "deleted-"
+    // CloudKit accepts at most 400 records per modify operation.
+    static let deletionBatchSize = 200
     static let catalogKeys = [LibraryResourceField.resourceKind, .payload].map(\.rawValue)
     static let chunkMetadataKeys = [LibraryResourceField.resourceKind, .assetHash, .assetByteSize].map(\.rawValue)
     private let zoneID = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
     private var preparedAccount: String?
     private var catalogToken: CKServerChangeToken?
     private var catalogPacks: [String: CloudVocabularyPack] = [:]
+    private var catalogDeletions: Set<String> = []
+    private var catalogUnreadable: [String: String] = [:]
     private typealias CatalogPage = (
         modificationResultsByID: [CKRecord.ID: Result<CKDatabase.RecordZoneChange.Modification, Error>],
         deletions: [CKDatabase.RecordZoneChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool
@@ -38,7 +45,7 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         let database = try database()
         if let previous = preparedAccount, previous != account {
             preparedAccount = nil
-            catalogToken = nil; catalogPacks = [:]
+            catalogToken = nil; catalogPacks = [:]; catalogDeletions = []; catalogUnreadable = [:]
             throw VocabularyPackError.ioFailure("The iCloud account changed. Retry the dictionary transfer.")
         }
         if preparedAccount != account {
@@ -48,9 +55,11 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         return database
     }
 
-    public func catalog() async throws -> [CloudVocabularyPack] {
+    public func catalog() async throws -> VocabularyPackCloudCatalog {
         let database = try await prepare()
         var packs = catalogPacks
+        var deletions = catalogDeletions
+        var unreadable = catalogUnreadable
         var token = catalogToken
         var more = true
         while more {
@@ -60,28 +69,54 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
             do {
                 page = try await database.recordZoneChanges(inZoneWith: zoneID, since: token, desiredKeys: Self.catalogKeys, resultsLimit: 200)
             } catch let error as CKError where error.code == .changeTokenExpired && token != nil {
-                token = nil; packs = [:]; catalogToken = nil; catalogPacks = [:]
+                token = nil; packs = [:]; deletions = []; unreadable = [:]
+                catalogToken = nil; catalogPacks = [:]; catalogDeletions = []; catalogUnreadable = [:]
                 continue
             }
             for (_, result) in page.modificationResultsByID {
                 let record = try result.get().record
+                if record.recordType == LibraryResourceField.recordType,
+                   record[.resourceKind] as? String == Self.deletionResourceKind,
+                   let packID = Self.deletedPackID(recordName: record.recordID.recordName) {
+                    deletions.insert(packID)
+                    continue
+                }
                 guard record.recordType == LibraryResourceField.recordType, record[.resourceKind] as? String == Self.packResourceKind else { continue }
-                guard let data = record[.payload] as? Data, data.count <= CloudVocabularyPack.maximumCatalogEntryBytes else {
-                    throw VocabularyPackError.invalidPackage("Invalid iCloud dictionary catalog entry.")
+                let name = record.recordID.recordName
+                // One entry this version cannot read (a newer format, a damaged record) is left
+                // out and reported; the rest of the catalog stays usable.
+                do {
+                    packs[name] = try Self.catalogPack(record[.payload] as? Data, recordName: name)
+                    unreadable[name] = nil
+                } catch {
+                    packs[name] = nil
+                    unreadable[name] = error.localizedDescription
                 }
-                let pack = try JSONDecoder().decode(CloudVocabularyPack.self, from: data)
-                try pack.validate()
-                guard record.recordID.recordName == pack.id else {
-                    throw VocabularyPackError.invalidPackage("Dictionary catalog identity does not match.")
-                }
-                packs[pack.id] = pack
             }
-            for deletion in page.deletions { packs[deletion.recordID.recordName] = nil }
+            for deletion in page.deletions {
+                let name = deletion.recordID.recordName
+                packs[name] = nil
+                unreadable[name] = nil
+                if let packID = Self.deletedPackID(recordName: name) { deletions.remove(packID) }
+            }
             token = page.changeToken; more = page.moreComing
         }
         // Commit only complete fetches, so a failed page is retried without losing entries.
-        catalogPacks = packs; catalogToken = token
-        return Array(packs.values)
+        catalogPacks = packs; catalogDeletions = deletions; catalogToken = token; catalogUnreadable = unreadable
+        return VocabularyPackCloudCatalog(packs: Array(packs.values), deletedPackIDs: deletions, unreadableEntries: unreadable)
+    }
+
+    /// The catalog entry a record's payload describes, verified against its record name.
+    static func catalogPack(_ payload: Data?, recordName: String) throws -> CloudVocabularyPack {
+        guard let payload, payload.count <= CloudVocabularyPack.maximumCatalogEntryBytes else {
+            throw VocabularyPackError.invalidPackage("Invalid iCloud dictionary catalog entry.")
+        }
+        let pack = try JSONDecoder().decode(CloudVocabularyPack.self, from: payload)
+        try pack.validate()
+        guard recordName == pack.id else {
+            throw VocabularyPackError.invalidPackage("Dictionary catalog identity does not match.")
+        }
+        return pack
     }
 
     public func publish(_ pack: CloudVocabularyPack) async throws {
@@ -89,6 +124,11 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
         let database = try await prepare()
         let id = CKRecord.ID(recordName: pack.id, zoneID: zoneID)
         let record = try Self.catalogRecord(pack, id: id)
+        // Clear any tombstone first: a crash between the steps leaves neither record, and the
+        // version then uploads again normally instead of staying hidden behind a tombstone.
+        let tombstone = Self.deletionRecordID(packID: pack.id, zoneID: zoneID)
+        let cleared = try await database.modifyRecords(saving: [], deleting: [tombstone], savePolicy: .allKeys, atomically: false)
+        try Self.acceptDeletion(cleared.deleteResults[tombstone])
         let results = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
         _ = try results.saveResults[id]?.get()
         guard results.saveResults[id] != nil else { throw CKSyncEngineTransportError.unacknowledgedUpload }
@@ -142,6 +182,56 @@ public actor CKVocabularyPackCloudTransport: VocabularyPackCloudTransport {
             throw VocabularyPackError.invalidPackage("iCloud dictionary chunk failed its checksum.")
         }
         return bytes
+    }
+
+    public func deletePack(_ pack: CloudVocabularyPack) async throws {
+        try pack.validate()
+        let database = try await prepare()
+        // Chunks go first. Until the catalog entry is removed, the pack stays listed, so an
+        // interrupted deletion can be retried and never leaves unreachable chunks behind.
+        let chunks = pack.chunkIDs.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
+        for start in stride(from: 0, to: chunks.count, by: Self.deletionBatchSize) {
+            try Task.checkCancellation()
+            let batch = Array(chunks[start..<min(start + Self.deletionBatchSize, chunks.count)])
+            let results = try await database.modifyRecords(saving: [], deleting: batch, savePolicy: .allKeys, atomically: false)
+            for id in batch { try Self.acceptDeletion(results.deleteResults[id]) }
+        }
+        try Task.checkCancellation()
+        // The tombstone precedes removing the entry, so other devices never see the version
+        // vanish without also learning not to upload their offline copy again.
+        let tombstoneID = Self.deletionRecordID(packID: pack.id, zoneID: zoneID)
+        let saved = try await database.modifyRecords(saving: [Self.deletionRecord(packID: pack.id, id: tombstoneID)],
+                                                     deleting: [], savePolicy: .allKeys)
+        _ = try saved.saveResults[tombstoneID]?.get()
+        guard saved.saveResults[tombstoneID] != nil else { throw CKSyncEngineTransportError.unacknowledgedUpload }
+        let catalogID = CKRecord.ID(recordName: pack.id, zoneID: zoneID)
+        let removed = try await database.modifyRecords(saving: [], deleting: [catalogID], savePolicy: .allKeys, atomically: false)
+        try Self.acceptDeletion(removed.deleteResults[catalogID])
+        catalogPacks[pack.id] = nil
+        catalogDeletions.insert(pack.id)
+    }
+
+    /// A record that is already gone counts as deleted, which makes every deletion step repeatable.
+    static func acceptDeletion(_ result: Result<Void, any Error>?) throws {
+        guard let result else { throw CKSyncEngineTransportError.unacknowledgedUpload }
+        if case let .failure(error) = result, (error as? CKError)?.code != .unknownItem { throw error }
+    }
+
+    static func deletionRecordID(packID: String, zoneID: CKRecordZone.ID) -> CKRecord.ID {
+        CKRecord.ID(recordName: deletionRecordPrefix + packID, zoneID: zoneID)
+    }
+
+    static func deletedPackID(recordName: String) -> String? {
+        guard recordName.hasPrefix(deletionRecordPrefix) else { return nil }
+        let id = String(recordName.dropFirst(deletionRecordPrefix.count))
+        return id.count == 64 && id.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) ? id : nil
+    }
+
+    static func deletionRecord(packID: String, id: CKRecord.ID) -> CKRecord {
+        let record = CKRecord(recordType: LibraryResourceField.recordType, recordID: id)
+        record[.resourceID] = packID as NSString
+        record[.resourceKind] = Self.deletionResourceKind as NSString
+        return record
     }
 
     // Reuse the production LibraryResource field types, isolated by zone and kind.

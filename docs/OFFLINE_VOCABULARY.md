@@ -33,6 +33,34 @@ representations and schemes, senses, definitions, examples, scalar target ranges
 and structured provenance. Pronunciations may declare the form and sense IDs to
 which they apply, preventing conflicting heteronym cards.
 
+An example may carry `translations`: the sentence in other languages, each a
+localized text such as `{"value": "Wild beasts live in the forest.", "language": "en"}`.
+Translations are display text only. They are never indexed for lookup, each must
+be non-empty, and an example may have at most 32. The key is omitted when an
+example has none, so packs compiled before it existed read unchanged.
+
+```json
+{"text": {"value": "野獣は森に住んでいる。", "language": "ja"},
+ "target": {"exactText": "森"},
+ "translations": [{"value": "Wild beasts live in the forest.", "language": "en"}]}
+```
+
+## Target and host languages
+
+A pack has two languages: the **target language** it teaches and the **host
+language** its meanings are written in. They may be the same, as in a Ukrainian
+dictionary with Ukrainian definitions (`uk → uk`), or differ, as in JMdict
+(`ja → en`). The manifest records them as `targetLanguage`, which must be one of
+`languages`, and `hostLanguage`.
+
+Packs compiled before these keys existed still open.
+Their target language is the first of `languages`, and their host language is
+unknown; NeoAnki2 does not infer one from their definitions. The app lists packs
+as "Target → Host" ("Japanese → English", "Ukrainian → Ukrainian"), or the target
+language alone for older packs. Where it chooses a pack for a learner, it prefers
+one whose target and host languages match a Known Words language pair (learning
+language and meaning language), then one that teaches the learning language.
+
 ## `neoanki-vocab` CLI
 
 Build the executable with SwiftPM or invoke it through `swift run`:
@@ -50,6 +78,7 @@ swift run neoanki-vocab compile \
   --id example.lexicon \
   --title "Example Lexicon" \
   --language en \
+  --host-language en \
   --capability lexicon \
   --capability pronunciation \
   --source-id example-source \
@@ -69,6 +98,15 @@ swift run neoanki-vocab search \
   --language en \
   --exact
 ```
+
+`--host-language` is required. `--target-language` defaults to the only
+`--language`; a pack with several languages must name it, and it must be one of
+them. `validate` prints both languages and the pack format.
+
+`compile` writes [format 2](#format-2). `--format-version 1` writes the larger
+format 1 instead, which versions of NeoAnki2 before format 2 can open and whose
+entry JSON plain SQLite can read (the Ukrainian inflection enrichment reads its
+base pack that way). `validate` decodes every entry of a format 2 pack.
 
 `compile`, `validate`, and `search` reject URL-shaped input paths. None performs
 network access. Compilation refuses to overwrite an existing pack.
@@ -137,10 +175,96 @@ Example.neovocab/
   media/                 # optional, referenced local audio only
 ```
 
-The manifest records format version, languages, capabilities, provenance, entry
-count, database filename, and SHA-256. Pack opening checks the manifest, digest,
+The manifest records format version, languages, target and host languages,
+capabilities, provenance, entry count, database filename, and SHA-256. Pack opening checks the manifest, digest,
 SQLite application/schema identifiers, integrity, entry count, local containment,
 and configured limits before lookup.
+
+The manifest's `formatVersion` names the database layout, which the database
+records again as `PRAGMA user_version`; the two must agree, and the SQLite schema
+must be exactly that layout's. NeoAnki2 reads formats 1 and 2 and compiles format 2.
+A later format opens with "This dictionary needs a newer version of NeoAnki2";
+versions before format 2 reject a format 2 pack as an unsupported version.
+
+### Format 1
+
+```sql
+CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL, language TEXT NOT NULL,
+  canonical TEXT NOT NULL, search_key TEXT NOT NULL, frequency REAL,
+  payload BLOB NOT NULL) WITHOUT ROWID;
+CREATE TABLE entry_forms(entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL, language TEXT, value TEXT NOT NULL,
+  search_key TEXT NOT NULL, PRIMARY KEY(entry_id, ordinal)) WITHOUT ROWID;
+CREATE INDEX entries_search_key_idx ON entries(search_key, language, canonical);
+CREATE INDEX entry_forms_search_key_idx ON entry_forms(search_key, language, entry_id);
+```
+
+`payload` is the entry's JSON. `entry_forms` lists the canonical form (ordinal 0)
+and every form with its text and language.
+
+### Format 2
+
+Format 2 holds the same entries and answers every lookup as format 1 does, in
+about a sixteenth of the space: the Japanese–English dictionary's 1,121 MB database
+is 68 MB.
+
+```sql
+CREATE TABLE entries(entry INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+  language TEXT NOT NULL, canonical TEXT NOT NULL, frequency REAL,
+  payload BLOB NOT NULL);
+CREATE TABLE lookup(search_key TEXT NOT NULL, entry INTEGER NOT NULL,
+  language TEXT NOT NULL, headword INTEGER NOT NULL,
+  PRIMARY KEY(search_key, entry, language)) WITHOUT ROWID;
+CREATE TABLE strings(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE sources(id INTEGER PRIMARY KEY, fields TEXT NOT NULL, url_prefix TEXT);
+CREATE TABLE codec(dictionary BLOB NOT NULL);
+```
+
+- `entries.entry` numbers entries from 1 in JSONL order. Lookups order matches by
+  `canonical` (SQLite `NOCASE`) and then `id`, as in format 1.
+- `lookup` has one row for each distinct search key of an entry's canonical form
+  and forms. `language` is empty when the form has no language or the entry's own,
+  and otherwise the form's. `headword` is 1 when the key is the canonical form's.
+  A form's text stays in the payload.
+- `strings` holds the interned strings, numbered from 0 with no gaps, each at most
+  1,024 bytes and at most 1,000,000 of them. The compiler interns every object key
+  and each string of at most 96 bytes that at least 8 entries use, up to 65,536,
+  most used first.
+- `sources` holds provenance shared by at least 8 entries, up to 4,096 rows
+  numbered from 0. `fields` is a JSON object of strings with a `sourceID`: every
+  member except `recordID` and `sourceURL`. `url_prefix` is the URL prefix that all
+  of the source's objects share, or null when they have no `sourceURL`.
+- `codec` has exactly one row: the preset DEFLATE dictionary, at most 32 KB, made
+  from the most repeated 16-byte runs of about 2,000 sample payloads.
+
+#### Format 2 entry payloads
+
+`payload` is a varint (unsigned LEB128) byte count of the entry's binary tree,
+followed by the tree compressed as raw DEFLATE (RFC 1951) with the `codec`
+dictionary preset. The tree is the entry's JSON transcoded without loss; each value
+starts with a tag byte:
+
+| Tag | Value | Followed by |
+| --- | --- | --- |
+| 0 | `null` | — |
+| 1, 2 | `false`, `true` | — |
+| 3 | integer of at most 18 digits | zigzag varint |
+| 4 | other number | varint length, the number's JSON text |
+| 5 | string | varint length, UTF-8 |
+| 6 | interned string | varint `strings.id` |
+| 7 | array | varint count, then each value |
+| 8 | object | varint count, then each member: varint key (`strings.id + 1`, or 0 followed by varint length and UTF-8), then the value |
+| 9 | provenance object | varint `sources.id`; the `recordID` as tag 5 or 6, or tag 0 when absent; when the source has a `url_prefix`, varint length and the UTF-8 rest of the `sourceURL` |
+
+Reading inflates the tree to its recorded size and rebuilds the JSON the format 1
+payload held, with keys possibly reordered, then decodes it as format 1 does. Keys
+a later version adds therefore survive in payloads and are ignored by models that
+do not know them. A payload is rejected when it inflates to anything other than
+its recorded size, when its recorded size or rebuilt JSON exceeds the entry byte
+limit (8 MB by default), or when it refers to a string or source that does not
+exist, nests deeper than 64 levels, or holds invalid UTF-8 or trailing bytes.
+Lookups check the payloads they read. Installation, iCloud downloads, and
+`validate` decode every payload and check that every `lookup` row has its entry.
 
 ## Application workflow
 
@@ -164,16 +288,32 @@ from Vocabulary Packs. Local removal keeps the cloud copy and authored cards;
 different versions of the same pack require an explicit replacement download.
 
 The shared sync model caches an account-scoped catalog and coordinates bounded,
-resumable transfers. Canonical manifest hashes identify immutable versions.
+resumable transfers. Canonical manifest hashes identify immutable versions. The
+canonical manifest is the uploaded `manifest.json` with sorted keys, capabilities,
+and media, and without null values. It keeps keys the uploading version does not
+know, and catalog entries carry those exact bytes. An app verifies an entry's
+identity against them, so a manifest key added by a later version does not stop it
+from listing or downloading the pack. Entries published before the bytes were
+included keep their identity as a re-encoding of the manifest. A catalog entry an
+app cannot read or verify is left out of its list, which notes that the
+dictionary needs a newer NeoAnki2. The rest of the catalog stays usable, and the
+app does not upload its own copy of that version again.
+
+Versions before this hardening rebuild the identity from the manifest keys they
+know. They cannot read a catalog entry whose manifest has keys they do not know,
+such as `targetLanguage` and `hostLanguage`, and their whole catalog fails to load
+until they are updated.
 Transfers use 8 MiB chunks, verify file hashes, and publish catalog metadata only
 after a complete upload. Downloads install through the ordinary validated pack
 store; the previous version is preserved until replacement validation succeeds.
 
 CloudKit uses a separate NeoAnkiVocabulary private zone and the existing
 LibraryResource record type and fields. Catalog fetches request metadata fields
-without assets; chunk assets are fetched only for an explicit download. This
-requires no database, vocabulary pack format, HTTP API, or CloudKit field
-migration. Real account availability, quota, and network failures are reported
+without assets; chunk assets are fetched only for an explicit download. Sync
+requires no database, HTTP API, or CloudKit field migration. A format 2 pack
+syncs like any other. Released versions before format 2 also predate the hardening
+above, so a catalog that contains a format 2 pack fails to load in them until they
+are updated. Real account availability, quota, and network failures are reported
 in the pack list without preventing offline lookup or study.
 
 ## Verification

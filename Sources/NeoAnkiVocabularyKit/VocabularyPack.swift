@@ -8,6 +8,10 @@ public struct VocabularyPackDescriptor: Codable, Hashable, Sendable {
     public var title: String
     public var summary: String?
     public var languages: [String]
+    /// The language the pack teaches, one of `languages`. Nil means the first of `languages`.
+    public var targetLanguage: String?
+    /// The language its meanings are written in; it may equal the target language.
+    public var hostLanguage: String?
     public var capabilities: Set<VocabularyCapability>
     public var provenance: Provenance?
 
@@ -16,6 +20,8 @@ public struct VocabularyPackDescriptor: Codable, Hashable, Sendable {
         title: String,
         summary: String? = nil,
         languages: [String],
+        targetLanguage: String? = nil,
+        hostLanguage: String? = nil,
         capabilities: Set<VocabularyCapability>,
         provenance: Provenance? = nil
     ) {
@@ -23,13 +29,17 @@ public struct VocabularyPackDescriptor: Codable, Hashable, Sendable {
         self.title = title
         self.summary = summary
         self.languages = languages
+        self.targetLanguage = targetLanguage
+        self.hostLanguage = hostLanguage
         self.capabilities = capabilities
         self.provenance = provenance
     }
 }
 
 public struct VocabularyPackManifest: Codable, Hashable, Sendable {
-    public static let currentFormatVersion = 1
+    /// The format the compiler writes. Format 2 stores compact payloads; format 1 stays readable.
+    public static let currentFormatVersion = 2
+    public static let supportedFormatVersions = 1 ... currentFormatVersion
 
     public var format: String
     public var formatVersion: Int
@@ -37,6 +47,12 @@ public struct VocabularyPackManifest: Codable, Hashable, Sendable {
     public var title: String
     public var summary: String?
     public var languages: [String]
+    /// The language the pack teaches, one of `languages`. Packs compiled before the field was
+    /// added omit it; `learnedLanguage` then falls back to the first of `languages`.
+    public var targetLanguage: String?
+    /// The language its meanings are written in, which may equal the target language. Packs
+    /// compiled before the field was added omit it, and nothing is inferred for them.
+    public var hostLanguage: String?
     public var capabilities: Set<VocabularyCapability>
     public var provenance: Provenance?
     public var entryCount: Int
@@ -51,6 +67,8 @@ public struct VocabularyPackManifest: Codable, Hashable, Sendable {
         title: String,
         summary: String? = nil,
         languages: [String],
+        targetLanguage: String? = nil,
+        hostLanguage: String? = nil,
         capabilities: Set<VocabularyCapability>,
         provenance: Provenance? = nil,
         entryCount: Int,
@@ -64,6 +82,8 @@ public struct VocabularyPackManifest: Codable, Hashable, Sendable {
         self.title = title
         self.summary = summary
         self.languages = languages
+        self.targetLanguage = targetLanguage
+        self.hostLanguage = hostLanguage
         self.capabilities = capabilities
         self.provenance = provenance
         self.entryCount = entryCount
@@ -71,6 +91,62 @@ public struct VocabularyPackManifest: Codable, Hashable, Sendable {
         self.databaseSHA256 = databaseSHA256
         self.mediaFiles = mediaFiles
     }
+}
+
+/// The two languages of a pack: the one it teaches (target) and the one its meanings are
+/// written in (host), which may be the same. Packs compiled before both were declared fall back
+/// to their first language as the target and have no host.
+public struct VocabularyLanguagePair: Hashable, Sendable {
+    public var languages: [String]
+    public var target: String?
+    public var host: String?
+
+    public init(languages: [String], target: String?, host: String?) {
+        self.languages = languages; self.target = target; self.host = host
+    }
+
+    /// The language the pack teaches: its declared target, else its first language.
+    public var learnedLanguage: String { target ?? languages.first ?? "" }
+
+    /// "Japanese → English" with a declared host language, else the learned language's name
+    /// alone. Names use `locale`.
+    public func title(locale: Locale = .current) -> String {
+        let name = { (code: String) in locale.localizedString(forIdentifier: code) ?? code }
+        let learned = learnedLanguage
+        guard !learned.isEmpty else { return "" }
+        guard let host, !host.isEmpty else { return name(learned) }
+        return "\(name(learned)) → \(name(host))"
+    }
+
+    /// How well the pack fits a learner studying `learning` with meanings in `meaning`: 2 when
+    /// both match, 1 when only the learned language does (a pack without a declared target matches
+    /// through any of its languages; one without a host never scores 2), 0 otherwise. Languages
+    /// compare by primary subtag.
+    public func score(learning: String, meaning: String?) -> Int {
+        let primary = { (code: String) in
+            code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map { $0.lowercased() } ?? ""
+        }
+        let wanted = primary(learning)
+        let learnedMatches = target.map { primary($0) == wanted } ?? languages.contains { primary($0) == wanted }
+        guard learnedMatches else { return 0 }
+        guard let meaning, let host, primary(host) == primary(meaning) else { return 1 }
+        return 2
+    }
+}
+
+public extension VocabularyPackManifest {
+    var languagePair: VocabularyLanguagePair {
+        VocabularyLanguagePair(languages: languages, target: targetLanguage, host: hostLanguage)
+    }
+
+    /// The language the pack teaches: its declared target, else its first language.
+    var learnedLanguage: String { languagePair.learnedLanguage }
+
+    /// "Japanese → English"; see `VocabularyLanguagePair.title`.
+    func languagePairTitle(locale: Locale = .current) -> String { languagePair.title(locale: locale) }
+
+    /// How well the pack fits a learner's pair; see `VocabularyLanguagePair.score`.
+    func pairScore(learning: String, meaning: String?) -> Int { languagePair.score(learning: learning, meaning: meaning) }
 }
 
 public struct VocabularyPackMediaFile: Codable, Hashable, Sendable {
@@ -94,6 +170,7 @@ public struct VocabularyPackLimits: Sendable, Equatable {
     public var maximumFormsPerEntry: Int
     public var maximumSensesPerEntry: Int
     public var maximumExamplesPerSense: Int
+    public var maximumTranslationsPerExample: Int
     public var maximumDefinitionsPerSense: Int
     public var maximumPronunciationsPerEntry: Int
     public var maximumRepresentationsPerPronunciation: Int
@@ -117,6 +194,7 @@ public struct VocabularyPackLimits: Sendable, Equatable {
         maximumFormsPerEntry: Int = 10_000,
         maximumSensesPerEntry: Int = 1_000,
         maximumExamplesPerSense: Int = 10_000,
+        maximumTranslationsPerExample: Int = 32,
         maximumDefinitionsPerSense: Int = 1_000,
         maximumPronunciationsPerEntry: Int = 1_000,
         maximumRepresentationsPerPronunciation: Int = 1_000,
@@ -139,6 +217,7 @@ public struct VocabularyPackLimits: Sendable, Equatable {
         self.maximumFormsPerEntry = maximumFormsPerEntry
         self.maximumSensesPerEntry = maximumSensesPerEntry
         self.maximumExamplesPerSense = maximumExamplesPerSense
+        self.maximumTranslationsPerExample = maximumTranslationsPerExample
         self.maximumDefinitionsPerSense = maximumDefinitionsPerSense
         self.maximumPronunciationsPerEntry = maximumPronunciationsPerEntry
         self.maximumRepresentationsPerPronunciation = maximumRepresentationsPerPronunciation
@@ -176,7 +255,10 @@ public enum VocabularyPackError: Error, Sendable, Equatable, LocalizedError {
         switch self {
         case .nonLocalURL: "Vocabulary packs and sources must be local files."
         case let .invalidPackage(reason): "Invalid vocabulary pack: \(reason)"
-        case let .unsupportedVersion(version): "Vocabulary pack version \(version) is not supported."
+        case let .unsupportedVersion(version):
+            version > VocabularyPackManifest.currentFormatVersion
+                ? "This dictionary needs a newer version of NeoAnki2 (pack format \(version))."
+                : "Vocabulary pack version \(version) is not supported."
         case let .limitExceeded(reason): "Vocabulary pack limit exceeded: \(reason)"
         case let .malformedEntry(line, reason): "Malformed JSONL entry on line \(line): \(reason)"
         case let .duplicateEntryID(id): "Duplicate lexical entry ID: \(id)"
@@ -234,7 +316,10 @@ public actor VocabularyPack {
         }
 
         let database = try VocabularySQLiteDatabase(url: databaseURL, readOnly: true)
-        try database.validateForReading(expectedEntries: manifest.entryCount)
+        guard let layout = VocabularySQLiteDatabase.Layout(rawValue: manifest.formatVersion) else {
+            throw VocabularyPackError.unsupportedVersion(manifest.formatVersion)
+        }
+        try database.validateForReading(expectedEntries: manifest.entryCount, layout: layout)
         return VocabularyPack(packageURL: root, manifest: manifest, database: database, limits: limits)
     }
 
@@ -255,7 +340,7 @@ public actor VocabularyPack {
         guard manifest.format == "neoanki-vocabulary-pack" else {
             throw VocabularyPackError.invalidPackage("Unknown manifest format.")
         }
-        guard manifest.formatVersion == VocabularyPackManifest.currentFormatVersion else {
+        guard VocabularyPackManifest.supportedFormatVersions.contains(manifest.formatVersion) else {
             throw VocabularyPackError.unsupportedVersion(manifest.formatVersion)
         }
         guard FileSafety.isSafeSingleFilename(manifest.databaseFile) else {
@@ -266,6 +351,12 @@ public actor VocabularyPack {
         }
         guard FileSafety.isSHA256Hex(manifest.databaseSHA256) else {
             throw VocabularyPackError.invalidPackage("Database checksum is not a SHA-256 digest.")
+        }
+        if let target = manifest.targetLanguage, !manifest.languages.contains(target) {
+            throw VocabularyPackError.invalidPackage("Target language is not one of the pack's languages.")
+        }
+        if let host = manifest.hostLanguage, host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw VocabularyPackError.invalidPackage("Host language is empty.")
         }
         return (manifest, manifestSize)
     }
@@ -406,6 +497,12 @@ public actor VocabularyPack {
         guard VocabularyTerm.stressMarkedLanguages.contains(primary)
             || VocabularyTerm.apostropheLanguages.contains(primary) else { return [] }
         return VocabularyMatchKey.dictionarySpellings(of: VocabularyTerm.matchKey(query, language: language), language: language)
+    }
+
+    /// Checks every entry payload, which `open(at:)` leaves to the lookups that read them. Run it
+    /// once before a pack becomes visible: installation, iCloud download, and `validate`.
+    public func validateEntries() throws {
+        try database.validatePayloads(maximumEntryBytes: limits.maximumEncodedEntryBytes)
     }
 
     public func entry(id: String) throws -> LexicalEntry? {

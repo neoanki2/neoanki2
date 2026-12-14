@@ -329,7 +329,7 @@ while updates to existing cards are still transferring. The status shows the
 remaining uploads and incoming updates.
 When enabled, imported vocabulary packs upload automatically; on another device,
 choose when to download them from **Vocabulary Packs**. Downloaded packs work
-offline. Device consent, reminder settings, and saved Audio Submission
+offline. **Delete from iCloud** removes an uploaded pack for all your devices. Device consent, reminder settings, and saved Audio Submission
 recordings remain local. The macOS loopback automation API and Mac keyboard
 command menus are not mobile features.
 

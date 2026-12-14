@@ -23,7 +23,8 @@ private func vocabularyTestDirectory(_ label: String) throws -> URL {
 private func compileVocabularyAPIFixture(
     in parent: URL,
     name: String,
-    packID: String
+    packID: String,
+    hostLanguage: String? = nil
 ) throws -> (url: URL, entries: [LexicalEntry], media: Data) {
     let media = Data([0x49, 0x44, 0x33, 1, 2, 3, 4])
     let sourceMedia = parent.appendingPathComponent("\(name)-media", isDirectory: true)
@@ -102,6 +103,8 @@ private func compileVocabularyAPIFixture(
             title: "Ukrainian \(name)",
             summary: "Offline test vocabulary",
             languages: ["uk"],
+            targetLanguage: hostLanguage == nil ? nil : "uk",
+            hostLanguage: hostLanguage,
             capabilities: [.lexicon, .pronunciation, .morphology, .corpus],
             provenance: .init(sourceID: "fixture", sourceName: "Vocabulary API fixture")
         ),
@@ -186,7 +189,7 @@ private func vocabularyRequest(
     let root = workspace.appendingPathComponent("Vocabulary Packs", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let fixture = try compileVocabularyAPIFixture(
-        in: root, name: "Installed", packID: "fixture.uk"
+        in: root, name: "Installed", packID: "fixture.uk", hostLanguage: "en"
     )
     _ = try compileVocabularyAPIFixture(
         in: root, name: "Earlier", packID: "fixture.earlier"
@@ -219,6 +222,11 @@ private func vocabularyRequest(
     #expect(listedData.map { $0["id"] as? String } == ["fixture.earlier", "fixture.uk"])
     #expect(listedData[1]["entryCount"] as? Int == fixture.entries.count)
     #expect(listedData[1]["mediaFileCount"] as? Int == 1)
+    // The target language is always listed; the host language only when the pack declares it.
+    #expect(listedData.map { $0["targetLanguage"] as? String } == ["uk", "uk"])
+    #expect(listedData[0]["hostLanguage"] == nil)
+    #expect(listedData[1]["hostLanguage"] as? String == "en")
+    for listedPack in listedData { try expectMatchesSchema(listedPack, schema: "VocabularyPack") }
     #expect(listedData.allSatisfy { pack in
         pack.keys.allSatisfy { !$0.lowercased().contains("path") }
     })

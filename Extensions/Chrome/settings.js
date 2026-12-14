@@ -24,7 +24,10 @@ async function dictionaries() {
   const packs = (await makeAPI(config)('/v1/vocabulary-packs')).data;
   packs.sort((a, b) => a.title.localeCompare(b.title));
   $('pack').replaceChildren(new Option('Let NeoAnki2 choose', ''));
-  for (const pack of packs) $('pack').add(new Option(`${pack.title} (${pack.languages.join(', ')})`, pack.id));
+  // A pack teaches its target language with meanings in its host language ("ja → en"); older
+  // packs declare no host and list their languages.
+  const languages = pack => pack.hostLanguage ? `${pack.targetLanguage} → ${pack.hostLanguage}` : pack.languages.join(', ');
+  for (const pack of packs) $('pack').add(new Option(`${pack.title} (${languages(pack)})`, pack.id));
   const chosen = config.packId === '' ? '' : packs.find(pack => pack.id === config.packId)?.id || packs[0]?.id || '';
   $('pack').value = chosen;
   config.packId = chosen;

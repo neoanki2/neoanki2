@@ -50,3 +50,18 @@ import Testing
     let template = try #require(saved.itemType.templates.first { $0.id == cloze.templateID })
     #expect(VocabularySet.productionAnswer(for: .init(card: cloze, item: saved.item, itemType: saved.itemType, template: template)) == "чередою")
 }
+
+@Test func findExamplesShowsTheTranslationInTheMeaningLanguage() {
+    let example = UsageExample(text: LocalizedText("野獣は森に住んでいる。", language: "ja"),
+                               translations: [LocalizedText("Un bosque.", language: "es"),
+                                              LocalizedText("Wild beasts live in the forest.", language: "en-US")])
+    #expect(VocabularyExampleLookup.translation(of: example, into: "en") == "Wild beasts live in the forest.")
+    #expect(VocabularyExampleLookup.translation(of: example, into: "uk") == nil)
+    let unstated = UsageExample(text: LocalizedText("森へ。"), translations: [LocalizedText("To the woods.")])
+    #expect(VocabularyExampleLookup.translation(of: unstated, into: "en") == "To the woods.")
+
+    let shown = VocabularyExampleLookup.Example(id: 0, sentence: "森へ。", form: "森", citation: nil, translation: "To the woods.")
+    #expect(VocabularyExampleLookupPresentation.label(for: shown) == "森へ。 — To the woods.")
+    let plain = VocabularyExampleLookup.Example(id: 1, sentence: "森へ。", form: "森", citation: nil)
+    #expect(VocabularyExampleLookupPresentation.label(for: plain) == "森へ。")
+}

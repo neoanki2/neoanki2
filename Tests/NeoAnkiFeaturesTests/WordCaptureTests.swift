@@ -506,3 +506,53 @@ private actor CaptureDictionaryRequestGate {
     #expect(model.text[fixture.phrase.id] == "second form")
     #expect(model.text[fixture.answer.id] == "Another meaning")
 }
+
+@Test @MainActor func captureFillsAnExampleTranslationFromTheExampleTheExampleFieldShows() async throws {
+    var entry = CaptureFixture.entry()
+    entry.senses[0].examples = [
+        .init(text: .init("Начинка для пирога.", language: "uk"),
+              translations: [.init("A filling for the pie.", language: "en"), .init("Начинка для пирога.", language: "ru")]),
+        .init(text: .init("Ще одна начинка.", language: "uk"), translations: [.init("Another filling.", language: "en")]),
+    ]
+    let fixture = try await CaptureFixture(entries: [entry])
+    defer { fixture.cleanup() }
+    fixture.configure()
+    var config = fixture.configuration()
+    config.bindings[1].source = .example
+    config.bindings[2] = .init(fieldID: fixture.phrase.id, fieldType: .text, source: .exampleTranslation, language: "en")
+    #expect(fixture.model.saveConfiguration(config))
+    let model = fixture.model!
+    model.query = "начинка"; await model.search()
+    // Two examples: the translation waits for the Example field's choice.
+    #expect(model.text[fixture.phrase.id] == "")
+    let binding = try #require(model.binding(for: fixture.answer.id))
+    let second = try #require(model.choices(for: binding).last)
+    model.choose(second, for: fixture.answer.id)
+    #expect(model.text[fixture.answer.id] == "Ще одна начинка.")
+    #expect(model.text[fixture.phrase.id] == "Another filling.")
+    let first = try #require(model.choices(for: binding).first)
+    model.choose(first, for: fixture.answer.id)
+    // The content language keeps the English translation and leaves out the Russian one.
+    #expect(model.text[fixture.phrase.id] == "A filling for the pie.")
+}
+
+@Test func translationFieldsStartAsTheExampleTranslationAndDictionariesFollowTheLearnersPair() {
+    let fields = [FieldDef(name: "Word", type: .text), FieldDef(name: "Meaning", type: .richText),
+                  FieldDef(name: "Sentence translation", type: .text), FieldDef(name: "Notes", type: .text)]
+    let type = ItemType(name: "Sentence", fields: fields, templates: [])
+    #expect(VocabularyDeckConfiguration.suggestedBindings(for: type).map(\.source)
+            == [.typedWord, .meaning, .exampleTranslation, .manual])
+
+    func pack(_ id: String, _ languages: [String], target: String?, host: String?) -> InstalledVocabularyPack {
+        .init(id: id, title: id, languages: languages, targetLanguage: target, hostLanguage: host, entryCount: 0,
+              packageURL: URL(fileURLWithPath: "/\(id).neovocab"))
+    }
+    let english = pack("english", ["en"], target: "en", host: "en")
+    let legacy = pack("legacy", ["ja"], target: nil, host: nil)
+    let japanese = pack("japanese", ["ja"], target: "ja", host: "en")
+    let pairs = [LanguagePair(learningLanguage: "ja", meaningLanguage: "en")]
+    #expect(WordCaptureModel.preferredPack([english, legacy, japanese], pairs: pairs)?.id == "japanese")
+    #expect(WordCaptureModel.preferredPack([english, legacy], pairs: pairs)?.id == "legacy")
+    #expect(WordCaptureModel.preferredPack([english, legacy], pairs: [])?.id == "english")
+    #expect(english.titleWithLanguages(locale: Locale(identifier: "en")) == "english · English → English")
+}

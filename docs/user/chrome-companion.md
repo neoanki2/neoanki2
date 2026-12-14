@@ -30,9 +30,11 @@ vocabulary packs installed there.
 5. In the extension's **Settings**, check the port (default `8766`) and choose
    **Connect**. Approve **NeoAnki2 Chrome Companion** in NeoAnki2. Keep the
    extension settings tab open until it says it is connected.
-6. Optionally, choose a **Preferred vocabulary pack**. Reading Mode asks it
-   first, and asks other installed packs when it needs to. **Let NeoAnki2
-   choose** leaves the choice to the app.
+6. Optionally, choose a **Preferred vocabulary pack**. Each pack is listed with
+   the language it teaches and the language of its meanings (`ja → en`).
+   Reading Mode asks it first, and asks other installed packs when it needs to.
+   **Let NeoAnki2 choose** leaves the choice to the app, which prefers a pack
+   that matches your language pair, such as Japanese with English meanings.
 
 Reading Mode needs a NeoAnki2 version with Reading analysis: the app segments
 the page and looks up words, and the extension only shows the results. With an

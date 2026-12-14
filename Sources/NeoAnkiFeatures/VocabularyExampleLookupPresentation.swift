@@ -32,6 +32,12 @@ public enum VocabularyExampleLookupPresentation {
         isSearching || message != nil || choiceCount > 0 || capability != nil
     }
 
+    /// A dictionary example as the composer lists it: the sentence, then its translation.
+    public static func label(for example: VocabularyExampleLookup.Example) -> String {
+        guard let translation = example.translation, !translation.isEmpty else { return example.sentence }
+        return "\(example.sentence) — \(translation)"
+    }
+
     public static func showsMissingDictionaryExample(for meaning: VocabularyExampleLookup.Meaning?) -> Bool {
         meaning?.examples.isEmpty == true
     }
