@@ -370,6 +370,7 @@ public struct APIContentValue: Codable, Sendable, Equatable {
     public let exercise: StudyExercise?
     public let checked: Bool?
     public let rows: [APIListRow]?
+    public let document: RichDocument?
 
     init(_ value: ContentValue) {
         var type = "empty"
@@ -391,6 +392,7 @@ public struct APIContentValue: Codable, Sendable, Equatable {
         var exercise: StudyExercise?
         var checked: Bool?
         var rows: [APIListRow]?
+        var document: RichDocument?
         switch value {
         case .empty:
             break
@@ -423,6 +425,8 @@ public struct APIContentValue: Codable, Sendable, Equatable {
             type = "studyExercise"; exercise = value
         case let .number(value):
             type = "number"; number = value
+        case let .document(value):
+            type = "document"; document = value
         }
         self.type = type
         self.text = text
@@ -443,6 +447,7 @@ public struct APIContentValue: Codable, Sendable, Equatable {
         self.exercise = exercise
         self.checked = checked
         self.rows = rows
+        self.document = document
     }
 
     package func domain(pointer: String) throws -> ContentValue {
@@ -507,6 +512,13 @@ public struct APIContentValue: Codable, Sendable, Equatable {
         case "number":
             guard let number, number.isFinite else { throw APIServiceError.validation("A finite number is required.", pointer: pointer + "/number") }
             return .number(number)
+        case "document":
+            guard let document else { throw APIServiceError.validation("A document is required.", pointer: pointer + "/document") }
+            do { try RichDocumentValidation.validate(document) }
+            catch let error as RichDocumentValidationError {
+                throw APIServiceError.validation(error.message, pointer: pointer + "/document" + error.pointer)
+            }
+            return .document(document)
         default:
             throw APIServiceError.validation("Unknown content value type.", pointer: pointer + "/type")
         }
@@ -1104,10 +1116,13 @@ public struct APISlotSource: Codable, Sendable, Equatable {
 public struct APIPresentation: Codable, Sendable, Equatable {
     public let reveal: String
     public let media: String
+    /// Present (true) only when the field name is shown as a caption.
+    public let showsLabel: Bool?
 
     init(_ presentation: Presentation) {
         reveal = presentation.reveal.rawValue
         media = presentation.media.rawValue
+        showsLabel = presentation.showsLabel ? true : nil
     }
 
     func domain(pointer: String) throws -> Presentation {
@@ -1116,7 +1131,7 @@ public struct APIPresentation: Codable, Sendable, Equatable {
         else {
             throw APIServiceError.validation("Unknown presentation member.", pointer: pointer)
         }
-        return Presentation(reveal: reveal, media: media)
+        return Presentation(reveal: reveal, media: media, showsLabel: showsLabel ?? false)
     }
 }
 

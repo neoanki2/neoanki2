@@ -15,6 +15,7 @@ struct StudySettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            ReaderSettingsSection()
         }
         .formStyle(.grouped)
         .padding()

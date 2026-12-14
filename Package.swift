@@ -39,7 +39,6 @@ let package = Package(
             targets: ["NeoAnkiTemplateMigrator"]
         ),
         .executable(name: "neoanki-poem-repair", targets: ["NeoAnkiPoemRepair"]),
-        .executable(name: "neoanki-academy-ruby", targets: ["NeoAnkiAcademyRuby"]),
         .library(
             name: "NeoAnkiTemplateMigration",
             targets: ["NeoAnkiTemplateMigration"]
@@ -52,6 +51,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "NeoAnkiTextEditing", dependencies: [.product(name: "NeoAnkiCore", package: "NeoAnkiCore")]),
+        // AppKit and UIKit image, video, and text-metric adapters that SharedUI composes.
+        .target(
+            name: "NeoAnkiPlatformViews",
+            dependencies: ["NeoAnkiTextEditing", .product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
+            path: "Sources/NeoAnkiPlatformViews"
+        ),
         .testTarget(
             name: "NeoAnkiTextEditingTests",
             dependencies: ["NeoAnkiTextEditing", .product(name: "NeoAnkiCore", package: "NeoAnkiCore")]
@@ -86,6 +91,7 @@ let package = Package(
                 "NeoAnkiApplication",
                 "NeoAnkiFeatures",
                 "NeoAnkiSharedUI",
+                "NeoAnkiPlatformViews",
                 "NeoAnkiCloudSync",
                 "NeoAnkiAPI",
                 "NeoAnkiVocabularyKit",
@@ -106,6 +112,7 @@ let package = Package(
             name: "NeoAnkiSharedUI",
             dependencies: [
                 "NeoAnkiTextEditing",
+                "NeoAnkiPlatformViews",
                 "PoemDeckBuilder",
                 "ProseDeckBuilder",
                 "NeoAnkiApplication",
@@ -217,11 +224,6 @@ let package = Package(
             dependencies: ["NeoAnkiAPI", "PoemDeckBuilder", .product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
             path: "Tools/NeoAnkiPoemRepair"
         ),
-        .executableTarget(
-            name: "NeoAnkiAcademyRuby",
-            dependencies: [.product(name: "NeoAnkiCore", package: "NeoAnkiCore")],
-            path: "Tools/NeoAnkiAcademyRuby"
-        ),
         .target(
             name: "PoemDeckBuilder",
             dependencies: [
@@ -322,6 +324,7 @@ let package = Package(
                 "NeoAnkiApplication",
                 "NeoAnkiFeatures",
                 "NeoAnkiSharedUI",
+                "NeoAnkiPlatformViews",
                 "NeoAnkiTextEditing",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),

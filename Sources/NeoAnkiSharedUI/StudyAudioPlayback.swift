@@ -52,9 +52,9 @@ package enum CardAudioSession {
 
     func discardPreparedPlayer() { prepared = nil }
 
-    package static func promptClip(for card: DueCard) -> MediaRef? {
-        if let academyClip = AcademyCardAudio.clips(for: card, answerRevealed: false).first {
-            return academyClip
+    package static func promptClip(for card: DueCard, sequential: Bool = false) -> MediaRef? {
+        if sequential, let sequentialClip = SequentialRevealAudio.clips(for: card, answerRevealed: false).first {
+            return sequentialClip
         }
         let descriptor = CardWireframeDescriptor.descriptor(for: card.template.layout)
         return descriptor.renderedComponents(from: card.studyComponents, answerRevealed: false)
@@ -87,15 +87,17 @@ private struct StudyAudioPreparationModifier: ViewModifier {
     let next: DueCard?
     let store: MediaStore?
     let enabled: Bool
+    let playsSequentially: @MainActor (DueCard) -> Bool
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.neoAnkiAccessibilityReduceMotionOverride) private var reduceMotionOverride
     @State private var preparation = StudyAudioPreparation()
 
     func body(content: Content) -> some View {
         let allowsAutoplay = enabled && !(reduceMotionOverride ?? systemReduceMotion)
-        let reference = allowsAutoplay
-            ? current.flatMap(StudyAudioPreparation.promptClip) ?? next.flatMap(StudyAudioPreparation.promptClip)
-            : nil
+        let clip = { (card: DueCard) in
+            StudyAudioPreparation.promptClip(for: card, sequential: playsSequentially(card))
+        }
+        let reference = allowsAutoplay ? current.flatMap(clip) ?? next.flatMap(clip) : nil
         content
             .environment(\.studyAudioPreparation, allowsAutoplay ? preparation : nil)
             .task(id: reference) {
@@ -110,8 +112,12 @@ private struct StudyAudioPreparationModifier: ViewModifier {
 }
 
 package extension View {
-    func preparingStudyAudio(current: DueCard?, next: DueCard?, store: MediaStore?, enabled: Bool) -> some View {
-        modifier(StudyAudioPreparationModifier(current: current, next: next, store: store, enabled: enabled))
+    /// `playsSequentially` names the cards whose course plays every clip in
+    /// order, so their first clip is the one prepared.
+    func preparingStudyAudio(current: DueCard?, next: DueCard?, store: MediaStore?, enabled: Bool,
+                             playsSequentially: @escaping @MainActor (DueCard) -> Bool = { _ in false }) -> some View {
+        modifier(StudyAudioPreparationModifier(current: current, next: next, store: store, enabled: enabled,
+                                               playsSequentially: playsSequentially))
     }
 }
 
@@ -188,7 +194,7 @@ package struct AudioClipView: View {
     let behavior: MediaBehavior
     let description: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.academyCardAudioReplay) private var academyReplay
+    @Environment(\.sequentialRevealAudioReplay) private var sequentialReplay
 
     package init(url: URL, behavior: MediaBehavior, description: String) {
         self.url = url
@@ -197,8 +203,8 @@ package struct AudioClipView: View {
     }
 
     package var body: some View {
-        if let academyReplay, behavior != .loop {
-            CardAudioButton(description: description) { try academyReplay(url) }
+        if let sequentialReplay, behavior != .loop {
+            CardAudioButton(description: description) { try sequentialReplay(url) }
         } else {
             StandaloneAudioClipView(url: url, behavior: behavior, description: description, reduceMotion: reduceMotion)
         }
@@ -352,9 +358,11 @@ private struct StandaloneAudioClipView: View {
     }
 }
 
-package enum AcademyCardAudio {
+/// Practice cards of a course with `practiceAudio: .sequential` play every
+/// distinct visible clip in order: prompt clips when the card appears, answer
+/// clips after reveal. The study session decides which cards qualify.
+package enum SequentialRevealAudio {
     package static func clips(for card: DueCard, answerRevealed: Bool) -> [MediaRef] {
-        guard CourseStudyPath.isAcademyVocabulary(card) else { return [] }
         let components = card.studyComponents
         let descriptor = CardWireframeDescriptor.descriptor(for: card.template.layout)
         let visible = descriptor.renderedComponents(from: components, answerRevealed: answerRevealed)
@@ -375,28 +383,32 @@ package enum AcademyCardAudio {
     }
 }
 
-private struct AcademyCardAudioReplayKey: EnvironmentKey {
+private struct SequentialRevealAudioReplayKey: EnvironmentKey {
     static let defaultValue: (@MainActor @Sendable (URL) throws -> Void)? = nil
 }
 
 package extension EnvironmentValues {
-    var academyCardAudioReplay: (@MainActor @Sendable (URL) throws -> Void)? {
-        get { self[AcademyCardAudioReplayKey.self] }
-        set { self[AcademyCardAudioReplayKey.self] = newValue }
+    var sequentialRevealAudioReplay: (@MainActor @Sendable (URL) throws -> Void)? {
+        get { self[SequentialRevealAudioReplayKey.self] }
+        set { self[SequentialRevealAudioReplayKey.self] = newValue }
     }
 }
 
 package extension View {
+    /// Plays every visible clip of `card` in order when `enabled`, which the
+    /// study session sets for practice cards of a sequential-audio course;
+    /// other cards are unchanged.
     @ViewBuilder
-    func playingAcademyCardAudio(
+    func playingSequentialRevealAudio(
         _ card: DueCard,
+        enabled: Bool,
         answerRevealed: Bool,
         store: MediaStore?,
         allowsAutoplay: Bool
     ) -> some View {
-        if CourseStudyPath.isAcademyVocabulary(card) {
-            modifier(AcademyCardAudioModifier(
-                clips: AcademyCardAudio.clips(for: card, answerRevealed: answerRevealed),
+        if enabled {
+            modifier(SequentialRevealAudioModifier(
+                clips: SequentialRevealAudio.clips(for: card, answerRevealed: answerRevealed),
                 store: store,
                 answerRevealed: answerRevealed,
                 allowsAutoplay: allowsAutoplay
@@ -407,7 +419,7 @@ package extension View {
     }
 }
 
-private struct AcademyCardAudioModifier: ViewModifier {
+private struct SequentialRevealAudioModifier: ViewModifier {
     let clips: [MediaRef]
     let store: MediaStore?
     let answerRevealed: Bool
@@ -417,12 +429,12 @@ private struct AcademyCardAudioModifier: ViewModifier {
     @Environment(\.studyAudioPreparation) private var preparation
     @Environment(\.learningTimeActivity) private var learningTime
     @State private var directActivityID = UUID()
-    @State private var playback = AcademyCardAudioQueue()
+    @State private var playback = SequentialRevealAudioQueue()
 
     func body(content: Content) -> some View {
         let autoplay = allowsAutoplay && !(reduceMotionOverride ?? systemReduceMotion)
         content
-            .environment(\.academyCardAudioReplay) { url in
+            .environment(\.sequentialRevealAudioReplay) { url in
                 try playback.replay(url, replacing: clips)
             }
             .trackingLearningTimePlayback(playback.player)
@@ -451,7 +463,7 @@ private struct AcademyCardAudioModifier: ViewModifier {
 }
 
 /// One queue per study card keeps clips in order and survives card layout changes.
-@MainActor @Observable final class AcademyCardAudioQueue: NSObject, AVAudioPlayerDelegate {
+@MainActor @Observable final class SequentialRevealAudioQueue: NSObject, AVAudioPlayerDelegate {
     let player = AVQueuePlayer()
     private let autoplay: Bool
     private var alreadyQueued: Set<String> = []

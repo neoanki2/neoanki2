@@ -141,10 +141,7 @@ extension ItemStore {
         }
         let references = records
             .flatMap(\.item.fields)
-            .compactMap { field -> MediaRef? in
-                guard let ref = field.value.mediaReference else { return nil }
-                return ref
-            }
+            .flatMap(\.value.mediaReferences)
         let uniqueReferences = Dictionary(grouping: references, by: \.assetHash)
             .compactMapValues(\.first)
         guard uniqueReferences.count <= limits.maximumMediaAssets else {
@@ -181,8 +178,16 @@ extension ItemStore {
         let usesVersion11Media = media.contains {
             PortableDeck.version11MediaExtensions.contains($0.descriptor.fileExtension)
         }
+        let usesVersion12Content = records.contains { record in
+            record.item.fields.contains { $0.value.requiresPortableVersion12 }
+        } || types.contains { record in
+            let itemType = record.itemType
+            return (itemType.fields + itemType.lists.flatMap(\.columns)).contains { $0.type == .document }
+                || itemType.lists.contains { ContentValue.rows($0.sharedRows ?? []).requiresPortableVersion12 }
+                || itemType.templates.contains { $0.components.contains(where: \.presentation.showsLabel) }
+        }
         return .init(
-            formatVersion: usesVersion11Media ? 11 : usesExtendedSpans ? 10 : 9,
+            formatVersion: usesVersion12Content ? 12 : usesVersion11Media ? 11 : usesExtendedSpans ? 10 : 9,
             sourceLibraryID: sourceLibraryID,
             rootDeckID: rootDeckID,
             decks: selectedDecks,
@@ -333,6 +338,13 @@ extension ItemStore {
         guard package.items.count <= limits.maximumItems else {
             throw PortableDeckError.limitExceeded("Portable deck contains too many items.")
         }
+        // Links between items of this file follow them to their new
+        // identifiers; links to anything else keep their text only.
+        var itemIDMap: [UUID: UUID] = [:]
+        for record in package.items { itemIDMap[record.item.id] = UUID() }
+        guard itemIDMap.count == package.items.count else {
+            throw PortableDeckError.invalidPackage("Item identifiers are not unique.")
+        }
         let contentMappings = Dictionary(uniqueKeysWithValues: package.types.compactMap { record in
             typeMap[record.itemType.id].map { destination in
                 (record.itemType.id, ItemTypeContentMapping(source: record.itemType, destination: destination))
@@ -347,14 +359,20 @@ extension ItemStore {
             guard let mapping = contentMappings[record.item.itemTypeID] else {
                 throw PortableDeckError.invalidPackage("Item source type is missing.")
             }
-            let mappedFields: [FieldValue]
+            var mappedFields: [FieldValue]
             do { mappedFields = try mapping.fields(record.item.fields) }
             catch { throw PortableDeckError.invalidPackage("Item field ordinal is invalid.") }
+            mappedFields = mappedFields.map { field in
+                FieldValue(fieldID: field.fieldID, value: remappingInternalLinks(in: field.value, itemIDs: itemIDMap))
+            }
             try validatePortableFields(mappedFields.filter { field in type.fields.contains { $0.id == field.fieldID } }, against: type)
             try Self.validateContent(Item(itemTypeID: type.id, fields: mappedFields), against: type)
+            guard let importedItemID = itemIDMap[record.item.id] else {
+                throw PortableDeckError.invalidPackage("Item mapping failed.")
+            }
             package.items[index] = .init(
                 item: Item(
-                    id: UUID(),
+                    id: importedItemID,
                     itemTypeID: type.id,
                     fields: mappedFields,
                     tags: record.item.tags,
@@ -518,7 +536,7 @@ private func validatePortableFields(_ fields: [FieldValue], against itemType: It
 private func portableValue(_ value: ContentValue, matches type: FieldType) -> Bool {
     if case .empty = value { return true }
     switch (type, value) {
-    case (.studyExercise, .studyExercise), (.imageOcclusion, .imageOcclusion), (.text, .text), (.richText, .rich), (.number, .number), (.cloze, .cloze), (.checkbox, .checkbox), (.text, .rich):
+    case (.studyExercise, .studyExercise), (.imageOcclusion, .imageOcclusion), (.text, .text), (.richText, .rich), (.number, .number), (.cloze, .cloze), (.checkbox, .checkbox), (.text, .rich), (.document, .document):
         return true
     case let (.audio, .media(ref)): return ref.kind == .audio
     case let (.image, .media(ref)): return ref.kind == .image
@@ -534,14 +552,29 @@ private func itemByApplyingReservations(
 ) -> Item {
     var result = item
     result.fields = item.fields.map { field in
-        guard let original = field.value.mediaReference,
-              let reservationID = reservationIDs[original.assetHash]
-        else { return field }
-        var ref = original
-        ref.reservationID = reservationID
-        return FieldValue(fieldID: field.fieldID, value: field.value.replacingMediaReference(ref))
+        FieldValue(fieldID: field.fieldID, value: field.value.mappingMediaReferences { original in
+            guard let reservationID = reservationIDs[original.assetHash] else { return original }
+            var ref = original
+            ref.reservationID = reservationID
+            return ref
+        })
     }
     return result
+}
+
+/// Rewrites `neoanki://item/<id>` links to the imported identifier of the
+/// same item, or removes the link (keeping its text) when the target is not
+/// part of the imported file.
+func remappingInternalLinks(in value: ContentValue, itemIDs: [UUID: UUID]) -> ContentValue {
+    guard value.richSpans.contains(where: { $0.link.flatMap(InternalItemLink.init(url:)) != nil }) else {
+        return value
+    }
+    return value.mappingSpans { span in
+        guard let link = span.link.flatMap(InternalItemLink.init(url:)) else { return span }
+        var copy = span
+        copy.link = itemIDs[link.itemID].map { InternalItemLink(itemID: $0).url }
+        return copy
+    }
 }
 
 private func deckDepth(_ id: UUID, root: UUID, byID: [UUID: Deck]) -> Int {

@@ -8,6 +8,7 @@ public extension FieldType {
         switch self {
         case .text: "Text"
         case .richText: "Rich Text"
+        case .document: "Document"
         case .number: "Number"
         case .checkbox: "Checkbox"
         case .studyExercise: "Study exercise"

@@ -1,6 +1,7 @@
 import AppKit
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiPlatformViews
 import NeoAnkiSharedUI
 import SwiftUI
 import UniformTypeIdentifiers

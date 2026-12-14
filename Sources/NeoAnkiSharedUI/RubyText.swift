@@ -11,9 +11,13 @@ private typealias NativeColor = UIColor
 #endif
 
 /// Core Text lays out the base and reading together, including ascent and line breaks.
+/// On-demand readings keep their row reserved, so revealing one by tap or
+/// click never reflows the text; "Show all readings" draws them all.
 public struct RubyText: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
+    @AppStorage(ReaderSettings.showAllReadingsKey) private var showsAllReadings = false
+    @State private var visibility = RubyReadingVisibility()
 
     let spans: [Span]
     let attributed: NSAttributedString
@@ -32,12 +36,10 @@ public struct RubyText: View {
                 context.withCGContext { cg in measurement.draw(in: cg, size: size) }
             }
             .overlay {
-                if spans.contains(where: { $0.link != nil }) {
+                if spans.contains(where: { $0.link != nil }) || hasHiddenToggles {
                     GeometryReader { proxy in
                         Color.clear.contentShape(Rectangle())
-                            .onTapGesture { point in
-                                if let url = measurement.link(at: point, size: proxy.size) { openURL(url) }
-                            }
+                            .onTapGesture { point in tap(at: point, size: proxy.size, in: measurement) }
                     }
                 }
             }
@@ -45,12 +47,39 @@ public struct RubyText: View {
             .accessibilityAddTraits(.isStaticText)
             .accessibilityLabel(Text(spokenText))
             .accessibilityInputLabels([Text(verbatim: attributed.string)])
+            .accessibilityActions {
+                if hasHiddenToggles {
+                    Button(visibility.allRevealed(in: spans) ? "Hide Readings" : "Show Readings") {
+                        visibility.toggleAll(in: spans)
+                    }
+                }
+            }
         }
+        .onChange(of: spans) { visibility = RubyReadingVisibility() }
+    }
+
+    /// On-demand readings respond to taps unless the reader shows them all.
+    private var hasHiddenToggles: Bool {
+        !showsAllReadings && spans.contains(where: RubyReadingVisibility.isOnDemand)
+    }
+
+    private func tap(at point: CGPoint, size: CGSize, in drawing: RubyDrawing) {
+        if !showsAllReadings, let span = drawing.readingSpan(at: point, size: size),
+           visibility.toggle(span, in: spans) {
+            return
+        }
+        if let url = drawing.link(at: point, size: size) { openURL(url) }
+    }
+
+    private func showsReading(at index: Int) -> Bool {
+        visibility.showsReading(of: spans[index], at: index, showsAll: showsAllReadings)
     }
 
     private var spokenText: AttributedString {
-        spans.reduce(into: AttributedString()) { result, span in
-            var part = AttributedString(span.ruby?.reading ?? span.text)
+        spans.enumerated().reduce(into: AttributedString()) { result, entry in
+            let (index, span) = entry
+            // A hidden reading isn't spoken either; the base keeps its language.
+            var part = AttributedString(showsReading(at: index) ? span.ruby?.reading ?? span.text : span.text)
             part.languageIdentifier = span.language ?? (span.ruby == nil ? nil : "ja")
             result.append(part)
         }
@@ -69,7 +98,7 @@ public struct RubyText: View {
 
         var offset = 0
         var readings: [RubyDrawing.Reading] = []
-        for span in spans {
+        for (spanIndex, span) in spans.enumerated() {
             let range = NSRange(location: offset, length: span.text.utf16.count)
             offset += range.length
             guard range.length > 0 else { continue }
@@ -116,7 +145,8 @@ public struct RubyText: View {
                 )
                 value.addAttribute(NSAttributedString.Key(kCTRubyAnnotationAttributeName as String),
                                    value: annotation, range: range)
-                readings.append(.init(range: range, text: reading, baseSize: pointSize))
+                readings.append(.init(range: range, text: reading, baseSize: pointSize, spanIndex: spanIndex,
+                                      isVisible: showsReading(at: spanIndex), hintColor: color))
             }
         }
         return RubyDrawing(text: NSAttributedString(attributedString: value), readings: readings)
@@ -154,6 +184,10 @@ private struct RubyDrawing: @unchecked Sendable {
         let range: NSRange
         let text: NSAttributedString
         let baseSize: CGFloat
+        let spanIndex: Int
+        /// Hidden on-demand readings keep their row but draw a dotted hint.
+        let isVisible: Bool
+        let hintColor: CGColor
     }
 
     static let background = NSAttributedString.Key("NeoAnki.rubyBackground")
@@ -214,6 +248,10 @@ private struct RubyDrawing: @unchecked Sendable {
             while nextReading < readings.count && readings[nextReading].range.location < range.location + range.length {
                 let reading = readings[nextReading]
                 nextReading += 1
+                guard reading.isVisible else {
+                    drawHiddenHint(for: reading, in: line, origin: origin, context: context)
+                    continue
+                }
                 let readingLine = CTLineCreateWithAttributedString(reading.text)
                 let width = CTLineGetTypographicBounds(readingLine, nil, nil, nil)
                 let left = CTLineGetOffsetForStringIndex(line, reading.range.location, nil)
@@ -229,6 +267,47 @@ private struct RubyDrawing: @unchecked Sendable {
                 CTLineDraw(readingLine, context)
             }
         }
+    }
+
+    /// A dotted underline marks a word whose reading appears on tap.
+    private func drawHiddenHint(for reading: Reading, in line: CTLine, origin: CGPoint, context: CGContext) {
+        let left = CTLineGetOffsetForStringIndex(line, reading.range.location, nil)
+        let right = CTLineGetOffsetForStringIndex(line, NSMaxRange(reading.range), nil)
+        var descent: CGFloat = 0
+        CTLineGetTypographicBounds(line, nil, &descent, nil)
+        let thickness = max(1, reading.baseSize * 0.06)
+        let y = origin.y - min(descent * 0.5, reading.baseSize * 0.15)
+        context.saveGState()
+        context.setStrokeColor(reading.hintColor.copy(alpha: 0.55) ?? reading.hintColor)
+        context.setLineWidth(thickness)
+        context.setLineDash(phase: 0, lengths: [thickness, thickness * 2])
+        context.move(to: CGPoint(x: origin.x + left, y: y))
+        context.addLine(to: CGPoint(x: origin.x + right, y: y))
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    /// The span whose base or reading row is under `point`, in view coordinates.
+    func readingSpan(at point: CGPoint, size: CGSize) -> Int? {
+        let frame = frame(in: size)
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        var origins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
+        let target = CGPoint(x: point.x, y: size.height - point.y)
+        for (line, origin) in zip(lines, origins) {
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            guard target.y >= origin.y - descent, target.y <= origin.y + ascent else { continue }
+            let range = CTLineGetStringRange(line)
+            for reading in readings where reading.range.location >= range.location
+                && reading.range.location < range.location + range.length {
+                let left = CTLineGetOffsetForStringIndex(line, reading.range.location, nil)
+                let right = CTLineGetOffsetForStringIndex(line, NSMaxRange(reading.range), nil)
+                if target.x >= origin.x + left, target.x <= origin.x + right { return reading.spanIndex }
+            }
+        }
+        return nil
     }
 
     private func forEachRun(in frame: CTFrame, _ visit: (CTRun, CGPoint, CGRect) -> Void) {

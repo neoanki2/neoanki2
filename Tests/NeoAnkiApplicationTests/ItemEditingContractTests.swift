@@ -29,6 +29,8 @@ import Testing
             snapshot.fieldOcclusions[field] = .init(image: reference(), masks: [
                 .init(group: 1, rect: .init(x: 0.1, y: 0.2, width: 0.3, height: 0.4)),
             ], nextGroup: 2)
+        case .document:
+            snapshot.fieldDocuments[field] = RichDocument(blocks: [.paragraph([.span(Span("A 🧠 e\u{301}"))])])
         }
         return snapshot
     }
@@ -77,6 +79,7 @@ import Testing
         case .cloze: value = .cloze(try #require(expected.fieldText[field.id]), blanks: try #require(expected.fieldClozeBlanks[field.id]))
         case .image, .audio, .gif, .video: value = .media(try #require(expected.fieldMedia[field.id]))
         case .imageOcclusion: value = .imageOcclusion(try #require(expected.fieldOcclusions[field.id]))
+        case .document: value = .document(try #require(expected.fieldDocuments[field.id]))
         }
         let item = Item(itemTypeID: type.id, fields: [.init(fieldID: field.id, value: value)])
         // Pinned: numbers hydrate in the editor locale (see ItemEditorDraftTests).
@@ -93,11 +96,12 @@ import Testing
             #expect(hydrated.fieldMedia == expected.fieldMedia)
             #expect(hydrated.fieldMediaAltText[field.id] == "Description")
         case .imageOcclusion: #expect(hydrated.fieldOcclusions == expected.fieldOcclusions)
+        case .document: #expect(hydrated.fieldDocuments == expected.fieldDocuments)
         }
         #expect(ItemEditorState.hydrated(from: .init(itemTypeID: type.id, fields: [.init(fieldID: field.id, value: .empty)]), itemType: type) == ItemEditorState.empty(for: type))
     }
 
-    @Test(arguments: Array(0..<7))
+    @Test(arguments: Array(0..<8))
     func everySnapshotDimensionParticipatesInDiscardDetection(dimension: Int) {
         let id = UUID()
         let initial = ItemEditorState.empty(for: nil)
@@ -109,6 +113,7 @@ import Testing
         case 3: changed.fieldMediaAltText[id] = "Changed"
         case 4: changed.fieldClozeBlanks[id] = [.init(group: 1, start: 0, length: 1)]
         case 5: changed.fieldOcclusions[id] = populated(.imageOcclusion, field: id).fieldOcclusions[id]
+        case 6: changed.fieldDocuments[id] = populated(.document, field: id).fieldDocuments[id]
         default: changed.listRows[id] = [ItemListRow()]
         }
         #expect(EditorDecisionState.dismissalDecision(initial: initial, current: changed) == .confirmDiscard)

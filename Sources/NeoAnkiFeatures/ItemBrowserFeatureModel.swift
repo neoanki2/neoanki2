@@ -443,12 +443,13 @@ public final class ItemBrowserFeatureModel {
         fieldClozeBlanks: [UUID: [ClozeSpan]] = [:],
         fieldOcclusions: [UUID: ImageOcclusionContent] = [:],
         listRows: [UUID: [ItemListRow]] = [:],
+        fieldDocuments: [UUID: RichDocument] = [:],
         deckID: UUID? = nil,
         tags: [String] = []
     ) async -> Bool {
         await addItem(ItemEditorSnapshot(fieldSpans: fieldSpans, fieldText: fieldText, fieldMedia: fieldMedia,
             fieldMediaAltText: fieldMediaAltText, fieldClozeBlanks: fieldClozeBlanks,
-            fieldOcclusions: fieldOcclusions, listRows: listRows, tags: tags), deckID: deckID)
+            fieldOcclusions: fieldOcclusions, listRows: listRows, fieldDocuments: fieldDocuments, tags: tags), deckID: deckID)
     }
 
     /// Saves the editor's snapshot as a new item of the selected type. The
@@ -498,6 +499,7 @@ public final class ItemBrowserFeatureModel {
         fieldClozeBlanks: [UUID: [ClozeSpan]] = [:],
         fieldOcclusions: [UUID: ImageOcclusionContent] = [:],
         listRows: [UUID: [ItemListRow]]? = nil,
+        fieldDocuments: [UUID: RichDocument]? = nil,
         tags: [String]? = nil
     ) async -> Bool {
         errorMessage = nil
@@ -511,6 +513,7 @@ public final class ItemBrowserFeatureModel {
             draft.snapshot = ItemEditorSnapshot(fieldSpans: fieldSpans, fieldText: fieldText,
                 fieldMedia: fieldMedia, fieldMediaAltText: fieldMediaAltText,
                 fieldClozeBlanks: fieldClozeBlanks, fieldOcclusions: fieldOcclusions, listRows: listRows ?? draft.snapshot.listRows,
+                fieldDocuments: fieldDocuments ?? draft.snapshot.fieldDocuments,
                 tags: tags ?? draft.snapshot.tags)
             let item = try draft.item()
             guard let saved = try await commands.commitEdit(item, stored: stored).row else {

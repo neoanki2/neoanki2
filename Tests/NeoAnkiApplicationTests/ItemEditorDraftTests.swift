@@ -279,4 +279,31 @@ import Testing
         #expect(draft.snapshot.fieldMediaAltText[photo.id] == "An oak tree")
         #expect(try draft.item().value(for: photo.id) == nil)
     }
+
+    /// The shared field editor writes the snapshot directly; its helpers
+    /// match the draft's own edits, and an emptied document is no value.
+    @Test func snapshotFieldEditsMatchTheDraftAndAnEmptiedDocumentIsUnchanged() throws {
+        let text = FieldDef(name: "Front", type: .text, isRequired: true)
+        let flag = FieldDef(name: "Flag", type: .checkbox)
+        let lesson = FieldDef(name: "Lesson", type: .document)
+        let type = ItemType(name: "Snapshot", fields: [text, flag, lesson], templates: [])
+        var draft = ItemEditorDraft(newItemOf: type)
+        var viaDraft = draft
+        draft.snapshot.setPlainText("Bridge", for: text.id)
+        draft.snapshot.setChecked(true, for: flag.id)
+        viaDraft.setText("Bridge", for: text.id)
+        viaDraft.setValue(.checkbox(true), for: flag.id)
+        #expect(draft.snapshot == viaDraft.snapshot)
+        #expect(draft.snapshot.text(for: text.id) == "Bridge")
+        #expect(draft.snapshot.isChecked(flag.id))
+
+        let document = RichDocument(blocks: [.paragraph([.span(Span("Intro"))])])
+        draft.snapshot.setDocument(document, for: lesson.id)
+        #expect(draft.value(for: lesson.id) == .document(document))
+        #expect(try draft.item().value(for: lesson.id) == .document(document))
+        draft.snapshot.setDocument(RichDocument(), for: lesson.id)
+        #expect(draft.snapshot.fieldDocuments[lesson.id] == nil)
+        #expect(draft.snapshot.document(for: lesson.id) == RichDocument())
+        #expect(draft.snapshot == viaDraft.snapshot)
+    }
 }

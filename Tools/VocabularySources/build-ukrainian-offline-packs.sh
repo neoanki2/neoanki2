@@ -10,10 +10,10 @@ STRESS="$SOURCE_ROOT/github/ukrainian-word-stress-dictionary/stress.txt"
 HETERONYMS="$SOURCE_ROOT/github/ukrainian-heteronyms-dictionary/heteronyms.tsv"
 FREQUENCY="$SOURCE_ROOT/archives/ubertext-2-frequency.csv.xz"
 NORMALIZER="$REPO_ROOT/Tools/VocabularySources/normalize_stardict_ukrainian.py"
-UK_COMPLETE_SUMMARY="Ukrainian meanings from СУМ-11, Ukrainian Wiktionary and the dictionaries of foreign words, phraseology and ancient mythology; every ВЕСУМ form with its grammar and stress (dictionary stress, or a labelled grammar rule where Ukrainian fixes it); stress variants, IPA and MFA phones; literary, Wiktionary and corpus examples (Tatoeba, UD, BRUK, Leipzig, Wikiquote, Wikisource, UberText 2 fiction and Wikipedia) with exact cloze targets; UberText 2 frequencies."
-UK_COMPLETE_SOURCES="СУМ-11, Вікісловник, Словник іншомовних слів, Фразеологічний словник, Словник античної міфології, ВЕСУМ (dict_uk) and its lists via UniMorph, ULIF stress and heteronym dictionaries, ipa-uk, MFA, Kaikki.org, Tatoeba, UD Ukrainian-IU and ParlaMint, BRUK, Leipzig Corpora (news 2020 and 2024, newscrawl 2018, web 2012 and 2015, mixed 2012), Вікіцитати, Вікіджерела, UberText 2 (fiction and Wikipedia sentences, frequencies)"
-UK_COMPLETE_ATTRIBUTION="СУМ-11 (Інститут мовознавства НАН України) and the foreign-word, phraseological and mythology dictionaries from the StarDict Ukrainian bundle; Ukrainian Wiktionary contributors; ВЕСУМ/dict_uk by A. Rysin and contributors, via UniMorph; stress and heteronym data derived from ULIF «Словники України» (lang-uk); ipa-uk (lang-uk); Montreal Forced Aligner Ukrainian dictionary; English Wiktionary contributors via Kaikki.org (Ukrainian text, forms, tags and IPA only); Tatoeba contributors; Universal Dependencies UD Ukrainian-IU and ParlaMint; BRUK (brown-uk); Leipzig Corpora Collection (Universität Leipzig); Ukrainian Wikiquote and Wikisource contributors; Ukrainian Wikipedia contributors and the fiction libraries collected in UberText 2.0 (D. Chaplynskyi, lang-uk)"
-UK_COMPLETE_LICENSE="Personal local use only. Mixed terms: СУМ-11 and StarDict dictionaries undeclared; Wiktionary, Wikiquote, Wikisource and Wikipedia CC BY-SA 4.0; ВЕСУМ CC BY-NC-SA 4.0 (non-commercial); UD Ukrainian-IU and BRUK CC BY-NC-SA 4.0 (non-commercial); UD ParlaMint CC BY-SA 4.0; Tatoeba CC BY 2.0 FR; Leipzig CC BY 4.0; MFA CC BY 4.0; ipa-uk MIT; stress dictionaries undeclared; UberText 2 frequencies and fiction sentences under its research/fair-use terms (fiction is third-party copyrighted text)"
+UK_COMPLETE_SUMMARY="Ukrainian meanings from СУМ-11, Ukrainian Wiktionary and the dictionaries of foreign words, phraseology and ancient mythology; every ВЕСУМ form with its grammar and stress; stress variants, IPA and MFA phones; literary, Wiktionary and corpus examples (Tatoeba, UD, BRUK, Leipzig); UberText 2 frequencies."
+UK_COMPLETE_SOURCES="СУМ-11, Вікісловник, Словник іншомовних слів, Фразеологічний словник, Словник античної міфології, ВЕСУМ (dict_uk) via UniMorph, ULIF stress and heteronym dictionaries, ipa-uk, MFA, Kaikki.org, Tatoeba, UD Ukrainian-IU and ParlaMint, BRUK, Leipzig Corpora, UberText 2"
+UK_COMPLETE_ATTRIBUTION="СУМ-11 (Інститут мовознавства НАН України) and the foreign-word, phraseological and mythology dictionaries from the StarDict Ukrainian bundle; Ukrainian Wiktionary contributors; ВЕСУМ/dict_uk by A. Rysin and contributors, via UniMorph; stress and heteronym data derived from ULIF «Словники України» (lang-uk); ipa-uk (lang-uk); Montreal Forced Aligner Ukrainian dictionary; English Wiktionary contributors via Kaikki.org (Ukrainian text, tags and IPA only); Tatoeba contributors; Universal Dependencies UD Ukrainian-IU and ParlaMint; BRUK (brown-uk); Leipzig Corpora Collection; UberText 2 (lang-uk)"
+UK_COMPLETE_LICENSE="Personal local use only. Mixed terms: СУМ-11 and StarDict dictionaries undeclared; Wiktionary CC BY-SA 4.0; ВЕСУМ CC BY-NC-SA 4.0 (non-commercial); UD Ukrainian-IU and BRUK CC BY-NC-SA 4.0 (non-commercial); UD ParlaMint CC BY-SA 4.0; Tatoeba CC BY 2.0 FR; Leipzig CC BY; MFA CC BY 4.0; ipa-uk MIT; stress dictionaries undeclared; UberText 2 fair-use statistical data"
 CACHE_BUILDER="$REPO_ROOT/Tools/VocabularySources/build_ukrainian_source_cache.py"
 
 for command_name in jq python3 shasum swift; do
@@ -24,15 +24,6 @@ for command_name in jq python3 shasum swift; do
 done
 
 source_files=("$ARCHIVE" "$STRESS" "$HETERONYMS" "$FREQUENCY")
-# Leipzig corpora in the order the dictionary reads them for examples.
-LEIPZIG_ARCHIVES=(
-  "$SOURCE_ROOT/archives/leipzig-ukr-news-2020-1M.tar.gz"
-  "$SOURCE_ROOT/archives/leipzig-ukr-news-2024-1M.tar.gz"
-  "$SOURCE_ROOT/archives/leipzig-ukr-newscrawl-2018-1M.tar.gz"
-  "$SOURCE_ROOT/archives/leipzig-ukr-ua-web-2015-1M.tar.gz"
-  "$SOURCE_ROOT/archives/leipzig-ukr-web-2012-1M.tar.gz"
-  "$SOURCE_ROOT/archives/leipzig-ukr-mixed-2012-1M.tar.gz"
-)
 if [[ "${1:-}" == "--complete" && $# -eq 1 ]]; then
   COMPLETE_SOURCES=(
     "$SOURCE_ROOT/github/unimorph-ukr/ukr.xz"
@@ -40,11 +31,7 @@ if [[ "${1:-}" == "--complete" && $# -eq 1 ]]; then
     "$SOURCE_ROOT/archives/ukrainian_mfa.dict"
     "$SOURCE_ROOT/archives/kaikki.org-dictionary-Ukrainian.jsonl.gz"
     "$SOURCE_ROOT/archives/tatoeba-ukr-sentences.tsv.bz2"
-    "${LEIPZIG_ARCHIVES[@]}"
-    "$SOURCE_ROOT/archives/ukwikiquote-pages-articles.xml.bz2"
-    "$SOURCE_ROOT/archives/ukwikisource-pages-articles.xml.bz2"
-    "$SOURCE_ROOT/archives/ubertext-2-fiction-sentenced.txt.bz2"
-    "$SOURCE_ROOT/archives/ubertext-2-wikipedia-sentenced.txt.bz2"
+    "$SOURCE_ROOT/archives/leipzig-ukr-news-2020-1M.tar.gz"
   )
   source_files+=("${COMPLETE_SOURCES[@]}")
 elif [[ "${1:-}" == "--sum11-examples" && $# -eq 1 ]]; then
@@ -65,25 +52,15 @@ for source_file in "${source_files[@]}"; do
   }
 done
 
-LOCK="$REPO_ROOT/Tools/VocabularySources/ukrainian-sources.lock.json"
-verify_locked_source() {
-  local path="$1" relative expected actual
-  relative="${path#"$SOURCE_ROOT/"}"
-  expected="$(jq -r --arg path "$relative" '.files[] | select(.path == $path) | .sha256' "$LOCK")"
-  [[ -n "$expected" ]] || return 0
-  actual="$(shasum -a 256 "$path" | awk '{print $1}')"
-  [[ "$expected" == "$actual" ]] || {
-    echo "Locked source checksum mismatch: $path" >&2
-    exit 1
-  }
+expected_archive_sha="$(
+  jq -r '.files[] | select(.path == "archives/Stardict.Ukr.zip") | .sha256' \
+    "$REPO_ROOT/Tools/VocabularySources/ukrainian-sources.lock.json"
+)"
+actual_archive_sha="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+[[ "$expected_archive_sha" == "$actual_archive_sha" ]] || {
+  echo "Locked StarDict archive checksum mismatch." >&2
+  exit 1
 }
-verify_locked_source "$ARCHIVE"
-if [[ "${1:-}" == "--complete" ]]; then
-  # Every locked archive the complete dictionary reads is verified before use.
-  for source_file in "${source_files[@]}"; do
-    [[ "$source_file" == "$ARCHIVE" ]] || verify_locked_source "$source_file"
-  done
-fi
 
 mkdir -p "$PACK_ROOT"
 
@@ -116,20 +93,10 @@ if [[ "${1:-}" == "--complete" ]]; then
     --ud-iu "$SOURCE_ROOT/github/ud-ukrainian-iu" \
     --ud-parlamint "$SOURCE_ROOT/github/ud-ukrainian-parlamint" \
     --brown "$SOURCE_ROOT/github/brown-uk-corpus" \
-    "${LEIPZIG_ARCHIVES[@]/#/--leipzig=}" \
-    --wikiquote "$SOURCE_ROOT/archives/ukwikiquote-pages-articles.xml.bz2" \
-    --wikisource "$SOURCE_ROOT/archives/ukwikisource-pages-articles.xml.bz2" \
-    --ubertext-fiction "$SOURCE_ROOT/archives/ubertext-2-fiction-sentenced.txt.bz2" \
-    --ubertext-wikipedia "$SOURCE_ROOT/archives/ubertext-2-wikipedia-sentenced.txt.bz2" \
+    --leipzig "$SOURCE_ROOT/archives/leipzig-ukr-news-2020-1M.tar.gz" \
     --stats "$staging/stats.json" \
     --output "$staging/dictionary.jsonl"
-  # NEOANKI_VOCAB_CLI selects a prebuilt neoanki-vocab executable instead of `swift run`.
-  if [[ -n "${NEOANKI_VOCAB_CLI:-}" ]]; then
-    vocab_cli=("$NEOANKI_VOCAB_CLI")
-  else
-    vocab_cli=(swift run --package-path "$REPO_ROOT" neoanki-vocab)
-  fi
-  "${vocab_cli[@]}" compile \
+  swift run --package-path "$REPO_ROOT" neoanki-vocab compile \
     --input "$staging/dictionary.jsonl" --output "$staging/dictionary.neovocab" \
     --id neoanki.dictionary.uk-uk --title "NeoAnki Ukrainian Dictionary" \
     --summary "$UK_COMPLETE_SUMMARY" \
@@ -138,7 +105,7 @@ if [[ "${1:-}" == "--complete" ]]; then
     --capability corpus --capability frequency \
     --source-id neoanki-ukrainian-dictionary --source-name "$UK_COMPLETE_SOURCES" \
     --attribution "$UK_COMPLETE_ATTRIBUTION" --license "$UK_COMPLETE_LICENSE"
-  "${vocab_cli[@]}" validate --pack "$staging/dictionary.neovocab"
+  swift run --package-path "$REPO_ROOT" neoanki-vocab validate --pack "$staging/dictionary.neovocab"
   mv "$staging/dictionary.neovocab" "$output"
   cp "$staging/stats.json" "$PACK_ROOT/NeoAnki-Ukrainian-Dictionary.stats.json"
   echo "Ukrainian dictionary ready: $output"

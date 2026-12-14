@@ -33,4 +33,5 @@ public enum FieldType: String, Codable, Sendable, CaseIterable {
     case cloze
     case imageOcclusion
     case studyExercise
+    case document
 }

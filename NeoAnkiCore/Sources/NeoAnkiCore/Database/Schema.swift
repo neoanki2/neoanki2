@@ -1,7 +1,7 @@
 import Foundation
 
 enum Schema {
-    static let version = 42
+    static let version = 43
 
     static let allDecksStudyExclusionIndex = """
         CREATE INDEX IF NOT EXISTS idx_decks_excluded_from_all_study
@@ -444,7 +444,43 @@ enum Schema {
         WHERE is_default = 1;
         """,
     ] + studyRelationStatements + schedulerPersistenceStatements + browseProjectionStatements
-        + itemSearchIndexStatements + apiStateStatements + apiChangeTrackingStatements
+        + itemSearchIndexStatements + apiStateStatements + apiChangeTrackingStatements + courseStatements
+
+    /// Courses layered on decks (schema 43). `deck_courses` and
+    /// `course_lesson_progress` are synchronized resources. `course_item_order`
+    /// is a device-local projection of every definition, rebuilt in the same
+    /// transaction as each definition write, and never synchronized.
+    static let courseStatements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS deck_courses (
+            deck_id TEXT PRIMARY KEY NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+            definition BLOB NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS course_lesson_progress (
+            item_id TEXT PRIMARY KEY NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+            read_at REAL,
+            updated_at REAL NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS course_item_order (
+            item_id TEXT PRIMARY KEY NOT NULL,
+            deck_id TEXT NOT NULL REFERENCES deck_courses(deck_id) ON DELETE CASCADE,
+            ordinal INTEGER NOT NULL,
+            lesson_item_id TEXT NOT NULL
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_course_item_order_deck ON course_item_order(deck_id, ordinal);",
+        "CREATE INDEX IF NOT EXISTS idx_course_item_order_lesson ON course_item_order(lesson_item_id);",
+    ] + compoundTrackedTableStatements(
+        table: "deck_courses", resourceType: "course", eventStem: "course",
+        newIDExpression: "NEW.deck_id", oldIDExpression: "OLD.deck_id"
+    ) + compoundTrackedTableStatements(
+        table: "course_lesson_progress", resourceType: "lessonProgress", eventStem: "lessonProgress",
+        newIDExpression: "NEW.item_id", oldIDExpression: "OLD.item_id"
+    )
 
     /// A derived, device-local projection of normalized item content. It is
     /// rebuilt from `items` and never synchronized: search reads one compact

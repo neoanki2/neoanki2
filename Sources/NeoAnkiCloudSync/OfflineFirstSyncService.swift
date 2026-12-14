@@ -951,7 +951,7 @@ public actor OfflineFirstSyncService: SyncService {
                 reviews.append(record)
                 if reviews.count == limit { return reviews }
             case .deck, .item, .itemType, .itemTypeMembership, .portableTypeMapping,
-                 .schedulingSettings, .library:
+                 .schedulingSettings, .library, .course, .lessonProgress:
                 if !record.isTombstone && acknowledgedTombstone(record.syncKey) != false {
                     if newContent.count < limit { newContent.append(record) }
                 } else if contentEdits.count < limit {

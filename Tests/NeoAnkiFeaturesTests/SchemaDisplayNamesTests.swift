@@ -19,6 +19,7 @@ import Testing
         .video: "Video",
         .imageOcclusion: "Image Occlusion",
         .cloze: "Cloze",
+        .document: "Document",
     ])
     #expect(Set(names.values).count == FieldType.allCases.count)
 }

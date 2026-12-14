@@ -1735,6 +1735,7 @@ public actor NeoAnkiAPIService {
             case "studyExercise": allowedContent = common.union(["exercise"])
             case "cloze": allowedContent = common.union(["text", "blanks"])
             case "number": allowedContent = common.union(["number"])
+            case "document": allowedContent = common.union(["document"])
             case "checkbox": allowedContent = common.union(["checked"])
             case "rows":
                 guard acceptsRows else {
@@ -1745,6 +1746,7 @@ public actor NeoAnkiAPIService {
             }
             try rejectUnknownMembers(content, allowed: allowedContent, pointer: contentPointer)
             try validateListRows(content["rows"], pointer: contentPointer + "/rows")
+            try APIDocumentShape.validate(content["document"], pointer: contentPointer + "/document")
             if let spans = content["spans"] as? [Any] {
                 for (spanIndex, spanValue) in spans.enumerated() {
                     guard let span = spanValue as? [String: Any] else { continue }
@@ -1933,7 +1935,7 @@ public actor NeoAnkiAPIService {
             if let presentation = slot["presentation"] as? [String: Any] {
                 try rejectUnknownMembers(
                     presentation,
-                    allowed: ["reveal", "media"],
+                    allowed: ["reveal", "media", "showsLabel"],
                     pointer: slotPointer + "/presentation"
                 )
             }

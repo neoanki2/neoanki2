@@ -679,11 +679,7 @@ private struct ItemDetailView: View {
                     ForEach(ContextExamplePreset.authoringFields(in: loaded.itemType)) { field in
                         if let value = loaded.item.value(for: field.id), !value.isEmpty {
                             Section(field.name) {
-                                MobileContentValueView(
-                                    value: value,
-                                    mediaStore: model.mediaStore,
-                                    isAnswerRevealed: true
-                                )
+                                ContentValueView(value: value, mediaStore: model.mediaStore)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .multilineTextAlignment(.leading)
                             }

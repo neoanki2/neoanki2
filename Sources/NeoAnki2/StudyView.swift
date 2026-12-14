@@ -54,8 +54,7 @@ struct StudyView: View {
                         onContinue: { Task { await model.session.completeLesson(lesson.id) } }
                     ) { value in
                         ContentValueView(value: value, presentation: Presentation(media: .playOnTap),
-                            richTextPointSize: DesignSystem.Typography.richTextPointSize, mediaStore: mediaStore,
-                            textAlignment: .leading)
+                                         mediaStore: mediaStore, alignment: .leading)
                             .font(DesignSystem.Typography.uiBody)
                     }
                     .id(lesson.id)
@@ -70,7 +69,8 @@ struct StudyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DesignSystem.detailBackground)
         .preparingStudyAudio(current: model.currentCard, next: model.session.nextQueuedCard,
-                             store: mediaStore, enabled: !isEditingCard)
+                             store: mediaStore, enabled: !isEditingCard,
+                             playsSequentially: model.session.playsSequentialRevealAudio)
 
         .task {
             if !model.session.isExtraStudy { await model.startSession(scope: scope) }
@@ -436,10 +436,11 @@ struct StudyView: View {
                 occlusionGroup: card.card.occlusionGroup, clozeGroup: card.card.clozeGroup,
                 response: model.reviewResponse, evaluation: model.answerEvaluation,
                 inlineAnswer: model.isAnswerRevealed ? card.inlineStudyAnswer : nil,
-                responseMode: card.response
+                responseMode: card.response, itemType: card.itemType
             )
-            .playingAcademyCardAudio(
+            .playingSequentialRevealAudio(
                 card,
+                enabled: model.session.playsSequentialRevealAudio(card),
                 answerRevealed: model.isAnswerRevealed,
                 store: mediaStore,
                 allowsAutoplay: !isEditingCard

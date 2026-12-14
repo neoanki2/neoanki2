@@ -63,7 +63,7 @@ private final class RubyUndoTextView: NSTextView {
 
     func image(_ spans: [Span], width: CGFloat, color: ColorScheme) throws -> CGImage {
         let renderer = ImageRenderer(content:
-            ContentValueView(value: .rich(spans), richTextPointSize: 26, textAlignment: .leading)
+            ContentValueView(value: .rich(spans), textStyle: .largeTitle, alignment: .leading)
                 .frame(width: width)
                 .padding(16)
                 .background(color == .dark ? Color.black : Color.white)

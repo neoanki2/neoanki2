@@ -199,7 +199,8 @@ extension SQLiteDatabase {
                         // Deck deletions cascade to introductions; the
                         // introduction fingerprint below catches that.
                         if change.isTombstone { removals = true }
-                    case .media, .studyResponse, .itemTypeMembership, .portableTypeMapping, .schedulingSettings:
+                    case .media, .studyResponse, .itemTypeMembership, .portableTypeMapping, .schedulingSettings,
+                         .course, .lessonProgress:
                         // Scheduling settings, decks and limits are re-read on
                         // every refresh; the others do not feed statistics.
                         break

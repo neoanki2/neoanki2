@@ -331,6 +331,7 @@ private struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Toggle("Conceal answers while browsing", isOn: $model.concealsAnswers)
+                    ShowAllReadingsToggle()
                     DatePicker("New day begins", selection: rolloverTime, displayedComponents: .hourAndMinute)
                         .disabled(rolloverMinutes == nil || isSavingRollover)
                         .accessibilityIdentifier("study-day-rollover")
@@ -685,11 +686,18 @@ private struct ScopeDetailView: View {
     @Bindable var model: MobileAppModel
     let scope: DeckScope
     @State private var summary: ScopeSummary?
-    @State private var hasStandaloneLesson = false
-    @State private var courseProgress: CourseProgress?
+    @State private var course: CourseFeatureModel
     @State private var errorMessage: String?
     @State private var showsDeckSettings = false
     @State private var showsAddItem = false
+
+    init(model: MobileAppModel, scope: DeckScope) {
+        self.model = model
+        self.scope = scope
+        _course = State(initialValue: CourseFeatureModel { [model] in await model.courseProgress(in: $0) })
+    }
+
+    private var hasStandaloneLesson: Bool { course.isLessonReady }
 
     var body: some View {
         List {
@@ -731,8 +739,8 @@ private struct ScopeDetailView: View {
                 Section {
                     ScopeCardCountsView(summary: summary)
                 }
-                if let courseProgress {
-                    Section { CourseProgressView(progress: courseProgress) }
+                if let progress = course.progress {
+                    Section { CourseProgressView(progress: progress) }
                 }
                 Section {
                     ScopeUpcomingSection(
@@ -792,11 +800,7 @@ private struct ScopeDetailView: View {
             try Task.checkCancellation()
             summary = loadedSummary
             errorMessage = nil
-            let progress = await model.courseProgress(in: scope)
-            if !Task.isCancelled {
-                courseProgress = progress
-                hasStandaloneLesson = progress?.isLessonReady ?? false
-            }
+            await course.load(scope: scope)
         } catch {
             if !Task.isCancelled { errorMessage = MobileAppModel.message(for: error) }
         }

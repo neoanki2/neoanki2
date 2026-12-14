@@ -216,6 +216,9 @@ public final class StudyFeatureModel: Identifiable {
     public func skip() async { await skipCurrentCard() }
     public func dismissError() { error = nil }
 
+    /// Whether the card belongs to a course that plays its clips in sequence.
+    public func playsSequentialRevealAudio(_ card: DueCard) -> Bool { coursePath.playsSequentialAudio(card) }
+
     public var currentLesson: StudyCourseLesson? {
         guard !isFinished, !isLoading else { return nil }
         return nextLesson

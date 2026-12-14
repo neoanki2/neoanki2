@@ -13,6 +13,8 @@ struct StudyCompositionView: View {
     var evaluation: AnswerEvaluation? = nil
     var inlineAnswer: String? = nil
     var responseMode: ResponseMode? = nil
+    /// Names fields for components whose presentation shows a label.
+    var itemType: ItemType? = nil
 
     private var components: [ResolvedTemplateComponent] {
         VocabularySet.studyComponents(for: template, from: item, clozeGroup: clozeGroup)
@@ -67,14 +69,15 @@ struct StudyCompositionView: View {
                 value: component.value,
                 presentation: component.presentation,
                 isAnswerRevealed: isAnswerRevealed,
-                richTextPointSize: richTextPointSize(for: hole),
                 mediaStore: mediaStore,
                 isStudyContent: true,
                 occlusionGroup: occlusionGroup,
                 clozeGroup: clozeGroup,
-                textAlignment: isAnswerRevealed && !keepsCenteredLayout
+                textStyle: .forStudyHole(hole),
+                alignment: isAnswerRevealed && !keepsCenteredLayout
                     && (effectiveLayout == .focus || hole == .answer || hole == .context)
-                    ? .leading : .center
+                    ? .leading : .center,
+                label: ContentValueLabel.fieldName(for: component, in: template, itemType: itemType)
             )
             if shouldFitPrompt(component, hole: hole), case .text = component.value {
                 StudyAreaFittedPrompt { content }
@@ -84,16 +87,6 @@ struct StudyCompositionView: View {
         }
     }
 
-    private func richTextPointSize(for hole: CardWireframeHole) -> CGFloat {
-        switch hole {
-        case .question:
-            DesignSystem.Typography.cardPromptPointSize
-        case .answer:
-            DesignSystem.Typography.cardAnswerPointSize
-        case .instruction, .media, .context:
-            DesignSystem.Typography.richTextPointSize
-        }
-    }
 
     private func shouldFitPrompt(
         _ component: ResolvedTemplateComponent,

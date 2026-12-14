@@ -13,6 +13,7 @@ extension ContentValue {
         case let .number(value): value.formatted()
         case let .studyExercise(exercise): exercise.stimulus
         case let .checkbox(checked): checked ? "Checked" : "Unchecked"
+        case let .document(document): document.plainText
         case .rows: "List"
         case .empty: "Choose content"
         }

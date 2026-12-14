@@ -1,13 +1,15 @@
 import Foundation
 import NeoAnkiCore
-import NeoAnkiVocabularyKit
 
 /// Text rules Reading Mode shares between analysis and lookup, written to give the answers the
 /// Chrome companion's JavaScript gave: UTF-16 lengths and offsets, JavaScript's
 /// `\s`, and Unicode property tests such as `\p{L}` and `\p{scx=Han}`.
 public enum ReadingText {
     /// The primary language subtag: "en-GB", "en_GB" and " EN " are "en".
-    public static func primaryLanguage(_ language: String?) -> String { LookupText.primaryCode(language) }
+    public static func primaryLanguage(_ language: String?) -> String {
+        (language ?? "").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-")
+            .lowercased().split(separator: "-", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+    }
 
     /// The match key Known Words use for a spelling (`VocabularyTerm.matchKey`).
     public static func matchKey(_ text: String, language: String) -> String {
@@ -22,7 +24,12 @@ public enum ReadingText {
     }
 
     /// JavaScript's `\s` (and `trim`): WhiteSpace and LineTerminator, with U+FEFF and without U+0085.
-    static func isJavaScriptSpace(_ scalar: Unicode.Scalar) -> Bool { LookupText.isJavaScriptSpace(scalar) }
+    static func isJavaScriptSpace(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x9 ... 0xD, 0x20, 0xA0, 0x1680, 0x2000 ... 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: true
+        default: false
+        }
+    }
 
     static func isJavaScriptSpace(unit: UInt16) -> Bool {
         guard let scalar = Unicode.Scalar(unit) else { return false }

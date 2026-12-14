@@ -13,6 +13,8 @@ struct MobileStudyCompositionView: View {
     var response: String? = nil
     var evaluation: AnswerEvaluation? = nil
     var inlineAnswer: String? = nil
+    /// Names fields for components whose presentation shows a label.
+    var itemType: ItemType? = nil
 
     private var components: [ResolvedTemplateComponent] {
         VocabularySet.studyComponents(for: template, from: item, clozeGroup: clozeGroup)
@@ -32,16 +34,16 @@ struct MobileStudyCompositionView: View {
             inlineAnswer: inlineAnswer,
             mobileReading: true
         ) { component, hole in
-            let content = MobileContentValueView(
+            let content = ContentValueView(
                 value: component.value,
-                mediaStore: mediaStore,
-                mediaBehavior: component.presentation.media,
-                revealMode: component.presentation.reveal,
+                presentation: component.presentation,
                 isAnswerRevealed: isAnswerRevealed,
+                mediaStore: mediaStore,
                 isStudyContent: true,
                 occlusionGroup: occlusionGroup,
                 clozeGroup: clozeGroup,
-                textStyle: hole == .question ? .title2 : hole == .instruction ? .caption1 : .body
+                textStyle: .forStudyHole(hole),
+                label: ContentValueLabel.fieldName(for: component, in: template, itemType: itemType)
             )
             if template.fitStudyArea && !isAnswerRevealed
                 && hole == .question && component.purpose == .question,

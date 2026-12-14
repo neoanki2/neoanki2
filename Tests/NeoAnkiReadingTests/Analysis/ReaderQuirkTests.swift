@@ -44,7 +44,7 @@ private let packOf = ["en": "fixture.oewn.en", "ja": "fixture.jmdict.ja-en", "uk
 private func exact(_ language: String, _ word: String) async throws -> [LexicalEntry] {
     let dictionary = try await LookupCorpus.dictionaries().first { $0.id == packOf[language] }!
     let found = ReadingEntryRanking.inWordsAlphabet(try await dictionary.exactEntries(for: word, language: language), for: word)
-    return DictionaryEntryRanking.ranked(found, for: word, initial: false)
+    return ReadingEntryRanking.ranked(found, for: word, initial: false)
 }
 
 private func canonical(_ language: String, _ word: String) async throws -> [String] {

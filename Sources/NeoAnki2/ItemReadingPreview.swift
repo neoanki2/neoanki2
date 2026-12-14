@@ -1,6 +1,7 @@
 import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
+import NeoAnkiPlatformViews
 import NeoAnkiSharedUI
 import SwiftUI
 
@@ -39,8 +40,8 @@ struct ItemReadingPreview: View {
                     ContentValueView(
                         value: fieldPair.1,
                         isAnswerRevealed: true,
-                        richTextPointSize: pointSize(for: index),
-                        mediaStore: mediaStore
+                        mediaStore: mediaStore,
+                        textStyle: textStyle(for: index)
                     )
                         .font(font(for: index))
                         .multilineTextAlignment(.center)
@@ -58,11 +59,11 @@ struct ItemReadingPreview: View {
         }
     }
 
-    private func pointSize(for index: Int) -> CGFloat {
+    private func textStyle(for index: Int) -> ContentTextStyle {
         switch index {
-        case 0: DesignSystem.Typography.cardPromptPointSize
-        case 1: DesignSystem.Typography.cardAnswerPointSize
-        default: DesignSystem.Typography.richTextPointSize
+        case 0: .largeTitle
+        case 1: .title1
+        default: .body
         }
     }
 }

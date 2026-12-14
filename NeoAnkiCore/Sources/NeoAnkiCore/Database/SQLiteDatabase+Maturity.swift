@@ -184,7 +184,8 @@ extension SQLiteDatabase {
                         maturityProjection = MaturityProjection(token: token, cursor: cursor); return
                     }
                     affected.insert(id)
-                case .deck, .media, .studyResponse, .itemTypeMembership, .portableTypeMapping, .schedulingSettings:
+                case .deck, .media, .studyResponse, .itemTypeMembership, .portableTypeMapping, .schedulingSettings,
+                     .course, .lessonProgress:
                     // Membership, names, settings and media do not alter the
                     // persisted memory/evidence that defines maturity. Any
                     // resulting card mutation has its own journal record.

@@ -7,6 +7,7 @@ public struct ItemDraftContent: Sendable, Equatable {
     public var mediaDescriptions: [UUID: String]
     public var occlusions: [UUID: ImageOcclusionContent]
     public var clozeBlanks: [UUID: [ClozeSpan]]
+    public var documents: [UUID: RichDocument] = [:]
 
     public init(
         text: [UUID: String] = [:],
@@ -47,6 +48,10 @@ public enum ItemDraftValidation {
                reference.kind != field.type.mediaKind || !reference.isValidStoredReference {
                 return .invalidValue(field.id)
             }
+            if field.type == .document, let document = draft.documents[field.id],
+               !RichDocumentValidation.isValid(document) {
+                return .invalidValue(field.id)
+            }
             if field.type == .imageOcclusion, let content = draft.occlusions[field.id] {
                 do { try ImageOcclusionValidation.validate(content) }
                 catch { return .invalidOcclusion(field.id) }
@@ -71,6 +76,8 @@ public enum ItemDraftValidation {
                 hasValue = true
             case .imageOcclusion:
                 hasValue = draft.occlusions[field.id] != nil
+            case .document:
+                hasValue = draft.documents[field.id].map { !$0.isEmpty } ?? false
             case .audio, .image, .gif, .video:
                 hasValue = draft.media[field.id] != nil
             }

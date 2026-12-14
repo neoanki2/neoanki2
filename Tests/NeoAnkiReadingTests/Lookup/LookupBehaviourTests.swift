@@ -26,7 +26,7 @@ private func lexical(_ word: String, _ pos: String, usage: Int? = nil, senses: I
 }
 
 private func order(_ entries: [LexicalEntry], _ text: String, initial: Bool = false) -> [String] {
-    DictionaryEntryRanking.ranked(entries, for: text, initial: initial).map {
+    ReadingEntryRanking.ranked(entries, for: text, initial: initial).map {
         "\($0.canonicalForm.text.value):\($0.canonicalForm.grammaticalFeatures[0].value)"
     }
 }
@@ -52,7 +52,7 @@ private struct Corpus {
     /// An exact lookup as the word panel sees it, best entry first, without entries in another
     /// alphabet than the word.
     func exact(_ language: String, _ word: String, initial: Bool = false) async throws -> [LexicalEntry] {
-        DictionaryEntryRanking.ranked(try await search(language)(word), for: word, initial: initial)
+        ReadingEntryRanking.ranked(try await search(language)(word), for: word, initial: initial)
     }
 
     func search(_ language: String) -> @Sendable (String) async throws -> [LexicalEntry] {
@@ -113,7 +113,7 @@ private struct Corpus {
     #expect(order(short, "й") == ["й:conj", "й:character"])
     // Usage and sense counts rank English entries only; other languages keep dictionary order.
     let uk = [lexical("рука", "noun", language: "uk"), lexical("рука", "noun", senses: 5, gloss: "more", language: "uk")]
-    #expect(DictionaryEntryRanking.ranked(uk, for: "рука").first?.id == uk[0].id)
+    #expect(ReadingEntryRanking.ranked(uk, for: "рука").first?.id == uk[0].id)
 }
 
 @Test func letterSensesYieldToAnyOtherMeaning() {
@@ -244,7 +244,7 @@ private struct Corpus {
         copy.canonicalForm.grammaticalFeatures.removeAll { $0.name.hasPrefix("neoanki.") }
         return copy
     }
-    #expect(head(DictionaryEntryRanking.ranked(unranked, for: "am"))?.first == "am")
+    #expect(head(ReadingEntryRanking.ranked(unranked, for: "am"))?.first == "am")
     // The panel starts am with be, offered automatically and without a note.
     let am = await corpus.panel("am")
     #expect(am.meanings.first?.meaning.hasPrefix("have the quality of being") == true)
@@ -258,10 +258,10 @@ private struct Corpus {
     // A capitalized word that starts a sentence reads as the lowercase word: Do is the verb, not the
     // degree DO; In is not indium, He is not helium. Inside a sentence, He keeps its spelling.
     let entries = { (word: String) in try await corpus.dictionary("en").exactEntries(for: word, language: "en") }
-    #expect(head(DictionaryEntryRanking.ranked(try await entries("do"), for: "Do", initial: true)) == ["do", "verb"])
-    #expect(head(DictionaryEntryRanking.ranked(try await entries("in"), for: "In", initial: true))?.first == "in")
-    #expect(head(DictionaryEntryRanking.ranked(try await entries("he"), for: "He", initial: true))?.first == "he")
-    #expect(head(DictionaryEntryRanking.ranked(try await entries("he"), for: "He"))?.first == "He")
+    #expect(head(ReadingEntryRanking.ranked(try await entries("do"), for: "Do", initial: true)) == ["do", "verb"])
+    #expect(head(ReadingEntryRanking.ranked(try await entries("in"), for: "In", initial: true))?.first == "in")
+    #expect(head(ReadingEntryRanking.ranked(try await entries("he"), for: "He", initial: true))?.first == "he")
+    #expect(head(ReadingEntryRanking.ranked(try await entries("he"), for: "He"))?.first == "He")
     // A lowercase word found only in capitals has no entry of its own: "it" (only the acronym IT)
     // gets no meaning automatically; "windows" (only the trademark) takes the meaning of window.
     #expect(ReadingEntryRanking.onlyOtherCapitalization(try await corpus.exact("en", "it"), for: "it"))
@@ -307,7 +307,7 @@ private struct Corpus {
     // Function words follow case: IT is information technology and May inside a sentence the month.
     for word in ["IT", "May", "US"] { #expect(ReadingFunctionWords.functionWord(word, language: "en") == nil, "\(word)") }
     let entriesFor = { (word: String) in
-        DictionaryEntryRanking.ranked(try await corpus.dictionary("en").exactEntries(for: word.lowercased(), language: "en"), for: word)
+        ReadingEntryRanking.ranked(try await corpus.dictionary("en").exactEntries(for: word.lowercased(), language: "en"), for: word)
     }
     #expect(ReadingMeanings.definitions(try await entriesFor("IT"), language: "en", meaningLanguage: "en").first?.meaning
         .contains("information") == true)
