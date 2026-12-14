@@ -161,7 +161,8 @@
         "The Home summary is prepared while the app window opens",
         "neoanki-poem-repair",
         "The Poem Deck and Prose Deck builders are included in the same app targets",
-        "(Apple system frameworks only) do not raise those minimums."
+        "(Apple system frameworks only) do not raise those minimums.",
+        "small Foundation-only module the iOS widget shares with the app"
       ]
     },
     {

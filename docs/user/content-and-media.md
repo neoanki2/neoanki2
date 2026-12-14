@@ -45,6 +45,8 @@ Unformatted input remains plain text; applying a style preserves it as rich
 spans. On iPhone and iPad, an existing Text value with formatting opens with
 formatting controls so typing does not remove its styles or links. Editing
 another field preserves untouched text, language metadata, media, and masks.
+On every device, a pasted link is kept only if it is an HTTP, HTTPS, or email
+link; anything else stays as plain text.
 
 On Mac, text fields support normal typing, selection, clipboard commands, and
 **Command-Z** / **Shift-Command-Z** for undo and redo. These commands edit the
