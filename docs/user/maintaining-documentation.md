@@ -46,10 +46,14 @@ if not. Updating a hash or timestamp without taking a new screenshot is never a
 refresh.
 
 When a mapped source diff is exclusively debug-only test infrastructure and
-does not change production behavior, record the reviewed files, reason, and
-exact patch SHA-256 in `docs/infrastructure-change-review.json`. The validator
-accepts the review only when that file changes in the pull request and its hash
-matches the current diff. Any later source edit invalidates the review.
+does not change production behavior, record the reviewed files and reason in
+`docs/infrastructure-change-review.json` with `schemaVersion` 2, then record the
+`contentSHA256` that
+`swift Scripts/validate-docs.swift --print-infrastructure-review-digest --base-ref origin/main`
+prints. The digest covers each reviewed file's mode and Git blob ID at the
+merge base and at `HEAD`, so it is identical on every machine and Git version.
+The validator accepts the review only when that file changes in the pull
+request and its digest matches. Any later source edit invalidates the review.
 
 ## High-risk factual claims
 
