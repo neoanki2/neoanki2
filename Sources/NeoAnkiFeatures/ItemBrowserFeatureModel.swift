@@ -27,6 +27,9 @@ public final class ItemBrowserFeatureModel {
     private var loadGeneration: UInt64 = 0
     private let reads: NativeLibraryReadCoordinator
     @ObservationIgnored private var libraryChangesTask: Task<Void, Never>?
+    /// The library change stream, registered asynchronously after `init`. A
+    /// load waits for it, so a commit after any load's read is never missed.
+    @ObservationIgnored private let changeSubscription: Task<AsyncStream<Int64>, Never>
     public private(set) var lastCommandReceipt: NativeCommandReceipt?
     public private(set) var normalItemTypes: [ItemType] = []
     public private(set) var effectiveItemTypePolicy: DeckItemTypePolicy?
@@ -191,10 +194,12 @@ public final class ItemBrowserFeatureModel {
         self.library = library
         self.mediaStore = mediaStore
         self.refreshesAutomatically = refreshesAutomatically
-        self.reads = reads ?? NativeLibraryReadCoordinator(library: library)
-        libraryChangesTask = Task { [weak self, reads = self.reads] in
-            let changes = await reads.invalidations()
-            for await _ in changes {
+        let reads = reads ?? NativeLibraryReadCoordinator(library: library)
+        self.reads = reads
+        let subscription = Task { await reads.invalidations() }
+        changeSubscription = subscription
+        libraryChangesTask = Task { [weak self] in
+            for await _ in await subscription.value {
                 guard !Task.isCancelled, let self else { return }
                 browseDataInvalidated = true
                 guard hasLoaded else { continue }
@@ -263,6 +268,7 @@ public final class ItemBrowserFeatureModel {
             var demand: Set<NativeLibraryReadDemand> = [.summary]
             if browse { demand.insert(.browse) }
             if !itemTypesLoaded { demand.insert(.catalog) }
+            _ = await changeSubscription.value
             let snapshot = try await reads.load(scope: scope.filter, demand: demand, asOf: now)
             guard generation == loadGeneration, cachedScope.filter == scope.filter else { return }
             if let catalog = snapshot.catalog {

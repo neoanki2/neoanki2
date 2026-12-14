@@ -10,7 +10,8 @@ import Testing
 /// Mac uses. These cover what moved: the deck list's iOS configuration, the
 /// per-list browser with the shared library query search, and the one New
 /// Item input shape (an `ItemEditorDraft`) both shells save.
-@Suite @MainActor struct IOSSharedLibraryModelsTests {
+/// Each test waits on observed changes; a bound names a missed one instead of stalling the run.
+@Suite(.timeLimit(.minutes(1))) @MainActor struct IOSSharedLibraryModelsTests {
     private func makeRepository(_ label: String) throws -> (SQLiteLibraryRepository, URL) {
         let root = TestTemporaryDirectory.url.appendingPathComponent("\(label)-\(UUID())")
         return (try SQLiteLibraryRepository(databaseURL: root.appendingPathComponent("library.sqlite")), root)

@@ -19,6 +19,8 @@ browser. A multi-item move succeeds for the entire selection or asks you to
 refresh a changed selection. In **Library**, choose **Browse Options ▸ Select
 Items**, select rows, and open **Organize** to add or remove a tag, suspend,
 unsuspend, or forget them; the result appears above the list with **Undo**.
+An item list shows items added, edited, or synced after it opens. During Study
+it waits and catches up when you return to it.
 **Browse Options ▸ Tag** shows only items with one tag, and **Library ▸ Tags**
 renames, merges, or removes tags. Item editors include a **Tags** section with
 suggestions from existing tags. Typed answers keep your submitted text beside the
