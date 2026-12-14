@@ -1,22 +1,33 @@
 import Foundation
-import NeoAnkiVocabularyKit
 
-/// Text rules of the lookup half, written to give the answers the Chrome companion's former
+/// Text rules of dictionary lookup, written to give the answers the Chrome companion's former
 /// JavaScript gave (pinned by LookupParityTests' goldens): its `trim`, its case tests on the first UTF-16 code unit, `Number()` for
-/// trait values, and its language codes.
-enum LookupText {
-    static func trim(_ text: String) -> String {
+/// trait values, and its language codes. Package-wide: Reading Mode uses them throughout, and
+/// `DictionaryEntryRanking` ranks entries with them for Reading and word capture alike.
+package enum LookupText {
+    /// JavaScript's `\s` (and `trim`): WhiteSpace and LineTerminator, with U+FEFF and without U+0085.
+    package static func isJavaScriptSpace(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x9 ... 0xD, 0x20, 0xA0, 0x1680, 0x2000 ... 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: true
+        default: false
+        }
+    }
+
+    package static func trim(_ text: String) -> String {
         let scalars = text.unicodeScalars
-        guard let first = scalars.firstIndex(where: { !ReadingText.isJavaScriptSpace($0) }),
-              let last = scalars.lastIndex(where: { !ReadingText.isJavaScriptSpace($0) }) else { return "" }
+        guard let first = scalars.firstIndex(where: { !isJavaScriptSpace($0) }),
+              let last = scalars.lastIndex(where: { !isJavaScriptSpace($0) }) else { return "" }
         return String(scalars[first ... last])
     }
 
-    /// The primary language subtag: "en-GB" and "en_GB" are "en".
-    static func primaryCode(_ language: String?) -> String { ReadingText.primaryLanguage(language) }
+    /// The primary language subtag: "en-GB", "en_GB" and " EN " are "en".
+    package static func primaryCode(_ language: String?) -> String {
+        (language ?? "").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-")
+            .lowercased().split(separator: "-", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+    }
 
     /// The trimmed, lowercase language tag with hyphens: " en_GB" is "en-gb".
-    static func languageTag(_ value: String?) -> String {
+    package static func languageTag(_ value: String?) -> String {
         trim(value ?? "").lowercased().replacingOccurrences(of: "_", with: "-")
     }
 
@@ -29,30 +40,30 @@ enum LookupText {
     }
 
     /// "He", "Do", "I": a capital letter followed by lowercase letters only.
-    static func isTitleCase(_ word: String) -> Bool {
+    package static func isTitleCase(_ word: String) -> Bool {
         guard let (first, rest) = splitFirstUnit(word) else { return false }
         return !same(first, first.lowercased()) && same(rest, rest.lowercased())
     }
 
     /// Whether `word` reads as a lowercase word: written lowercase, or capitalized only because it
     /// starts a sentence (`initial`).
-    static func readsLowercase(_ word: String, initial: Bool) -> Bool {
+    package static func readsLowercase(_ word: String, initial: Bool) -> Bool {
         same(word, word.lowercased()) || (initial && isTitleCase(word))
     }
 
-    static func isLowercase(_ value: String) -> Bool { same(value, value.lowercased()) }
+    package static func isLowercase(_ value: String) -> Bool { same(value, value.lowercased()) }
 
     /// `a === b`: equal code units. Swift's `==` also equates canonically equivalent spellings.
-    static func same(_ a: String, _ b: String) -> Bool { a.utf16.elementsEqual(b.utf16) }
+    package static func same(_ a: String, _ b: String) -> Bool { a.utf16.elementsEqual(b.utf16) }
 
     /// `charAt(0).toUpperCase() + slice(1)`.
-    static func capitalizedFirstUnit(_ value: String) -> String {
+    package static func capitalizedFirstUnit(_ value: String) -> String {
         guard let (first, rest) = splitFirstUnit(value) else { return value }
         return first.uppercased() + rest
     }
 
     /// `Number(value) || 0`.
-    static func number(_ value: String?) -> Double {
+    package static func number(_ value: String?) -> Double {
         let text = trim(value ?? "")
         guard !text.isEmpty else { return 0 }
         if let number = Double(text), !number.isNaN { return number }
@@ -60,18 +71,18 @@ enum LookupText {
     }
 
     /// The number of code points, as `[...word].length`.
-    static func codePoints(_ word: String) -> Int { word.unicodeScalars.count }
+    package static func codePoints(_ word: String) -> Int { word.unicodeScalars.count }
 }
 
 extension LexicalEntry {
     /// The trimmed canonical spelling.
-    var lookupCanonical: String { LookupText.trim(canonicalForm.text.value) }
+    package var lookupCanonical: String { LookupText.trim(canonicalForm.text.value) }
 
     /// The value of the canonical form's first trait called `name`.
-    func lookupTrait(_ name: String) -> String? {
+    package func lookupTrait(_ name: String) -> String? {
         canonicalForm.grammaticalFeatures.first { $0.name == name }?.value
     }
 
     /// A numeric trait such as `neoanki.usageCount`, or 0.
-    func lookupCount(_ name: String) -> Double { LookupText.number(lookupTrait(name)) }
+    package func lookupCount(_ name: String) -> Double { LookupText.number(lookupTrait(name)) }
 }

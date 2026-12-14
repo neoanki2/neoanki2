@@ -96,7 +96,7 @@ enum LookupParity {
             let own = ReadingEntryRanking.inWordsAlphabet(
                 try await selected.exactEntries(for: value.text, language: value.language), for: value.text
             )
-            let ranked = ReadingEntryRanking.ranked(own, for: value.text, initial: value.initial).map(\.id)
+            let ranked = DictionaryEntryRanking.ranked(own, for: value.text, initial: value.initial).map(\.id)
             let result = await lookup.lookUp(ReadingLookupRequest(
                 text: value.text, language: value.language, meaningLanguage: golden.meaningLanguage,
                 context: ReadingLookupContext(initial: value.initial)
