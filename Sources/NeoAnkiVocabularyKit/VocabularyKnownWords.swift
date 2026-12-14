@@ -109,23 +109,6 @@ struct DictionaryFormMatch: Equatable, Sendable {
 }
 
 enum DictionaryFormRanking {
-    /// Letters of the scripts whose words can be told apart by alphabet.
-    enum Alphabet { case latin, cyrillic, greek }
-
-    static func alphabets(of text: String) -> Set<Alphabet> {
-        var result: Set<Alphabet> = []
-        for scalar in text.unicodeScalars where scalar.properties.isAlphabetic {
-            switch scalar.value {
-            case 0x41...0x5A, 0x61...0x7A, 0xAA, 0xBA, 0xC0...0x24F, 0x1E00...0x1EFF, 0x2C60...0x2C7F, 0xA720...0xA7FF:
-                result.insert(.latin)
-            case 0x400...0x52F, 0x1C80...0x1C8F, 0x2DE0...0x2DFF, 0xA640...0xA69F: result.insert(.cyrillic)
-            case 0x370...0x3FF, 0x1F00...0x1FFF: result.insert(.greek)
-            default: break
-            }
-        }
-        return result
-    }
-
     static func isCapitalized(_ text: String) -> Bool {
         text.first(where: \.isLetter)?.isUppercase == true
     }
@@ -142,12 +125,7 @@ enum DictionaryFormRanking {
     /// - one spelling per match key: the word as written, else the lowercase one, else the first.
     static func forms(_ matches: [DictionaryFormMatch], of word: String, language: String) -> [String] {
         let primary = VocabularyTerm.primaryLanguage(language)
-        let written = alphabets(of: word)
-        var candidates = matches.filter { match in
-            guard !written.isEmpty else { return true }
-            let own = alphabets(of: match.canonical)
-            return own.isEmpty || !own.isDisjoint(with: written)
-        }
+        var candidates = WordAlphabet.filter(matches, writtenLike: word, text: \.canonical)
         if !nounCapitalizingLanguages.contains(primary), candidates.contains(where: { !isCapitalized($0.canonical) }) {
             candidates.removeAll { isCapitalized($0.canonical) }
         }

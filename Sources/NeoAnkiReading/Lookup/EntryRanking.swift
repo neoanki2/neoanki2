@@ -113,29 +113,11 @@ public enum ReadingEntryRanking {
 
     // MARK: Alphabets
 
-    enum Alphabet: Hashable { case latin, cyrillic, greek }
-    private static let scriptPatterns: [(Alphabet, NSRegularExpression)] = [
-        (.latin, try! NSRegularExpression(pattern: "[\\p{L}&&\\p{Script=Latin}]")),
-        (.cyrillic, try! NSRegularExpression(pattern: "[\\p{L}&&\\p{Script=Cyrillic}]")),
-        (.greek, try! NSRegularExpression(pattern: "[\\p{L}&&\\p{Script=Greek}]")),
-    ]
-
-    /// The Latin, Cyrillic, and Greek alphabets a text is written in; other scripts are not told apart.
-    static func alphabets(_ text: String) -> Set<Alphabet> {
-        let range = NSRange(text.startIndex..., in: text)
-        return Set(scriptPatterns.filter { $0.1.firstMatch(in: text, range: range) != nil }.map(\.0))
-    }
-
     /// Exact-lookup entries for a word read on a page, without entries written in another alphabet
     /// (Latin, Cyrillic, Greek): Latin "ja" on a Ukrainian page is not я, which a dictionary lists
     /// with the romanization "ja". A word in another script keeps every entry.
     public static func inWordsAlphabet(_ entries: [LexicalEntry], for text: String) -> [LexicalEntry] {
-        let written = alphabets(text)
-        guard !written.isEmpty else { return entries }
-        return entries.filter { entry in
-            let own = alphabets(entry.canonicalForm.text.value)
-            return own.isEmpty || !own.isDisjoint(with: written)
-        }
+        WordAlphabet.filter(entries, writtenLike: text) { $0.canonicalForm.text.value }
     }
 
     // MARK: Ukrainian definitions
