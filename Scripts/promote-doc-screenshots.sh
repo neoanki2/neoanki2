@@ -1,96 +1,148 @@
 #!/usr/bin/env bash
+# Promote hand-taken documentation screenshots into docs/assets/screenshots.
+#
+# Usage: Scripts/promote-doc-screenshots.sh [--source-sha SHA]
+#          [--scenario NAME.png=TEXT]... <directory-or-png>...
+#
+# Each PNG must be named after a screenshot that docs/features.json references
+# (for example study-answer.png). Any subset may be promoted. For each image the
+# script checks the PNG (8-bit RGBA, at least 1024 x 674, transparent window
+# corners), copies it, and rewrites that image's manifest entry with its
+# dimensions, SHA-256, the source revision it shows, and the capture time.
+# Other entries are left unchanged. A screenshot new to the manifest needs a
+# --scenario describing what it shows.
+#
+# --source-sha defaults to HEAD: the commit of the build that was
+# photographed. Never edit checksums or provenance in the manifest by hand.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE_DIR="${1:-}"
-DESTINATION="$ROOT/docs/assets/screenshots"
+SOURCE_SHA=""
+SCENARIOS=()
+INPUTS=()
 
-if [[ -z "$SOURCE_DIR" || ! -d "$SOURCE_DIR" ]]; then
-  echo "Usage: $0 <generated-screenshot-directory>" >&2
+usage() {
+  sed -n '4,5p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --source-sha) [[ $# -ge 2 ]] || usage; SOURCE_SHA="$2"; shift 2 ;;
+    --scenario) [[ $# -ge 2 ]] || usage; SCENARIOS+=("$2"); shift 2 ;;
+    -h|--help) usage ;;
+    -*) echo "Unknown option: $1" >&2; usage ;;
+    *) INPUTS+=("$1"); shift ;;
+  esac
+done
+[[ ${#INPUTS[@]} -gt 0 ]] || usage
+
+if [[ -z "$SOURCE_SHA" ]]; then
+  SOURCE_SHA="$(git -C "$ROOT" rev-parse HEAD)"
+  if [[ -n "$(git -C "$ROOT" status --porcelain -- Sources Platforms NeoAnkiCore/Sources)" ]]; then
+    echo "warning: app sources have uncommitted changes; the manifest records HEAD ($SOURCE_SHA)" >&2
+  fi
+else
+  SOURCE_SHA="$(git -C "$ROOT" rev-parse --verify "$SOURCE_SHA^{commit}")"
 fi
 
-EXPECTED=(
-  library-empty.png library-populated.png decks-nested.png item-add.png
-  item-rich-text.png item-media.png item-detail.png study-prompt.png
-  study-answer.png study-type.png study-grade-help.png study-complete.png
-  item-types.png template-editor.png template-advanced.png import-sheet.png
-  portable-conflict.png scheduling-result.png error-startup.png
-)
-
-for screenshot in "${EXPECTED[@]}"; do
-  if [[ ! -s "$SOURCE_DIR/$screenshot" ]]; then
-    echo "Generated artifact is missing $screenshot" >&2
-    exit 1
-  fi
-done
-
-python3 - "$SOURCE_DIR" "${EXPECTED[@]}" <<'PY'
+python3 -I - "$ROOT" "$SOURCE_SHA" "${#SCENARIOS[@]}" "${SCENARIOS[@]+"${SCENARIOS[@]}"}" "${INPUTS[@]}" <<'PY'
 import datetime
 import hashlib
 import json
 import pathlib
-import re
+import shutil
 import struct
+import subprocess
 import sys
 
-directory = pathlib.Path(sys.argv[1])
-expected_files = set(sys.argv[2:])
-manifest_path = directory / "manifest.json"
+root = pathlib.Path(sys.argv[1])
+source_sha = sys.argv[2]
+scenario_count = int(sys.argv[3])
+scenario_args = sys.argv[4:4 + scenario_count]
+inputs = [pathlib.Path(value) for value in sys.argv[4 + scenario_count:]]
 
-try:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError) as error:
-    raise SystemExit(f"Generated artifact has an invalid or missing screenshot manifest: {error}")
+destination = root / "docs/assets/screenshots"
+manifest_path = destination / "manifest.json"
+features = json.loads((root / "docs/features.json").read_text(encoding="utf-8"))
+documented = {
+    pathlib.PurePosixPath(feature["screenshot"]).name
+    for feature in features["features"]
+    if feature.get("screenshot")
+}
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+entries = {entry["filename"]: entry for entry in manifest["screenshots"]}
 
-if manifest.get("schemaVersion") != 1:
-    raise SystemExit("Generated screenshot manifest must use schemaVersion 1")
-if manifest.get("appearance") != "dark":
-    raise SystemExit("Generated screenshot manifest appearance must be dark")
-if re.fullmatch(r"[0-9a-f]{40}", manifest.get("sourceSHA") or "") is None:
-    raise SystemExit("Generated screenshot manifest has an invalid sourceSHA")
-try:
-    datetime.datetime.strptime(manifest.get("capturedAt"), "%Y-%m-%dT%H:%M:%SZ")
-except (TypeError, ValueError):
-    raise SystemExit("Generated screenshot manifest capturedAt must be a UTC RFC3339 timestamp")
+scenarios = {}
+for value in scenario_args:
+    name, separator, text = value.partition("=")
+    if not separator or not text.strip():
+        raise SystemExit(f"--scenario must be NAME.png=TEXT, got: {value}")
+    scenarios[name] = text.strip()
 
-entries = manifest.get("screenshots")
-if not isinstance(entries, list):
-    raise SystemExit("Generated screenshot manifest screenshots must be an array")
-by_filename = {entry.get("filename"): entry for entry in entries if isinstance(entry, dict)}
-if set(by_filename) != expected_files or len(entries) != len(expected_files):
-    raise SystemExit("Generated screenshot manifest entries do not exactly match the expected screenshots")
+images = []
+for path in inputs:
+    if path.is_dir():
+        images.extend(sorted(path.glob("*.png")))
+    elif path.suffix == ".png" and path.is_file():
+        images.append(path)
+    else:
+        raise SystemExit(f"Not a PNG or a directory: {path}")
+if not images:
+    raise SystemExit("No PNG files to promote")
+names = [image.name for image in images]
+if len(set(names)) != len(names):
+    raise SystemExit("The same screenshot name was given more than once")
+unknown = sorted(set(names) - documented)
+if unknown:
+    raise SystemExit(
+        "Not referenced by docs/features.json: " + ", ".join(unknown)
+        + ". Add the feature's \"screenshot\" first."
+    )
+stray = sorted(set(scenarios) - set(names))
+if stray:
+    raise SystemExit("--scenario given for screenshots not being promoted: " + ", ".join(stray))
 
-for filename in sorted(expected_files):
-    entry = by_filename[filename]
-    path = directory / filename
-    with path.open("rb") as image:
-        header = image.read(24)
-    if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
-        raise SystemExit(f"{filename} is not a valid PNG")
-    width, height = struct.unpack(">II", header[16:24])
-    if entry.get("width") != width or entry.get("height") != height:
-        raise SystemExit(f"Manifest dimensions do not match {filename}")
+captured_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+for image in images:
+    data = image.read_bytes()
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise SystemExit(f"{image} is not a PNG")
+    width, height = struct.unpack(">II", data[16:24])
     if width < 1024 or height < 674:
-        raise SystemExit(f"Generated screenshot is too small: {filename} is {width}x{height}")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if entry.get("sha256") != digest:
-        raise SystemExit(f"Manifest SHA-256 does not match {filename}")
-    if not isinstance(entry.get("scenario"), str) or not entry["scenario"].strip():
-        raise SystemExit(f"Manifest scenario is missing for {filename}")
-    identifiers = entry.get("expectedVisibleIdentifiers")
-    if (
-        not isinstance(identifiers, list)
-        or not identifiers
-        or any(not isinstance(value, str) or not value.strip() for value in identifiers)
-    ):
-        raise SystemExit(f"Expected visible identifiers are missing for {filename}")
+        raise SystemExit(f"{image.name} is {width}x{height}; the minimum is 1024x674")
+    corners = subprocess.run(
+        [sys.executable, "-I", str(root / "Scripts/validate-doc-image.py"), str(image)],
+        capture_output=True, text=True,
+    )
+    if corners.returncode != 0:
+        raise SystemExit(
+            f"{image.name} must be an 8-bit RGBA capture of the window alone, with "
+            f"transparent rounded corners and no shadow. {corners.stderr.strip()}"
+        )
+    previous = entries.get(image.name, {})
+    scenario = scenarios.get(image.name) or previous.get("scenario")
+    if not scenario:
+        raise SystemExit(f"{image.name} is new to the manifest; pass --scenario {image.name}=TEXT")
+    # Identifiers were proved visible by the retired capture harness; a hand
+    # capture proves none, so they are not carried over.
+    entries[image.name] = {
+        "capturedAt": captured_at,
+        "filename": image.name,
+        "height": height,
+        "scenario": scenario,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sourceSHA": source_sha,
+        "width": width,
+    }
+    shutil.copyfile(image, destination / image.name)
+
+manifest["screenshots"] = [entries[name] for name in sorted(entries)]
+manifest_path.write_text(
+    json.dumps(manifest, indent=2, sort_keys=True, separators=(",", " : ")) + "\n",
+    encoding="utf-8",
+)
+print(f"Promoted {len(images)} screenshot(s) into docs/assets/screenshots at {source_sha[:12]}:")
+for name in sorted(names):
+    print(f"  {name}")
 PY
-
-mkdir -p "$DESTINATION"
-for screenshot in "${EXPECTED[@]}"; do
-  cp "$SOURCE_DIR/$screenshot" "$DESTINATION/$screenshot"
-done
-cp "$SOURCE_DIR/manifest.json" "$DESTINATION/manifest.json"
-
-echo "Promoted ${#EXPECTED[@]} generated screenshots and validated metadata into docs/assets/screenshots"

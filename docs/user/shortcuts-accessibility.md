@@ -36,14 +36,20 @@ conformance:
 - concealed content policies cover every content/reveal combination without
   putting hidden answer text in accessibility labels;
 - Reduce Motion suppresses time-based audio/video autoplay and GIF animation;
-- optional image and GIF descriptions provide meaningful VoiceOver labels; and
-- UI tests exercise selected keyboard paths: Space to reveal, `3` to grade
-  Good, Command-Z to undo, Right Arrow to self-grade, and Command-Down Arrow
-  during arrange.
+- optional image and GIF descriptions provide meaningful VoiceOver labels;
+- study tests check the action behind selected keys, without pressing them:
+  Space to reveal, `3` to grade Good, Command-Z to undo, Right Arrow to
+  self-grade, and Command-Down Arrow during arrange;
+- every Mac menu shortcut is checked against its documented key and against
+  collisions with another command or a standard macOS shortcut; and
+- the shared colors' text meets WCAG AA contrast (4.5:1) in light and dark
+  appearance, with and without Increase Contrast, and shared controls reserve
+  the minimum touch target.
 
-The test suite does **not** run a live VoiceOver session, verify spoken output
-or focus movement end to end, audit every screen at every text size, measure
-contrast, or establish WCAG conformance. Full keyboard traversal, Voice
+The test suite does **not** run the apps, a live VoiceOver session, or the
+platform accessibility audits. It does not verify spoken output or focus
+movement end to end, audit every screen at every text size, measure the
+contrast of rendered screens, or establish WCAG conformance. Full keyboard traversal, Voice
 Control, Switch Control, Zoom, and localization with assistive technology are
 also unverified as complete user journeys.
 
@@ -239,7 +245,7 @@ rollover control remains readable with Dynamic Type.
 
 Parent deck selection and disclosure remain separate actions. Activating the
 row selects that deck's scope without expanding it; use the disclosure triangle
-to show or hide its children. A focused UI test verifies both actions.
+to show or hide its children. A unit test verifies both actions.
 
 Pointer users can drag the small reorder handle beside a deck without changing
 the row selection. Each deck row also exposes accessibility actions for moving

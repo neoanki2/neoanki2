@@ -155,9 +155,11 @@ See [ADR 0001]({{ '/adr/0001-shared-application-and-ui-layers/' | relative_url }
 
 ### iOS release gates
 
-- Automated gates: package tests, architecture validation, generic iOS app and
-  widget builds, UI journeys, accessibility configurations, and an unsigned
-  Release archive validation.
+- Automated gates: package tests (including the headless iOS journey,
+  composition, and shared design-system accessibility tests), architecture
+  validation, generic iOS app and widget builds, and an unsigned Release
+  archive validation. Rendering and running-app accessibility are checked by
+  hand.
 - External Apple gates: signed two-device CloudKit testing and TestFlight upload.
   These require the Apple team, production CloudKit schema, push environment,
   App Group, and provisioning profiles described in `IOS_RELEASE.md`.

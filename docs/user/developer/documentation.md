@@ -33,13 +33,14 @@ format, limit, compatibility rule, storage location, scheduling default, or
 destructive consequence changes, update the claims registry and its
 production-backed test.
 
-Screenshot capture and promotion are explicit investigations using
-`Scripts/capture-doc-screenshots.sh` and `Scripts/promote-doc-screenshots.sh`.
-They do not run in CI or commit automatically to pull-request branches. Pre-push
-and documentation-publication checks verify committed screenshot integrity;
-source freshness is checked only with
-`swift Scripts/validate-docs.swift --require-screenshots --check-screenshot-freshness`.
-Follow the full
+Documentation screenshots are taken by hand and added with
+`Scripts/promote-doc-screenshots.sh`, which records each image's checksum,
+dimensions, and source revision. Nothing captures or commits them
+automatically. Pre-push and documentation-publication checks verify committed
+screenshot integrity.
+`swift Scripts/validate-docs.swift --require-screenshots --check-screenshot-freshness`
+also lists screenshots whose feature sources changed after capture, as
+warnings. Follow the full
 [screenshot and claims procedure]({{ '/user/maintaining-documentation/' | relative_url }})
 and never replace provenance metadata by hand. Screenshot filenames remain
 stable documentation contracts even when the interface changes.

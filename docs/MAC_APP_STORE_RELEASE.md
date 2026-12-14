@@ -38,9 +38,9 @@ submits for automatic release. See [Releasing NeoAnki2](RELEASING.md) for progre
 partial completion, retries, and version reservations. The old
 `Scripts/release-macos-app-store.sh` publishing entry point is retired.
 
-For a specifically requested native Store UI investigation,
-`Scripts/review-macos-app.py` remains an optional tool. It requires the exact
-Apple-re-signed TestFlight candidate and a fresh isolated test container. It
-never deletes a user's Store library or turns failed/missing evidence into a
-pass. Existing Homebrew libraries remain outside the Store sandbox; transfer
-content using optional sync or portable deck files when requested.
+The scripted native Store UI review was removed with the UI tests on
+December 14, 2026; `MacAppBootstrapTests` covers the startup sequence
+headlessly. When a change needs it, check a TestFlight build's first launch by
+hand on a fresh container, never a user's Store library. Existing Homebrew
+libraries remain outside the Store sandbox; transfer content using optional
+sync or portable deck files when requested.

@@ -73,7 +73,13 @@ struct ScreenshotManifest: Decodable {
         let height: Int
         let sha256: String
         let scenario: String
-        let expectedVisibleIdentifiers: [String]
+        /// Identifiers the retired capture harness proved visible. Screenshots
+        /// taken by hand have none.
+        let expectedVisibleIdentifiers: [String]?
+        /// Provenance of a screenshot promoted on its own; the manifest-level
+        /// values apply to entries without them.
+        let sourceSHA: String?
+        let capturedAt: String?
     }
 
     let schemaVersion: Int
@@ -101,11 +107,13 @@ let screenshotManifestURL = docs.appendingPathComponent("assets/screenshots/mani
 let generatedURL = docs.appendingPathComponent("features.md")
 let arguments = Set(CommandLine.arguments.dropFirst())
 let writeGenerated = arguments.contains("--write")
-// Image integrity remains a CI gate. Recapture freshness requires an explicit
-// UI investigation, because hosted XCTest is not an automatic CI dependency.
+// Image integrity (files, checksums, dimensions, provenance) is a gate.
+// Screenshots are taken by hand, so freshness against application source is an
+// advisory report: --check-screenshot-freshness prints warnings, never failures.
 let checkScreenshotFreshness = arguments.contains("--check-screenshot-freshness")
 let requireScreenshots = arguments.contains("--require-screenshots") || checkScreenshotFreshness
 var failures: [String] = []
+var warnings: [String] = []
 
 func exists(_ relativePath: String, under base: URL = root) -> Bool {
     fileManager.fileExists(atPath: base.appendingPathComponent(relativePath).standardizedFileURL.path)
@@ -158,6 +166,10 @@ func sha256Hex(_ data: Data) -> String? {
 
 func fail(_ message: String) {
     failures.append(message)
+}
+
+func warn(_ message: String) {
+    warnings.append(message)
 }
 
 if arguments.contains("--allow-headless-screenshot-deferral") {
@@ -324,51 +336,88 @@ if requireScreenshots {
     if screenshotManifest.appearance != "dark" {
         fail("Documentation screenshots must use dark appearance")
     }
-    if screenshotManifest.sourceSHA.range(
-        of: #"^[0-9a-f]{40}$"#,
-        options: .regularExpression
-    ) == nil {
-        fail("Screenshot manifest sourceSHA must be a 40-character lowercase Git SHA")
-    }
-    if ISO8601DateFormatter().date(from: screenshotManifest.capturedAt) == nil {
-        fail("Screenshot manifest capturedAt must be an ISO-8601 timestamp")
-    }
-    do {
-        let sourceRevision = try gitOutput(
-            arguments: ["cat-file", "-e", screenshotManifest.sourceSHA + "^{commit}"]
-        )
-        if sourceRevision.status != 0 {
-            fail("Screenshot manifest sourceSHA is not an available Git commit")
+    // Each entry's provenance is its own sourceSHA/capturedAt, or the
+    // manifest's when it has none (screenshots promoted as one set).
+    func validateProvenance(sourceSHA: String, capturedAt: String, label: String) {
+        if sourceSHA.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) == nil {
+            fail("\(label) sourceSHA must be a 40-character lowercase Git SHA")
+            return
         }
-    } catch {
-        fail("Could not verify screenshot manifest source revision")
-    }
-    if checkScreenshotFreshness {
+        if ISO8601DateFormatter().date(from: capturedAt) == nil {
+            fail("\(label) capturedAt must be an ISO-8601 timestamp")
+        }
         do {
-            let changedSinceCapture = try gitOutput(
-                arguments: ["diff", "--name-only", screenshotManifest.sourceSHA, "--"]
+            let sourceRevision = try gitOutput(
+                arguments: ["cat-file", "-e", sourceSHA + "^{commit}"]
             )
-            if changedSinceCapture.status != 0 {
-                fail("Could not compare screenshot evidence with its source revision")
-            } else {
-                let changedPaths = Set(
-                    String(decoding: changedSinceCapture.data, as: UTF8.self)
-                        .split(separator: "\n")
-                        .map(String.init)
-                )
-                for feature in manifest.features where feature.screenshot != nil {
-                    let changedEvidenceSources = changedPaths.intersection(feature.sources)
-                    if !changedEvidenceSources.isEmpty {
-                        fail(
-                            "Screenshot for feature '\(feature.id)' is stale because its "
-                                + "source changed after capture: "
-                                + changedEvidenceSources.sorted().joined(separator: ", ")
-                        )
-                    }
-                }
+            if sourceRevision.status != 0 {
+                fail("\(label) sourceSHA is not an available Git commit")
             }
         } catch {
-            fail("Could not run git for screenshot freshness: \(error.localizedDescription)")
+            fail("Could not verify \(label) source revision")
+        }
+    }
+    validateProvenance(
+        sourceSHA: screenshotManifest.sourceSHA,
+        capturedAt: screenshotManifest.capturedAt,
+        label: "Screenshot manifest"
+    )
+    for entry in screenshotManifest.screenshots
+        where entry.sourceSHA != nil || entry.capturedAt != nil {
+        if let sourceSHA = entry.sourceSHA, let capturedAt = entry.capturedAt {
+            validateProvenance(
+                sourceSHA: sourceSHA,
+                capturedAt: capturedAt,
+                label: "Screenshot \(entry.filename)"
+            )
+        } else {
+            fail("Screenshot \(entry.filename) must record both sourceSHA and capturedAt or neither")
+        }
+    }
+    if checkScreenshotFreshness {
+        // Advisory: report screenshots whose feature sources changed after the
+        // revision they were taken from. Nothing recaptures them automatically.
+        let screenshotSources = Dictionary(
+            screenshotManifest.screenshots.map {
+                ($0.filename, $0.sourceSHA ?? screenshotManifest.sourceSHA)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var changedPathsByRevision: [String: Set<String>] = [:]
+        for feature in manifest.features {
+            guard let screenshot = feature.screenshot,
+                  let sourceSHA = screenshotSources[URL(fileURLWithPath: screenshot).lastPathComponent]
+            else { continue }
+            if changedPathsByRevision[sourceSHA] == nil {
+                do {
+                    let changedSinceCapture = try gitOutput(
+                        arguments: ["diff", "--name-only", sourceSHA, "--"]
+                    )
+                    guard changedSinceCapture.status == 0 else {
+                        warn("Could not compare screenshot evidence with source revision \(sourceSHA)")
+                        changedPathsByRevision[sourceSHA] = []
+                        continue
+                    }
+                    changedPathsByRevision[sourceSHA] = Set(
+                        String(decoding: changedSinceCapture.data, as: UTF8.self)
+                            .split(separator: "\n")
+                            .map(String.init)
+                    )
+                } catch {
+                    warn("Could not run git for screenshot freshness: \(error.localizedDescription)")
+                    changedPathsByRevision[sourceSHA] = []
+                    continue
+                }
+            }
+            let changedEvidenceSources = changedPathsByRevision[sourceSHA, default: []]
+                .intersection(feature.sources)
+            if !changedEvidenceSources.isEmpty {
+                warn(
+                    "Screenshot docs/\(screenshot) for feature '\(feature.id)' may be stale; "
+                        + "its source changed after capture: "
+                        + changedEvidenceSources.sorted().joined(separator: ", ")
+                )
+            }
         }
     }
     let expectedFilenames = Set(
@@ -417,9 +466,13 @@ if requireScreenshots {
                 "Screenshot \(entry.filename) must have transparent rounded window corners"
             )
         }
-        if entry.scenario.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || entry.expectedVisibleIdentifiers.isEmpty {
-            fail("Screenshot \(entry.filename) is missing scenario evidence")
+        if entry.scenario.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fail("Screenshot \(entry.filename) is missing its scenario")
+        }
+        if let identifiers = entry.expectedVisibleIdentifiers,
+           identifiers.isEmpty
+            || identifiers.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            fail("Screenshot \(entry.filename) lists empty expected visible identifiers")
         }
     }
 }
@@ -496,10 +549,10 @@ func featureIndex(_ features: [Feature]) -> String {
     [task index](../user/tasks/).
 
     This contributor-facing page is generated from [`features.json`](../features.json).
-    Within its declared app-source and UI-test inventory boundary, each detected
+    Within its declared app-source and test inventory boundary, each detected
     user-facing file must map to a guide, implementation evidence, and behavioral
-    tests. The screenshot capture harness is explicitly excluded because it verifies
-    documentation evidence rather than product behavior.
+    tests. The documentation claims tests are explicitly excluded because they
+    verify documentation rather than product behavior.
 
         Evidence links establish implementation and test ownership; they are not a
         conformance claim. In particular, the accessibility guide identifies which
@@ -747,11 +800,10 @@ if let baseIndex = CommandLine.arguments.firstIndex(of: "--base-ref"),
                 }
                 if checkScreenshotFreshness, let screenshot = feature.screenshot {
                     if !changed.contains("docs/assets/screenshots/manifest.json") {
-                        fail(
-                            "Feature '\(feature.id)' changed without promoting a fresh "
-                                + "screenshot manifest for docs/\(screenshot). This is "
-                                + "a good opportunity to make the relevant documentation "
-                                + "slightly better."
+                        warn(
+                            "Feature '\(feature.id)' changed without a newly promoted "
+                                + "screenshot for docs/\(screenshot); check whether the "
+                                + "picture still matches the app."
                         )
                     }
                 }
@@ -774,6 +826,9 @@ if let baseIndex = CommandLine.arguments.firstIndex(of: "--base-ref"),
     }
 }
 
+for warning in warnings {
+    fputs("warning: \(warning)\n", stderr)
+}
 if failures.isEmpty {
     print("Documentation validation passed (\(manifest.features.count) features).")
 } else {

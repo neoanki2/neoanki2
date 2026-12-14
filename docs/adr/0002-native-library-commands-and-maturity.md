@@ -51,3 +51,5 @@ The remaining full study-relation rebuild after content edits, bootstrap recover
 ## Verification and release
 
 Use the normal headless checks, relevant iOS builds and focused Simulator XCTest, then merge to `main` before invoking the [unified release controller](../RELEASING.md). Release completion includes applicable Homebrew installation, verified iPhone installation, and release-owned artifact cleanup.
+
+*Note (2026-12-14):* the Simulator XCTest UI targets were removed. Their journeys are covered by headless journey tests; see [Tests and validation](../user/developer/testing.md#what-the-tests-cover).

@@ -33,16 +33,17 @@ coverage verifiable.
 
 On pull requests, a mapped source change must update its specific article.
 Changing an unrelated feature record does not bypass this check. The inventory
-boundary in `docs/features.json` also scans user-facing source and UI-test roots
+boundary in `docs/features.json` also scans user-facing source and test roots
 for unmapped files with stable UI markers. Add a narrow exclusion only for
-non-product infrastructure such as the screenshot capture suite.
+non-product infrastructure such as the documentation claims tests.
 
 `requiredScreenshotFeatureIDs` is the explicit minimum visual-evidence set.
 Every listed feature must name a screenshot. With `--require-screenshots --check-screenshot-freshness`, the
-validator also compares the capture's source SHA with the current tree and
-rejects an image when any source owned by that feature changed after capture.
-Updating a hash or timestamp without recapturing the UI does not satisfy this
-check.
+validator also compares each image's source SHA with the current tree and
+warns when any source owned by that feature changed after capture. The warning
+is advisory: decide whether the picture still matches the app, and replace it
+if not. Updating a hash or timestamp without taking a new screenshot is never a
+refresh.
 
 When a mapped source diff is exclusively debug-only test infrastructure and
 does not change production behavior, record the reviewed files, reason, and
@@ -78,44 +79,50 @@ support path for the exact pull-request revision.
 
 ## Refresh screenshots
 
-Documentation screenshots use isolated databases, deterministic test
-scenarios, a 1024 × 674 minimum window, and dark appearance. Each image is
-cropped to the focused NeoAnki2 app window, so the desktop, Dock, and menu bar
-are not published. The capture pipeline converts the opaque matte outside the
-native macOS window curve to transparent corners, so the window edge stays
-clean against both light and dark documentation surfaces. Capture rejects
-partially clipped expected controls. Images are not captured during normal
-local testing.
+Screenshots are taken by hand. No test, script, or CI job captures them, and
+automatic gates validate only the committed PNGs, dimensions, checksums,
+provenance metadata, and display caps. The contributor changing UI owns
+deciding whether its images need replacing.
 
-Native screenshot capture and promotion no longer run in CI. Automatic gates
-validate existing PNGs, dimensions, checksums, provenance metadata, and display
-caps without requiring a fresh UI capture for every mapped source change.
-This removes automatic visual freshness coverage; the contributor owns reviewing
-whether changed UI needs new images.
+Take a screenshot this way:
 
-For an explicitly requested screenshot refresh, use the capture and promotion
-scripts on an isolated runner, then validate the generated set:
+1. Build the Mac app from the commit you want to show (for example with
+   `Scripts/build-test-app.sh`, whose debug app coexists with an installed
+   release) and open it on a disposable library, never your own. Recreate the
+   feature's scenario, which the screenshot's `scenario` in
+   `docs/assets/screenshots/manifest.json` describes.
+2. Use dark appearance and a window about 1024 points wide and at least 674
+   points tall.
+3. Capture the window alone, without its shadow: press Shift-Command-4, then
+   Space, then Option-click the window, or run `screencapture -i -w -o FILE.png`.
+   This keeps the transparent rounded corners the validator requires and
+   leaves out the desktop, Dock, and menu bar.
+4. A Retina display captures twice the window's size. Scale the image to the
+   published 1024-pixel width with `sips --resampleWidth 1024 FILE.png`.
+5. Name the file after the screenshot it replaces (for example
+   `study-answer.png`) and promote it:
 
 ```bash
-./Scripts/capture-doc-screenshots.sh /tmp/neoanki2-doc-screenshots
-./Scripts/promote-doc-screenshots.sh /tmp/neoanki2-doc-screenshots
-swift Scripts/validate-docs.swift --require-screenshots --check-screenshot-freshness
+./Scripts/promote-doc-screenshots.sh ~/Desktop/study-answer.png
+swift Scripts/validate-docs.swift --require-screenshots
 ```
 
-Review and commit the generated images and manifest together. Never edit
-`sourceSHA`, timestamps, or checksums by hand. Follow the workspace desktop
-isolation policy when choosing an environment for capture.
+Promotion accepts PNG files or a directory of them, and any subset of the
+documented screenshots. It rejects a name no feature in `docs/features.json`
+references, an image smaller than 1024 × 674 pixels, and one that is not an
+8-bit RGBA window capture with transparent corners. For each image it copies
+the file into `docs/assets/screenshots/` and rewrites that image's manifest
+entry with its dimensions, SHA-256, capture time, and source revision
+(`HEAD`, or `--source-sha SHA` if you photographed another commit). Other
+entries are unchanged. A screenshot new to the manifest needs
+`--scenario NAME.png="what it shows"`. Never edit `sourceSHA`, timestamps, or
+checksums by hand. Review and commit the images and the manifest together.
 
-When a refreshed capture is pixel-for-pixel identical, Git may record only the
-new manifest rather than a binary PNG change. The manifest's source commit and
-per-image checksums remain the evidence that the full generated set was freshly
-captured; validation checks both.
-
-Capture records each image's source SHA, UTC capture date, pixel dimensions,
-scenario, and identifiers that were required to be visible. Both capture and
-promotion reject a missing or malformed manifest, mismatched dimensions, or an
-incomplete screenshot set. Promotion copies the generated manifest beside the
-images in `docs/assets/screenshots/`.
+Entries promoted as a whole set by the retired capture harness share the
+manifest's top-level `sourceSHA` and `capturedAt`, and list the
+`expectedVisibleIdentifiers` the harness proved visible. A hand-taken
+screenshot records its own `sourceSHA` and `capturedAt` and has no
+identifiers.
 
 Published captures are 1024 physical pixels wide. The site caps their rendered
 width to 512 CSS pixels on 2x displays and 341 CSS pixels on 3x displays, so a
