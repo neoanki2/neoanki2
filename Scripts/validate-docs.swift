@@ -91,7 +91,7 @@ struct ScreenshotManifest: Decodable {
 
 struct InfrastructureChangeReview: Decodable {
     let schemaVersion: Int
-    let diffSHA256: String
+    let contentSHA256: String
     let files: [String]
     let reason: String
 }
@@ -198,6 +198,50 @@ func gitOutput(arguments: [String]) throws -> (status: Int32, data: Data) {
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return (process.terminationStatus, data)
+}
+
+/// The digest an infrastructure change review records: each reviewed file's mode and blob ID at
+/// the merge base and at HEAD, or `absent`. Blob IDs name exact contents, so unlike patch text
+/// the digest is the same for every git version, diff configuration, and machine, and any later
+/// edit to a reviewed file still changes it.
+func infrastructureReviewDigest(baseRef: String, files: [String]) throws -> String? {
+    let mergeBase = try gitOutput(arguments: ["merge-base", baseRef, "HEAD"])
+    guard mergeBase.status == 0 else { return nil }
+    let base = String(decoding: mergeBase.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    func entries(at revision: String) throws -> [String: String]? {
+        let listing = try gitOutput(arguments: ["ls-tree", "-r", "-z", "--full-tree", revision, "--"] + files)
+        guard listing.status == 0 else { return nil }
+        var result: [String: String] = [:]
+        for record in listing.data.split(separator: 0) {
+            // "<mode> <type> <object>\t<path>"
+            let line = String(decoding: record, as: UTF8.self)
+            guard let tab = line.firstIndex(of: "\t") else { return nil }
+            let fields = line[..<tab].split(separator: " ")
+            guard fields.count == 3 else { return nil }
+            result[String(line[line.index(after: tab)...])] = "\(fields[0]) \(fields[2])"
+        }
+        return result
+    }
+    guard let before = try entries(at: base), let after = try entries(at: "HEAD") else { return nil }
+    let text = files.map { "\($0)\u{0}\(before[$0] ?? "absent")\u{0}\(after[$0] ?? "absent")\n" }.joined()
+    return sha256Hex(Data(text.utf8))
+}
+
+// `--print-infrastructure-review-digest --base-ref REF` prints the digest for the files listed in
+// docs/infrastructure-change-review.json, to record as its contentSHA256.
+if arguments.contains("--print-infrastructure-review-digest") {
+    guard let baseIndex = CommandLine.arguments.firstIndex(of: "--base-ref"),
+          CommandLine.arguments.indices.contains(baseIndex + 1),
+          let data = try? Data(contentsOf: infrastructureReviewURL),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let files = object["files"] as? [String],
+          let digest = try? infrastructureReviewDigest(baseRef: CommandLine.arguments[baseIndex + 1], files: files)
+    else {
+        fputs("error: pass --base-ref REF and list the reviewed files in docs/infrastructure-change-review.json\n", stderr)
+        exit(1)
+    }
+    print(digest)
+    exit(0)
 }
 
 guard
@@ -752,9 +796,10 @@ if let baseIndex = CommandLine.arguments.firstIndex(of: "--base-ref"),
                     fail("Missing or invalid docs/infrastructure-change-review.json")
                     exitWithFailuresIfNeeded()
                 }
-                if review.schemaVersion != 1 {
+                if review.schemaVersion != 2 {
                     fail(
-                        "Unsupported infrastructure change review schema version \(review.schemaVersion)"
+                        "Unsupported infrastructure change review schema version \(review.schemaVersion); "
+                            + "version 2 records contentSHA256 from --print-infrastructure-review-digest"
                     )
                 }
                 let reviewFiles = Set(review.files)
@@ -770,21 +815,16 @@ if let baseIndex = CommandLine.arguments.firstIndex(of: "--base-ref"),
                         "Infrastructure change review may contain only changed, mapped source files"
                     )
                 }
-                let patchResult = try gitOutput(
-                    arguments: [
-                        "diff", "--binary", "\(baseRef)...HEAD", "--",
-                    ] + review.files
-                )
-                if patchResult.status != 0 {
-                    fail("Could not compute the reviewed infrastructure diff")
-                } else {
-                    if sha256Hex(patchResult.data) != review.diffSHA256 {
+                if let digest = try infrastructureReviewDigest(baseRef: baseRef, files: review.files) {
+                    if digest != review.contentSHA256 {
                         fail(
                             "Infrastructure change review hash is stale; review the mapped source diff again"
                         )
                     } else {
                         reviewedInfrastructureFiles = reviewFiles
                     }
+                } else {
+                    fail("Could not compute the reviewed infrastructure digest")
                 }
             }
             let changedProductSources = changed.subtracting(reviewedInfrastructureFiles)
