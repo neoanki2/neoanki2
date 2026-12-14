@@ -32,7 +32,7 @@ struct IOSTransferJourneyTests {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
         #expect(MobileLibraryTool.importExport.title == "Import or Export")
-        let review = MobileImportReview(model: library.model)
+        let review = ImportReviewModel(model: library.model)
         await review.select(try write(MobileImportFixture.sampleJSON, named: "Sample.json", in: library))
 
         // Review Import lists the file's question.
@@ -56,7 +56,7 @@ struct IOSTransferJourneyTests {
     @Test func importRowProblemsThenFixedFileImports() async throws {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
-        let review = MobileImportReview(model: library.model)
+        let review = ImportReviewModel(model: library.model)
         await review.replace(with: try write(MobileImportFixture.rowsJSON(fixed: false), named: "Rows.json", in: library))
         #expect(review.canImport)
 
@@ -87,7 +87,7 @@ struct IOSTransferJourneyTests {
     @Test func unreadableImportFileFailsAndLeavesChooseFileAvailable() async throws {
         let library = try await IOSJourneyLibrary()
         defer { library.remove() }
-        let review = MobileImportReview(model: library.model)
+        let review = ImportReviewModel(model: library.model)
         await review.select(try write(MobileImportFixture.invalidJSON, named: "Sample.json", in: library))
         #expect(review.errorMessage?.isEmpty == false)
         #expect(review.pending == nil)

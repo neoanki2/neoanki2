@@ -9,19 +9,19 @@ import SQLite3
 @testable import NeoAnki2
 
 @MainActor
-private func makeModels() async throws -> (ItemsModel, DecksModel, ItemStore) {
+private func makeModels() async throws -> (ItemBrowserFeatureModel, DeckListFeatureModel, ItemStore) {
     let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-scope-home-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: url.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
     let mediaStore = await store.media
-    return (ItemsModel(store: store, mediaStore: mediaStore), DecksModel(store: store), store)
+    return (ItemBrowserFeatureModel(store: store, mediaStore: mediaStore), DeckListFeatureModel(store: store), store)
 }
 
 @MainActor
 private func addItem(
-    _ model: ItemsModel,
+    _ model: ItemBrowserFeatureModel,
     front: String,
     back: String,
     deckID: UUID? = nil
@@ -114,7 +114,7 @@ private func addItem(
     let (_, _, store) = try await makeModels()
     let library = SQLiteLibraryRepository(store: store)
     let heldReads = HeldSummaryReads(library: library)
-    let model = ItemsModel(library: library, mediaStore: nil,
+    let model = ItemBrowserFeatureModel(library: library, mediaStore: nil,
         reads: NativeLibraryReadCoordinator(library: heldReads))
     let deck = Deck(name: "Geography")
     _ = try await store.createDeck(deck)
@@ -401,8 +401,8 @@ private func addItem(
     await model.awaitReadModels()
     await decksModel.load()
 
-    let coldItems = ItemsModel(store: store, mediaStore: await store.media)
-    let coldDecks = DecksModel(store: store)
+    let coldItems = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
+    let coldDecks = DeckListFeatureModel(store: store)
     #expect(coldItems.needsInitialLoad)
     #expect(coldDecks.needsInitialLoad)
 
@@ -434,8 +434,8 @@ private func addItem(
     await decksModel.load()
 
     let snapshot = try await store.coldLibraryHomeSnapshot(scope: .allDecks)
-    let coldItems = ItemsModel(store: store, mediaStore: await store.media)
-    let coldDecks = DecksModel(store: store)
+    let coldItems = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
+    let coldDecks = DeckListFeatureModel(store: store)
     coldDecks.applyColdHomeSnapshot(snapshot)
     coldItems.applyColdHomeSnapshot(snapshot, scope: .allDecks)
 
@@ -488,7 +488,7 @@ private func addItem(
     let (_, _, store) = try await makeModels()
     let library = SQLiteLibraryRepository(store: store)
     let heldReads = HeldSummaryReads(library: library)
-    let model = ItemsModel(library: library, mediaStore: nil,
+    let model = ItemBrowserFeatureModel(library: library, mediaStore: nil,
         reads: NativeLibraryReadCoordinator(library: heldReads))
     let deck = Deck(name: "Geography")
     _ = try await store.createDeck(deck)
@@ -522,7 +522,7 @@ private func addItem(
 
     let scope = StudyScope.deck(deck.id, name: "Geography")
     let snapshot = try await store.coldLibrarySnapshot(scope: scope.filter)
-    let coldItems = ItemsModel(store: store, mediaStore: await store.media)
+    let coldItems = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     coldItems.applyColdSnapshot(snapshot, scope: scope)
 
     #expect(coldItems.items.map(\.title) == ["France"])
@@ -539,7 +539,7 @@ private func addItem(
     _ = await addItem(model, front: "Zebra", back: "Stripes")
     _ = await addItem(model, front: "Aardvark", back: "Ants")
 
-    let coldItems = ItemsModel(store: store, mediaStore: await store.media)
+    let coldItems = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     coldItems.tableSort = [KeyPathComparator(\.title, order: .forward)]
     let snapshot = try await store.coldLibrarySnapshot(scope: .allDecks)
     coldItems.applyColdSnapshot(snapshot, scope: .allDecks)
@@ -599,7 +599,7 @@ private func addItem(
     #expect(sqlite3_open(url.path, &db) == SQLITE_OK)
     defer { sqlite3_close(db) }
     #expect(sqlite3_exec(db, "UPDATE review_logs SET log = '{}';", nil, nil, nil) == SQLITE_OK)
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     // Configure authoring without loading a browser: only the command's own
     // post-commit summary can publish this recovery state.
     await model.configureAddItem(for: nil)
@@ -619,7 +619,7 @@ private func addItem(
     let deck = try await store.createDeck(Deck(name: "Empty scope"))
     let library = SQLiteLibraryRepository(store: store)
     let heldReads = HeldSummaryReads(library: library)
-    let model = ItemsModel(library: library, mediaStore: nil,
+    let model = ItemBrowserFeatureModel(library: library, mediaStore: nil,
         reads: NativeLibraryReadCoordinator(library: heldReads))
     await model.load()
     await heldReads.holdNextSummary()
@@ -640,7 +640,7 @@ private func addItem(
     let (_, _, store) = try await makeModels()
     let library = SQLiteLibraryRepository(store: store)
     let heldReads = HeldSummaryReads(library: library)
-    let model = ItemsModel(library: library, mediaStore: nil,
+    let model = ItemBrowserFeatureModel(library: library, mediaStore: nil,
         reads: NativeLibraryReadCoordinator(library: heldReads))
     await model.load()
     #expect(await addItem(model, front: "France", back: "Paris"))

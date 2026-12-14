@@ -9,9 +9,9 @@ permalink: /user/developer/performance-benchmarks/
 # Interaction performance benchmarks
 
 `Tests/NeoAnki2Tests/RealLibraryInteractionBenchmarkTests.swift` drives each
-user interaction through the code path its view uses: the Mac `ItemsModel`
-and `DecksModel` (the shell's names for the shared `ItemBrowserFeatureModel`
-and `DeckListFeatureModel`), the Mac `StudyModel`, the iOS
+user interaction through the code path its view uses: the shared
+`ItemBrowserFeatureModel` and `DeckListFeatureModel` the Mac browser and
+sidebar render, the Mac `StudyModel`, the iOS
 `LibraryFeatureModel`, and the shared feature, repository, and store layers. It is headless. No window, Simulator,
 or UI automation is involved. Every interaction runs warm-up iterations and
 then timed iterations, and reports the median and the nearest-rank 95th
@@ -89,28 +89,28 @@ same machine load. "Refresh after study" is from separate full runs.
 
 | Interaction | Platform | Code path | Before median / p95 (ms) | After median / p95 (ms) | Target (ms) | Status |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| Cold open to Home ready (Mac) | mac | `SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot` | 1166 / 1692 | 645 / 695 | 1000 | at-risk-iphone |
-| Cold open, maturity filled in (Mac) | mac | `initial Home apply + DecksModel/ItemsModel.refreshCounts` | new row | 1781 / 2771 | 1000 | over (off the first paint) |
+| Cold open to Home ready (Mac) | mac | `SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DeckListFeatureModel/ItemBrowserFeatureModel.applyColdHomeSnapshot` | 1166 / 1692 | 645 / 695 | 1000 | at-risk-iphone |
+| Cold open, maturity filled in (Mac) | mac | `initial Home apply + DeckListFeatureModel/ItemBrowserFeatureModel.refreshCounts` | new row | 1781 / 2771 | 1000 | over (off the first paint) |
 | Cold open to Home ready (iOS) | ios | `LibraryFeatureModel.bootstrap + awaitReadModels` | 1526 / 2284 | 2190 / 3266 (load 12; see round 2) | 1000 | over (off the first paint) |
 | Cold open to Home counts (iOS) | ios | `LibraryFeatureModel.bootstrap (initial Home projection)` | new row | 1041 / 1185 | 1000 | over |
 | Due counts refresh | mac+ios | `LibraryDueCountsModel.refresh(asOf:)` | 0.04 / 0.05 | 0.04 / 0.05 | 200 | ok |
 | Home refresh (iOS) | ios | `LibraryFeatureModel.refresh(asOf:)` | 5.5 / 6.0 | 4.9 / 5.2 | 200 | ok |
-| Home scope switch (Mac) | mac | `ItemsModel.loadHome(scope:) + courseProgress(in:)` | 17.9 / 174 | 15.5 / 56.1 | 200 | ok |
-| Sidebar due counts (Mac) | mac | `DecksModel.refreshCounts(asOf:)` | 2.4 / 2.6 | 2.2 / 2.5 | 200 | ok |
+| Home scope switch (Mac) | mac | `ItemBrowserFeatureModel.loadHome(scope:) + courseProgress(in:)` | 17.9 / 174 | 15.5 / 56.1 | 200 | ok |
+| Sidebar due counts (Mac) | mac | `DeckListFeatureModel.refreshCounts(asOf:)` | 2.4 / 2.6 | 2.2 / 2.5 | 200 | ok |
 | Home scope switch (iOS) | ios | `LibraryFeatureModel.scopeSummary(for:) + courseProgress(in:)` | 2.6 / 19.7 | 2.4 / 17.4 | 200 | ok |
 | Home statistics panel (warm) | mac+ios | `StatisticsWorkspace.home(scope:).refresh(force: false)` | 0.03 / 311 | 0.03 / 301 | 200 | over |
 | Home upcoming chart | mac+ios | `ScopeHomeUpcoming.days(points:asOf:rollover:)` | 0.08 / 0.08 | 0.07 / 0.08 | 50 | ok |
-| First Browse open after launch (Mac) | mac | `ItemsModel.load(scope: .allDecks) on a newly opened library` | new row | 105 / 250 | 200 | over |
+| First Browse open after launch (Mac) | mac | `ItemBrowserFeatureModel.load(scope: .allDecks) on a newly opened library` | new row | 105 / 250 | 200 | over |
 | First Library open after launch (iOS) | ios | `LibraryFeatureModel.loadBrowse(scope:) on a newly opened library` | new row | 99.2 / 108 | 200 | at-risk-iphone |
-| Open Browse, all decks (Mac) | mac | `ItemsModel.load(scope: .allDecks)` | 0.03 / 0.04 | 0.03 / 0.03 | 200 | ok |
-| Browse deck switch (Mac) | mac | `ItemsModel.load(scope: .deck)` | 0.03 / 13.6 | 0.03 / 43.7 | 200 | ok |
-| Browse search text (Mac) | mac | `ItemsModel.searchText → LibrarySearchExecution.filter` | 23.5 / 24.3 | 23.2 / 24.3 | 200 | ok |
-| Browse search tag (Mac) | mac | `ItemsModel.searchText → LibrarySearchExecution.filter` | 24.5 / 25.2 | 24.2 / 25.1 | 200 | ok |
-| Browse search is:due (Mac) | mac | `ItemsModel.searchText → LibrarySearchExecution.filter` | 2.1 / 2.2 | 2.1 / 2.2 | 200 | ok |
-| Browse search deck:<largest> (Mac) | mac | `ItemsModel.searchText → LibrarySearchExecution.filter` | 2.4 / 2.5 | 2.3 / 2.4 | 200 | ok |
-| Browse search added:7 (Mac) | mac | `ItemsModel.searchText → LibrarySearchExecution.filter` | 20.1 / 20.8 | 19.5 / 20.0 | 200 | ok |
-| Browse search is:new (Mac) | mac | `ItemsModel.searchText → LibrarySearchExecution.filter` | 27.9 / 28.9 | 26.9 / 27.8 | 200 | ok |
-| Browse sort by title (Mac) | mac | `ItemsModel.tableSort (detached sort)` | 331 / 345 | 332 / 344 | 200 | over |
+| Open Browse, all decks (Mac) | mac | `ItemBrowserFeatureModel.load(scope: .allDecks)` | 0.03 / 0.04 | 0.03 / 0.03 | 200 | ok |
+| Browse deck switch (Mac) | mac | `ItemBrowserFeatureModel.load(scope: .deck)` | 0.03 / 13.6 | 0.03 / 43.7 | 200 | ok |
+| Browse search text (Mac) | mac | `ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter` | 23.5 / 24.3 | 23.2 / 24.3 | 200 | ok |
+| Browse search tag (Mac) | mac | `ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter` | 24.5 / 25.2 | 24.2 / 25.1 | 200 | ok |
+| Browse search is:due (Mac) | mac | `ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter` | 2.1 / 2.2 | 2.1 / 2.2 | 200 | ok |
+| Browse search deck:<largest> (Mac) | mac | `ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter` | 2.4 / 2.5 | 2.3 / 2.4 | 200 | ok |
+| Browse search added:7 (Mac) | mac | `ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter` | 20.1 / 20.8 | 19.5 / 20.0 | 200 | ok |
+| Browse search is:new (Mac) | mac | `ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter` | 27.9 / 28.9 | 26.9 / 27.8 | 200 | ok |
+| Browse sort by title (Mac) | mac | `ItemBrowserFeatureModel.tableSort (detached sort)` | 331 / 345 | 332 / 344 | 200 | over |
 | Browse page change (Mac) | mac | `ItemBrowserPagination + visibleItems slice` | 0.03 / 0.03 | 0.03 / 0.03 | 50 | ok |
 | Browse body pass, all (Mac) | mac | `ItemBrowserView body: browserItems, selectedAffectedItemIDs, pagination, subtitle` | 0.32 / 0.35 | 0.31 / 0.34 | 50 | ok |
 | Browse body pass, needs attention (Mac) | mac | `ItemBrowserView body: browserItems, selectedAffectedItemIDs, pagination, subtitle` | 0.34 / 0.35 | 0.35 / 0.35 | 50 | ok |
@@ -123,16 +123,16 @@ same machine load. "Refresh after study" is from separate full runs.
 | Library sort change (iOS) | ios | `ItemBrowsing.arrange (detached)` | 13.4 / 126 | 14.3 / 132 | 200 | at-risk-iphone |
 | Tag usage list | mac+ios | `LibraryFeatureModel.tagUsage()` | 51.7 / 54.1 | 53.7 / 57.4 | 200 | ok |
 | Open item editor | mac+ios | `library.item(id:) + cardMaturityDetails + ItemEditorDraft` | 0.10 / 0.12 | 0.10 / 0.13 | 200 | ok |
-| Save item edit, row updated (Mac) | mac | `ItemsModel.updateItem(id:fieldSpans:…)` | 2.3 / 2.9 | 2.1 / 2.6 | 200 | ok |
-| Save item edit, counts settled (Mac) | mac | `ItemsModel.updateItem(id:fieldSpans:…) + committed refresh` | 702 / 720 | 235 / 250 | 200 | over |
+| Save item edit, row updated (Mac) | mac | `ItemBrowserFeatureModel.updateItem(id:fieldSpans:…)` | 2.3 / 2.9 | 2.1 / 2.6 | 200 | ok |
+| Save item edit, counts settled (Mac) | mac | `ItemBrowserFeatureModel.updateItem(id:fieldSpans:…) + committed refresh` | 702 / 720 | 235 / 250 | 200 | over |
 | Save item edit (iOS) | ios | `LibraryFeatureModel.commitItemEdit(_:)` | 426 / 448 | 246 / 295 | 200 | over |
-| Create item (Mac) | mac | `ItemsModel.addItem(fieldSpans:deckID:)` | 989 / 1375 | 321 / 351 | 200 | over |
+| Create item (Mac) | mac | `ItemBrowserFeatureModel.addItem(fieldSpans:deckID:)` | 989 / 1375 | 321 / 351 | 200 | over |
 | Create item (iOS) | ios | `LibraryFeatureModel.createItem(itemType:deckID:values:)` | 407 / 1510 | 144 / 247 | 200 | over |
 | Duplicate check while typing | mac+ios | `LibrarySearchExecution.possibleDuplicates` | 3.3 / 155 | 1.6 / 90.8 | 50 | over |
-| Bulk add tag, 100 items (Mac) | mac | `ItemsModel.changeTag(adding:itemIDs:)` | 1353 / 1466 | 457 / 482 | 200 | over |
-| Bulk add tag, 1,000 items (Mac) | mac | `ItemsModel.changeTag(adding:itemIDs:)` | 1918 / 1932 | 1039 / 1085 | 1000 | over |
-| Bulk move 100 items to deck (Mac) | mac | `ItemsModel.moveItems(ids:to:)` | 1394 / 1624 | 448 / 597 | 200 | over |
-| Undo organization batch (Mac) | mac | `ItemsModel.undoLastOrganizationBatch` | 1081 / 1081 | 363 / 363 | 200 | over |
+| Bulk add tag, 100 items (Mac) | mac | `ItemBrowserFeatureModel.changeTag(adding:itemIDs:)` | 1353 / 1466 | 457 / 482 | 200 | over |
+| Bulk add tag, 1,000 items (Mac) | mac | `ItemBrowserFeatureModel.changeTag(adding:itemIDs:)` | 1918 / 1932 | 1039 / 1085 | 1000 | over |
+| Bulk move 100 items to deck (Mac) | mac | `ItemBrowserFeatureModel.moveItems(ids:to:)` | 1394 / 1624 | 448 / 597 | 200 | over |
+| Undo organization batch (Mac) | mac | `ItemBrowserFeatureModel.undoLastOrganizationBatch` | 1081 / 1081 | 363 / 363 | 200 | over |
 | Start study, all decks (Mac) | mac | `StudyModel.startSession → continueOrStart` | 174 / 201 | 158 / 162 | 200 | at-risk-iphone |
 | Start study, all decks (iOS) | ios | `LibraryFeatureModel.beginStudy → continueOrStart` | 174 / 216 | 163 / 171 | 200 | at-risk-iphone |
 | Start study, largest deck (Mac) | mac | `StudyModel.startSession(scope: .deck)` | 232 / 266 | 226 / 241 | 200 | over |
@@ -145,7 +145,7 @@ same machine load. "Refresh after study" is from separate full runs.
 | Change grade | mac+ios | `StudyFeatureModel.changeLastGrade(to:) → revertReview + submitReview` | 861 / 1009 | 7.8 / 73.9 | 50 | over |
 | Skip card | mac+ios | `StudyFeatureModel.skipCurrentCard()` | 358 / 752 | 0.01 / 1.7 | 50 | ok |
 | Typed answer check | mac+ios | `StudyFeatureModel.updateTypedAnswer + submitTypedAnswer` | not comparable (0.00 / 0.00) | 1.4 / 1.7 | 50 | ok |
-| Refresh after study (Mac) | mac | `DecksModel.refreshCounts + ItemsModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance` | 590 / 1609 | 557 / 969 | 200 | over |
+| Refresh after study (Mac) | mac | `DeckListFeatureModel.refreshCounts + ItemBrowserFeatureModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance` | 590 / 1609 | 557 / 969 | 200 | over |
 | Grade and settle Home (iOS) | ios | `StudyFeatureModel.grade → onMutation → LibraryFeatureModel read models` | 199 / 251 | 115 / 129 | 200 | at-risk-iphone |
 | End study session (iOS) | ios | `LibraryFeatureModel.endStudy()` | 203 / 203 | 47.1 / 47.1 | 200 | ok |
 | Open Statistics (first after launch) | mac+ios | `StatisticsWorkspace.report().refresh on a newly opened library` | new row | 1938 / 2342 | 200 | over |
@@ -219,7 +219,7 @@ projection, and load inflated it the most. The rows that set first paint are
 
 - **Cold open.** The Mac now opens like iOS. Home shows the counts from a
   projection that reads no maturity evidence (`initialHomeSnapshot`). Then
-  `DecksModel.refreshCounts` and `ItemsModel.refreshCounts` fill in the
+  `DeckListFeatureModel.refreshCounts` and `ItemBrowserFeatureModel.refreshCounts` fill in the
   new/learning/mature breakdown in place. Until then, `ScopeCardCountsView`
   shows new, learning, and review counts. The cold maturity read now decodes
   only the review fields maturity uses and skips the scheduling audit. It
@@ -368,7 +368,7 @@ projection, and load inflated it the most. The rows that set first paint are
 - **Counts settling after an edit, create, or bulk change, about 250–600 ms.**
   The edited row appears within 3 ms (`Save item edit, row updated`), and the
   write itself is a small part of the total. The rest is reading, off the main
-  actor. The Mac `ItemsModel` reloads every browse row (about 100 ms) after its
+  actor. On the Mac, `ItemBrowserFeatureModel` reloads every browse row (about 100 ms) after its
   own writes. The scope summary and deck counts scan the card table (about
   60 ms each). Patching only the changed browse rows would remove the largest
   part. A larger SQLite page cache made no measurable difference.

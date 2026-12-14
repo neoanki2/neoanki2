@@ -1,19 +1,20 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2
 
 @MainActor
-private func makeDecksModel() async throws -> (DecksModel, ItemStore) {
+private func makeDecksModel() async throws -> (DeckListFeatureModel, ItemStore) {
     let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-decks-crud-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")
     let store = try ItemStore(databaseURL: databaseURL)
     try await store.bootstrap()
-    return (DecksModel(store: store), store)
+    return (DeckListFeatureModel(store: store), store)
 }
 
 @Test @MainActor func decksModelCreatesDeckAndSelectsIt() async throws {

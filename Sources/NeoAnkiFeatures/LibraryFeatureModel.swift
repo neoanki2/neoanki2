@@ -9,16 +9,27 @@ public enum FeatureLoadState: Sendable, Equatable {
     case failed(UserFacingError)
 }
 
-/// Mobile library presentation and device publication. Both native shells use
-/// the shared application commands and read coordinator; navigation and native
-/// table/editor behavior remain in their presentation adapters.
+/// The iOS library composition: lifecycle, home projections, sync, and device
+/// publication over the models both shells share. The deck list is a
+/// `DeckListFeatureModel` configured to unassign a deleted deck's items and to
+/// refresh through this model's read lane; each library list owns an
+/// `ItemBrowserFeatureModel` from `makeItemBrowser()`; every write runs through
+/// `LibraryDeckCommands`, `LibraryItemCommands`, and `LibraryItemOrganizer`.
 @MainActor @Observable
 public final class LibraryFeatureModel {
     public let dueCounts: LibraryDueCountsModel
     public private(set) var loadState: FeatureLoadState = .loading
-    public private(set) var allDecksSummary: ScopeSummary = .empty
-    public private(set) var unassignedSummary: ScopeSummary = .empty
-    public private(set) var decks: [DeckSummary] = []
+    /// The shared deck list. Home snapshots from `reload` feed it, and its
+    /// commands refresh every projection through this model.
+    @ObservationIgnored public private(set) lazy var deckList = DeckListFeatureModel(
+        library: library, deckRemoval: .policy(.unassignItems), reads: reads, features: features,
+        commandFinished: { [weak self] receipt, warnings in self?.recordCommand(receipt, warnings: warnings) },
+        onCommit: { [weak self] in self?.didMutate() })
+    public var allDecksSummary: ScopeSummary { deckList.allDecksSummary }
+    public var unassignedSummary: ScopeSummary { deckList.unassignedSummary }
+    public var decks: [DeckSummary] { deckList.summaries }
+    /// Rows of the most recent explicit `loadBrowse` or browse `reload`.
+    /// Library lists use their own `makeItemBrowser()` instead.
     public private(set) var items: [SavedItemSummary] = []
     public private(set) var itemTypes: [ItemType] = []
     public private(set) var includedItemTypeGroups: [IncludedItemTypeGroup] = []
@@ -49,10 +60,7 @@ public final class LibraryFeatureModel {
     public var selectedScope: DeckScope = .allDecks {
         didSet { if oldValue != selectedScope { browseScope = nil } }
     }
-    public var searchText = ""
-    public var sortOrder: ItemSortOrder = .createdAscending
     public var concealsAnswers = true
-    public var selectedItemIDs: Set<UUID> = []
     public var reminderSettings = ReminderSettings()
     public private(set) var syncEnabled = false
     /// Device-local restore locations supplied by the composition root.
@@ -161,8 +169,11 @@ public final class LibraryFeatureModel {
         didMutate()
     }
 
-    public var visibleItems: [SavedItemSummary] {
-        ItemBrowsing.arrange(items, sort: sortOrder, search: searchText)
+    /// A browser for one library list: its rows, the library query search,
+    /// and committed-change refreshes, which wait while Study is open.
+    public func makeItemBrowser() -> ItemBrowserFeatureModel {
+        ItemBrowserFeatureModel(library: library, mediaStore: mediaStore, reads: reads,
+            refreshesAutomatically: { [weak self] in self?.activeStudy == nil })
     }
 
     public func bootstrap(startSync: Bool? = nil) async {
@@ -242,11 +253,10 @@ public final class LibraryFeatureModel {
         try Task.checkCancellation()
         let selection = selectedScope
         let scope = demand.contains(.browse) ? (browseScope ?? selectedScope) : selectedScope
-        let sort = sortOrder
         await acquireReload()
         defer { releaseReload() }
         try Task.checkCancellation()
-        guard selection == selectedScope, sort == sortOrder else { return }
+        guard selection == selectedScope else { return }
         var snapshotTime = now
         while true {
             try Task.checkCancellation()
@@ -254,13 +264,13 @@ public final class LibraryFeatureModel {
             let committedRevision = libraryRevision
             let data: NativeLibrarySnapshot
             do {
-                data = try await reads.load(scope: scope, sort: sort, demand: demand, asOf: snapshotTime)
+                data = try await reads.load(scope: scope, demand: demand, asOf: snapshotTime)
             } catch {
                 // A canceled operation is finished, even if a concurrent commit
                 // also made its snapshot obsolete. Never reissue canceled work.
                 try Task.checkCancellation()
                 if error is CancellationError { throw error }
-                guard selection == selectedScope, sort == sortOrder else { return }
+                guard selection == selectedScope else { return }
                 if revision != studyMutationRevision || committedRevision != libraryRevision {
                     snapshotTime = max(snapshotTime, .now)
                     continue
@@ -268,22 +278,19 @@ public final class LibraryFeatureModel {
                 throw error
             }
             try Task.checkCancellation()
-            guard selection == selectedScope, sort == sortOrder else { return }
+            guard selection == selectedScope else { return }
             guard revision == studyMutationRevision, committedRevision == libraryRevision else {
                 snapshotTime = max(snapshotTime, .now)
                 continue
             }
             if let snapshot = data.home {
-                allDecksSummary = snapshot.allDecksSummary
-                unassignedSummary = snapshot.unassignedSummary
-                decks = snapshot.deckSummaries
+                deckList.applyColdHomeSnapshot(snapshot)
                 itemTypes = snapshot.itemTypes.itemTypes
                 firstStudy.reconcile(deckIDs: Set(snapshot.deckSummaries.map(\.id)))
             }
             if let rows = data.items, browseScope == nil || browseScope == scope {
                 browseScope = scope
                 items = rows
-                selectedItemIDs.formIntersection(Set(rows.map(\.id)))
             }
             if let catalog = data.catalog {
                 itemTypes = catalog.allItemTypes
@@ -563,52 +570,53 @@ public final class LibraryFeatureModel {
         await refresh()
     }
 
-    /// Shared deck commands; receipts and recovery warnings join the library's.
-    @ObservationIgnored private lazy var deckCommands = LibraryDeckCommands(library: library,
-        commandFinished: { [weak self] receipt, warnings in self?.recordCommand(receipt, warnings: warnings) })
+    // Deck commands run through the shared deck list, which records receipts
+    // here and refreshes every projection through `didMutate`.
 
     public func createDeck(name: String, parentID: UUID?, newCardsPerDay: Int?) async throws {
-        try await deckCommands.create(name: name, parentID: parentID, newCardsPerDay: newCardsPerDay)
-        didMutate()
+        try await deckList.addDeck(name: name, parentID: parentID, newCardsPerDay: newCardsPerDay)
     }
 
     public func updateDeck(id: UUID, name: String, parentID: UUID?, newCardsPerDay: Int?,
                            includeInAllDecksStudy: Bool? = nil) async throws {
-        try await deckCommands.update(id: id) { deck in
-            deck.name = name
-            deck.parentID = parentID
-            deck.newCardsPerDay = newCardsPerDay
-            if let includeInAllDecksStudy { deck.includeInAllDecksStudy = includeInAllDecksStudy }
-        }
-        didMutate()
+        try await deckList.saveDeck(id: id, name: name, parentID: parentID, newCardsPerDay: newCardsPerDay,
+                                    includeInAllDecksStudy: includeInAllDecksStudy)
     }
 
     public func deckDeletionImpact(id: UUID, policy: DeckDeletionPolicy) async throws -> DeckDeletionImpact {
-        try await deckCommands.deletionImpact(id: id, removal: .policy(policy))
+        try await deckList.deckDeletionImpact(id: id, removal: .policy(policy))
     }
 
     public func deleteDeck(id: UUID, policy: DeckDeletionPolicy) async throws {
-        _ = try await deckCommands.delete(id: id, removal: .policy(policy))
-        didMutate()
+        try await deckList.removeDeck(id: id, removal: .policy(policy))
     }
 
     public func resetDeckProgress(id: UUID) async throws {
-        _ = try await deckCommands.resetProgress(id: id)
-        didMutate()
+        try await deckList.resetDeckProgress(id: id)
     }
 
     public func item(id: UUID) async throws -> (item: Item, itemType: ItemType)? {
         try await library.item(id: id)
     }
 
+    /// Saves a New Item form's draft, the input both shells create items from.
+    public func createItem(_ draft: ItemEditorDraft) async throws {
+        try await create(draft.item())
+    }
+
+    /// Creates an item from finished values, for programmatic callers such as
+    /// fixtures; editors save their draft with `createItem(_:)`.
     public func createItem(itemType: ItemType, deckID: UUID?, values: [UUID: ContentValue], tags: [String] = []) async throws {
-        let item = Item(
+        try await create(Item(
             itemTypeID: itemType.id,
             fields: itemType.fields.map { FieldValue(fieldID: $0.id, value: values[$0.id] ?? .empty) }
                 + itemType.lists.compactMap { list in values[list.id].map { FieldValue(fieldID: list.id, value: $0) } },
             tags: tags,
             deckID: deckID
-        )
+        ))
+    }
+
+    private func create(_ item: Item) async throws {
         let libraryWasEmpty = loadState == .ready && allDecksSummary.itemCount == 0
         _ = try await itemCommands.create(item)
         firstStudy.itemCreated(libraryWasEmpty: libraryWasEmpty)
@@ -708,7 +716,6 @@ public final class LibraryFeatureModel {
 
     public func deleteItems(_ ids: Set<UUID>) async throws {
         _ = try await itemCommands.delete(ids)
-        selectedItemIDs.subtract(ids)
         didMutate()
     }
 

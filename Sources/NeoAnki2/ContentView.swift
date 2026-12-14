@@ -27,9 +27,9 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PortableDeckOpenRequests.self) private var portableDeckOpenRequests
-    @Environment(MacCloudSyncStatusModel.self) private var syncStatusModel: MacCloudSyncStatusModel?
-    @Bindable var itemsModel: ItemsModel
-    @Bindable var decksModel: DecksModel
+    @Environment(SyncStatusFeatureModel.self) private var syncStatusModel: SyncStatusFeatureModel?
+    @Bindable var itemsModel: ItemBrowserFeatureModel
+    @Bindable var decksModel: DeckListFeatureModel
     @Bindable var schedulingModel: SchedulingModel
     @Bindable var vocabularyLibraryModel: VocabularyPackLibraryModel
     @State private var appSession = AppSession(route: AppLaunchPresentation.initialRoute)
@@ -166,8 +166,8 @@ struct ContentView: View {
     }
 
     init(
-        itemsModel: ItemsModel,
-        decksModel: DecksModel,
+        itemsModel: ItemBrowserFeatureModel,
+        decksModel: DeckListFeatureModel,
         schedulingModel: SchedulingModel,
         vocabularyLibraryModel: VocabularyPackLibraryModel,
         library: any LibraryRepository,

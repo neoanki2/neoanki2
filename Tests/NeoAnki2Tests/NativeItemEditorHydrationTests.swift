@@ -2,6 +2,7 @@ import AppKit
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 import Testing
 @testable import NeoAnki2
@@ -260,11 +261,11 @@ import Testing
             .init(fieldID: image.id, value: .media(reference)),
         ])
         _ = try await store.createItem(item)
-        let model = ItemsModel(store: store, mediaStore: media)
+        let model = ItemBrowserFeatureModel(store: store, mediaStore: media)
         await model.load()
         var appeared = false
         let hosting = NSHostingView(rootView: NavigationStack {
-            AddItemView(model: model, decksModel: DecksModel(store: store), editingItem: item, editingItemType: type)
+            AddItemView(model: model, decksModel: DeckListFeatureModel(store: store), editingItem: item, editingItemType: type)
                 .onAppear { appeared = true }
         })
         hosting.frame = NSRect(x: 0, y: 0, width: 800, height: 3000)

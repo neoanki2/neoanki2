@@ -69,14 +69,25 @@ struct SharedDesignSystemAccessibilityTests {
                    backgrounds: [RGB(hex: 0x000000), RGB(hex: 0x242426), RGB(hex: 0x363638)]),
     ]
 
-    /// The iOS app's AccentColor asset (standard and high contrast). The test
-    /// process has no app asset catalog, so `Color.accentColor` would resolve
-    /// to this Mac's system accent instead.
-    private static func iOSAccentColors() throws -> [RGB] {
+    /// One value of the iOS app's AccentColor asset and the appearance it
+    /// serves. The test process has no app asset catalog, so `Color.accentColor`
+    /// would resolve to this Mac's system accent instead.
+    private struct AccentEntry {
+        let isDark: Bool
+        let isHighContrast: Bool
+        let rgb: RGB
+
+        func serves(_ appearance: Appearance) -> Bool {
+            isDark == (appearance.scheme == .dark) && isHighContrast == (appearance.contrast == .increased)
+        }
+    }
+
+    private static func iOSAccentEntries() throws -> [AccentEntry] {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Platforms/iOS/Assets.xcassets/AccentColor.colorset/Contents.json")
         struct Asset: Decodable {
-            struct Entry: Decodable { let color: Value }
+            struct Variant: Decodable { let appearance: String; let value: String }
+            struct Entry: Decodable { let appearances: [Variant]?; let color: Value }
             struct Value: Decodable { let components: [String: String] }
             let colors: [Entry]
         }
@@ -87,9 +98,15 @@ struct SharedDesignSystemAccessibilityTests {
                 guard let value = entry.color.components[name].flatMap(Double.init) else { throw MissingComponent() }
                 return value
             }
-            return RGB(try component("red"), try component("green"), try component("blue"))
+            let variants = entry.appearances ?? []
+            return AccentEntry(
+                isDark: variants.contains { $0.appearance == "luminosity" && $0.value == "dark" },
+                isHighContrast: variants.contains { $0.appearance == "contrast" && $0.value == "high" },
+                rgb: RGB(try component("red"), try component("green"), try component("blue")))
         }
     }
+
+    private static func iOSAccentColors() throws -> [RGB] { try iOSAccentEntries().map(\.rgb) }
 
     private func resolve(_ color: Color, _ appearance: Appearance) -> Resolved {
         var environment = EnvironmentValues()
@@ -128,6 +145,22 @@ struct SharedDesignSystemAccessibilityTests {
         }
     }
 
+    /// The asset is the window tint: UIKit alerts, confirmation dialogs, and
+    /// any `Color.accentColor` the root `.tint` does not reach draw text in it.
+    /// Each appearance must have its own value that meets AA as text.
+    @Test func appAccentTextMeetsAAOnEverySystemBackground() throws {
+        let entries = try Self.iOSAccentEntries()
+        for appearance in Self.appearances {
+            let matches = entries.filter { $0.serves(appearance) }
+            #expect(matches.count == 1, "AccentColor has exactly one value for \(appearance)")
+            guard let accent = matches.first else { continue }
+            for background in appearance.backgrounds {
+                let ratio = accent.rgb.contrast(with: background)
+                #expect(ratio >= 4.5, "Accent \(accent.rgb) as text on \(background) in \(appearance): \(ratio)")
+            }
+        }
+    }
+
     @Test func whiteLabelsMeetAAOnFilledPrimaryActions() {
         for appearance in Self.appearances {
             let pair = SharedDesignSystem.TextOnFill(foreground: .white, fill: SharedDesignSystem.mobilePrimaryActionFill)
@@ -147,7 +180,7 @@ struct SharedDesignSystemAccessibilityTests {
 
     @Test func cardSetupEmptyHoleMeetsAAAndInvertsForIncreasedContrast() throws {
         let accents = try Self.iOSAccentColors()
-        #expect(accents.count == 2, "AccentColor keeps a standard and a high-contrast value")
+        #expect(accents.count == 4, "AccentColor keeps standard and high-contrast values for light and dark")
         for appearance in Self.appearances {
             let pair = SharedDesignSystem.emptyHoleColors(colorScheme: appearance.scheme, contrast: appearance.contrast)
             let ratio = minimumContrast(pair, appearance, accents: accents)

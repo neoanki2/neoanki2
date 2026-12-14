@@ -12,7 +12,7 @@ import Testing
 ///
 /// The steps run through the models behind the windows: VocabularyPackLibraryModel
 /// (Vocabulary Packs…), WordCaptureModel with the setup sheet's suggested
-/// bindings (File > Add Word… > Use Custom Item Type…), ItemsModel/DecksModel
+/// bindings (File > Add Word… > Use Custom Item Type…), ItemBrowserFeatureModel/DeckListFeatureModel
 /// (Browse and the sidebar), and PersonalVocabulary with KnownWordsView's
 /// catalog, filter labels, and empty-state text (Known Words). The pack is
 /// compiled from the UI fixture's JSONL entry with the same descriptor the UI

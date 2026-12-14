@@ -29,6 +29,14 @@ public struct LibraryItemCommands {
         self.commandFinished = commandFinished
     }
 
+    /// Saves a new item drafted in either shell's New Item form. Validation
+    /// and the field codec are the draft's, so both shells save the same item
+    /// for the same input. The saved row, or `nil` when the outcome was
+    /// recovered from a receipt.
+    public func create(_ draft: ItemEditorDraft, asOf now: Date = .now) async throws -> SavedItemSummary? {
+        try await create(try draft.item(), asOf: now)
+    }
+
     /// The saved row, or `nil` when the outcome was recovered from a receipt.
     public func create(_ item: Item, asOf now: Date = .now) async throws -> SavedItemSummary? {
         try await perform("create-item", input: try JSONEncoder().encode(item)) {

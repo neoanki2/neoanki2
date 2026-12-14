@@ -37,13 +37,13 @@ struct ItemTypesMobileView: View {
 struct TransferToolsView: View {
     @Bindable var model: MobileAppModel
     @State private var isChoosingFile = false
-    @State private var review: MobileImportReview
+    @State private var review: ImportReviewModel
     @State private var showImportTypeChooser = false
     @State private var libraryBackup: LibraryBackupFeatureModel?
 
     init(model: MobileAppModel) {
         self.model = model
-        _review = State(initialValue: MobileImportReview(model: model))
+        _review = State(initialValue: ImportReviewModel(model: model))
     }
 
     var body: some View {

@@ -75,10 +75,26 @@ Documentation publishing runs after integration.
 
 ## Focused suites
 
+Each library's tests live in the test target named after it, so a change to a
+library runs its own target first:
+
+| Test target | Tests |
+| --- | --- |
+| `NeoAnkiApplicationTests` | `NeoAnkiApplication` and `NeoAnkiWidgetContract`, with no CloudKit |
+| `NeoAnkiCloudSyncTests` | `NeoAnkiCloudSync`: the sync service, metadata store, SQLite adapter, transports, and bulk-sync simulations |
+| `NeoAnkiFeaturesTests` | `NeoAnkiFeatures` models, including the sync convergence contracts that drive them |
+| `NeoAnkiSharedUITests` | `NeoAnkiSharedUI` presentation, editor projection, and design-system rules |
+| `NeoAnkiMobileTests` | The iOS shell library (`NeoAnkiMobile`): the `IOS*JourneyTests` and app composition |
+| `NeoAnki2Tests` | The Mac executable (`@testable import NeoAnki2`) and its journeys |
+| `NeoAnkiAPITests`, `NeoAnkiReadingTests`, `NeoAnkiTimedMediaTests`, `NeoAnkiTextEditingTests`, `NeoAnkiVocabularyKitTests`, `NeoAnkiVocabularyCLITests`, `NeoAnkiTemplateMigrationTests`, `PoemDeckBuilderTests`, `ProseDeckBuilderTests` | The module of the same name |
+
 ```bash
 swift test --filter NeoAnkiAPITests --parallel
 swift test --filter NeoAnkiFeaturesTests --parallel
 swift test --filter NeoAnkiApplicationTests --parallel
+swift test --filter NeoAnkiCloudSyncTests --parallel
+swift test --filter NeoAnkiSharedUITests --parallel
+swift test --filter NeoAnkiMobileTests --parallel
 swift test --filter NeoAnki2Tests --parallel
 (cd NeoAnkiCore && swift test --parallel)
 ```
@@ -494,12 +510,13 @@ render, and assert what the screen would show:
   `MacPortableDeckJourneyTests`, `MacStoreReviewJourneyTests`,
   `MacStudySchedulingJourneyTests`, `MacVocabularyJourneyTests`, and
   `TemplatesItemTypesJourneyTests` in `Tests/NeoAnki2Tests`;
-- iPhone and iPad: the `IOS*JourneyTests` suites in `Tests/NeoAnki2Tests` and
+- iPhone and iPad: the `IOS*JourneyTests` suites in `Tests/NeoAnkiMobileTests` and
   `IOSSyncRecoveryJourneyTests` in `Tests/NeoAnkiFeaturesTests`.
 
 The library states they start from are built by the seeders and fixtures in
-`Tests/NeoAnki2Tests/Support` (for example `MacJourneyScenarioSeeder`) and the
-committed files in `Tests/NeoAnki2Tests/Fixtures`, which
+`Tests/NeoAnki2Tests/Support` (for example `MacJourneyScenarioSeeder`) and
+`Tests/NeoAnkiMobileTests/Support`, and the committed files in
+`Tests/NeoAnki2Tests/Fixtures`, which
 `neoanki-deck generate-ui-fixtures` regenerates. The UI-test seeders and
 fixtures that used to be compiled into the app targets were moved there or
 removed.

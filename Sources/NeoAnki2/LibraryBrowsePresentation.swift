@@ -1,5 +1,6 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 
 // Decisions the library window's views used to make inline. Keeping them here
@@ -44,7 +45,7 @@ enum BrowseModeNavigation {
     /// Shows browse mode with an empty search. Returns whether the scope's rows
     /// still have to be loaded; until then the browser shows its progress view.
     @discardableResult
-    static func open(_ session: AppSession, itemsModel: ItemsModel) -> Bool {
+    static func open(_ session: AppSession, itemsModel: ItemBrowserFeatureModel) -> Bool {
         itemsModel.searchText = ""
         let needsLoad = itemsModel.needsBrowseLoad
         if needsLoad { itemsModel.beginBrowseLoad() }

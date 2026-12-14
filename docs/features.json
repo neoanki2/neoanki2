@@ -40,7 +40,7 @@
       "Sources/PoemDeckBuilder"
     ],
     "sourceMarkers": ["CommandMenu(", "CommandGroup(", ": Commands {", ": View {", ".keyboardShortcut(", ".accessibilityIdentifier("],
-    "testRoots": ["Tests/NeoAnki2Tests", "Tests/NeoAnkiApplicationTests", "Tests/NeoAnkiFeaturesTests", "Tests/PoemDeckBuilderTests", "Tests/NeoAnkiTextEditingTests"],
+    "testRoots": ["Tests/NeoAnki2Tests", "Tests/NeoAnkiApplicationTests", "Tests/NeoAnkiCloudSyncTests", "Tests/NeoAnkiFeaturesTests", "Tests/NeoAnkiMobileTests", "Tests/NeoAnkiSharedUITests", "Tests/NeoAnkiTemplateMigrationTests", "Tests/PoemDeckBuilderTests", "Tests/NeoAnkiTextEditingTests"],
     "testMarkers": ["func test", "@Test"],
     "excludedFiles": [
       "Tests/NeoAnki2Tests/DocumentationClaimsTests.swift"
@@ -76,14 +76,14 @@
         "Sources/NeoAnkiFeatures/VocabularyLanguageNames.swift"
       ],
       "tests": [
-        "Tests/NeoAnki2Tests/IOSVocabularyJourneyTests.swift",
+        "Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/PersonalVocabularyTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularyPlacementTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/KnownWordsImprovementTests.swift",
         "Tests/NeoAnkiVocabularyKitTests/VocabularyKnownWordsTests.swift",
-        "Tests/NeoAnkiApplicationTests/LearningTimeSyncTests.swift",
+        "Tests/NeoAnkiCloudSyncTests/LearningTimeSyncTests.swift",
         "Tests/NeoAnkiFeaturesTests/KnownWordGroupsTests.swift",
-        "Tests/NeoAnki2Tests/KnownWordsLanguageTests.swift",
+        "Tests/NeoAnkiSharedUITests/KnownWordsLanguageTests.swift",
         "Tests/NeoAnkiAPITests/APIVocabularyTests.swift",
         "Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift",
         "Extensions/Chrome/tests/unit.test.js",
@@ -118,7 +118,7 @@
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/LearningTimeTests.swift",
         "Tests/NeoAnkiApplicationTests/LearningTimeTrackerTests.swift",
-        "Tests/NeoAnkiApplicationTests/LearningTimeSyncTests.swift"
+        "Tests/NeoAnkiCloudSyncTests/LearningTimeSyncTests.swift"
       ]
     },
     {
@@ -126,7 +126,7 @@
       "name": "Create, group, and study image occlusion masks",
       "article": "user/content-and-media.md",
       "sources": ["Sources/NeoAnkiSharedUI/ImageOcclusionView.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Content/ImageOcclusion.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnki2Tests/ImageOcclusionCanvasTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImageOcclusionTests.swift", "Tests/NeoAnkiApplicationTests/SQLiteLibrarySyncAdapterTests.swift", "Tests/NeoAnkiAPITests/NeoAnkiAPIServiceTests.swift"]
+      "tests": ["Tests/NeoAnkiMobileTests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnkiSharedUITests/ImageOcclusionCanvasTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ImageOcclusionTests.swift", "Tests/NeoAnkiCloudSyncTests/SQLiteLibrarySyncAdapterTests.swift", "Tests/NeoAnkiAPITests/NeoAnkiAPIServiceTests.swift"]
     },
     {
       "id": "app-first-launch",
@@ -149,28 +149,28 @@
       "name": "Navigate the adaptive iPhone and iPad app",
       "article": "user/iphone-ipad.md",
       "sources": ["Platforms/iOS/NeoAnkiIOSApp.swift", "Sources/NeoAnkiApplication/AppSession.swift", "Sources/NeoAnkiIOS/MobileAppModel.swift", "Sources/NeoAnkiIOS/MobileRootView.swift", "Sources/NeoAnkiIOS/NeoAnkiIOSApp.swift", "Sources/NeoAnkiIOS/MobileAppComposition.swift", "Sources/NeoAnkiSharedUI/SharedDesignSystem.swift", "Sources/NeoAnkiIOS/MobileNavigationCatalog.swift", "Sources/NeoAnkiApplication/LibraryStorageLayout.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MobileAppCompositionTests.swift", "Tests/NeoAnkiApplicationTests/AppSessionTests.swift", "Tests/NeoAnkiFeaturesTests/AppDeepLinkTests.swift", "Tests/NeoAnkiApplicationTests/LibraryStorageLayoutTests.swift"]
+      "tests": ["Tests/NeoAnkiMobileTests/MobileAppCompositionTests.swift", "Tests/NeoAnkiApplicationTests/AppSessionTests.swift", "Tests/NeoAnkiFeaturesTests/AppDeepLinkTests.swift", "Tests/NeoAnkiApplicationTests/LibraryStorageLayoutTests.swift"]
     },
     {
       "id": "mobile-library-authoring",
       "name": "Browse, author, organize, and transfer on iOS",
       "article": "user/iphone-ipad.md",
-      "sources": ["Sources/NeoAnkiFeatures/LibraryFeatureModel.swift", "Sources/NeoAnkiApplication/NativeLibraryCommands.swift", "Sources/NeoAnkiApplication/NativeLibraryReadCoordinator.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/NativeCommandReceipt.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemMoveSelection.swift", "Sources/NeoAnkiIOS/ClozeSelectionEditor.swift", "Sources/NeoAnkiIOS/LibraryView.swift", "Sources/NeoAnkiIOS/ManagementViews.swift", "Sources/NeoAnkiTextEditing/RichText/RichSpanTextEditor.swift", "Sources/NeoAnkiTextEditing/ClozeSelectionTextView.swift", "Sources/NeoAnkiApplication/LatestAsyncWork.swift", "Sources/NeoAnkiIOS/MobileImportReview.swift", "Sources/NeoAnkiIOS/MobileItemFieldEditor.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/MediaAuthoringFeatureTests.swift", "Tests/NeoAnkiApplicationTests/LatestAsyncWorkTests.swift", "Tests/NeoAnkiFeaturesTests/NativeCommandCompletionTests.swift", "Tests/NeoAnki2Tests/IOSNavigationAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/IOSTransferJourneyTests.swift"]
+      "sources": ["Sources/NeoAnkiFeatures/LibraryFeatureModel.swift", "Sources/NeoAnkiFeatures/ItemBrowserFeatureModel.swift", "Sources/NeoAnkiFeatures/DeckListFeatureModel.swift", "Sources/NeoAnkiApplication/NativeLibraryCommands.swift", "Sources/NeoAnkiApplication/NativeLibraryReadCoordinator.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/NativeCommandReceipt.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/ItemMoveSelection.swift", "Sources/NeoAnkiIOS/ClozeSelectionEditor.swift", "Sources/NeoAnkiIOS/LibraryView.swift", "Sources/NeoAnkiIOS/ManagementViews.swift", "Sources/NeoAnkiTextEditing/RichText/RichSpanTextEditor.swift", "Sources/NeoAnkiTextEditing/ClozeSelectionTextView.swift", "Sources/NeoAnkiApplication/LatestAsyncWork.swift", "Sources/NeoAnkiIOS/MobileImportReview.swift", "Sources/NeoAnkiIOS/MobileItemFieldEditor.swift"],
+      "tests": ["Tests/NeoAnkiFeaturesTests/MediaAuthoringFeatureTests.swift", "Tests/NeoAnkiApplicationTests/LatestAsyncWorkTests.swift", "Tests/NeoAnkiFeaturesTests/NativeCommandCompletionTests.swift", "Tests/NeoAnkiFeaturesTests/IOSSharedLibraryModelsTests.swift", "Tests/NeoAnkiMobileTests/IOSNavigationAuthoringJourneyTests.swift", "Tests/NeoAnkiMobileTests/IOSTransferJourneyTests.swift"]
     },
     {
       "id": "mobile-study",
       "name": "Complete native mobile study sessions",
       "article": "user/iphone-ipad.md",
       "sources": ["Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift", "Sources/NeoAnkiIOS/StudySessionView.swift", "Sources/NeoAnkiFeatures/StudySessionPresentation.swift", "Sources/NeoAnkiFeatures/MobileShellPresentation.swift", "Sources/NeoAnkiSharedUI/MobileNavigationState.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/AudioSubmissionFeatureTests.swift", "Tests/NeoAnkiFeaturesTests/StudySaveLatencyTests.swift", "Tests/NeoAnki2Tests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionPresentationTests.swift"]
+      "tests": ["Tests/NeoAnkiFeaturesTests/AudioSubmissionFeatureTests.swift", "Tests/NeoAnkiFeaturesTests/StudySaveLatencyTests.swift", "Tests/NeoAnkiMobileTests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionPresentationTests.swift"]
     },
     {
       "id": "mobile-saved-responses",
       "name": "Manage local saved spoken responses on iOS",
       "article": "user/iphone-ipad.md",
       "sources": ["Sources/NeoAnkiFeatures/SavedResponsesFeatureModel.swift", "Sources/NeoAnkiSharedUI/SavedResponsesScreen.swift", "Sources/NeoAnkiIOS/SavedResponsesMobileView.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/AudioSubmissionFeatureTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyResponseTests.swift", "Tests/NeoAnki2Tests/SavedResponsesPresentationTests.swift"]
+      "tests": ["Tests/NeoAnkiFeaturesTests/AudioSubmissionFeatureTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyResponseTests.swift", "Tests/NeoAnkiSharedUITests/SavedResponsesPresentationTests.swift"]
     },
     {
       "id": "mobile-due-counts",
@@ -184,7 +184,7 @@
       "name": "Opt in to offline-first private CloudKit sync",
       "article": "user/sync-reminders-widgets.md",
       "sources": ["Platforms/iOS/IOSPlatformServices.swift", "Sources/NeoAnki2/MacCloudSyncSettings.swift", "Sources/NeoAnki2/MacCloudSyncStatusModel.swift", "Sources/NeoAnkiFeatures/SyncStatusFeatureModel.swift", "Sources/NeoAnki2/NeoAnki2App.swift", "Sources/NeoAnkiCloudSync/CKSyncEngineTransport.swift", "Sources/NeoAnkiCloudSync/CloudRequestPacer.swift", "Sources/NeoAnkiCloudSync/SyncTransferMetrics.swift", "Sources/NeoAnkiCloudSync/LibraryZoneChangeFetcher.swift", "Sources/NeoAnkiCloudSync/OfflineFirstSyncService.swift", "Sources/NeoAnkiCloudSync/SQLiteLibrarySyncAdapter.swift", "Sources/NeoAnkiCloudSync/SyncMergePolicy.swift", "Sources/NeoAnkiCloudSync/SyncMetadataStore.swift", "Sources/NeoAnkiCloudSync/IndexedSyncMetadata.swift", "Sources/NeoAnkiFeatures/LibraryFeatureModel.swift", "Sources/NeoAnkiApplication/SyncIssuePresentation.swift", "Sources/NeoAnkiFeatures/MissingMediaCheckModel.swift", "Sources/NeoAnkiSharedUI/MediaRecoveryViews.swift", "Sources/NeoAnkiSharedUI/SyncStatusView.swift", "Sources/NeoAnkiFeatures/SyncStatusPresentation.swift", "Sources/NeoAnkiIOS/MobilePasteboard.swift", "Sources/NeoAnkiApplication/LibraryMediaReferenceScanning.swift", "Sources/NeoAnkiApplication/LibraryStorageLayout.swift", "Sources/NeoAnkiCloudSync/LazySyncCoordinator.swift", "Sources/NeoAnkiCloudSync/OfflineFirstSyncServiceFactory.swift", "Sources/NeoAnkiFeatures/UserDefaultsMobileSettingsStore.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/SyncConvergenceContractTests.swift", "Tests/NeoAnkiFeaturesTests/OfflineStudyReconnectTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift", "Tests/NeoAnkiFeaturesTests/VideoMinedSetSyncTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemSourceTests.swift", "Tests/NeoAnkiFeaturesTests/SyncLiveUpdateTests.swift", "Tests/NeoAnki2Tests/MacCloudSyncStatusModelTests.swift", "Tests/NeoAnkiFeaturesTests/SyncStatusFeatureModelTests.swift", "Tests/NeoAnkiFeaturesTests/SyncStatusPresentationTests.swift", "Tests/NeoAnki2Tests/ObservableTestReadiness.swift", "Tests/NeoAnkiApplicationTests/CKSyncEngineTransportTests.swift", "Tests/NeoAnkiApplicationTests/LibraryZoneChangeFetcherTests.swift", "Tests/NeoAnkiApplicationTests/OfflineFirstSyncServiceTests.swift", "Tests/NeoAnkiApplicationTests/BulkSyncSimulationTests.swift", "Tests/NeoAnkiApplicationTests/CloudRequestPacerTests.swift", "Tests/NeoAnkiApplicationTests/SQLiteLibrarySyncAdapterTests.swift", "Tests/NeoAnkiApplicationTests/SyncMergePolicyTests.swift", "Tests/NeoAnkiApplicationTests/SyncStateMachineTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/SyncedReviewSchedulingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/SynchronizedTypeDeletionTests.swift", "Tests/NeoAnkiApplicationTests/SyncMetadataStoreTests.swift", "Tests/NeoAnkiApplicationTests/IndexedSyncMetadataTests.swift", "Tests/NeoAnkiApplicationTests/SyncEnergyTests.swift", "Tests/NeoAnkiFeaturesTests/AppDeepLinkTests.swift", "Tests/NeoAnkiApplicationTests/SyncIssuePresentationTests.swift", "Tests/NeoAnkiApplicationTests/SyncMediaRecoveryTests.swift", "Tests/NeoAnkiFeaturesTests/MissingMediaCheckModelTests.swift", "Tests/NeoAnkiFeaturesTests/IOSSyncRecoveryJourneyTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemRecordPagingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/MediaReferencePagingTests.swift", "Tests/NeoAnkiApplicationTests/LazySyncCoordinatorTests.swift", "Tests/NeoAnkiApplicationTests/LibraryStorageLayoutTests.swift", "Tests/NeoAnkiFeaturesTests/UserDefaultsMobileSettingsStoreTests.swift"]
+      "tests": ["Tests/NeoAnkiFeaturesTests/SyncConvergenceContractTests.swift", "Tests/NeoAnkiFeaturesTests/OfflineStudyReconnectTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceSyncTests.swift", "Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift", "Tests/NeoAnkiFeaturesTests/VideoMinedSetSyncTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemSourceTests.swift", "Tests/NeoAnkiFeaturesTests/SyncLiveUpdateTests.swift", "Tests/NeoAnki2Tests/MacCloudSyncStatusModelTests.swift", "Tests/NeoAnkiFeaturesTests/SyncStatusFeatureModelTests.swift", "Tests/NeoAnkiFeaturesTests/SyncStatusPresentationTests.swift", "Tests/NeoAnki2Tests/ObservableTestReadiness.swift", "Tests/NeoAnkiCloudSyncTests/CKSyncEngineTransportTests.swift", "Tests/NeoAnkiCloudSyncTests/LibraryZoneChangeFetcherTests.swift", "Tests/NeoAnkiCloudSyncTests/OfflineFirstSyncServiceTests.swift", "Tests/NeoAnkiCloudSyncTests/BulkSyncSimulationTests.swift", "Tests/NeoAnkiCloudSyncTests/CloudRequestPacerTests.swift", "Tests/NeoAnkiCloudSyncTests/SQLiteLibrarySyncAdapterTests.swift", "Tests/NeoAnkiCloudSyncTests/SyncMergePolicyTests.swift", "Tests/NeoAnkiCloudSyncTests/SyncStateMachineTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/SyncedReviewSchedulingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/SynchronizedTypeDeletionTests.swift", "Tests/NeoAnkiCloudSyncTests/SyncMetadataStoreTests.swift", "Tests/NeoAnkiCloudSyncTests/IndexedSyncMetadataTests.swift", "Tests/NeoAnkiCloudSyncTests/SyncEnergyTests.swift", "Tests/NeoAnkiFeaturesTests/AppDeepLinkTests.swift", "Tests/NeoAnkiCloudSyncTests/SyncIssuePresentationTests.swift", "Tests/NeoAnkiCloudSyncTests/SyncMediaRecoveryTests.swift", "Tests/NeoAnkiFeaturesTests/MissingMediaCheckModelTests.swift", "Tests/NeoAnkiFeaturesTests/IOSSyncRecoveryJourneyTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemRecordPagingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/MediaReferencePagingTests.swift", "Tests/NeoAnkiCloudSyncTests/LazySyncCoordinatorTests.swift", "Tests/NeoAnkiApplicationTests/LibraryStorageLayoutTests.swift", "Tests/NeoAnkiFeaturesTests/UserDefaultsMobileSettingsStoreTests.swift"]
     },
     {
       "id": "app-icon-badge",
@@ -220,7 +220,7 @@
       "name": "Create, nest, rename, and delete decks",
       "article": "user/library-and-decks.md",
       "sources": ["Sources/NeoAnki2/DeckSidebarView.swift", "Sources/NeoAnki2/DeckSidebarPrompts.swift", "Sources/NeoAnkiFeatures/DeckListFeatureModel.swift", "Sources/NeoAnkiFeatures/LibraryDeckCommands.swift", "Sources/NeoAnkiApplication/DeckHierarchy.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/DecksModelCRUDTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryDeckAndItemCommandsTests.swift", "Tests/NeoAnki2Tests/DeckDragInteractionTests.swift", "Tests/NeoAnkiApplicationTests/DeckHierarchyTests.swift"],
+      "tests": ["Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/DecksModelCRUDTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryDeckAndItemCommandsTests.swift", "Tests/NeoAnkiFeaturesTests/IOSSharedLibraryModelsTests.swift", "Tests/NeoAnki2Tests/DeckDragInteractionTests.swift", "Tests/NeoAnkiApplicationTests/DeckHierarchyTests.swift"],
       "screenshot": "assets/screenshots/decks-nested.png"
     },
     {
@@ -235,14 +235,14 @@
       "name": "Due breakdown, backlog, course progress, and workload preview",
       "article": "user/studying.md",
       "sources": ["Sources/NeoAnkiFeatures/ScopeDueBreakdown.swift", "Sources/NeoAnkiFeatures/ScopeHomeUpcoming.swift", "Sources/NeoAnkiFeatures/DeckWorkloadPreviewModel.swift", "Sources/NeoAnkiSharedUI/ScopeHomeWorkloadViews.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Statistics/DeckWorkloadProjection.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Models/ScopeSummary.swift", "Sources/NeoAnkiApplication/CourseStudyPath.swift", "Sources/NeoAnki2/ScopeHomeView.swift", "Sources/NeoAnki2/DeckSettingsView.swift", "Sources/NeoAnkiIOS/MobileRootView.swift"],
-      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/DailyNewCardLimitTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/NewCardsTomorrowTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/DeckWorkloadProjectionTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeWorkloadTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift", "Tests/NeoAnki2Tests/ScopeHomeUpcomingTests.swift"]
+      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/DailyNewCardLimitTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/NewCardsTomorrowTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/DeckWorkloadProjectionTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeWorkloadTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeUpcomingTests.swift"]
     },
     {
       "id": "library-items",
       "name": "Scope home, browse mode, and empty states",
       "article": "user/library-and-decks.md",
       "sources": ["Sources/NeoAnki2/ScopeHomeView.swift", "Sources/NeoAnkiFeatures/ScopeHomeUpcoming.swift", "Sources/NeoAnki2/ItemBrowserView.swift", "Sources/NeoAnki2/ItemBrowserPagination.swift", "Sources/NeoAnki2/LibraryBrowsePresentation.swift", "Sources/NeoAnki2/ScopeHomeEmptyStatePresentation.swift"],
-      "tests": ["Tests/NeoAnki2Tests/LibraryBrowseJourneyTests.swift", "Tests/NeoAnki2Tests/ItemsModelTests.swift", "Tests/NeoAnki2Tests/ItemBrowserPaginationTests.swift", "Tests/NeoAnki2Tests/ScopeHomeAndBrowseTests.swift", "Tests/NeoAnki2Tests/ScopeHomeUpcomingTests.swift", "Tests/NeoAnki2Tests/UserFlowPerformanceTests.swift", "Tests/NeoAnki2Tests/UserFlowPerformanceCompleteTests.swift", "Tests/NeoAnki2Tests/UserInteractionPerformanceTests.swift", "Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/RealLibraryInteractionBenchmarkTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyRelationRefreshTests.swift"],
+      "tests": ["Tests/NeoAnki2Tests/LibraryBrowseJourneyTests.swift", "Tests/NeoAnki2Tests/ItemsModelTests.swift", "Tests/NeoAnki2Tests/ItemBrowserPaginationTests.swift", "Tests/NeoAnki2Tests/ScopeHomeAndBrowseTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeUpcomingTests.swift", "Tests/NeoAnki2Tests/UserFlowPerformanceTests.swift", "Tests/NeoAnki2Tests/UserFlowPerformanceCompleteTests.swift", "Tests/NeoAnki2Tests/UserInteractionPerformanceTests.swift", "Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/RealLibraryInteractionBenchmarkTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyRelationRefreshTests.swift"],
       "screenshot": "assets/screenshots/library-populated.png"
     },
     {
@@ -317,7 +317,7 @@
       ],
       "tests": [
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/LanguagePairTests.swift",
-        "Tests/NeoAnkiApplicationTests/LanguagePairSyncTests.swift",
+        "Tests/NeoAnkiCloudSyncTests/LanguagePairSyncTests.swift",
         "Tests/NeoAnkiAPITests/APILanguagePairTests.swift",
         "Extensions/Chrome/tests/unit.test.js",
         "Extensions/Chrome/tests/integration.mjs"
@@ -362,21 +362,21 @@
       "name": "Add vocabulary with remembered dictionary–deck setups",
       "article": "user/authoring-items.md",
       "sources": ["Sources/NeoAnkiFeatures/WordCaptureModel.swift", "Sources/NeoAnkiFeatures/VocabularyDeckConfiguration.swift", "Sources/NeoAnkiSharedUI/WordCaptureView.swift", "Sources/NeoAnkiFeatures/WordCaptureSetupDefaults.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/WordCaptureTests.swift", "Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnki2Tests/IOSVocabularyJourneyTests.swift"]
+      "tests": ["Tests/NeoAnkiFeaturesTests/WordCaptureTests.swift", "Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift"]
     },
     {
       "id": "item-dictionary-lookup",
       "name": "Fill arbitrary item fields from a local dictionary",
       "article": "user/authoring-items.md",
       "sources": ["Sources/NeoAnkiSharedUI/DictionaryFieldLookupSection.swift", "Sources/NeoAnkiFeatures/DictionaryLookupModel.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSNavigationAuthoringJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/DictionaryLookupTests.swift", "Tests/NeoAnki2Tests/DictionaryAuthoringFlowTests.swift"]
+      "tests": ["Tests/NeoAnkiMobileTests/IOSNavigationAuthoringJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/DictionaryLookupTests.swift", "Tests/NeoAnki2Tests/DictionaryAuthoringFlowTests.swift"]
     },
     {
       "id": "content-text-rich",
       "name": "Text and rich-text fields",
       "article": "user/content-and-media.md",
       "sources": ["Sources/NeoAnkiTextEditing/PlainTextEditor.swift", "Sources/NeoAnkiTextEditing/EditingCommands.swift", "Sources/NeoAnkiTextEditing/RichText/RichTextFieldEditor.swift", "Sources/NeoAnkiTextEditing/RichText/RichTextEditing.swift", "Sources/NeoAnkiTextEditing/RichText/SpanAttributes.swift", "Sources/NeoAnkiTextEditing/RichText/AppKitSpanStyle.swift", "Sources/NeoAnkiTextEditing/RichText/UIKitSpanStyle.swift", "Sources/NeoAnkiTextEditing/RichText/RubyEditorRun.swift", "Sources/NeoAnkiTextEditing/NativeTextEditorPolicy.swift", "Sources/NeoAnkiSharedUI/RichSpanText.swift"],
-      "tests": ["Tests/NeoAnkiTextEditingTests/TextEditingTests.swift", "Tests/NeoAnki2Tests/LibraryBrowseJourneyTests.swift", "Tests/NeoAnkiTextEditingTests/RichTextEditingTests.swift", "Tests/NeoAnkiTextEditingTests/SpanFormattingTests.swift", "Tests/NeoAnki2Tests/RichSpanTextTests.swift"],
+      "tests": ["Tests/NeoAnkiTextEditingTests/TextEditingTests.swift", "Tests/NeoAnki2Tests/LibraryBrowseJourneyTests.swift", "Tests/NeoAnkiTextEditingTests/RichTextEditingTests.swift", "Tests/NeoAnkiTextEditingTests/SpanFormattingTests.swift", "Tests/NeoAnkiSharedUITests/RichSpanTextTests.swift"],
       "screenshot": "assets/screenshots/item-rich-text.png"
     },
     {
@@ -398,7 +398,7 @@
       "name": "Image, GIF, audio, and video fields",
       "article": "user/content-and-media.md",
       "sources": ["Sources/NeoAnkiApplication/AttachmentImagePreparer.swift", "Sources/NeoAnkiSharedUI/ImageAttachmentTransfer.swift", "Sources/NeoAnki2/MediaFieldEditor.swift", "Sources/NeoAnki2/MediaViews.swift", "Sources/NeoAnki2/MacMediaPlayerView.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Media/MediaStore.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Media/MediaValidation.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Media/MediaAsset.swift", "Sources/NeoAnkiFeatures/ReviewMediaAccessibility.swift"],
-      "tests": ["Tests/NeoAnkiApplicationTests/AttachmentImagePreparerTests.swift", "Tests/NeoAnki2Tests/ImageAttachmentTransferTests.swift", "Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/MediaImageLoaderTests.swift", "Tests/NeoAnki2Tests/ItemsModelMediaFlowTests.swift", "Tests/NeoAnki2Tests/ContextReviewMediaRegressionTests.swift"],
+      "tests": ["Tests/NeoAnkiApplicationTests/AttachmentImagePreparerTests.swift", "Tests/NeoAnkiSharedUITests/ImageAttachmentTransferTests.swift", "Tests/NeoAnki2Tests/MacDecksAuthoringJourneyTests.swift", "Tests/NeoAnki2Tests/MediaImageLoaderTests.swift", "Tests/NeoAnki2Tests/ItemsModelMediaFlowTests.swift", "Tests/NeoAnki2Tests/ContextReviewMediaRegressionTests.swift"],
       "screenshot": "assets/screenshots/item-media.png"
     },
     {
@@ -427,14 +427,14 @@
       "name": "Review due cards and introduce new material in order",
       "article": "user/studying.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase.swift", "Sources/NeoAnki2/StudyModel.swift", "Sources/NeoAnkiFeatures/StudyFeatureModel.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Study/StudyCardRelation.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/StudyCourseLessons.swift", "Sources/NeoAnkiApplication/CourseStudyPath.swift", "Sources/NeoAnkiSharedUI/StudyLessonReader.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSStudyPresentationJourneyTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyQueueOrderingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/RelatedQueueOrderingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyQueuePerformanceTests.swift", "Tests/NeoAnki2Tests/StudyModelTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift", "Tests/NeoAnkiFeaturesTests/StudyRepairFeatureTests.swift", "Tests/NeoAnkiFeaturesTests/ContextReviewOrderingRegressionTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift"]
+      "tests": ["Tests/NeoAnkiMobileTests/IOSStudyPresentationJourneyTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyQueueOrderingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/RelatedQueueOrderingTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/StudyQueuePerformanceTests.swift", "Tests/NeoAnki2Tests/StudyModelTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift", "Tests/NeoAnkiFeaturesTests/StudyRepairFeatureTests.swift", "Tests/NeoAnkiFeaturesTests/ContextReviewOrderingRegressionTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift"]
     },
     {
       "id": "study-reveal",
       "name": "Reveal and self-grade interaction",
       "article": "user/studying.md",
       "sources": ["Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnkiSharedUI/RubyText.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnki2Tests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
+      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
       "screenshot": "assets/screenshots/study-answer.png"
     },
     {
@@ -442,7 +442,7 @@
       "name": "Typed-answer interaction",
       "article": "user/studying.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/Study/StudyResponseEvaluation.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/StudyAnswerReview.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnki2Tests/StudyAnswerReviewTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"],
+      "tests": ["Tests/NeoAnkiMobileTests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyAnswerReviewTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"],
       "screenshot": "assets/screenshots/study-type.png"
     },
     {
@@ -485,7 +485,7 @@
       "name": "Configurable four-grade or Fail / Pass grading",
       "article": "user/studying.md",
       "sources": ["Sources/NeoAnkiFeatures/StudyGradingMode.swift", "Sources/NeoAnki2/StudySettingsView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnki2/StudyCommands.swift", "Sources/NeoAnki2/ReviewRating+StudyUI.swift", "Sources/NeoAnki2/GradeGuideView.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnki2Tests/StudyGradingModeTests.swift"],
+      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/StudyGradingModeTests.swift"],
       "screenshot": "assets/screenshots/study-grade-help.png"
     },
     {
@@ -523,7 +523,7 @@
       "tests": [
         "Tests/NeoAnkiFeaturesTests/ItemTypeAuthoringWorkflowTests.swift",
         "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift",
-        "Tests/NeoAnkiFeaturesTests/ItemTypeStudioShellRulesTests.swift", "Tests/NeoAnki2Tests/MobileRedesignFixtureTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "Tests/NeoAnkiFeaturesTests/ItemTypesFeatureModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemTypeAtomicUpdateTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/GeneratedDeckTests.swift", "Tests/NeoAnki2Tests/IOSItemTypeStudioJourneyTests.swift"],
+        "Tests/NeoAnkiFeaturesTests/ItemTypeStudioShellRulesTests.swift", "Tests/NeoAnkiMobileTests/MobileRedesignFixtureTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "Tests/NeoAnkiFeaturesTests/ItemTypesFeatureModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemTypeAtomicUpdateTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/GeneratedDeckTests.swift", "Tests/NeoAnkiMobileTests/IOSItemTypeStudioJourneyTests.swift"],
       "screenshot": "assets/screenshots/item-types.png"
     },
     {
@@ -531,7 +531,7 @@
       "name": "Fill Card setups in five static layouts",
       "article": "user/item-types-and-templates.md",
       "sources": ["Sources/NeoAnkiSharedUI/CardSetupEditorView.swift", "Sources/NeoAnkiSharedUI/CardWireframeView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorReducer.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorPolicies.swift", "Sources/NeoAnkiSharedUI/CardSetupCollectionView.swift", "Sources/NeoAnkiSharedUI/CardSetupSourcePicker.swift", "Sources/NeoAnkiSharedUI/CardLayoutChoice.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorAccessibilityID.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorDisplayNames.swift", "Sources/NeoAnkiSharedUI/SharedStudyContentVisibility.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSItemTypeStudioJourneyTests.swift", "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift", "Tests/NeoAnki2Tests/CardSetupEditorProjectionTests.swift", "Tests/NeoAnki2Tests/StudyCompositionTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/TemplateCompatibilityTests.swift"],
+      "tests": ["Tests/NeoAnkiMobileTests/IOSItemTypeStudioJourneyTests.swift", "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift", "Tests/NeoAnkiSharedUITests/CardSetupEditorProjectionTests.swift", "Tests/NeoAnkiSharedUITests/StudyCompositionTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/TemplateCompatibilityTests.swift"],
       "screenshot": "assets/screenshots/template-editor.png"
     },
     {
@@ -539,7 +539,7 @@
       "name": "Configure Availability and Learning routes",
       "article": "user/item-types-and-templates.md",
       "sources": ["Sources/NeoAnkiSharedUI/CardSetupEditorView.swift", "Sources/NeoAnkiApplication/ItemTypeStudioDraft.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/Template.swift", "Sources/NeoAnkiSharedUI/AvailabilityRuleEditor.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSItemTypeStudioJourneyTests.swift", "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift", "Tests/NeoAnki2Tests/CardSetupEditorProjectionTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/TemplateCompatibilityTests.swift"],
+      "tests": ["Tests/NeoAnkiMobileTests/IOSItemTypeStudioJourneyTests.swift", "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift", "Tests/NeoAnkiSharedUITests/CardSetupEditorProjectionTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/TemplateCompatibilityTests.swift"],
       "screenshot": "assets/screenshots/template-advanced.png"
     },
     {
@@ -555,14 +555,14 @@
       "name": "Back up, verify, and restore the whole library",
       "article": "user/troubleshooting.md",
       "sources": ["Sources/NeoAnkiSharedUI/LibraryBackupControls.swift", "Sources/NeoAnkiFeatures/LibraryBackupFeatureModel.swift", "Sources/NeoAnkiApplication/LibraryBackupManaging.swift", "Sources/NeoAnki2/LibraryBackupSheet.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Backup/LibraryBackup.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Backup/ItemStore+LibraryBackup.swift", "Sources/NeoAnkiApplication/LibraryStorageLayout.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSTransferJourneyTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/LibraryBackupTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryBackupFeatureTests.swift", "Tests/NeoAnki2Tests/MacImportJourneyTests.swift", "Tests/NeoAnkiApplicationTests/LibraryStorageLayoutTests.swift"]
+      "tests": ["Tests/NeoAnkiMobileTests/IOSTransferJourneyTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/LibraryBackupTests.swift", "Tests/NeoAnkiFeaturesTests/LibraryBackupFeatureTests.swift", "Tests/NeoAnki2Tests/MacImportJourneyTests.swift", "Tests/NeoAnkiApplicationTests/LibraryStorageLayoutTests.swift"]
     },
     {
       "id": "portable-deck",
       "name": "Import and export portable decks",
       "article": "user/import-export.md",
       "sources": ["Sources/NeoAnki2/PortableDeckTransferModel.swift", "Sources/NeoAnki2/PortableDeckExportFile.swift", "Sources/NeoAnki2/PortableDeckImportPanel.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableDeck.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/DeckImportOrdering.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableItemTypeIdentity.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/ItemStore+PortableDeck.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacPortableDeckJourneyTests.swift", "Tests/NeoAnki2Tests/PortableDeckTransferModelTests.swift", "Tests/NeoAnki2Tests/PortableDeckExportFileTests.swift", "Tests/NeoAnki2Tests/PortableDeckImportSelectionTests.swift", "Tests/NeoAnki2Tests/TemplateDefinitionMigratorTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckLegacyFixtureTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/AtomicLibraryCommandsTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckMediaFormatTests.swift"],
+      "tests": ["Tests/NeoAnki2Tests/MacPortableDeckJourneyTests.swift", "Tests/NeoAnki2Tests/PortableDeckTransferModelTests.swift", "Tests/NeoAnki2Tests/PortableDeckExportFileTests.swift", "Tests/NeoAnki2Tests/PortableDeckImportSelectionTests.swift", "Tests/NeoAnkiTemplateMigrationTests/TemplateDefinitionMigratorTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckLegacyFixtureTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/AtomicLibraryCommandsTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortableDeckMediaFormatTests.swift"],
       "screenshot": "assets/screenshots/portable-conflict.png"
     },
     {
@@ -571,7 +571,7 @@
       "article": "user/import-export.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/GeneratedDeck/GeneratedDeck.swift", "NeoAnkiCore/Sources/NeoAnkiCore/GeneratedDeck/ItemStore+GeneratedDeck.swift"],
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/GeneratedDeckTests.swift",
-        "Tests/NeoAnki2Tests/GeneratedDeckCreationTests.swift"]
+        "Tests/NeoAnkiSharedUITests/GeneratedDeckCreationTests.swift"]
     },
     {
       "id": "deck-builders",
@@ -582,7 +582,7 @@
         "Sources/NeoAnkiApplication/GeneratedDeckEditing.swift",
         "Sources/NeoAnkiApplication/NativeDeckCreation.swift",
         "Sources/NeoAnki2/DeckBuilderSheet.swift", "Sources/PoemDeckBuilder/PoemDeckEditorView.swift", "Sources/NeoAnkiApplication/DeckBuilderContracts.swift", "Sources/NeoAnkiSharedUI/DeckBuilderRegistry.swift", "Sources/PoemDeckBuilder/PoemDeckBuilderView.swift", "Sources/PoemDeckBuilder/PoemDeckGenerator.swift", "Sources/PoemDeckBuilder/PoemDeckReconciler.swift", "Sources/PoemDeckBuilder/PoemPromptPlanner.swift", "Sources/PoemDeckBuilder/PoemCardPlanner.swift", "Tools/NeoAnkiPoemRepair/PoemRepairCommand.swift"],
-      "tests": ["Tests/NeoAnki2Tests/GeneratedDeckEditorContextTests.swift", "Tests/NeoAnki2Tests/DeckBuilderIntegrationTests.swift", "Tests/PoemDeckBuilderTests/PoemDeckBuilderTests.swift"]
+      "tests": ["Tests/NeoAnkiSharedUITests/GeneratedDeckEditorContextTests.swift", "Tests/NeoAnki2Tests/DeckBuilderIntegrationTests.swift", "Tests/PoemDeckBuilderTests/PoemDeckBuilderTests.swift"]
     },
     {
       "id": "scheduling-optimize",
@@ -604,7 +604,7 @@
       "name": "Accessibility behavior and documented limitations",
       "article": "user/shortcuts-accessibility.md",
       "sources": ["Sources/NeoAnki2/AccessibilityRouting.swift", "Sources/NeoAnki2/DesignSystem.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnki2/MediaViews.swift", "Sources/NeoAnki2/DeckSidebarView.swift", "Sources/NeoAnki2/ItemBrowserView.swift"],
-      "tests": ["Tests/NeoAnki2Tests/AccessibilityRoutingTests.swift", "Tests/NeoAnki2Tests/ContentRenderingTests.swift", "Tests/NeoAnki2Tests/MediaBehaviorTests.swift", "Tests/NeoAnki2Tests/IOSAccessibilityPresentationJourneyTests.swift", "Tests/NeoAnki2Tests/SharedDesignSystemAccessibilityTests.swift"]
+      "tests": ["Tests/NeoAnki2Tests/AccessibilityRoutingTests.swift", "Tests/NeoAnki2Tests/ContentRenderingTests.swift", "Tests/NeoAnki2Tests/MediaBehaviorTests.swift", "Tests/NeoAnkiMobileTests/IOSAccessibilityPresentationJourneyTests.swift", "Tests/NeoAnkiSharedUITests/SharedDesignSystemAccessibilityTests.swift"]
     },
     {
       "id": "errors-empty-states",
@@ -647,14 +647,14 @@
       "name": "Install and use offline vocabulary packs",
       "article": "user/import-export.md",
       "sources": ["Sources/NeoAnki2/VocabularyPacksView.swift", "Sources/NeoAnkiFeatures/VocabularyPackLibraryModel.swift", "Sources/NeoAnkiIOS/MobileVocabularyLibraryModel.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularyPackLibraryModelTests.swift", "Tests/NeoAnki2Tests/IOSVocabularyJourneyTests.swift"]
+      "tests": ["Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularyPackLibraryModelTests.swift", "Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift"]
     },
     {
       "id": "vocabulary-pack-sync",
       "name": "Sync dictionary catalogs and download offline packs on demand",
       "article": "user/sync-reminders-widgets.md",
       "sources": ["Sources/NeoAnkiVocabularyKit/VocabularyPackCloudTransfer.swift", "Sources/NeoAnkiFeatures/VocabularyPackSyncModel.swift", "Sources/NeoAnkiVocabularyKit/InstalledVocabularyPackStore.swift", "Sources/NeoAnkiCloudSync/CKVocabularyPackCloudTransport.swift", "Sources/NeoAnkiSharedUI/VocabularyPackCloudList.swift", "Sources/NeoAnki2/VocabularyPacksView.swift", "Sources/NeoAnkiIOS/ManagementViews.swift", "Sources/NeoAnkiIOS/MobileVocabularyDownloadActivity.swift"],
-      "tests": ["Tests/NeoAnki2Tests/IOSVocabularyJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularyPackSyncTests.swift", "Tests/NeoAnkiApplicationTests/VocabularyPackCloudTransportTests.swift"]
+      "tests": ["Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularyPackSyncTests.swift", "Tests/NeoAnkiCloudSyncTests/VocabularyPackCloudTransportTests.swift"]
     },
     {
       "id": "deck-cli",
@@ -682,12 +682,12 @@
         "Sources/NeoAnkiCloudSync/StatisticsSyncService.swift"
       ],
       "tests": [
-        "Tests/NeoAnki2Tests/IOSAccessibilityPresentationJourneyTests.swift",
+        "Tests/NeoAnkiMobileTests/IOSAccessibilityPresentationJourneyTests.swift",
         "NeoAnkiCore/Tests/NeoAnkiCoreTests/StatisticsTests.swift",
-        "Tests/NeoAnkiApplicationTests/StatisticsSyncTests.swift",
+        "Tests/NeoAnkiCloudSyncTests/StatisticsSyncTests.swift",
         "Tests/NeoAnkiFeaturesTests/StatisticsFeatureTests.swift",
         "Tests/NeoAnkiFeaturesTests/StatisticsNavigationPerformanceTests.swift",
-        "Tests/NeoAnki2Tests/StatisticsCalendarRenderingTests.swift"
+        "Tests/NeoAnkiSharedUITests/StatisticsCalendarRenderingTests.swift"
       ]
     },
     {"id": "item-type-starters", "name": "Start a new item type from an editable starter gallery", "article": "user/item-types-and-templates.md", "sources": ["Sources/NeoAnkiApplication/ItemTypeStarter.swift", "Sources/NeoAnkiSharedUI/ItemTypeStarterMenu.swift"], "tests": ["Tests/NeoAnkiApplicationTests/ItemTypeStarterTests.swift"]},

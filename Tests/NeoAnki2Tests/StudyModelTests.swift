@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Observation
 import Testing
 @testable import NeoAnki2
@@ -81,7 +82,7 @@ private final class StudyObservationProbe: @unchecked Sendable {
     let store = try ItemStore(databaseURL: databaseURL)
     try await store.bootstrap()
     let mediaStore = await store.media
-    let model = ItemsModel(store: store, mediaStore: mediaStore)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: mediaStore)
     let itemType = try await store.defaultItemType()
     let item = Item(
         itemTypeID: itemType.id,

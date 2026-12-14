@@ -1,12 +1,13 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2
 
 @MainActor
-private func makeItemsModel() async throws -> (ItemsModel, ItemStore) {
+private func makeItemsModel() async throws -> (ItemBrowserFeatureModel, ItemStore) {
     let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-items-detail-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -14,7 +15,7 @@ private func makeItemsModel() async throws -> (ItemsModel, ItemStore) {
     let store = try ItemStore(databaseURL: databaseURL)
     try await store.bootstrap()
     let mediaStore = await store.media
-    return (ItemsModel(store: store, mediaStore: mediaStore), store)
+    return (ItemBrowserFeatureModel(store: store, mediaStore: mediaStore), store)
 }
 
 @Test @MainActor func itemsModelMoveItemUpdatesDeck() async throws {

@@ -235,9 +235,9 @@ private struct RealLibraryInteractionBenchmark {
     private func coldOpen() async throws {
         // Mac: `NeoAnki2App.prepareLibrary` then the models' cold Home apply.
         // Maturity follows through `refreshCounts`, timed separately below.
-        var settling: (DecksModel, ItemsModel)?
+        var settling: (DeckListFeatureModel, ItemBrowserFeatureModel)?
         await bench.measure("Cold open to Home ready (Mac)", platform: "mac",
-            path: "SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DecksModel/ItemsModel.applyColdHomeSnapshot",
+            path: "SQLiteLibraryRepository.bootstrap + initialHomeSnapshot + DeckListFeatureModel/ItemBrowserFeatureModel.applyColdHomeSnapshot",
             kind: .cold, iterations: max(5, bench.iterations / 2), warmups: 1,
             cleanup: { _ in
                 if let (decks, items) = settling {
@@ -250,8 +250,8 @@ private struct RealLibraryInteractionBenchmark {
             try await library.bootstrap()
             let snapshot = try await library.initialHomeSnapshot(scope: .allDecks, asOf: .now)
             let reads = NativeLibraryReadCoordinator(library: library)
-            let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
-            let decks = DecksModel(library: library, reads: reads)
+            let items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+            let decks = DeckListFeatureModel(library: library, reads: reads)
             decks.applyColdHomeSnapshot(snapshot)
             items.setCachedScope(.allDecks)
             items.applyColdHomeSnapshot(snapshot, scope: .allDecks)
@@ -259,14 +259,14 @@ private struct RealLibraryInteractionBenchmark {
             settling = (decks, items)
         }
         await bench.measure("Cold open, maturity filled in (Mac)", platform: "mac",
-            path: "initial Home apply + DecksModel/ItemsModel.refreshCounts",
+            path: "initial Home apply + DeckListFeatureModel/ItemBrowserFeatureModel.refreshCounts",
             kind: .cold, iterations: max(5, bench.iterations / 2), warmups: 1) { _ in
             let library = try SQLiteLibraryRepository(databaseURL: copy.databaseURL)
             try await library.bootstrap()
             let snapshot = try await library.initialHomeSnapshot(scope: .allDecks, asOf: .now)
             let reads = NativeLibraryReadCoordinator(library: library)
-            let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
-            let decks = DecksModel(library: library, reads: reads)
+            let items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+            let decks = DeckListFeatureModel(library: library, reads: reads)
             decks.applyColdHomeSnapshot(snapshot)
             items.setCachedScope(.allDecks)
             items.applyColdHomeSnapshot(snapshot, scope: .allDecks)
@@ -319,18 +319,18 @@ private struct RealLibraryInteractionBenchmark {
                             kind: .navigation) { _ in
             await model.refresh(asOf: .now, refreshBrowse: false)
         }
-        let decks = DecksModel(library: library, reads: reads)
+        let decks = DeckListFeatureModel(library: library, reads: reads)
         await decks.load()
-        let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+        let items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
         await items.loadHome(scope: .allDecks)
         let scopes: [DeckScope] = [.allDecks] + deckScopes
         await bench.measure("Home scope switch (Mac)", platform: "mac",
-            path: "ItemsModel.loadHome(scope:) + courseProgress(in:)", kind: .navigation) { index in
+            path: "ItemBrowserFeatureModel.loadHome(scope:) + courseProgress(in:)", kind: .navigation) { index in
             let scope = scopes[index % scopes.count]
             await items.loadHome(scope: StudyScope(filter: scope, label: "Scope"))
             _ = await items.courseProgress(in: scope)
         }
-        await bench.measure("Sidebar due counts (Mac)", platform: "mac", path: "DecksModel.refreshCounts(asOf:)",
+        await bench.measure("Sidebar due counts (Mac)", platform: "mac", path: "DeckListFeatureModel.refreshCounts(asOf:)",
                             kind: .navigation) { _ in
             await decks.refreshCounts(asOf: .now)
         }
@@ -362,14 +362,14 @@ private struct RealLibraryInteractionBenchmark {
                         deckScopes: [DeckScope], largestDeckName: String) async throws {
         var fresh: SQLiteLibraryRepository?
         await bench.measure("First Browse open after launch (Mac)", platform: "mac",
-            path: "ItemsModel.load(scope: .allDecks) on a newly opened library", kind: .navigation,
+            path: "ItemBrowserFeatureModel.load(scope: .allDecks) on a newly opened library", kind: .navigation,
             iterations: max(5, bench.iterations / 2), prepare: { _ in
                 fresh = try SQLiteLibraryRepository(databaseURL: copy.databaseURL)
                 try await fresh?.bootstrap()
                 _ = try await fresh?.coldHomeSnapshot(scope: .allDecks, asOf: .now)
             }) { _ in
             guard let fresh else { return }
-            let items = ItemsModel(library: fresh, mediaStore: nil, reads: NativeLibraryReadCoordinator(library: fresh))
+            let items = ItemBrowserFeatureModel(library: fresh, mediaStore: nil, reads: NativeLibraryReadCoordinator(library: fresh))
             await items.load(scope: .allDecks)
         }
         await bench.measure("First Library open after launch (iOS)", platform: "ios",
@@ -383,14 +383,14 @@ private struct RealLibraryInteractionBenchmark {
             _ = try await NativeLibraryReadCoordinator(library: fresh).load(scope: .allDecks, demand: [.browse], asOf: .now)
         }
         fresh = nil
-        let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
-        await bench.measure("Open Browse, all decks (Mac)", platform: "mac", path: "ItemsModel.load(scope: .allDecks)",
+        let items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+        await bench.measure("Open Browse, all decks (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.load(scope: .allDecks)",
                             kind: .navigation) { _ in
             await items.load(scope: .allDecks)
             #expect(!items.items.isEmpty)
         }
         let scopes = deckScopes.isEmpty ? [DeckScope.allDecks] : deckScopes
-        await bench.measure("Browse deck switch (Mac)", platform: "mac", path: "ItemsModel.load(scope: .deck)",
+        await bench.measure("Browse deck switch (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.load(scope: .deck)",
                             kind: .navigation) { index in
             await items.load(scope: StudyScope(filter: scopes[index % scopes.count], label: "Deck"))
         }
@@ -400,14 +400,14 @@ private struct RealLibraryInteractionBenchmark {
                        ("deck:\"\(largestDeckName)\"", "deck:<largest>"), ("added:7", "added:7"), ("is:new", "is:new")]
         for (query, label) in queries {
             await bench.measure("Browse search \(label) (Mac)", platform: "mac",
-                path: "ItemsModel.searchText → LibrarySearchExecution.filter", kind: .navigation) { _ in
+                path: "ItemBrowserFeatureModel.searchText → LibrarySearchExecution.filter", kind: .navigation) { _ in
                 items.searchText = query
                 await items.waitForPendingSearch()
                 items.searchText = ""
                 await items.waitForPendingSearch()
             }
         }
-        await bench.measure("Browse sort by title (Mac)", platform: "mac", path: "ItemsModel.tableSort (detached sort)",
+        await bench.measure("Browse sort by title (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.tableSort (detached sort)",
                             kind: .navigation) { index in
             items.tableSort = [KeyPathComparator(\SavedItemSummary.title,
                                                  order: index.isMultiple(of: 2) ? .forward : .reverse)]
@@ -477,7 +477,7 @@ private struct RealLibraryInteractionBenchmark {
 
     private func editing(library: SQLiteLibraryRepository, reads: NativeLibraryReadCoordinator,
                          busiest: DeckSummary?) async throws {
-        let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+        let items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
         await items.load(scope: .allDecks)
         let sample = Array(items.items.filter { $0.itemTypeID == BuiltInItemTypes.basicID }.prefix(64))
         let candidates = sample.isEmpty ? Array(items.items.prefix(64)) : sample
@@ -491,7 +491,7 @@ private struct RealLibraryInteractionBenchmark {
         }
         // The row is updated when updateItem returns; Home counts settle in the background.
         await bench.measure("Save item edit, row updated (Mac)", platform: "mac",
-            path: "ItemsModel.updateItem(id:fieldSpans:…)", kind: .navigation,
+            path: "ItemBrowserFeatureModel.updateItem(id:fieldSpans:…)", kind: .navigation,
             cleanup: { _ in await items.awaitReadModels() }) { index in
             let row = candidates[(index + 3) % candidates.count]
             guard let stored = try await library.item(id: row.id) else { return }
@@ -504,7 +504,7 @@ private struct RealLibraryInteractionBenchmark {
                 fieldOcclusions: draft.snapshot.fieldOcclusions, tags: tags))
         }
         await bench.measure("Save item edit, counts settled (Mac)", platform: "mac",
-            path: "ItemsModel.updateItem(id:fieldSpans:…) + committed refresh", kind: .navigation) { index in
+            path: "ItemBrowserFeatureModel.updateItem(id:fieldSpans:…) + committed refresh", kind: .navigation) { index in
             let row = candidates[index % candidates.count]
             guard let stored = try await library.item(id: row.id) else { return }
             let draft = ItemEditorDraft(item: stored.item, itemType: stored.itemType)
@@ -533,7 +533,7 @@ private struct RealLibraryInteractionBenchmark {
             items.addItemDeckID = busiest?.id
             await items.configureAddItem(for: busiest?.id)
             items.addItemTypeID = basic.id
-            await bench.measure("Create item (Mac)", platform: "mac", path: "ItemsModel.addItem(fieldSpans:deckID:)",
+            await bench.measure("Create item (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.addItem(fieldSpans:deckID:)",
                                 kind: .navigation) { index in
                 #expect(await items.addItem(fieldSpans: [front: [Span("Bench prompt \(index) \(UUID())")],
                                                          back: [Span("Bench answer \(index)")]],
@@ -557,19 +557,19 @@ private struct RealLibraryInteractionBenchmark {
         let all = items.items
         let hundred = Set(all.prefix(100).map(\.id))
         let thousand = Set(all.prefix(1_000).map(\.id))
-        await bench.measure("Bulk add tag, 100 items (Mac)", platform: "mac", path: "ItemsModel.changeTag(adding:itemIDs:)",
+        await bench.measure("Bulk add tag, 100 items (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.changeTag(adding:itemIDs:)",
                             kind: .navigation) { index in
             #expect(await items.changeTag("bench-bulk", adding: index.isMultiple(of: 2), itemIDs: hundred))
             await items.awaitReadModels()
         }
-        await bench.measure("Bulk add tag, 1,000 items (Mac)", platform: "mac", path: "ItemsModel.changeTag(adding:itemIDs:)",
+        await bench.measure("Bulk add tag, 1,000 items (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.changeTag(adding:itemIDs:)",
                             kind: .heavy, target: 1_000, iterations: max(4, bench.iterations / 4)) { index in
             #expect(await items.changeTag("bench-bulk", adding: index.isMultiple(of: 2), itemIDs: thousand))
             await items.awaitReadModels()
         }
         if let busiest {
             let originals = Dictionary(uniqueKeysWithValues: all.prefix(100).map { ($0.id, $0.deckID) })
-            await bench.measure("Bulk move 100 items to deck (Mac)", platform: "mac", path: "ItemsModel.moveItems(ids:to:)",
+            await bench.measure("Bulk move 100 items to deck (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.moveItems(ids:to:)",
                                 kind: .navigation) { index in
                 let destination: UUID? = index.isMultiple(of: 2) ? busiest.id : nil
                 _ = await items.moveItems(ids: hundred, to: destination)
@@ -581,7 +581,7 @@ private struct RealLibraryInteractionBenchmark {
                 _ = await items.moveItems(ids: Set(group), to: deckID)
             }
         }
-        await bench.measure("Undo organization batch (Mac)", platform: "mac", path: "ItemsModel.undoLastOrganizationBatch",
+        await bench.measure("Undo organization batch (Mac)", platform: "mac", path: "ItemBrowserFeatureModel.undoLastOrganizationBatch",
                             kind: .navigation, iterations: 1, warmups: 0) { _ in
             await items.undoLastOrganizationBatch()
             await items.awaitReadModels()
@@ -690,12 +690,12 @@ private struct RealLibraryInteractionBenchmark {
         }
         // The window's deck and item models already exist when study ends.
         let refreshReads = NativeLibraryReadCoordinator(library: library)
-        let refreshDecks = DecksModel(library: library, reads: refreshReads)
+        let refreshDecks = DeckListFeatureModel(library: library, reads: refreshReads)
         await refreshDecks.load()
-        let refreshItems = ItemsModel(library: library, mediaStore: nil, reads: refreshReads)
+        let refreshItems = ItemBrowserFeatureModel(library: library, mediaStore: nil, reads: refreshReads)
         await refreshItems.loadHome(scope: .allDecks)
         await bench.measure("Refresh after study (Mac)", platform: "mac",
-            path: "DecksModel.refreshCounts + ItemsModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance",
+            path: "DeckListFeatureModel.refreshCounts + ItemBrowserFeatureModel.refreshSchedules + SchedulingModel.requestAutomaticMaintenance",
             kind: .navigation, iterations: max(5, bench.iterations / 2)) { _ in
             let decks = refreshDecks, items = refreshItems
             let now = Date.now
@@ -877,7 +877,7 @@ private struct RealLibraryInteractionBenchmark {
         let scratch = copy.root.appendingPathComponent("transfers", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         let reads = NativeLibraryReadCoordinator(library: library)
-        let items = ItemsModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
+        let items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore(), reads: reads)
         await items.load(scope: .allDecks)
         let csv = scratch.appendingPathComponent("bench.csv")
         let json = scratch.appendingPathComponent("bench.json")

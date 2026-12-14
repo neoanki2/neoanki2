@@ -40,13 +40,13 @@ private final class ProbeFlag: @unchecked Sendable {
 }
 
 @MainActor
-private func makeImportModel() async throws -> (ImportModel, ItemsModel, URL, ItemStore) {
+private func makeImportModel() async throws -> (ImportModel, ItemBrowserFeatureModel, URL, ItemStore) {
     let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-import-model-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await itemsModel.load()
     return (ImportModel(itemsModel: itemsModel, library: SQLiteLibraryRepository(store: store)), itemsModel, directory, store)
 }

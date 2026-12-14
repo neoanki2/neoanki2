@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Observation
 
 /// The sidebar's New Deck, Rename, and Delete dialogs. The view presents
@@ -68,7 +69,7 @@ final class DeckSidebarPrompts {
     /// Each confirmation reads its dialog's state before returning: SwiftUI
     /// clears the presentation binding as the dialog closes, before the
     /// returned task runs.
-    func confirmNewDeck(in decksModel: DecksModel) -> Task<Deck?, Never> {
+    func confirmNewDeck(in decksModel: DeckListFeatureModel) -> Task<Deck?, Never> {
         let name = newDeckName
         let parentID = newDeckParentID
         isCreatingDeck = false
@@ -88,7 +89,7 @@ final class DeckSidebarPrompts {
 
     /// The dialog stays bound to its deck when the name is rejected, so the
     /// model's error is shown against the deck being renamed.
-    func confirmRename(in decksModel: DecksModel) -> Task<Bool, Never> {
+    func confirmRename(in decksModel: DeckListFeatureModel) -> Task<Bool, Never> {
         let deck = deckToRename
         let name = renameText
         return Task {
@@ -103,7 +104,7 @@ final class DeckSidebarPrompts {
 
     /// Reads what the deletion would remove before asking, so the
     /// confirmation can count saved spoken responses.
-    func prepareDeletion(of summary: DeckSummary, in decksModel: DecksModel) async {
+    func prepareDeletion(of summary: DeckSummary, in decksModel: DeckListFeatureModel) async {
         guard let impact = await decksModel.deletionImpact(id: summary.id) else { return }
         affectedResponseCount = impact.studyResponseCount
         deckToDelete = summary
@@ -113,7 +114,7 @@ final class DeckSidebarPrompts {
         deckToDelete = nil
     }
 
-    func confirmDeletion(in decksModel: DecksModel) -> Task<Bool, Never> {
+    func confirmDeletion(in decksModel: DeckListFeatureModel) -> Task<Bool, Never> {
         let deck = deckToDelete
         return Task {
             guard let deck else { return false }
@@ -129,7 +130,7 @@ final class DeckSidebarPrompts {
 struct DeckDisclosure: Equatable {
     var isExpanded = false
 
-    mutating func reveal(_ selection: SidebarSelection, in node: DeckNode) {
+    mutating func reveal(_ selection: DeckListSelection, in node: DeckNode) {
         guard case let .deck(selectedID) = selection,
               Self.contains(selectedID, below: node)
         else { return }

@@ -16,7 +16,7 @@ final class ImportModel {
     @MainActor private final class ImportScope { var value: StudyScope = .allDecks }
 
     init(
-        itemsModel: ItemsModel,
+        itemsModel: ItemBrowserFeatureModel,
         library: any LibraryImporting,
         scopedAccess: any SecurityScopedResourceAccessing = SystemSecurityScopedResourceAccess(),
         fileInspector: any ImportFileInspecting = SystemImportFileInspector()
@@ -39,7 +39,7 @@ final class ImportModel {
     }
 
     private static func importItems(_ request: ImportItemsRequest, on library: any LibraryImporting,
-                                    into itemsModel: ItemsModel, scope: StudyScope) async throws
+                                    into itemsModel: ItemBrowserFeatureModel, scope: StudyScope) async throws
         -> (report: ImportReport, warning: String?) {
         let operation = NativeLibraryCommands.importOperationName(request.fileFormat.rawValue,
                                                                   skipsExistingItems: request.skipsExistingItems)

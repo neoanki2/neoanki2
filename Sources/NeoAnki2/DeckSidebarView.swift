@@ -1,4 +1,5 @@
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -14,15 +15,15 @@ enum DeckDragPayload {
 /// recordings are a separate destination, but they participate in the same
 /// native List selection so the sidebar cannot highlight two places at once.
 private enum LibrarySidebarDestination: Hashable {
-    case scope(SidebarSelection)
+    case scope(DeckListSelection)
     case recordings
     case knownWords
     case statistics
 }
 
 struct DeckSidebarView: View {
-    @Bindable var decksModel: DecksModel
-    @Binding var selection: SidebarSelection
+    @Bindable var decksModel: DeckListFeatureModel
+    @Binding var selection: DeckListSelection
     @Binding var isShowingStatistics: Bool
     @Binding var isShowingSavedResponses: Bool
     @Binding var isShowingKnownWords: Bool
@@ -250,7 +251,7 @@ struct DeckSidebarView: View {
         title: String,
         subtitle: String,
         systemImage: String,
-        tag: SidebarSelection
+        tag: DeckListSelection
     ) -> some View {
         sidebarRow(
             title: title,
@@ -338,7 +339,7 @@ struct DeckSidebarView: View {
         count > 0 ? "\(count) due" : "Up to date"
     }
 
-    private func scopeAccessibilityIdentifier(for tag: SidebarSelection) -> String {
+    private func scopeAccessibilityIdentifier(for tag: DeckListSelection) -> String {
         switch tag {
         case .allDecks: "scopeRow-AllDecks"
         case .unassigned: "scopeRow-Unassigned"
@@ -349,7 +350,7 @@ struct DeckSidebarView: View {
 
 private struct DeckSidebarNode: View {
     let node: DeckNode
-    @Bindable var decksModel: DecksModel
+    @Bindable var decksModel: DeckListFeatureModel
     let onConfigure: (DeckSummary) -> Void
     let onRename: (DeckSummary) -> Void
     let onDelete: (DeckSummary) -> Void

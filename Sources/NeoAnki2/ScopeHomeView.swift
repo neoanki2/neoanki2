@@ -12,7 +12,7 @@ struct ScopeHomeView: View {
     @State private var hasStandaloneLesson = false
     @State private var courseProgress: CourseProgress?
     @State private var statistics: StatisticsFeatureModel
-    @Bindable var itemsModel: ItemsModel
+    @Bindable var itemsModel: ItemBrowserFeatureModel
     let scope: StudyScope
     let onStudy: () -> Void
     let extraStudyAvailability: () async throws -> Int
@@ -33,7 +33,7 @@ struct ScopeHomeView: View {
     }
 
     init(
-        itemsModel: ItemsModel, statistics: StatisticsFeatureModel, scope: StudyScope,
+        itemsModel: ItemBrowserFeatureModel, statistics: StatisticsFeatureModel, scope: StudyScope,
         onStudy: @escaping () -> Void,
         extraStudyAvailability: @escaping () async throws -> Int,
         prepareExtraStudy: @escaping (Int) async throws -> (@MainActor () -> Void),

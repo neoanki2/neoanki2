@@ -9,8 +9,8 @@ struct StudyView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(StudyPreferences.usesPassFailGrades) private var usesPassFailGrades = false
     @Bindable var model: StudyModel
-    @Bindable var itemsModel: ItemsModel
-    @Bindable var decksModel: DecksModel
+    @Bindable var itemsModel: ItemBrowserFeatureModel
+    @Bindable var decksModel: DeckListFeatureModel
     let scope: StudyScope
     let mediaStore: MediaStore?
     @Binding var endSessionTrigger: Bool

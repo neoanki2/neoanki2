@@ -17,8 +17,8 @@ struct MacLaunchLibrary<Library: LocalAPILibrary>: Sendable {
 @MainActor
 struct MacLaunchModels<Library: LocalAPILibrary> {
     let library: Library
-    let items: ItemsModel
-    let decks: DecksModel
+    let items: ItemBrowserFeatureModel
+    let decks: DeckListFeatureModel
     let scheduling: SchedulingModel
     let vocabulary: VocabularyPackLibraryModel
     let api: APIControlModel
@@ -130,8 +130,8 @@ final class MacAppBootstrap<Library: LocalAPILibrary> {
 
     private func makeModels(from payload: MacLaunchLibrary<Library>) -> MacLaunchModels<Library> {
         let reads = NativeLibraryReadCoordinator(library: payload.library)
-        let items = ItemsModel(library: payload.library, mediaStore: payload.mediaStore, reads: reads)
-        let decks = DecksModel(library: payload.library, onDueCountChange: onDueCountChange, reads: reads)
+        let items = ItemBrowserFeatureModel(library: payload.library, mediaStore: payload.mediaStore, reads: reads)
+        let decks = DeckListFeatureModel(library: payload.library, onDueCountChange: onDueCountChange, reads: reads)
         if let snapshot = payload.snapshot {
             decks.applyColdHomeSnapshot(snapshot)
             items.setCachedScope(.allDecks)

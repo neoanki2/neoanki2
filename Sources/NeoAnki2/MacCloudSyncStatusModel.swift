@@ -5,8 +5,6 @@ import OSLog
 
 /// Settings observes the service's live status, including automatic retries,
 /// through the shared sync status model.
-typealias MacCloudSyncStatusModel = SyncStatusFeatureModel
-
 extension SyncStatusFeatureModel {
     private static let macLogger = Logger(subsystem: "com.neoanki2.app", category: "CloudSyncStatus")
 

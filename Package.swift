@@ -257,18 +257,67 @@ let package = Package(
             dependencies: [
                 "NeoAnkiApplication",
                 "NeoAnkiWidgetContract",
-                "NeoAnkiCloudSync",
-                "NeoAnkiVocabularyKit",
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
             ],
             path: "Tests/NeoAnkiApplicationTests"
         ),
         .testTarget(
+            name: "NeoAnkiCloudSyncTests",
+            dependencies: [
+                "NeoAnkiCloudSync",
+                "NeoAnkiApplication",
+                "NeoAnkiVocabularyKit",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
+            ],
+            path: "Tests/NeoAnkiCloudSyncTests"
+        ),
+        .testTarget(
+            name: "NeoAnkiSharedUITests",
+            dependencies: [
+                "NeoAnkiSharedUI",
+                "NeoAnkiApplication",
+                "NeoAnkiFeatures",
+                "PoemDeckBuilder",
+                "ProseDeckBuilder",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
+            ],
+            path: "Tests/NeoAnkiSharedUITests",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+        // Headless iPhone and iPad journeys over the iOS shell library; no app host or Simulator.
+        .testTarget(
+            name: "NeoAnkiMobileTests",
+            dependencies: [
+                "NeoAnkiMobile",
+                "NeoAnkiSharedUI",
+                "NeoAnkiFeatures",
+                "NeoAnkiApplication",
+                "NeoAnkiTextEditing",
+                "NeoAnkiVocabularyKit",
+                "PoemDeckBuilder",
+                "ProseDeckBuilder",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
+            ],
+            path: "Tests/NeoAnkiMobileTests"
+        ),
+        .testTarget(
+            name: "NeoAnkiTemplateMigrationTests",
+            dependencies: [
+                "NeoAnkiTemplateMigration",
+                .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
+                .product(name: "NeoAnkiTestSupport", package: "NeoAnkiCore"),
+            ],
+            path: "Tests/NeoAnkiTemplateMigrationTests",
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+        .testTarget(
             name: "NeoAnki2Tests",
             dependencies: [
                 "NeoAnki2",
-                "NeoAnkiMobile",
                 "NeoAnkiAPI",
                 "NeoAnkiApplication",
                 "NeoAnkiFeatures",
@@ -279,7 +328,6 @@ let package = Package(
                 "NeoAnkiVocabularyKit",
                 "PoemDeckBuilder",
                 "ProseDeckBuilder",
-                "NeoAnkiTemplateMigration",
             ],
             path: "Tests/NeoAnki2Tests",
             // Read by path from the source tree, as the import journeys do.

@@ -31,8 +31,8 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     _ = try await PerformanceFixtures.seedDecksAtScale(scale, in: store)
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let decksModel = DecksModel(store: store)
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let decksModel = DeckListFeatureModel(store: store)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await decksModel.load()
     await itemsModel.load()
 
@@ -57,8 +57,8 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let decksModel = DecksModel(store: store)
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let decksModel = DeckListFeatureModel(store: store)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await decksModel.load()
     await itemsModel.load()
 
@@ -138,7 +138,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
     let itemType = try await store.defaultItemType()
     let frontID = itemType.fields[0].id
@@ -169,7 +169,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: libraryCount, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
     let itemType = try await store.defaultItemType()
     let frontID = itemType.fields[0].id
@@ -205,7 +205,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: libraryCount, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
     let ids = model.items.prefix(deleteCount).map(\.id)
 
@@ -232,7 +232,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load(scope: .allDecks)
 
     _ = try await PerformanceHarness.measure(
@@ -253,7 +253,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
 
     let (store, directory) = try await makeAppStore(label: "import-csv-model")
     defer { try? FileManager.default.removeItem(at: directory) }
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await itemsModel.load()
 
     let batchCount = PerformanceFixtures.importBatchCount(for: itemCount)
@@ -329,7 +329,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     let (store, directory) = try await makeAppStore(label: "deck-crud-app")
     defer { try? FileManager.default.removeItem(at: directory) }
 
-    let model = DecksModel(store: store)
+    let model = DeckListFeatureModel(store: store)
     await model.load()
 
     _ = try await PerformanceHarness.measure(
@@ -397,8 +397,8 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
         await studyModel.grade(.good)
     }
 
-    let decksModel = DecksModel(store: store)
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let decksModel = DeckListFeatureModel(store: store)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
 
     _ = try await PerformanceHarness.measure(
         flow: "post-study-refresh-library",
@@ -446,7 +446,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     guard decks.count >= 2 else { return }
     let targetDeck = decks[1]
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
 
     _ = try await PerformanceHarness.measure(
@@ -482,7 +482,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
     let roots = PerformanceFixtures.subtreeRootDecks(in: decks, depth: scale.nestedDeckDepth)
     let switchTargets = Array(roots.prefix(switchCount))
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load(scope: .allDecks)
 
     _ = try await PerformanceHarness.measure(

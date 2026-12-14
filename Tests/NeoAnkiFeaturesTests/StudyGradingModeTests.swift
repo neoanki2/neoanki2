@@ -1,6 +1,5 @@
 import NeoAnkiCore
 import NeoAnkiFeatures
-import NeoAnkiSharedUI
 import Testing
 
 @Test func passFailGradingUsesAgainAndGoodSchedulerRatings() throws {

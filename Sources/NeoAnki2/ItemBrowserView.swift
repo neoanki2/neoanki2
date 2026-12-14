@@ -29,8 +29,8 @@ private struct BulkTagRequest: Identifiable {
 /// state. The answer column is available but hidden, so opening the library
 /// never spoils a card you have not been asked yet.
 struct ItemBrowserView: View {
-    @Bindable var itemsModel: ItemsModel
-    @Bindable var decksModel: DecksModel
+    @Bindable var itemsModel: ItemBrowserFeatureModel
+    @Bindable var decksModel: DeckListFeatureModel
     /// Owned by the window so the choice survives leaving browse mode, and
     /// driven by a menu command so it is discoverable and keyboard-reachable
     /// rather than hiding behind a right-click on a table header.

@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 @testable import NeoAnki2
 
@@ -101,7 +102,7 @@ import Testing
                 expected.fields[index].value = .media(ref)
             }
         }
-        let model = ItemsModel(store: store, mediaStore: media)
+        let model = ItemBrowserFeatureModel(store: store, mediaStore: media)
         await model.load()
         #expect(await model.updateItem(id: item.id, fieldSpans: snapshot.fieldSpans,
             fieldText: snapshot.fieldText, fieldMedia: snapshot.fieldMedia,

@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2
@@ -11,7 +12,7 @@ import Testing
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
     model.addItemTypeID = BuiltInItemTypes.clozeID
 

@@ -889,7 +889,7 @@ private struct DeckSettingsMobileView: View {
                 Section("Progress") {
                     Button("Reset Progress", role: .destructive) { Task { resetImpact = try? await model.deckResetImpact(id: deckID) } }
                 }
-                Section { Button("Delete Deck", role: .destructive) { Task { deletionImpact = try? await model.deckDeletionImpact(id: deckID, policy: .unassignItems) } } }
+                Section { Button("Delete Deck", role: .destructive) { Task { deletionImpact = try? await model.deckList.deckDeletionImpact(id: deckID) } } }
             }
             .navigationTitle("Deck Settings").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: Binding(get: { typeStudio != nil }, set: { if !$0 { typeStudio = nil } }), onDismiss: { typesRevision += 1 }) {
@@ -901,7 +901,7 @@ private struct DeckSettingsMobileView: View {
             }
             .task { await load() }
             .confirmationDialog("Reset deck progress?", isPresented: Binding(get: { resetImpact != nil }, set: { if !$0 { resetImpact = nil } }), titleVisibility: .visible) {
-                Button("Reset \(resetImpact?.cardCount ?? 0) Cards", role: .destructive) { Task { try? await model.resetDeckProgress(id: deckID); dismiss() } }
+                Button("Reset \(resetImpact?.cardCount ?? 0) Cards", role: .destructive) { Task { try? await model.deckList.resetDeckProgress(id: deckID); dismiss() } }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("This removes \(resetImpact?.reviewLogCount ?? 0) review records. The cards become new again.") }
             .confirmationDialog("Delete deck?", isPresented: Binding(get: { deletionImpact != nil }, set: { if !$0 { deletionImpact = nil } }), titleVisibility: .visible) {
@@ -925,9 +925,9 @@ private struct DeckSettingsMobileView: View {
 
     private func save() async {
         do {
-            try await model.updateDeck(id: deckID, name: name, parentID: parentID,
-                                       newCardsPerDay: limitEnabled ? newCardLimit : nil,
-                                       includeInAllDecksStudy: includeInAllDecksStudy)
+            try await model.deckList.saveDeck(id: deckID, name: name, parentID: parentID,
+                                           newCardsPerDay: limitEnabled ? newCardLimit : nil,
+                                           includeInAllDecksStudy: includeInAllDecksStudy)
             dismiss()
         } catch {
             errorMessage = MobileAppModel.message(for: error)
@@ -935,7 +935,8 @@ private struct DeckSettingsMobileView: View {
     }
     private func deleteDeck() async {
         do {
-            try await model.deleteDeck(id: deckID, policy: .unassignItems)
+            // The deck list unassigns the deck's items, the iOS removal.
+            try await model.deckList.removeDeck(id: deckID)
             onDeleted()
         } catch {
             errorMessage = MobileAppModel.message(for: error)

@@ -22,8 +22,8 @@ import Testing
 private final class MacStudyJourney {
     let store: ItemStore
     let library: SQLiteLibraryRepository
-    let items: ItemsModel
-    let decks: DecksModel
+    let items: ItemBrowserFeatureModel
+    let decks: DeckListFeatureModel
     let scheduling: SchedulingModel
     private(set) var study: StudyModel?
     var isEditingCard = false
@@ -38,8 +38,8 @@ private final class MacStudyJourney {
         try await store.bootstrap()
         library = SQLiteLibraryRepository(store: store)
         try await MacJourneyScenarioSeeder.seed(scenario: scenario, store: library)
-        items = ItemsModel(store: store, mediaStore: await store.media)
-        decks = DecksModel(store: store)
+        items = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
+        decks = DeckListFeatureModel(store: store)
         scheduling = SchedulingModel(store: store)
         await decks.loadOrRefresh(asOf: .now)
         await items.load()
