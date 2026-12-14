@@ -1,5 +1,6 @@
 import Foundation
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiApplication
 import NeoAnkiTestSupport
 import Testing
@@ -29,8 +30,8 @@ private struct InteractionFixture {
     let directory: URL
     let scale: PerformanceScale
     let decks: [Deck]
-    let itemsModel: ItemsModel
-    let decksModel: DecksModel
+    let itemsModel: ItemBrowserFeatureModel
+    let decksModel: DeckListFeatureModel
     let itemType: ItemType
     let sampleItemID: UUID
     let leafDeck: Deck
@@ -40,8 +41,8 @@ private struct InteractionFixture {
         let decks = try await PerformanceFixtures.seedDecksAtScale(scale, in: store)
         _ = try await PerformanceFixtures.seedBasicItems(count: scale.itemCount, in: store)
         try await PerformanceFixtures.assignItemsRoundRobin(to: decks, in: store)
-        let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
-        let decksModel = DecksModel(store: store)
+        let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
+        let decksModel = DeckListFeatureModel(store: store)
         await decksModel.load()
         await itemsModel.load(scope: .allDecks)
         let itemType = try await store.defaultItemType()
@@ -78,8 +79,8 @@ private struct InteractionFixture {
         databaseURL: fixture.directory.appendingPathComponent("library.sqlite")
     )
     try await coldStore.bootstrap()
-    let coldItemsModel = ItemsModel(store: coldStore, mediaStore: await coldStore.media)
-    let coldDecksModel = DecksModel(store: coldStore)
+    let coldItemsModel = ItemBrowserFeatureModel(store: coldStore, mediaStore: await coldStore.media)
+    let coldDecksModel = DeckListFeatureModel(store: coldStore)
     let coldLoad = try await PerformanceHarness.measure(
         flow: "interaction-cold-library-load",
         layer: "app",

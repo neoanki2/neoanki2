@@ -6,7 +6,7 @@ import SwiftUI
 
 struct MacCloudSyncSettings: View {
     @Binding var isEnabled: Bool
-    let syncModel: MacCloudSyncStatusModel
+    let syncModel: SyncStatusFeatureModel
     let library: any LibraryRepository
     let isAvailable: Bool
     let onChange: @MainActor (Bool) async -> Void
@@ -99,7 +99,7 @@ struct MacCloudSyncSettings: View {
 
 /// The shared Sync Issues list with this Mac's sync actions.
 struct MacSyncIssuesSheet: View {
-    let model: MacCloudSyncStatusModel
+    let model: SyncStatusFeatureModel
     let onDone: () -> Void
 
     var body: some View {

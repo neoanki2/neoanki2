@@ -13,7 +13,9 @@ private enum ItemEditingError: Error {
 ///
 /// Reads that overlap a command are discarded by generation, so a snapshot
 /// taken before a write never replaces rows published after it. The Mac shell
-/// binds its `Table`, menus, and drag and drop to this model.
+/// binds its `Table`, menus, and drag and drop to this model; each iOS library
+/// list owns one for its rows and library query search (see
+/// `LibraryFeatureModel.makeItemBrowser()`), keeping its own sort and filter.
 @MainActor
 @Observable
 public final class ItemBrowserFeatureModel {
@@ -38,6 +40,9 @@ public final class ItemBrowserFeatureModel {
     /// were is not an improvement on numbers a moment out of date.
     public private(set) var isLoading = true
     public private(set) var errorMessage: String?
+    /// The last `load` failure alone, without the maturity and damaged item
+    /// type notices `errorMessage` also carries. Cleared by a successful load.
+    public private(set) var loadFailure: String?
 
     private var hasLoaded = false
     private var itemTypesLoaded = false
@@ -170,15 +175,22 @@ public final class ItemBrowserFeatureModel {
     private let library: any LibraryBrowsing & LibraryItemMutating & LibraryItemTypeManaging
         & LibraryStudyResponses & LibraryCoordinatedItemEditing
     public let mediaStore: MediaStore?
+    private let refreshesAutomatically: @MainActor () -> Bool
 
+    /// - Parameter refreshesAutomatically: Asked on each committed library
+    ///   change. When it returns false the change only marks the rows stale
+    ///   and the next `load` reads them; iOS answers false during Study, so a
+    ///   review never re-reads a hidden list.
     public init(
         library: any LibraryBrowsing & LibraryItemMutating & LibraryItemTypeManaging
             & LibraryStudyResponses & LibraryCoordinatedItemEditing,
         mediaStore: MediaStore?,
-        reads: NativeLibraryReadCoordinator? = nil
+        reads: NativeLibraryReadCoordinator? = nil,
+        refreshesAutomatically: @escaping @MainActor () -> Bool = { true }
     ) {
         self.library = library
         self.mediaStore = mediaStore
+        self.refreshesAutomatically = refreshesAutomatically
         self.reads = reads ?? NativeLibraryReadCoordinator(library: library)
         libraryChangesTask = Task { [weak self, reads = self.reads] in
             let changes = await reads.invalidations()
@@ -187,6 +199,7 @@ public final class ItemBrowserFeatureModel {
                 browseDataInvalidated = true
                 guard hasLoaded else { continue }
                 invalidateItemTypes()
+                guard self.refreshesAutomatically() else { continue }
                 scheduleCommittedRefresh(browse: loadedItemsScope != nil)
             }
         }
@@ -264,10 +277,12 @@ public final class ItemBrowserFeatureModel {
             if let summary = snapshot.summary { applyScopeSummary(summary, for: scope.filter) }
             maturityUnavailable = snapshot.maturityIssue != nil
             errorMessage = snapshot.maturityIssue.map(MaturityPresentation.unavailableMessage) ?? itemTypeWarning
+            loadFailure = nil
             hasLoaded = true
         } catch {
             guard generation == loadGeneration else { return }
             errorMessage = UserFacingErrorMessages.message(from: error)
+            loadFailure = errorMessage
         }
         if generation == loadGeneration { isLoading = false }
     }
@@ -412,6 +427,8 @@ public final class ItemBrowserFeatureModel {
         }
     }
 
+    /// Field-by-field form of `addItem(_:deckID:)`; `tags` replace the
+    /// snapshot's.
     public func addItem(
         fieldSpans: [UUID: [Span]],
         fieldText: [UUID: String] = [:],
@@ -423,6 +440,15 @@ public final class ItemBrowserFeatureModel {
         deckID: UUID? = nil,
         tags: [String] = []
     ) async -> Bool {
+        await addItem(ItemEditorSnapshot(fieldSpans: fieldSpans, fieldText: fieldText, fieldMedia: fieldMedia,
+            fieldMediaAltText: fieldMediaAltText, fieldClozeBlanks: fieldClozeBlanks,
+            fieldOcclusions: fieldOcclusions, listRows: listRows, tags: tags), deckID: deckID)
+    }
+
+    /// Saves the editor's snapshot as a new item of the selected type. The
+    /// snapshot becomes an `ItemEditorDraft`, the input both shells' New Item
+    /// forms save through `LibraryItemCommands.create(_:)`.
+    public func addItem(_ snapshot: ItemEditorSnapshot, deckID: UUID? = nil) async -> Bool {
         errorMessage = nil
         guard let itemType else {
             errorMessage = "No item type is available."
@@ -432,16 +458,12 @@ public final class ItemBrowserFeatureModel {
         let resolvedDeckID = deckID ?? addItemDeckID
 
         do {
-            let fields = try ItemEditorState.fields(from: ItemEditorSnapshot(
-                fieldSpans: fieldSpans, fieldText: fieldText, fieldMedia: fieldMedia,
-                fieldMediaAltText: fieldMediaAltText, fieldClozeBlanks: fieldClozeBlanks,
-                fieldOcclusions: fieldOcclusions, listRows: listRows), itemType: itemType)
-
-            let item = Item(itemTypeID: itemType.id, fields: fields, tags: tags, deckID: resolvedDeckID)
+            var draft = ItemEditorDraft(newItemOf: itemType, deckID: resolvedDeckID)
+            draft.snapshot = snapshot
             let rememberedLibraryID = try? await library.libraryID()
             let selectedScope = currentScopeFilter()
             let destinationIsVisible = await scopeContains(deckID: resolvedDeckID, scope: selectedScope)
-            guard let saved = try await commands.create(item) else { scheduleCommittedRefresh(browse: true); return true }
+            guard let saved = try await commands.create(draft) else { scheduleCommittedRefresh(browse: true); return true }
             if let libraryID = rememberedLibraryID {
                 AuthoringTypeMemory().remember(itemType.id, libraryID: libraryID, deckID: resolvedDeckID)
             }

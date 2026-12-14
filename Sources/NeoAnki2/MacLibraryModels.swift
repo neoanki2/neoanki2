@@ -2,12 +2,10 @@ import Foundation
 import NeoAnkiApplication
 import NeoAnkiFeatures
 
-/// The Mac shell's names for the shared library models. The deck navigator,
-/// item browser, and their commands live in `NeoAnkiFeatures`; the shell keeps
-/// the sidebar, `Table`, menus, keyboard shortcuts, and drag and drop.
-typealias DecksModel = DeckListFeatureModel
-typealias ItemsModel = ItemBrowserFeatureModel
-typealias SidebarSelection = DeckListSelection
+// The deck navigator (`DeckListFeatureModel`), item browser
+// (`ItemBrowserFeatureModel`), and their commands live in `NeoAnkiFeatures`;
+// the Mac shell keeps the sidebar, `Table`, menus, keyboard shortcuts, and
+// drag and drop.
 
 extension DeckListFeatureModel {
     /// The Mac deck navigator. Deleting a deck on the Mac deletes its subdecks

@@ -3,12 +3,10 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import NeoAnkiFeatures
 
-/// The Transfer screen's import review: the shared review over a private
-/// staged copy, with a row preview and `.neodeck` packages. It closes itself
-/// when finished and reports unexpected failures in an alert.
-typealias MobileImportReview = ImportReviewModel
-
 extension ImportReviewModel {
+    /// The Transfer screen's import review: the shared review over a private
+    /// staged copy, with a row preview and `.neodeck` packages. It closes itself
+    /// when finished and reports unexpected failures in an alert.
     convenience init(model: LibraryFeatureModel) {
         self.init(
             configuration: ImportReviewConfiguration(acceptsPortableDecks: true, stagesPrivateCopy: true,

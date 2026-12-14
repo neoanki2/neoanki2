@@ -2,6 +2,7 @@ import AppKit
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2
@@ -121,7 +122,7 @@ import Testing
     ), asOf: now)
     var labels: [String?] = []
     let badge = DockBadgeController { labels.append($0) }
-    let model = DecksModel(library: library, onDueCountChange: { badge.update(dueCount: $0) })
+    let model = DeckListFeatureModel(library: library, onDueCountChange: { badge.update(dueCount: $0) })
     model.selectedScope = .deck(deck.id)
     let snapshot = try await library.coldHomeSnapshot(scope: .deck(deck.id), asOf: now)
     model.applyColdHomeSnapshot(snapshot)
@@ -143,7 +144,7 @@ import Testing
             FieldValue(fieldID: BuiltInItemTypes.backFieldID, value: .text("New A")),
         ]
     ), asOf: now)
-    let uncached = DecksModel(library: library, onDueCountChange: { badge.update(dueCount: $0) })
+    let uncached = DeckListFeatureModel(library: library, onDueCountChange: { badge.update(dueCount: $0) })
     await uncached.load(asOf: now)
     #expect(labels.last == .some("1"))
 }

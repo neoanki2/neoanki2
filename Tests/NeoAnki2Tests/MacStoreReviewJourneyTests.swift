@@ -127,14 +127,14 @@ import Testing
 @MainActor
 private struct StoreReviewLaunch {
     let library: SQLiteLibraryRepository
-    let items: ItemsModel
-    let decks: DecksModel
+    let items: ItemBrowserFeatureModel
+    let decks: DeckListFeatureModel
 
     init(databaseURL: URL) async throws {
         library = try SQLiteLibraryRepository(databaseURL: databaseURL)
         try await library.bootstrap()
-        items = ItemsModel(library: library, mediaStore: await library.mediaStore())
-        decks = DecksModel(library: library)
+        items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore())
+        decks = DeckListFeatureModel(library: library)
         await decks.load()
         await items.load()
     }

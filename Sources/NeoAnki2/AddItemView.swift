@@ -6,8 +6,8 @@ import NeoAnkiTextEditing
 import SwiftUI
 
 struct AddItemView: View {
-    @Bindable var model: ItemsModel
-    @Bindable var decksModel: DecksModel
+    @Bindable var model: ItemBrowserFeatureModel
+    @Bindable var decksModel: DeckListFeatureModel
     let editingItem: Item?
     let editingItemType: ItemType?
     var onDismiss: () -> Void = {}
@@ -34,8 +34,8 @@ struct AddItemView: View {
     @FocusState private var focusedFieldID: UUID?
 
     init(
-        model: ItemsModel,
-        decksModel: DecksModel,
+        model: ItemBrowserFeatureModel,
+        decksModel: DeckListFeatureModel,
         editingItem: Item? = nil,
         editingItemType: ItemType? = nil,
         onDismiss: @escaping () -> Void = {}
@@ -484,17 +484,7 @@ struct AddItemView: View {
                     tags: snapshot.tags
                 )
             } else {
-                result = await model.addItem(
-                    fieldSpans: snapshot.fieldSpans,
-                    fieldText: snapshot.fieldText,
-                    fieldMedia: snapshot.fieldMedia,
-                    fieldMediaAltText: snapshot.fieldMediaAltText,
-                    fieldClozeBlanks: snapshot.fieldClozeBlanks,
-                    fieldOcclusions: snapshot.fieldOcclusions,
-                    listRows: snapshot.listRows,
-                    deckID: selectedDeckID,
-                    tags: snapshot.tags
-                )
+                result = await model.addItem(snapshot, deckID: selectedDeckID)
             }
             guard result else { throw NeoAnkiApplication.UserFacingError(title: "Could Not Save", message: model.errorMessage ?? "Please try again.") }
             return true
@@ -507,7 +497,7 @@ struct AddItemView: View {
 /// Read-only view of an existing item, opened from a duplicate notice
 /// without leaving the draft.
 private struct ExistingItemPreview: View {
-    let model: ItemsModel
+    let model: ItemBrowserFeatureModel
     let itemID: UUID
     @State private var loaded: (item: Item, itemType: ItemType)?
     @State private var failed = false

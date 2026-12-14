@@ -86,6 +86,11 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 | `NeoAnki2` | macOS composition root, AppKit adapters, commands, media player, and local API hosting | Mobile-only services and new reusable business rules |
 | `NeoAnkiTemplateMigration`, `NeoAnkiVocabularyCLI` | Offline maintenance tools' libraries behind the `neoanki-*` executables | App UI |
 
+Each module's tests live in the test target named after it (for example
+`NeoAnkiCloudSyncTests` and `NeoAnkiSharedUITests`). `NeoAnkiMobileTests` holds
+the headless iPhone and iPad journeys over `NeoAnkiMobile`, and `NeoAnki2Tests`
+holds only tests that need the Mac executable (`@testable import NeoAnki2`).
+
 ### Extraction matrix
 
 | Area | Shared | Platform adapted | macOS only |
@@ -420,6 +425,16 @@ mutation and refresh behavior. Views bind their state and invoke actions.
 `GeneratedDeckEditing` shares source-editor loading and atomic reconciliation;
 `NativeDeckCreation` shares typed creation and legacy bundle placement. Test
 scenarios receive an explicit fixture service from the iOS composition root.
+
+Both shells share one deck list and one item browser. `DeckListFeatureModel` is
+the Mac navigator and, inside `LibraryFeatureModel`, the iOS deck list:
+configuration chooses the deck removal (the Mac deletes a deck's items, iOS
+unassigns them) and lets iOS feed it home snapshots and refresh after commands
+through its own read lane. Each iOS library list owns an
+`ItemBrowserFeatureModel` (`makeItemBrowser()`) for its rows and the library
+query search the Mac browser uses; it skips committed-change refreshes while
+Study is open. Sort order and the attention filter stay in the iOS view. Both
+New Item forms save an `ItemEditorDraft` through `LibraryItemCommands`.
 
 Native command completion stops at the durable write and receipt confirmation.
 `LatestAsyncWork` keeps read refresh and device publication in separate bounded

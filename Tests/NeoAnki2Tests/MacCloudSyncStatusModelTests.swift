@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Observation
 import Testing
 @testable import NeoAnki2
@@ -81,15 +82,15 @@ private final class SyncRefreshProbe {
         .init(fieldID: BuiltInItemTypes.backFieldID, value: .text("Answer"))
     ])
     _ = try await repository.createItem(item, asOf: now)
-    let items = ItemsModel(library: repository, mediaStore: nil)
-    let decks = DecksModel(library: repository)
+    let items = ItemBrowserFeatureModel(library: repository, mediaStore: nil)
+    let decks = DeckListFeatureModel(library: repository)
     await items.load(asOf: now)
     await decks.load(asOf: now)
     #expect(items.dueCount == 1)
     #expect(decks.allDecksDueCount == 1)
     let service = ChangingSyncService()
     // A long status interval makes the commit event the only refresh trigger.
-    let status = MacCloudSyncStatusModel(interval: .seconds(3_600))
+    let status = SyncStatusFeatureModel(interval: .seconds(3_600))
     defer { status.stop() }
     let refreshed = SyncRefreshProbe()
     await status.observe(service) {
@@ -108,7 +109,7 @@ private final class SyncRefreshProbe {
 }
 
 @MainActor
-private func waitForStatus(_ status: SyncStatus, in model: MacCloudSyncStatusModel) async throws {
+private func waitForStatus(_ status: SyncStatus, in model: SyncStatusFeatureModel) async throws {
     try await waitForObservedCondition { model.status == status }
     #expect(model.status == status)
 }
@@ -116,7 +117,7 @@ private func waitForStatus(_ status: SyncStatus, in model: MacCloudSyncStatusMod
 @MainActor
 @Test func macSyncSettingsRecoversFromOfflineWithoutManualSync() async throws {
     let service = ChangingSyncService()
-    let model = MacCloudSyncStatusModel(interval: .milliseconds(5))
+    let model = SyncStatusFeatureModel(interval: .milliseconds(5))
     defer { model.stop() }
     await model.observe(service)
     #expect(model.status == .offline)
@@ -132,7 +133,7 @@ private func waitForStatus(_ status: SyncStatus, in model: MacCloudSyncStatusMod
 @MainActor
 @Test func disablingMacSyncStopsOldStatusUpdates() async throws {
     let service = ChangingSyncService()
-    let model = MacCloudSyncStatusModel(interval: .seconds(3_600))
+    let model = SyncStatusFeatureModel(interval: .seconds(3_600))
     defer { model.stop() }
     await service.setStatus(.syncing)
     await model.observe(service)
@@ -152,7 +153,7 @@ private func waitForStatus(_ status: SyncStatus, in model: MacCloudSyncStatusMod
 @Test func replacingMacSyncServiceDoesNotDisplayOldServiceStatus() async throws {
     let old = ChangingSyncService()
     let replacement = ChangingSyncService()
-    let model = MacCloudSyncStatusModel(interval: .seconds(3_600))
+    let model = SyncStatusFeatureModel(interval: .seconds(3_600))
     defer { model.stop() }
     await old.setStatus(.syncing)
     await model.observe(old)
@@ -173,7 +174,7 @@ private func waitForStatus(_ status: SyncStatus, in model: MacCloudSyncStatusMod
 @MainActor
 @Test func replacingMacSyncServiceStopsItsOldLibraryRefreshes() async throws {
     let old = ChangingSyncService(), replacement = ChangingSyncService()
-    let model = MacCloudSyncStatusModel(interval: .seconds(3_600))
+    let model = SyncStatusFeatureModel(interval: .seconds(3_600))
     defer { model.stop() }
     let refreshed = SyncRefreshProbe()
     await model.observe(old) { refreshed.sources.append("old") }
@@ -210,7 +211,7 @@ private actor IssueSyncService: SyncService {
 @Test func macSyncIssuesExposeSharedActionsAndAttachmentCounts() async {
     let issue = SyncIssue(kind: .invalidRemoteChange, resourceID: "sync-batch", summary: "Plain")
     let service = IssueSyncService(issues: [issue])
-    let model = MacCloudSyncStatusModel(interval: .seconds(3_600))
+    let model = SyncStatusFeatureModel(interval: .seconds(3_600))
     await model.observe(service)
     await model.refresh()
     #expect(model.issues == [issue])

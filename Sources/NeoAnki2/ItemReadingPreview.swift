@@ -68,8 +68,8 @@ struct ItemReadingPreview: View {
 }
 
 struct ItemDetailView: View {
-    @Bindable var model: ItemsModel
-    @Bindable var decksModel: DecksModel
+    @Bindable var model: ItemBrowserFeatureModel
+    @Bindable var decksModel: DeckListFeatureModel
     let scope: StudyScope
     let summary: SavedItemSummary
     var onBack: () -> Void = {}

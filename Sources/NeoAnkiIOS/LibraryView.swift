@@ -18,12 +18,12 @@ struct LibraryView: View {
     var scope: DeckScope = .allDecks
     var embedsNavigation = true
     var navigationPath: Binding<NavigationPath>? = nil
-    @State private var searchText = ""
+    /// The shared item browser behind this list: its rows for `scope` and the
+    /// library query search. Sort order and the attention filter stay here.
+    @State private var itemBrowser: ItemBrowserFeatureModel?
     @State private var isAddingItem = false
     @State private var sampleDeckError: String?
     @State private var path = NavigationPath()
-    @State private var items: [SavedItemSummary] = []
-    @State private var loadGeneration: UInt64 = 0
     @State private var sort: ItemSortOrder = .createdAscending
     @State private var attentionOnly = false
     @State private var selecting = false
@@ -41,36 +41,41 @@ struct LibraryView: View {
 
     @State private var arrangedItems: [SavedItemSummary] = []
     @State private var rowFacets = LibraryFilterRowFacets()
-    @State private var itemsRevision = 0
 
+    /// The browser's search results, then this list's attention filter and
+    /// order. The browser keeps reading order, so that order needs no pass.
     private struct BrowseArrangement: Equatable {
-        let revision: Int
+        let matched: [SavedItemSummary]
         let sort: ItemSortOrder
-        let search: String
         let attentionOnly: Bool
 
-        var usesReadingOrder: Bool { sort == .createdAscending && search.isEmpty && !attentionOnly }
+        var usesReadingOrder: Bool { sort == .createdAscending && !attentionOnly }
     }
 
-    private var arrangement: BrowseArrangement {
-        BrowseArrangement(revision: itemsRevision, sort: sort,
-                          search: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
-                          attentionOnly: attentionOnly)
+    private var items: [SavedItemSummary] { itemBrowser?.items ?? [] }
+    private var searchText: Binding<String> {
+        Binding(get: { itemBrowser?.searchText ?? "" }, set: { itemBrowser?.searchText = $0 })
     }
-    private var visibleItems: [SavedItemSummary] { arrangement.usesReadingOrder ? items : arrangedItems }
+    private var arrangement: BrowseArrangement {
+        BrowseArrangement(matched: itemBrowser?.visibleItems ?? [], sort: sort, attentionOnly: attentionOnly)
+    }
+    private var visibleItems: [SavedItemSummary] { arrangement.usesReadingOrder ? arrangement.matched : arrangedItems }
 
     private func arrangeRows(_ request: BrowseArrangement) async {
         guard !request.usesReadingOrder else { return }
-        let rows = MobileLibraryRowPresentation.rows(items, attentionOnly: request.attentionOnly)
-        // Field-aware search resolves through the library, off the main actor.
-        guard let matched = await model.search(rows, query: LibrarySearchQuery(parsing: request.search)),
-              !Task.isCancelled else { return }
         let worker = Task.detached(priority: .userInitiated) {
-            ItemBrowsing.arrange(matched, sort: request.sort)
+            ItemBrowsing.arrange(MobileLibraryRowPresentation.rows(request.matched, attentionOnly: request.attentionOnly),
+                                 sort: request.sort)
         }
         let arranged = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
         guard !Task.isCancelled, request == arrangement else { return }
         arrangedItems = arranged
+    }
+
+    private func updateFacets(_ rows: [SavedItemSummary]) async {
+        let facets = await Task.detached(priority: .userInitiated) { LibraryFilterRowFacets(rows: rows) }.value
+        guard !Task.isCancelled else { return }
+        rowFacets = facets
     }
 
     private var deckID: UUID? { if case let .deck(id, _) = scope { id } else { nil } }
@@ -85,9 +90,9 @@ struct LibraryView: View {
         }
         .task { await load() }
         .task(id: arrangement) { await arrangeRows(arrangement) }
-        .onChange(of: model.libraryRevision) { _, _ in
-            if model.activeStudy == nil { Task { await load() } }
-        }
+        .task(id: items) { await updateFacets(items) }
+        // The browser refreshes itself after committed changes, except while
+        // Study is open; closing Study reads what changed meanwhile.
         .onChange(of: model.activeStudy?.id) { previous, current in
             if previous != nil, current == nil { Task { await load() } }
         }
@@ -174,10 +179,10 @@ struct LibraryView: View {
             if !items.isEmpty {
                 Section {
                     HStack(spacing: 12) {
-                        LibraryFilterMenu(query: $searchText, options: filterOptions, savedFilters: savedFilters)
+                        LibraryFilterMenu(query: searchText, options: filterOptions, savedFilters: savedFilters)
                             .frame(minHeight: 44)
-                        if LibraryFilterChips.hasChips(searchText) {
-                            LibraryFilterChips(query: $searchText)
+                        if LibraryFilterChips.hasChips(searchText.wrappedValue) {
+                            LibraryFilterChips(query: searchText)
                         } else {
                             Text("Filter by tag, type, deck, or state")
                                 .font(.subheadline).foregroundStyle(.secondary)
@@ -251,7 +256,7 @@ struct LibraryView: View {
         .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationDestination(for: UUID.self) { ItemDetailView(model: model, itemID: $0) }
-        .searchable(text: $searchText, prompt: "Search items")
+        .searchable(text: searchText, prompt: "Search items")
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
         .toolbar {
@@ -357,23 +362,12 @@ struct LibraryView: View {
             catch { errorMessage = MobileAppModel.message(for: error) }
         }
     }
+    /// Overlapping loads are ordered by the browser's own generation check.
     private func load() async {
-        loadGeneration &+= 1
-        let generation = loadGeneration
-        let requestedScope = scope
-        do {
-            let rows = try await model.loadBrowse(scope: requestedScope)
-            guard generation == loadGeneration, requestedScope == scope else { return }
-            if items != rows {
-                items = rows
-                itemsRevision &+= 1
-                let facets = await Task.detached(priority: .userInitiated) { LibraryFilterRowFacets(rows: rows) }.value
-                guard generation == loadGeneration else { return }
-                rowFacets = facets
-            }
-        } catch {
-            if generation == loadGeneration { errorMessage = MobileAppModel.message(for: error) }
-        }
+        let browser = itemBrowser ?? model.makeItemBrowser()
+        if itemBrowser == nil { itemBrowser = browser }
+        await browser.load(scope: StudyScope(filter: scope, label: model.scopeTitle(scope)))
+        if let failure = browser.loadFailure { errorMessage = failure }
     }
     private func perform(_ action: () async throws -> Void) async {
         do { try await action(); selection = []; await load() }
@@ -646,10 +640,10 @@ struct AddItemView: View {
         Task {
             defer { isSaving = false }
             do {
-                let item = try draft.item()
-                let content = Dictionary(uniqueKeysWithValues: item.fields.map { ($0.fieldID, $0.value) })
+                var draft = draft
+                draft.deckID = selectedDeckID
                 let libraryID = try await model.libraryIdentity()
-                try await model.createItem(itemType: draft.itemType, deckID: selectedDeckID, values: content, tags: draft.snapshot.tags)
+                try await model.createItem(draft)
                 AuthoringTypeMemory().remember(draft.itemType.id, libraryID: libraryID, deckID: selectedDeckID)
                 closeEditor()
             } catch {

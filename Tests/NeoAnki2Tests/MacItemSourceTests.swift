@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 @testable import NeoAnki2
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 /// Mac item detail removes a source through the native command path.
@@ -13,7 +14,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
     let item = Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
         .init(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Cue")),

@@ -2,6 +2,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiSharedUI
 import PoemDeckBuilder
 import ProseDeckBuilder
@@ -37,8 +38,8 @@ import Testing
     try await store.bootstrap()
     try await store.createDeck(destination)
     let creation = NativeDeckCreation(library: SQLiteLibraryRepository(store: store))
-    let decksModel = DecksModel(store: store)
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let decksModel = DeckListFeatureModel(store: store)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
 
     let result = try await creation.create(generated.prepared, parentDeckID: generated.parentDeckID,
                                            context: generated.command).result

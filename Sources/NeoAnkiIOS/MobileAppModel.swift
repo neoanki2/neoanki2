@@ -12,7 +12,7 @@ extension LibraryFeatureModel {
     }
 
     func createDeck(name: String) async throws {
-        try await createDeck(name: name, parentID: nil, newCardsPerDay: nil)
+        try await deckList.addDeck(name: name)
     }
 }
 #endif

@@ -10,15 +10,15 @@ import SwiftUI
 @main
 struct NeoAnki2App: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var itemsModel: ItemsModel?
-    @State private var decksModel: DecksModel?
+    @State private var itemsModel: ItemBrowserFeatureModel?
+    @State private var decksModel: DeckListFeatureModel?
     @State private var schedulingModel: SchedulingModel?
     @State private var library: SQLiteLibraryRepository?
     @State private var vocabularyLibraryModel: VocabularyPackLibraryModel?
     @State private var apiControlModel: APIControlModel?
     @State private var bootstrapError: String?
     @State private var syncService: OfflineFirstSyncService?
-    @State private var syncStatusModel = MacCloudSyncStatusModel()
+    @State private var syncStatusModel = SyncStatusFeatureModel()
     @Environment(\.openWindow) private var openWindow
     @AppStorage(AppPreferences.cloudSyncEnabled) private var cloudSyncEnabled = false
     @State private var bootstrapper: MacAppBootstrap<SQLiteLibraryRepository>

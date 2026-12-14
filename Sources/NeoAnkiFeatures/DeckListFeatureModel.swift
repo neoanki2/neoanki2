@@ -28,9 +28,15 @@ public struct StudyScope: Sendable, Equatable {
     }
 }
 
-/// The deck navigator: the deck tree, the library-wide and unassigned due
-/// counts, the selected row, and every deck command. Placement rules come from
-/// `DeckHierarchy`; commands from `LibraryDeckCommands`.
+/// The deck navigator both shells share: the deck tree, the library-wide and
+/// unassigned summaries, the selected row, and every deck command. Placement
+/// rules come from `DeckHierarchy`; commands from `LibraryDeckCommands`.
+///
+/// Configuration keeps each platform's behaviour: `deckRemoval` says what
+/// deleting a deck does with its items (the Mac deletes them, iOS unassigns
+/// them), and a composition that owns its own read lane (iOS
+/// `LibraryFeatureModel`) passes `onCommit` and feeds home snapshots through
+/// `applyColdHomeSnapshot` instead of letting the list reload itself.
 ///
 /// Reloads assign only what changed, so an unchanged library costs no view
 /// updates, and a selection whose deck disappears falls back to All Decks.
@@ -44,6 +50,10 @@ public final class DeckListFeatureModel {
     }
     public private(set) var unassignedDueCount = 0
     public private(set) var unassignedItemCount = 0
+    /// The library-wide and unassigned scheduling summaries of the last home
+    /// snapshot; the counts above are their headline numbers.
+    public private(set) var allDecksSummary: ScopeSummary = .empty
+    public private(set) var unassignedSummary: ScopeSummary = .empty
     /// Items in the whole library; zero means the library is empty.
     public private(set) var libraryItemCount = 0
     /// True only until the navigator first has something to show. Later
@@ -66,19 +76,31 @@ public final class DeckListFeatureModel {
     public let deckRemoval: DeckRemoval
     public let features: LibraryFeatureFactory?
     private let onDueCountChange: (@MainActor (Int) -> Void)?
+    private let onCommit: (@MainActor () -> Void)?
 
+    /// - Parameters:
+    ///   - deckRemoval: What deleting a deck does with its contents.
+    ///   - commandFinished: Receives each successful command's receipt and
+    ///     recovery warnings.
+    ///   - onCommit: Runs after every committed deck command in place of the
+    ///     list's own reload, for a composition that refreshes every read model
+    ///     together.
     public init(
         library: any LibraryBrowsing & LibraryDeckManaging,
         deckRemoval: DeckRemoval,
         onDueCountChange: (@MainActor (Int) -> Void)? = nil,
-        reads: NativeLibraryReadCoordinator? = nil
+        reads: NativeLibraryReadCoordinator? = nil,
+        features: LibraryFeatureFactory? = nil,
+        commandFinished: @escaping @MainActor (NativeCommandReceipt?, [String]) -> Void = { _, _ in },
+        onCommit: (@MainActor () -> Void)? = nil
     ) {
         self.library = library
-        self.commands = LibraryDeckCommands(library: library)
+        self.commands = LibraryDeckCommands(library: library, commandFinished: commandFinished)
         self.deckRemoval = deckRemoval
-        self.features = (library as? any LibraryRepository).map { LibraryFeatureFactory(library: $0) }
+        self.features = features ?? (library as? any LibraryRepository).map { LibraryFeatureFactory(library: $0) }
         self.reads = reads ?? NativeLibraryReadCoordinator(library: library)
         self.onDueCountChange = onDueCountChange
+        self.onCommit = onCommit
     }
 
     public var studyScope: StudyScope {
@@ -129,20 +151,28 @@ public final class DeckListFeatureModel {
     }
 
     private func applyCold(decks: [DeckSummary], allDecks: ScopeSummary, unassigned: ScopeSummary) {
-        summaries = decks
-        deckTree = DeckTree.build(from: summaries)
-        allDecksDueCount = allDecks.dueNow
-        unassignedDueCount = unassigned.dueNow
-        unassignedItemCount = unassigned.itemCount
-        libraryItemCount = allDecks.itemCount
+        apply(decks: decks, allDecks: allDecks, unassigned: unassigned)
+        if errorMessage != nil { errorMessage = nil }
+        hasLoaded = true
+        if isLoading { isLoading = false }
+    }
+
+    /// Assigns only what changed, then drops a selection the snapshot hid.
+    private func apply(decks: [DeckSummary], allDecks: ScopeSummary, unassigned: ScopeSummary) {
+        if summaries != decks {
+            summaries = decks
+            deckTree = DeckTree.build(from: decks)
+        }
+        if allDecksSummary != allDecks { allDecksSummary = allDecks }
+        if unassignedSummary != unassigned { unassignedSummary = unassigned }
+        if allDecksDueCount != allDecks.dueNow { allDecksDueCount = allDecks.dueNow }
+        if unassignedDueCount != unassigned.dueNow { unassignedDueCount = unassigned.dueNow }
+        if unassignedItemCount != unassigned.itemCount { unassignedItemCount = unassigned.itemCount }
+        if libraryItemCount != allDecks.itemCount { libraryItemCount = allDecks.itemCount }
         resetHiddenSelectionIfNeeded()
-        if case let .deck(id) = selectedScope,
-           !summaries.contains(where: { $0.id == id }) {
+        if case let .deck(id) = selectedScope, !decks.contains(where: { $0.id == id }) {
             selectedScope = .allDecks
         }
-        errorMessage = nil
-        hasLoaded = true
-        isLoading = false
     }
 
     /// Revises the counts alone, leaving `isLoading` and the error banner
@@ -172,44 +202,77 @@ public final class DeckListFeatureModel {
         let generation = loadGeneration
         let snapshot = try await reads.load(scope: studyScope.filter, demand: [.home], asOf: now)
         guard generation == loadGeneration, let home = snapshot.home else { return }
-        let loadedSummaries = home.deckSummaries
-        let allDecksSummary = home.allDecksSummary
-        let unassignedSummary = home.unassignedSummary
         errorMessage = snapshot.maturityIssue.map(MaturityPresentation.unavailableMessage)
-        let allDecksDue = allDecksSummary.dueNow
-        let unassignedDue = unassignedSummary.dueNow
-        let unassignedItems = unassignedSummary.itemCount
+        apply(decks: home.deckSummaries, allDecks: home.allDecksSummary, unassigned: home.unassignedSummary)
+    }
 
-        if summaries != loadedSummaries {
-            summaries = loadedSummaries
-            deckTree = DeckTree.build(from: loadedSummaries)
-        }
-        if allDecksDueCount != allDecksDue {
-            allDecksDueCount = allDecksDue
-        }
-        if unassignedDueCount != unassignedDue {
-            unassignedDueCount = unassignedDue
-        }
-        if unassignedItemCount != unassignedItems {
-            unassignedItemCount = unassignedItems
-        }
-        if libraryItemCount != allDecksSummary.itemCount {
-            libraryItemCount = allDecksSummary.itemCount
-        }
-        resetHiddenSelectionIfNeeded()
+    // MARK: - Commands that throw
+    //
+    // For shells that present their own errors. Each refreshes after a commit:
+    // through `onCommit` when configured, otherwise by reloading the list.
 
-        if case let .deck(id) = selectedScope,
-           !loadedSummaries.contains(where: { $0.id == id }) {
+    /// Creates a deck after checking its name, limit, and parent.
+    @discardableResult
+    public func addDeck(name: String, parentID: UUID? = nil, newCardsPerDay: Int? = nil) async throws -> Deck {
+        let created = try await commands.create(name: name, parentID: parentID, newCardsPerDay: newCardsPerDay)
+        await didCommit(reloading: true)
+        return created
+    }
+
+    /// Saves every setting of a deck's settings form together. A `nil`
+    /// `includeInAllDecksStudy` leaves that setting unchanged.
+    public func saveDeck(id: UUID, name: String, parentID: UUID?, newCardsPerDay: Int?,
+                         includeInAllDecksStudy: Bool? = nil) async throws {
+        try await commands.update(id: id) { deck in
+            deck.name = name
+            deck.parentID = parentID
+            deck.newCardsPerDay = newCardsPerDay
+            if let includeInAllDecksStudy { deck.includeInAllDecksStudy = includeInAllDecksStudy }
+        }
+        await didCommit(reloading: true)
+    }
+
+    /// What deleting the deck would remove or unassign, under `deckRemoval`
+    /// unless the caller names another removal.
+    public func deckDeletionImpact(id: UUID, removal: DeckRemoval? = nil) async throws -> DeckDeletionImpact {
+        try await commands.deletionImpact(id: id, removal: removal ?? deckRemoval)
+    }
+
+    /// Deletes the deck as `deckRemoval` describes, unless the caller names
+    /// another removal. A selection inside the deleted subtree falls back to
+    /// All Decks. Returns false when the deck no longer exists.
+    @discardableResult
+    public func removeDeck(id: UUID, removal: DeckRemoval? = nil) async throws -> Bool {
+        guard try await commands.delete(id: id, removal: removal ?? deckRemoval) else { return false }
+        if case let .deck(selectedID) = selectedScope,
+           DeckTree.descendantIDs(of: id, in: summaries).contains(selectedID) {
             selectedScope = .allDecks
         }
+        await didCommit(reloading: true)
+        return true
     }
+
+    /// Returns the number of cards returned to new.
+    @discardableResult
+    public func resetDeckProgress(id: UUID, asOf now: Date = .now) async throws -> Int {
+        let resetCount = try await commands.resetProgress(id: id, asOf: now)
+        await didCommit(reloading: false, asOf: now)
+        return resetCount
+    }
+
+    private func didCommit(reloading: Bool, asOf now: Date = .now) async {
+        if let onCommit { onCommit() }
+        else if reloading { await load(asOf: now) }
+        else { await refreshCounts(asOf: now) }
+    }
+
+    // MARK: - Commands that report through `errorMessage`
 
     /// Creates a deck and selects it.
     public func createDeck(name: String, parentID: UUID? = nil) async -> Deck? {
         errorMessage = nil
         do {
-            let created = try await commands.create(name: name, parentID: parentID)
-            await load()
+            let created = try await addDeck(name: name, parentID: parentID)
             selectedScope = .deck(created.id)
             return created
         } catch {
@@ -223,7 +286,7 @@ public final class DeckListFeatureModel {
         do {
             let trimmed = try LibraryDeckCommands.validatedName(name)
             try await commands.update(id: id) { $0.name = trimmed }
-            await load()
+            await didCommit(reloading: true)
             return true
         } catch {
             errorMessage = UserFacingErrorMessages.message(from: error)
@@ -239,7 +302,7 @@ public final class DeckListFeatureModel {
                 deck.newCardsPerDay = limit
                 if let includeInAllDecksStudy { deck.includeInAllDecksStudy = includeInAllDecksStudy }
             }
-            await refreshCounts()
+            await didCommit(reloading: false)
             return true
         } catch {
             errorMessage = UserFacingErrorMessages.message(from: error)
@@ -252,7 +315,7 @@ public final class DeckListFeatureModel {
         guard canMoveDeck(id: id, to: destination) else { return false }
         do {
             guard try await commands.move(id: id, to: destination) else { return false }
-            await load()
+            await didCommit(reloading: true)
             return true
         } catch {
             errorMessage = UserFacingErrorMessages.message(from: error)
@@ -301,14 +364,7 @@ public final class DeckListFeatureModel {
     public func deleteDeck(id: UUID) async -> Bool {
         errorMessage = nil
         do {
-            guard try await commands.delete(id: id, removal: deckRemoval) else { return false }
-            if case let .deck(selectedID) = selectedScope {
-                if DeckTree.descendantIDs(of: id, in: summaries).contains(selectedID) {
-                    selectedScope = .allDecks
-                }
-            }
-            await load()
-            return true
+            return try await removeDeck(id: id)
         } catch {
             errorMessage = UserFacingErrorMessages.message(from: error)
             return false
@@ -317,7 +373,7 @@ public final class DeckListFeatureModel {
 
     public func deletionImpact(id: UUID) async -> DeckDeletionImpact? {
         do {
-            return try await commands.deletionImpact(id: id, removal: deckRemoval)
+            return try await deckDeletionImpact(id: id)
         } catch {
             errorMessage = UserFacingErrorMessages.message(from: error)
             return nil
@@ -327,9 +383,7 @@ public final class DeckListFeatureModel {
     public func resetProgress(id: UUID, now: Date = .now) async -> Int? {
         errorMessage = nil
         do {
-            let resetCount = try await commands.resetProgress(id: id, asOf: now)
-            await refreshCounts(asOf: now)
-            return resetCount
+            return try await resetDeckProgress(id: id, asOf: now)
         } catch {
             errorMessage = UserFacingErrorMessages.message(from: error)
             return nil

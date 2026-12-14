@@ -24,7 +24,7 @@ import Testing
     let entry = LexicalEntry(id: "word", language: "uk", canonicalForm: .init(text: .init("абажур")),
         pronunciations: [.init(scheme: "any-annotation", representations: [.text(.init("абажу\u{301}р"))])],
         senses: [.init(id: "meaning", definitions: [.init(text: .init("Дашок для захисту очей від світла."))])])
-    let model = ItemsModel(store: store, mediaStore: nil)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: nil)
     await model.load()
     model.addItemTypeID = type.id
     #expect(await model.addItem(fieldSpans: [source.id: [Span("абажур")], destination.id: [Span(DictionaryEntryText.render(entry))]], deckID: deck.id))

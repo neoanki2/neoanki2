@@ -8,13 +8,13 @@ import Testing
 @testable import NeoAnki2
 
 @MainActor
-private func makeSearchModel() async throws -> (ItemsModel, ItemStore, URL) {
+private func makeSearchModel() async throws -> (ItemBrowserFeatureModel, ItemStore, URL) {
     let directory = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-library-search-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = try ItemStore(databaseURL: directory.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
-    return (ItemsModel(store: store, mediaStore: await store.media), store, directory)
+    return (ItemBrowserFeatureModel(store: store, mediaStore: await store.media), store, directory)
 }
 
 private func basicItem(_ front: String, _ back: String, tags: [String] = [], deckID: UUID? = nil) -> Item {

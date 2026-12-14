@@ -7,7 +7,7 @@ import SwiftUI
 
 struct DeckSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable var decksModel: DecksModel
+    @Bindable var decksModel: DeckListFeatureModel
     let deck: DeckSummary
     let onSaved: () async -> Void
     let onProgressReset: () async -> Void
@@ -26,7 +26,7 @@ struct DeckSettingsView: View {
     @State private var workload: DeckWorkloadPreviewModel?
 
     init(
-        decksModel: DecksModel,
+        decksModel: DeckListFeatureModel,
         deck: DeckSummary,
         onSaved: @escaping () async -> Void = {},
         onProgressReset: @escaping () async -> Void = {}

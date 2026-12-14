@@ -1,6 +1,7 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2
@@ -12,7 +13,7 @@ import Testing
     let store = try ItemStore(databaseURL: root.appendingPathComponent("test.sqlite"))
     try await store.bootstrap()
     let mediaStore = try #require(await store.media)
-    let model = ItemsModel(store: store, mediaStore: mediaStore)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: mediaStore)
 
     let imageField = FieldDef(name: "Image", type: .image, isRequired: true)
     let captionField = FieldDef(name: "Caption", type: .text, isRequired: true)

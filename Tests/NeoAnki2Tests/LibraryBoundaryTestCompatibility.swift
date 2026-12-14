@@ -3,10 +3,11 @@ import NeoAnkiTestSupport
 import NeoAnkiAPI
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 @testable import NeoAnki2
 
 @MainActor
-extension ItemsModel {
+extension ItemBrowserFeatureModel {
     convenience init(store: ItemStore, mediaStore: MediaStore?) {
         self.init(library: SQLiteLibraryRepository(store: store), mediaStore: mediaStore)
     }
@@ -14,7 +15,7 @@ extension ItemsModel {
 }
 
 @MainActor
-extension DecksModel {
+extension DeckListFeatureModel {
     convenience init(store: ItemStore) {
         self.init(library: SQLiteLibraryRepository(store: store))
     }

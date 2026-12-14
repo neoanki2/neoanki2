@@ -3,6 +3,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import Testing
 
 @testable import NeoAnki2
@@ -10,7 +11,7 @@ import Testing
 
 // The Mac deck and authoring journeys, headless. Each test walks the
 // journey's steps through the models the views drive: the sidebar's
-// DecksModel and dialog prompts, ItemsModel for the library and the Add Item
+// DeckListFeatureModel and dialog prompts, ItemBrowserFeatureModel for the library and the Add Item
 // form, StudyModel, and a real SQLite library seeded by a
 // MacJourneyScenarioSeeder scenario.
 
@@ -21,8 +22,8 @@ import Testing
 private struct MacLibrary {
     let store: ItemStore
     let library: SQLiteLibraryRepository
-    let decks: DecksModel
-    let items: ItemsModel
+    let decks: DeckListFeatureModel
+    let items: ItemBrowserFeatureModel
     let prompts = DeckSidebarPrompts()
 
     static func make(scenario: String? = nil) async throws -> MacLibrary {
@@ -34,8 +35,8 @@ private struct MacLibrary {
         let library = SQLiteLibraryRepository(store: store)
         try await MacJourneyScenarioSeeder.seed(scenario: scenario, store: library)
         let reads = NativeLibraryReadCoordinator(library: library)
-        let items = ItemsModel(library: library, mediaStore: await store.media, reads: reads)
-        let decks = DecksModel(library: library, reads: reads)
+        let items = ItemBrowserFeatureModel(library: library, mediaStore: await store.media, reads: reads)
+        let decks = DeckListFeatureModel(library: library, reads: reads)
         let fixture = MacLibrary(store: store, library: library, decks: decks, items: items)
         await decks.load()
         await fixture.select(.allDecks)
@@ -44,7 +45,7 @@ private struct MacLibrary {
 
     /// A sidebar click: the selection changes and the detail pane reloads the
     /// selected scope, as `ContentView.reloadScope` does in browse mode.
-    func select(_ selection: SidebarSelection) async {
+    func select(_ selection: DeckListSelection) async {
         decks.selectedScope = selection
         await showSelectedScope()
     }
@@ -103,7 +104,7 @@ private struct MacLibrary {
 /// The Add Item form's draft after the learner picks an item type with no
 /// content entered: the type applies at once and the fields reset.
 @MainActor
-private func chooseItemType(_ type: ItemType, in items: ItemsModel, draft: ItemEditorSnapshot) -> ItemEditorSnapshot {
+private func chooseItemType(_ type: ItemType, in items: ItemBrowserFeatureModel, draft: ItemEditorSnapshot) -> ItemEditorSnapshot {
     #expect(AddItemDraftPolicy.typeSelection(from: items.addItemTypeID, to: type.id, draft: draft) == .apply)
     items.addItemTypeID = type.id
     return ItemEditorState.empty(for: type)

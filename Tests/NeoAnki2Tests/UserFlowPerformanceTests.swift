@@ -73,7 +73,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
 
     _ = try await PerformanceHarness.measure(
         flow: "items-model-load",
@@ -99,7 +99,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load()
 
     _ = try await PerformanceHarness.measure(
@@ -135,7 +135,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     _ = try await PerformanceFixtures.seedDecksAtScale(scale, in: store)
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let model = DecksModel(store: store)
+    let model = DeckListFeatureModel(store: store)
 
     _ = try await PerformanceHarness.measure(
         flow: "decks-model-load",
@@ -164,7 +164,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
     try await PerformanceFixtures.assignItemsRoundRobin(to: decks, in: store)
 
-    let model = ItemsModel(store: store, mediaStore: await store.media)
+    let model = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await model.load(scope: .allDecks)
 
     let switchTargets = Array(decks.prefix(switchCount))
@@ -263,7 +263,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
 
     let (store, directory) = try await makeAppStore(label: "import-model")
     defer { try? FileManager.default.removeItem(at: directory) }
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await itemsModel.load()
 
     let batchCount = PerformanceFixtures.importBatchCount(for: itemCount)
@@ -310,7 +310,7 @@ private func makeLargeCardSetupDraft(componentCount: Int) -> ItemTypeStudioDraft
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = try await PerformanceFixtures.seedBasicItems(count: itemCount, in: store)
 
-    let itemsModel = ItemsModel(store: store, mediaStore: await store.media)
+    let itemsModel = ItemBrowserFeatureModel(store: store, mediaStore: await store.media)
     await itemsModel.load()
     let model = ImportModel(itemsModel: itemsModel, library: SQLiteLibraryRepository(store: store))
     var fileURLs: [URL] = []

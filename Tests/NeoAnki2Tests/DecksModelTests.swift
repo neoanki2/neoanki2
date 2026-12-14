@@ -1,20 +1,21 @@
 import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiCore
+import NeoAnkiFeatures
 import NeoAnkiApplication
 import Testing
 
 @testable import NeoAnki2
 
 @MainActor
-private func makeDecksModel() async throws -> (DecksModel, ItemStore) {
+private func makeDecksModel() async throws -> (DeckListFeatureModel, ItemStore) {
     let url = TestTemporaryDirectory.url
         .appendingPathComponent("neoanki2-decks-app-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let databaseURL = url.appendingPathComponent("test.sqlite")
     let store = try ItemStore(databaseURL: databaseURL)
     try await store.bootstrap()
-    return (DecksModel(store: store), store)
+    return (DeckListFeatureModel(store: store), store)
 }
 
 @Test @MainActor func decksModelBuildsTreeFromSummaries() async throws {
@@ -60,7 +61,7 @@ private func makeDecksModel() async throws -> (DecksModel, ItemStore) {
     let (_, store) = try await makeDecksModel()
     let library = SQLiteLibraryRepository(store: store)
     let heldReads = HeldSummaryReads(library: library)
-    let model = DecksModel(library: library, reads: NativeLibraryReadCoordinator(library: heldReads))
+    let model = DeckListFeatureModel(library: library, reads: NativeLibraryReadCoordinator(library: heldReads))
     _ = try await store.createDeck(Deck(name: "Geography"))
     #expect(model.isLoading)
 

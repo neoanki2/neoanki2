@@ -8,7 +8,7 @@ import Testing
 @testable import NeoAnki2
 
 // The Mac import journeys, headless. Each test walks the journey's steps
-// through the models the window drives (ImportModel, ItemsModel, DecksModel,
+// through the models the window drives (ImportModel, ItemBrowserFeatureModel, DeckListFeatureModel,
 // AppSession, LibraryCommandAvailability) over a real SQLite library seeded
 // with a journey scenario and fixtures. The system file importer is represented by the
 // result it delivers (`ImportFilePickerOutcome`); its panel is not shown.
@@ -21,8 +21,8 @@ final class ImportLaunchJourneyLibrary {
     let fixtures: URL
     let databaseURL: URL
     let library: SQLiteLibraryRepository
-    let items: ItemsModel
-    let decks: DecksModel
+    let items: ItemBrowserFeatureModel
+    let decks: DeckListFeatureModel
     let session = AppSession()
 
     init(scenario: String? = nil, databaseDirectoryName: String = "Library") async throws {
@@ -39,8 +39,8 @@ final class ImportLaunchJourneyLibrary {
         library = try SQLiteLibraryRepository(databaseURL: databaseURL)
         try await library.bootstrap()
         try await MacJourneyScenarioSeeder.seed(scenario: scenario, fixtures: fixtures, store: library)
-        items = ItemsModel(library: library, mediaStore: await library.mediaStore())
-        decks = DecksModel(library: library)
+        items = ItemBrowserFeatureModel(library: library, mediaStore: await library.mediaStore())
+        decks = DeckListFeatureModel(library: library)
         await decks.load()
         await items.load(scope: decks.studyScope)
     }

@@ -146,8 +146,8 @@ extension StudySessionPresentation.Footer {
 enum StudySessionExit {
     static func refreshLibrary(
         studiedItemIDs: Set<UUID>,
-        decksModel: DecksModel,
-        itemsModel: ItemsModel,
+        decksModel: DeckListFeatureModel,
+        itemsModel: ItemBrowserFeatureModel,
         schedulingModel: SchedulingModel,
         asOf now: Date = .now
     ) async {

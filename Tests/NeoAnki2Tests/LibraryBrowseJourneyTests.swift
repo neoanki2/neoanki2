@@ -3,6 +3,7 @@ import Foundation
 import NeoAnkiTestSupport
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 import Testing
 
@@ -21,8 +22,8 @@ import Testing
 private final class LibraryWindow {
     let databaseURL: URL
     let store: ItemStore
-    let items: ItemsModel
-    let decks: DecksModel
+    let items: ItemBrowserFeatureModel
+    let decks: DeckListFeatureModel
     let session = AppSession()
     private var addItemDraft: ItemEditorSnapshot?
     private var addItemInitial: ItemEditorSnapshot?
@@ -38,8 +39,8 @@ private final class LibraryWindow {
         store = try ItemStore(databaseURL: url)
         try await store.bootstrap()
         let mediaStore = await store.media
-        items = ItemsModel(store: store, mediaStore: mediaStore)
-        decks = DecksModel(store: store)
+        items = ItemBrowserFeatureModel(store: store, mediaStore: mediaStore)
+        decks = DeckListFeatureModel(store: store)
     }
 
     /// ContentView's first `.task`: sidebar counts, then the selected scope.
@@ -60,7 +61,7 @@ private final class LibraryWindow {
     }
 
     /// Selecting a sidebar row closes any open item and reloads the scope.
-    func selectScope(_ selection: SidebarSelection) async {
+    func selectScope(_ selection: DeckListSelection) async {
         decks.selectedScope = selection
         if case .itemDetail = session.route { session.route = .scopeHome }
         await reloadScope()
