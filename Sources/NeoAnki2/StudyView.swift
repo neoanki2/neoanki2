@@ -509,38 +509,8 @@ struct StudyView: View {
                     .foregroundStyle(.tertiary)
             }
         case .choose:
-            StudyChoiceLayout(options: model.choiceOptions) { index, option, compact in
-                let selected = model.selectedChoice == option
-                Button {
-                    model.selectChoice(option)
-                } label: {
-                    if compact {
-                        CompactStudyChoiceLabel(option, shortcut: index + 1, isSelected: selected)
-                    } else {
-                        HStack {
-                            Text("\(index + 1).")
-                                .foregroundStyle(.secondary)
-                            Text(option)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                }
-                .studyChoiceButtonStyle(compact: compact, selected: selected)
-                .controlSize(compact ? .regular : .large)
-                .editingShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [], isEnabled: !model.isAnswerRevealed && !isEditingCard) {
-                    model.selectChoice(option)
-                }
-                .help("Choose option \(index + 1) (\(index + 1))")
-                .accessibilityLabel("Option \(index + 1), \(option)")
-                .accessibilityValue(selected ? "Selected" : "")
-                .accessibilityIdentifier("choiceOption\(index)")
-            }
-            .frame(maxWidth: .infinity)
+            // Choices answer from the footer; see `studyFooter`.
+            EmptyView()
         case .record:
             recordingResponse
         case .audioSubmission:
@@ -681,6 +651,16 @@ struct StudyView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("primaryStudyAction")
+            case let .choices(options, arrangement):
+                StudyChoicePicker(
+                    options: options, arrangement: arrangement, showsShortcuts: true,
+                    shortcutsEnabled: !isEditingCard && !model.isGrading && !model.isPreparingQueue
+                ) { option in
+                    StudyAnimation.revealAnswer(reduceMotion: reduceMotion) { model.choose(option) }
+                } decline: {
+                    StudyAnimation.revealAnswer(reduceMotion: reduceMotion) { model.declineChoice() }
+                }
+                .disabled(model.isGrading || model.isPreparingQueue)
             case .practiceRecording(.requestingPermission), .audioSubmission(.requestingPermission):
                 ProgressView("Requesting microphone access…")
                     .frame(minHeight: 44)

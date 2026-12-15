@@ -178,6 +178,7 @@ public final class StudyFeatureModel: Identifiable {
     /// unavailable checks have nothing to correct.
     public var canOverrideEvaluation: Bool {
         isAnswerRevealed && answerEvaluation == .incorrect && !isEvaluationOverridden && canGrade
+            && !didDeclineChoice
     }
 
     /// Native shells share action availability. Platform adapters add only
@@ -491,17 +492,6 @@ public final class StudyFeatureModel: Identifiable {
         persistDraft()
     }
 
-    public func submitExerciseChoice(_ id: String) {
-        guard !isAnswerRevealed, let exercise = currentCard?.studyExercise,
-              exercise.mode == .choose, let option = exercise.options.first(where: { $0.id == id }) else { return }
-        learningTime.interaction()
-        selectedChoice = option.label
-        interactionMessage = nil
-        answerEvaluation = id == exercise.correctOptionID ? .correct : .incorrect
-        isAnswerRevealed = true
-        persistDraft()
-    }
-
     public func submitTypedAnswer() {
         if !isAnswerRevealed, let exercise = currentCard?.studyExercise, exercise.mode != .choose {
             let response: [String]
@@ -547,28 +537,43 @@ public final class StudyFeatureModel: Identifiable {
         persistDraft()
     }
 
-    public func selectChoice(_ option: String) {
+    /// Every multiple-choice card answers in one step: choosing an option
+    /// checks it and reveals the answer. The learner still chooses the grade.
+    public func choose(_ option: String) {
         learningTime.interaction()
-        guard choiceOptions.contains(option), !isAnswerRevealed else { return }
+        guard let card = currentCard, !isAnswerRevealed,
+              let index = choiceOptions.firstIndex(of: option) else { return }
+        if card.standaloneStudyExercise != nil, let exercise = card.studyExercise,
+           exercise.options.indices.contains(index) {
+            answerEvaluation = exercise.options[index].id == exercise.correctOptionID ? .correct : .incorrect
+        } else {
+            answerEvaluation = StudyResponseEvaluator.evaluate(option, for: card)
+        }
         selectedChoice = option
         interactionMessage = nil
-        persistDraft()
-    }
-
-    public func submitChoice() {
-        guard let card = currentCard, card.response == .choose else { return }
-        guard !choiceOptions.isEmpty else {
-            recoverFromMissingAnswer()
-            return
-        }
-        guard let selectedChoice else {
-            interactionMessage = "Choose an option, or reveal the answer to self-grade."
-            return
-        }
-        answerEvaluation = StudyResponseEvaluator.evaluate(selectedChoice, for: card)
         isAnswerRevealed = true
         persistDraft()
     }
+
+    /// "I don't know": reveal the answer without a response. The check
+    /// counts as missed, and there is no response for "I was right" to accept.
+    public func declineChoice() {
+        learningTime.interaction()
+        guard currentCard != nil, !isAnswerRevealed, !choiceOptions.isEmpty else { return }
+        selectedChoice = nil
+        answerEvaluation = .incorrect
+        interactionMessage = nil
+        isAnswerRevealed = true
+        persistDraft()
+    }
+
+    /// The revealed card was answered with "I don't know".
+    public var didDeclineChoice: Bool {
+        isAnswerRevealed && !choiceOptions.isEmpty && selectedChoice == nil && answerEvaluation == .incorrect
+    }
+
+    /// How the choices are laid out; see `StudyChoiceArrangement`.
+    public var choiceArrangement: StudyChoiceArrangement { StudyChoiceArrangement(labels: choiceOptions) }
 
     public func selectArrangementItem(at index: Int) {
         learningTime.interaction()
@@ -621,7 +626,9 @@ public final class StudyFeatureModel: Identifiable {
         case .type:
             submitTypedAnswer()
         case .choose:
-            submitChoice()
+            // Options answer directly. Without usable options the card can
+            // only be reviewed and self-graded.
+            if choiceOptions.isEmpty { recoverFromMissingAnswer() }
         case .record:
             completeRecording()
         case .arrange:
@@ -941,17 +948,25 @@ public final class StudyFeatureModel: Identifiable {
             arrangedItems = []
             return
         }
-        choiceOptions = card.response == .choose && card.standaloneStudyExercise == nil
-            ? StudyResponseEvaluator.choiceOptions(for: card)
-            : []
+        choiceOptions = Self.choiceOptions(for: card)
         arrangedItems = card.response == .arrange
             ? StudyResponseEvaluator.arrangement(for: card)?.initial ?? []
             : []
-        if card.response == .choose, card.standaloneStudyExercise == nil, choiceOptions.isEmpty {
+        if card.response == .choose, choiceOptions.isEmpty {
             interactionMessage = "This card has no usable answer options. Reveal it to self-grade."
         } else if card.response == .arrange, arrangedItems.isEmpty {
             interactionMessage = "This card has nothing to arrange. Reveal it to self-grade."
         }
+    }
+
+    /// Standalone choice exercises and composed choice cards use the
+    /// exercise's authored options; other Choose cards derive theirs.
+    private static func choiceOptions(for card: DueCard) -> [String] {
+        if card.standaloneStudyExercise != nil {
+            guard let exercise = card.studyExercise, exercise.mode == .choose else { return [] }
+            return exercise.options.map(\.label)
+        }
+        return card.response == .choose ? StudyResponseEvaluator.choiceOptions(for: card) : []
     }
 
     private func recoverFromMissingAnswer() {
@@ -1196,7 +1211,7 @@ public final class StudyFeatureModel: Identifiable {
         if let exercise = card.studyExercise {
             exerciseTargets = draft.exerciseTargets.filter { exercise.targets.indices.contains($0.key) }
         }
-        if let choice = draft.selectedChoice, choiceOptions.contains(choice) || card.standaloneStudyExercise != nil {
+        if let choice = draft.selectedChoice, choiceOptions.contains(choice) {
             selectedChoice = choice
         }
         if !draft.arrangedItems.isEmpty, draft.arrangedItems.sorted() == arrangedItems.sorted() {

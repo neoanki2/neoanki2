@@ -369,8 +369,7 @@ private func makeAppStore(label: String) async throws -> (store: ItemStore, dire
         var graded = 0
         while let card = model.currentCard, !model.isFinished, graded < sampleCount {
             if let option = StudyResponseEvaluator.choiceOptions(for: card).first {
-                model.selectChoice(option)
-                model.submitChoice()
+                model.choose(option)
             } else {
                 model.revealAnswer()
             }

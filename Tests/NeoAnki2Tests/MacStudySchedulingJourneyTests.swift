@@ -415,20 +415,36 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     #expect(try visibleCardText(journey.model).contains("Paris"))
 }
 
-@Test @MainActor func choiceRequiresSelectionThenChecksCorrectChoice() async throws {
+@Test @MainActor func choiceChecksInOneClickFromTheFooter() async throws {
     let journey = try await MacStudyJourney(scenario: "study-choose")
     await journey.startStudy()
 
-    #expect(!journey.footerButtons.contains("revealAndSelfGrade"))
-    #expect(journey.surface.footer == .primaryAction(title: "Check Choice"))
-    journey.triggerPrimaryAction()
-    #expect(!journey.model.isAnswerRevealed)
-    #expect(journey.model.interactionMessage != nil)
+    let options = journey.model.choiceOptions
+    #expect(options.contains("Paris"))
+    #expect(journey.surface.footer == .choices(options, StudyChoiceArrangement(labels: options)))
+    #expect(journey.footerButtons == options.indices.map { "choiceOption\($0)" } + ["declineChoice"])
+    // No separate check step: Space and the Continue command have nothing to do.
+    #expect(!journey.surface.primaryActionEnabled)
+    #expect(journey.surface.spaceAction == nil)
 
-    #expect(journey.model.choiceOptions.contains("Paris"))
-    journey.model.selectChoice("Paris")
-    journey.triggerPrimaryAction()
+    journey.model.choose("Paris")
+    #expect(journey.model.isAnswerRevealed)
     #expect(answerFeedback(journey.model, reference: ["Paris"]).verdict == "answerCorrect")
+    #expect(journey.surface.footer == .grades(StudyGradingMode.standard.choices))
+}
+
+@Test @MainActor func choiceIDontKnowRevealsAsAMissWithoutOverride() async throws {
+    let journey = try await MacStudyJourney(scenario: "study-choose")
+    await journey.startStudy()
+
+    journey.model.declineChoice()
+    #expect(journey.model.isAnswerRevealed)
+    #expect(journey.model.answerEvaluation == .incorrect)
+    #expect(journey.model.reviewResponse == nil)
+    #expect(!journey.model.canOverrideEvaluation, "There is no response for I Was Right to accept")
+    let feedback = answerFeedback(journey.model, reference: ["Paris"])
+    #expect(feedback.verdict == "answerIncorrect")
+    #expect(feedback.submitted == nil)
 }
 
 @Test @MainActor func arrangeUncheckedOrderIsReportedIncorrect() async throws {

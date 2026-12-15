@@ -164,14 +164,15 @@ the lesson is ready. In a strict course, **Skip** is unavailable for the new
 cards a lesson introduces.
 
 - **Space** or **Return:** reveal the answer or run the current interaction's
-  primary check action. After reveal, **Space** grades Good.
+  primary check action. Choice cards have no check step, so these keys do
+  nothing there until reveal. After reveal, **Space** grades Good.
 - **Right Arrow:** reveal without automatic checking and self-grade on typed,
   choice, record, and arrange cards. The same action is in **More → Reveal &
   Self-Grade** on Mac. Stop an active recording before using it.
 - **1–4:** select Again, Hard, Good, or Easy after reveal. With Fail / Pass
   grades enabled, **1** selects Fail (Again) and **2** selects Pass (Good).
-  Before reveal, the same number keys choose a multiple-choice option when one
-  is present.
+  Before reveal, the same number keys choose and check a multiple-choice
+  option, and **0** chooses **I don’t know**.
 - **Command-E:** edit the item behind the current card, then **Return** to save
   or **Escape** to cancel.
 - **Command-Z:** undo the most recent grade when undo is available. Repeat to

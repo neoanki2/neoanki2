@@ -64,6 +64,9 @@ public struct StudySessionPresentation {
         case grades([StudyGradeChoice])
         /// The one button that reveals or checks the answer.
         case primaryAction(title: String)
+        /// Multiple choice: choosing an option checks it in one step, and
+        /// "I don't know" reveals the answer without a response.
+        case choices([String], StudyChoiceArrangement)
         case practiceRecording(PracticeRecordingStep)
         case audioSubmission(AudioSubmissionStep)
         /// A standalone exercise carries its own check control in the card.
@@ -72,7 +75,8 @@ public struct StudySessionPresentation {
 
     /// Nil when no card is in front of the learner.
     public let footer: Footer?
-    /// Structured exercises keep their own Check controls until checked.
+    /// Structured exercises keep their own Check controls until checked;
+    /// choice exercises answer from the footer like every choice card.
     public let showsFooter: Bool
     /// A grade is being saved: the Mac keeps the grade buttons in place,
     /// disabled; the phone shows "Saving review…" in their place.
@@ -115,15 +119,17 @@ public struct StudySessionPresentation {
         fitsPrompt = card?.template.fitStudyArea == true && !revealed
         isSavingReview = card != nil && revealed && session.isGrading
             && card?.response != .audioSubmission
-        showsFooter = card != nil && (card?.standaloneStudyExercise == nil || revealed)
+        let choices = revealed ? [] : session.choiceOptions
+        showsFooter = card != nil && (card?.standaloneStudyExercise == nil || revealed || !choices.isEmpty)
         canPerformPrimaryAction = session.canShowAnswer
             && (card?.response != .record || recording.isReadyForComparison)
             && card?.response != .audioSubmission
+            && choices.isEmpty
         footer = card.map {
             Self.footer(
                 response: $0.response, isExercise: $0.standaloneStudyExercise != nil, revealed: revealed,
                 isCompletingSubmission: session.isCompletingSubmission, recording: recording,
-                gradingMode: gradingMode
+                gradingMode: gradingMode, choices: choices
             )
         }
     }
@@ -134,7 +140,8 @@ public struct StudySessionPresentation {
         revealed: Bool,
         isCompletingSubmission: Bool,
         recording: Recording,
-        gradingMode: StudyGradingMode
+        gradingMode: StudyGradingMode,
+        choices: [String] = []
     ) -> Footer {
         if response == .audioSubmission {
             if isCompletingSubmission { return .audioSubmission(.saving) }
@@ -145,6 +152,7 @@ public struct StudySessionPresentation {
             }
         }
         if revealed { return .grades(gradingMode.choices) }
+        if !choices.isEmpty { return .choices(choices, StudyChoiceArrangement(labels: choices)) }
         if response == .record {
             switch recording.state {
             case .requestingPermission: return .practiceRecording(.requestingPermission)
@@ -159,7 +167,8 @@ public struct StudySessionPresentation {
         switch response {
         case .onYourOwn: "Show Answer"
         case .type: "Check Answer"
-        case .choose: "Check Choice"
+        // Reached only when a Choose card has no usable options.
+        case .choose: "Show Answer"
         case .record: "Reveal & Compare"
         case .audioSubmission: "Save & Complete"
         case .arrange: "Check Order"

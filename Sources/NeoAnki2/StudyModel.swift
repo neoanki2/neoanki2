@@ -81,8 +81,8 @@ final class StudyModel {
     func revealAnswer() { session.revealAnswer() }
     func updateTypedAnswer(_ answer: String) { session.updateTypedAnswer(answer) }
     func submitTypedAnswer() { session.submitTypedAnswer() }
-    func selectChoice(_ option: String) { session.selectChoice(option) }
-    func submitChoice() { session.submitChoice() }
+    func choose(_ option: String) { session.choose(option) }
+    func declineChoice() { session.declineChoice() }
     func selectArrangementItem(at index: Int) { session.selectArrangementItem(at: index) }
     func moveSelectedArrangementItem(by offset: Int) { session.moveSelectedArrangementItem(by: offset) }
     func submitArrangement() { session.submitArrangement() }

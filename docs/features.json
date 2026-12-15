@@ -457,8 +457,8 @@
       "id": "study-choose",
       "name": "Multiple-choice interaction",
       "article": "user/studying.md",
-      "sources": ["Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiIOS/StudySessionView.swift", "Sources/NeoAnkiSharedUI/StudyChoiceLayout.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Content/StudyExercise.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Study/StudyResponseEvaluation.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/StudyRecordingControllerTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"]
+      "sources": ["Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiIOS/StudySessionView.swift", "Sources/NeoAnkiSharedUI/StudyChoicePicker.swift", "Sources/NeoAnkiFeatures/StudyChoiceArrangement.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Content/StudyExercise.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Study/StudyResponseEvaluation.swift"],
+      "tests": ["Tests/NeoAnki2Tests/StudyChoiceRenderingTests.swift", "Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/StudyRecordingControllerTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"]
     },
     {
       "id": "study-arrange",

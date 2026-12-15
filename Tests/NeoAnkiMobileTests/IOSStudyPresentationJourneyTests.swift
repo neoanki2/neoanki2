@@ -526,9 +526,8 @@ struct MobileStudyScreen {
                 session.updateTypedAnswer("Paris")
                 session.performPrimaryAction()
             case "choose":
-                #expect(screen.chrome.footer == .primaryAction(title: "Check Choice"))
-                session.selectChoice("Paris")
-                session.performPrimaryAction()
+                #expect(screen.chrome.footer == .choices(session.choiceOptions, StudyChoiceArrangement(labels: session.choiceOptions)))
+                session.choose("Paris")
             case "arrange":
                 #expect(screen.chrome.footer == .primaryAction(title: "Check Order"))
                 session.selectArrangementItem(at: 0)
@@ -694,8 +693,15 @@ struct MobileStudyScreen {
             let exercise = try #require(card.standaloneStudyExercise)
             #expect(exercise.mode.title == title)
             var screen = try MobileStudyScreen(session)
-            #expect(!screen.chrome.showsFooter, "Grades stay hidden until the exercise is checked")
-            #expect(screen.chrome.footer == .exerciseOwnsControls)
+            if exercise.mode == .choose {
+                // Choice exercises answer from the footer like every choice card.
+                let labels = exercise.options.map(\.label)
+                #expect(screen.chrome.showsFooter)
+                #expect(screen.chrome.footer == .choices(labels, StudyChoiceArrangement(labels: labels)))
+            } else {
+                #expect(!screen.chrome.showsFooter, "Grades stay hidden until the exercise is checked")
+                #expect(screen.chrome.footer == .exerciseOwnsControls)
+            }
             switch mode {
             case "target":
                 #expect(exercise.targets.first?.allowsOmission == true, "No word must be offered")
@@ -716,7 +722,7 @@ struct MobileStudyScreen {
                 session.submitTypedAnswer()
             default:
                 #expect(exercise.options.map(\.id) == ["wrong", "right"])
-                session.submitExerciseChoice("right")
+                session.choose(try #require(exercise.options.first { $0.id == "right" }).label)
             }
             screen = try MobileStudyScreen(session)
             #expect(screen.chrome.showsFooter)
