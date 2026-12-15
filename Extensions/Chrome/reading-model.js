@@ -436,7 +436,8 @@ globalThis.NeoAnkiReadingModel = (() => {
 
   // The draft the worker turns into a card set (core.js `vocabularySetBody`). The page is the
   // source only while its own sentence is mined (`sameSentence`: case, spacing, and punctuation
-  // edits keep it), then with the subtitle `phrase` it is on; a
+  // edits keep it), then with the subtitle `phrase` it is on, and the transcript sentence the
+  // word is in when the app found one (`phrase.sentence`, `lineSentence`); a
   // dictionary example in the sentence's place is saved under its own form, with the word as its
   // dictionary form. `spelling`: the set is saved under the word's own spelling.
   function mineDraft({ picked, term, sentence, meaning, meaningLanguage, deckID, pageSentence, readingExample, second }) {
@@ -517,13 +518,79 @@ globalThis.NeoAnkiReadingModel = (() => {
     };
   }
 
-  // The stretch of the video a mined phrase records (seconds): from its playback start to its
-  // playback end, at most `limit` seconds and within the video's `duration`, with the frame taken
-  // halfway through its text.
-  function captureWindow(phrase, duration, limit = 28) {
-    const begin = Math.max(0, phrase.playbackStart);
-    const end = Math.min(phrase.playbackEnd, begin + limit, Number.isFinite(duration) ? duration : Infinity);
-    return { begin, end, middle: Math.min(end, Math.max(begin, (phrase.start + phrase.end) / 2)) };
+  // The app keeps recordings of at most 30 s; the capture keeps under that.
+  const maxRecording = 28;
+
+  // The transcript sentence (POST /v1/reading/transcripts `sentences`) a selection on the subtitle
+  // line is in: `block` is the selection in the line's text (`{ text, start, end }`, UTF-16), the
+  // line shows `phrase`, and the phrase's `textStart` places it in the transcript's `text`. Null
+  // when the app sent no sentences (before they existed), the line isn't the phrase, or the
+  // selection crosses sentences: the phrase stands in for the sentence, as before.
+  // A selection without the spaces around it: a drag or a double-click can take the space beside a
+  // word, which lies between two sentences.
+  function trimmedSelection(block) {
+    let { start, end } = block;
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return block;
+    while (start < end && /\s/u.test(block.text[start] || '')) start++;
+    while (end > start && /\s/u.test(block.text[end - 1] || '')) end--;
+    return { ...block, start, end };
+  }
+
+  function lineSentence(transcript, phrase, block) {
+    const { text, sentences } = transcript || {};
+    if (block) block = trimmedSelection(block);
+    if (typeof text !== 'string' || !Array.isArray(sentences) || !sentences.length || !phrase || !block) return null;
+    const { textStart, textEnd } = phrase;
+    if (!Number.isInteger(textStart) || !Number.isInteger(textEnd) || block.text !== phrase.text
+      || text.slice(textStart, textEnd) !== phrase.text) return null;
+    const start = textStart + block.start, end = textStart + block.end;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || end > textEnd) return null;
+    // Sentences are in text order: the last one starting at or before the selection.
+    let low = 0, high = sentences.length - 1, found = -1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (sentences[middle].textStart <= start) { found = middle; low = middle + 1; } else high = middle - 1;
+    }
+    const sentence = sentences[found];
+    if (!sentence || end > sentence.textEnd || text.slice(sentence.textStart, sentence.textEnd) !== sentence.text) return null;
+    const { id, textStart: from, textEnd: to, start: begins, end: ends, playbackStart, playbackEnd, coarse } = sentence;
+    return { id, textStart: from, textEnd: to, text: sentence.text, start: begins, end: ends, playbackStart, playbackEnd,
+      coarse: Boolean(coarse) };
+  }
+
+  // The lookup's block for a selection on the line (`block`) when `phrase` carries its sentence:
+  // the sentence alone, with the selection's offsets in it, so the app's sentence, occurrence,
+  // and sentence start (POST /v1/reading/lookups `context`) are the sentence's. Null otherwise.
+  // Only the sentence is sent: the app segments the block again, and the transcript's cuts at a
+  // speaker change or an unpunctuated phrase would not survive a block with its neighbors.
+  function sentenceBlock(phrase, block) {
+    const sentence = phrase?.sentence;
+    if (!sentence || !block) return null;
+    const offset = phrase.textStart - sentence.textStart;
+    const { start, end } = trimmedSelection(block);
+    return { text: sentence.text, start: start + offset, end: end + offset };
+  }
+
+  // What a mined phrase records: its sentence when the app found one that fits a recording, else
+  // the phrase on screen, which has the word in it.
+  const clipFits = (span, limit) => span.playbackEnd - Math.max(0, span.playbackStart) <= limit;
+  const clipOf = (phrase, limit = maxRecording) => phrase.sentence && clipFits(phrase.sentence, limit) ? phrase.sentence : phrase;
+
+  // The stretch of the video a mined phrase records (seconds): from the playback start to the
+  // playback end of its sentence (`clipOf`), at most `limit` seconds and within the video's
+  // `duration`, with the frame taken halfway through its text.
+  function captureWindow(phrase, duration, limit = maxRecording) {
+    const span = clipOf(phrase, limit);
+    const begin = Math.max(0, span.playbackStart);
+    const end = Math.min(span.playbackEnd, begin + limit, Number.isFinite(duration) ? duration : Infinity);
+    return { begin, end, middle: Math.min(end, Math.max(begin, (span.start + span.end) / 2)) };
+  }
+
+  // What the composer says about the clip and moment of a mined phrase, or ''.
+  function mediaNote(phrase, limit = maxRecording) {
+    if (!phrase?.sentence) return '';
+    if (clipOf(phrase, limit) !== phrase.sentence) return 'The sentence is too long to record whole: the clip covers the subtitle line on screen.';
+    return phrase.sentence.coarse ? 'The clip covers the whole caption around this sentence.' : '';
   }
 
   // Why a mined phrase is saved without some of its media, or undefined with both.
@@ -534,8 +601,9 @@ globalThis.NeoAnkiReadingModel = (() => {
   }
 
   return { anticipate, badgeText, cachedUsable, captureProblem, captureWindow, chosenExample, chosenGloss, clozePreview, coverage,
-    defaultChoice, defaultDeck, drawable, hoverHold, judgmentChange, judgmentMessage, label, lookaheadCache, lookaheadKey,
-    mineChoices, mineDraft, nextBatch, opensOnClick, overlay, panelView, phraseAt, playbackHold, replan, replyOrder, requests,
-    restBatch, restEntries, restRequest, restResult, restSummary, restToggle, sameSentence, secondExample, sentenceOccurrence, shown,
+    defaultChoice, defaultDeck, drawable, hoverHold, judgmentChange, judgmentMessage, label, lineSentence, lookaheadCache, lookaheadKey,
+    maxRecording, mediaNote, mineChoices, mineDraft, nextBatch, opensOnClick, overlay, panelView, phraseAt, playbackHold, replan, replyOrder, requests,
+    restBatch, restEntries, restRequest, restResult, restSummary, restToggle, sameSentence, secondExample, sentenceBlock,
+    sentenceOccurrence, shown,
     stateAfter, toggleRest, underline, upcomingPhrases, videoIdOf, wordMatches, youtubeHost };
 })();

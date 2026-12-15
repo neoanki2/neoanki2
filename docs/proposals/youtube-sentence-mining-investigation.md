@@ -7,7 +7,7 @@ permalink: /proposals/youtube-sentence-mining-investigation/
 
 # YouTube sentence mining investigation
 
-Investigation dated December 15, 2026, against `main` at `72f710c2`. The mitigation plan is in progress: the first delivery binds playback and capture to the selected video, bounds caption startup, analyzes upcoming subtitles, pauses on hover, and starts on the first ranked meaning. Background saving, cross-cue sentences, and aligned media follow.
+Investigation dated December 15, 2026, against `main` at `72f710c2`. The mitigation plan is delivered in three steps. The first binds playback and capture to the selected video, bounds caption startup, analyzes upcoming subtitles, pauses on hover, and starts on the first ranked meaning. The second saves in the background with independent attachments and adds transcript sentences to the API. The third mines the transcript sentence across cues, with its excerpt, timestamp, and clip. The latency targets and live-YouTube behavior remain unmeasured.
 
 The current flow makes watching wait for mining in three places. Each subtitle appears before the app has analyzed its words. **Mine sentence** waits for the deck list. **Save cards** usually rewinds and replays the clip, then keeps the original playback paused through media uploads and card creation. The first delivery should analyze upcoming subtitles, make inspection and the meaning default usable immediately, and give the player back as soon as the save request is accepted. Sentence extraction and media timing should share the same transcript span.
 
@@ -100,6 +100,11 @@ Use the same fixtures on the baseline and on the fix. Add regression cases that 
 The current headless Chromium smoke test seeks to a single cue, waits for an underline before clicking, types over the meaning, and verifies eventual save success. Extend it to assert continuous playback, hover, the default meaning, sentence boundaries, failure recovery, and playback resumption while a write is still deliberately pending. Keep Swift assertions for parsing, offsets, exact card text, source, and attachment behavior. If the transcript contract grows, update the typed endpoint registry, contract tests, and generated API reference together. [Current Chromium scenario][browser-test] · [Media and replay assertions][media-test] · [Project verification requirements][project-workflow]
 
 For the first delivery, prioritize safe playback ownership, subtitle readiness, hover, default meaning selection, and fast text-and-timestamp saves. Ship sentence mapping and aligned media together, since improving the card text alone can leave it paired with the wrong audio and timestamp.
+
+### Remaining work
+
+- Measure the latency targets on the installed app and a large library, and confirm caption-variant matching on live YouTube.
+- Two overlapping saves share one status line, so the newer status replaces the older one until it clears.
 
 [subtitle-render]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Extensions/Chrome/video-page.js#L49
 [analysis-scheduler]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Extensions/Chrome/reading-page.js#L208

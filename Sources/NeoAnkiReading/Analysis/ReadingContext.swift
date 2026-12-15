@@ -25,10 +25,17 @@ public struct ReadingContext: Codable, Equatable, Sendable {
 
 extension ReadingSegmenter {
     /// The context of `text[start..<end]` (UTF-16 offsets) in a block. `expression` is the selected
-    /// text as the page reports it, trimmed.
+    /// text as the page reports it, trimmed. Its sentence is one of `miningSentences(text)`, the
+    /// sentences a video transcript is cut into.
     public func context(in text: String, start: Int, end: Int, expression: String) -> ReadingContext {
+        context(in: text, start: start, end: end, expression: expression, sentences: miningSentences(text))
+    }
+
+    /// The context in a block already cut into `sentences`. ReadingParityTests passes ICU's plain
+    /// sentences, which the extension's former JavaScript used, to hold the rest to its goldens.
+    func context(in text: String, start: Int, end: Int, expression: String, sentences: [ReadingSegment]) -> ReadingContext {
         let block = UTF16Text(text)
-        let sentence = sentences(text).first { start >= $0.index && end <= $0.end }
+        let sentence = sentences.first { start >= $0.index && end <= $0.end }
         var occurrence = 0
         var initial = false
         var sentenceText = ""

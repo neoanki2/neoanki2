@@ -71,7 +71,15 @@ difference, set `NEOANKI_READING_PARITY_REPORT=/path/to/report.txt`.
 | Japanese | 8,759 of 8,759 | 138 of 138 | 13,646 of 13,646 |
 
 Coverage, "Mark the rest as known", and every recorded selection context are identical in
-all three languages. **Known differences: none.**
+all three languages when contexts use ICU's plain sentence breaks. **Known differences: none.**
+
+Lookups deliberately go further. Their mining sentence uses ICU's per-language sentence-break
+suppressions and, in English, keeps a sentence whole across titles and initialisms such as
+*Mr.*, *Dr.*, and *U.S.*. Transcript sentences use the same rule. In the English corpus this
+lengthens 55 selection contexts, each to a sentence that contains the plain one, with the same
+prefix and suffix. Ukrainian and Japanese contexts are unchanged. `ReadingParityTests.swift`
+checks both: the plain contexts still match the goldens, and every mining context that differs
+contains its plain counterpart.
 
 ## Lookup differences
 

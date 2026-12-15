@@ -83,10 +83,10 @@ struct APITranscript: Encodable, Sendable {
         sentences = Self.sentences(of: transcript, atoms: atoms)
     }
 
-    /// The transcript's sentences, as Reading Mode's segmenter (ICU) finds them in its whole
-    /// text with the language's standard abbreviation exceptions (`ss=standard`: Mr. Smith),
-    /// and the phrase planner's English titles and initialisms (Dr. Smith, the U.S. Army), each
-    /// timed by the atoms it overlaps. A new speaker also starts a sentence. A stretch without
+    /// The transcript's sentences, as Reading Mode's lookups find a block's sentences
+    /// (`ReadingSegmenter.miningSentences`: ICU with the language's standard abbreviation
+    /// exceptions, Mr. Smith, and English titles and initialisms kept whole, Dr. Smith, the U.S.
+    /// Army), each timed by the atoms it overlaps. A new speaker also starts a sentence. A stretch without
     /// sentence punctuation (unpunctuated recognized captions) that crosses phrases, or any
     /// sentence longer than `maximumSentenceSeconds`, is cut at the phrases, whose cuts already
     /// follow silences and clauses.
@@ -98,20 +98,7 @@ struct APITranscript: Encodable, Sendable {
             while end > start, isSpace(units[end - 1]) { end -= 1 }
             return start < end ? (start, end) : nil
         }
-        let planner = PhrasePlanner(language: transcript.language)
-        var segments: [(Int, Int)] = []
-        var open: Int?
-        for segment in ReadingSegmenter(language: "\(transcript.language)@ss=standard").sentences(transcript.text) {
-            let start = open ?? segment.index
-            if let end = trimmed(segment.index, segment.end)?.1,
-               planner.endsWithAbbreviation(String(decoding: units[segment.index ..< end], as: UTF16.self)) {
-                open = start
-                continue
-            }
-            segments.append((start, segment.end))
-            open = nil
-        }
-        if let open { segments.append((open, units.count)) }
+        let segments = ReadingSegmenter(language: transcript.language).miningSentences(transcript.text).map { ($0.index, $0.end) }
         // Segments, speaker starts, and phrases are all in text order: each is walked once.
         let speakerStarts = atoms.filter(\.speakerChange).map(\.textStart)
         var speaker = 0

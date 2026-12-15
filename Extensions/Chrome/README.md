@@ -4,8 +4,8 @@ A small, local Chrome extension for reading in the language you're learning:
 Reading Mode underlines the words you don't know yet, and **Mine sentence** in
 the word panel turns a word and its sentence into a meaning card and a Cloze
 card in NeoAnki2, with the page as the source. On YouTube, Reading Mode reads
-the video's subtitles, and mined sentences keep the frame, the phrase's audio,
-and the moment. No build step or runtime packages.
+the video's subtitles, and mined sentences keep the frame, the sentence's
+audio, and the moment. No build step or runtime packages.
 
 ## Install locally
 
@@ -82,7 +82,18 @@ ad the player's captions are the ad's, so the subtitle line waits until it ends.
 Keys typed in the panel stay in the panel: YouTube's shortcuts (space, `k`, `m`,
 `f`, digits) would otherwise take the text and pause, mute, or seek the video.
 
-Saving a mined phrase plays it once while the panel holds the video, within
+The transcript also carries its whole text and its sentences, which can run
+over several phrases or share one caption. A word opened on the line is looked
+up in the sentence it is in (`lineSentence`, `sentenceBlock`), so the card's
+sentence, the word's occurrence, and its sentence start are the sentence's. The
+source excerpt and timestamp, the audio, and the frame follow that sentence,
+while the line keeps its phrase for ‹ ↺ ›. When a sentence takes a whole
+caption's bounds (`coarse`), the composer says the clip covers the caption. A
+sentence too long to record (over 28 seconds) is recorded on the phrase on
+screen, and the composer says so. An app that sends no sentences leaves the
+phrase in their place.
+
+Saving a mined sentence plays it once while the panel holds the video, within
 one deadline, then gives playback back. The worker keeps the frozen save in
 `chrome.storage.session`, uploads each capture under its own idempotency key,
 stores the final `/v1/vocabulary-sets` body, and reports saving, saved, or a
@@ -111,7 +122,7 @@ The companion uses `activeTab`, `scripting`, `storage`, and HTTP access to
 does not scan browsing history or run on other pages. Pairing requests
 `library.read`, `items.write`, `vocabulary.read`, `media.write`,
 `known-words.read`, and `known-words.write`. On a video it records audio and a
-frame only when you save a sentence, and only for that phrase.
+frame only when you save a sentence, and only for that sentence.
 
 The API token is saved locally in Chrome, outside Chrome sync, with storage
 restricted to trusted extension contexts; the page panel never receives it.
@@ -150,8 +161,8 @@ driven in a 320-wide headless tab whose `chrome.tabs.query` answers with the
 page under test. On a web page it starts Reading Mode, checks an underline,
 marks a word known, mines a sentence with the page as its source, and stops; on
 the YouTube fixture it checks the subtitle line, underlines on a cue's first
-frame, and the hover pause, and mines a phrase with its timestamp source,
-frame, and audio while playback resumes before the save finishes. It fails on any uncaught extension error.
+frame, and the hover pause, and mines a sentence that runs over two phrases
+with its timestamp source, frame, and audio while playback resumes before the save finishes. It fails on any uncaught extension error.
 The tests use a temporary profile, SQLite library, vocabulary pack, and
 loopback ports. They never open the installed NeoAnki2 app or the user's Chrome
 profile.

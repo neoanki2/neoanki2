@@ -189,17 +189,19 @@ export function safeSource(source) {
 
 // The item source NeoAnki2 keeps with a mined sentence (ADR 0011). From a page: the page, the
 // sentence, and the text around it, so the quote can be found again. From a video (`video`
-// `{ videoId, title, start, text }`, the subtitle phrase): the video's canonical link, the
-// phrase, and the second its text starts. Limits are the app's; a link longer than the app keeps
-// is left out rather than refused.
+// `{ videoId, title, start, text, sentence? }`, the subtitle phrase): the video's canonical link,
+// and the transcript sentence the word is in (`sentence` `{ text, start }`), else the phrase, with
+// the second its text starts. Limits are the app's; a link longer than the app keeps is left out
+// rather than refused.
 const SOURCE_LIMITS = { title: 1_000, url: 2_048, excerpt: 10_000, context: 256 };
 export function itemSourceOf(page, sentence, { prefix = '', suffix = '' } = {}, video) {
   const title = value => String(value || '').slice(0, SOURCE_LIMITS.title) || undefined;
   if (video) {
+    const said = video.sentence || video;
     return {
       title: title(video.title), url: `https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}`,
-      excerpt: String(video.text || '').slice(0, SOURCE_LIMITS.excerpt),
-      locator: { kind: 'timestamp', seconds: Math.max(0, Math.floor(Number(video.start) || 0)) },
+      excerpt: String(said.text || '').slice(0, SOURCE_LIMITS.excerpt),
+      locator: { kind: 'timestamp', seconds: Math.max(0, Math.floor(Number(said.start) || 0)) },
     };
   }
   if (!page || page.url.length > SOURCE_LIMITS.url || !sentence) return null;

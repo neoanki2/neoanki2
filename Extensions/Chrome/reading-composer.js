@@ -1,7 +1,7 @@
 // Reading Mode's composer: mines the word's sentence into a meaning card and a Cloze card. The
-// sentence is the page's (or a dictionary example), the meaning the panel's; a phrase from a video
-// can bring the video's frame and audio. The worker builds the card set and its source, and saves
-// it in the background: the composer closes once the worker has it, and the corner says how
+// sentence is the page's (or a dictionary example), the meaning the panel's; a sentence from a
+// video can bring the video's frame and audio. The worker builds the card set and its source, and
+// saves it in the background: the composer closes once the worker has it, and the corner says how
 // saving goes (`saveStatus`), with Retry when trying again can help.
 // A classic script: content scripts cannot import modules, so it publishes one factory that
 // reading-page.js calls with the page (`page`: its live state and helpers).
@@ -128,6 +128,11 @@ globalThis.NeoAnkiReadingComposer = page => {
       withMedia = node('input', '', label, { type: 'checkbox' });
       withMedia.checked = true;
       label.append(' Screenshot and audio');
+      // The clip and the moment follow the word's sentence; this says when they can't exactly.
+      // It goes with the recording: hidden when nothing will be recorded.
+      const note = model.mediaNote(picked.phrase);
+      const clipNote = note ? node('p', note, form, { class: 'hint' }) : null;
+      if (clipNote) withMedia.addEventListener('change', () => { clipNote.hidden = !withMedia.checked; });
       const mediaNote = node('p', '', form, { class: 'hint', hidden: '' });
       capturable = page.send('CanCapture').catch(() => ({ capture: true }));
       void capturable.then(result => {
@@ -135,6 +140,7 @@ globalThis.NeoAnkiReadingComposer = page => {
         mediaBlocked = true;
         withMedia.checked = false;
         withMedia.disabled = true;
+        if (clipNote) clipNote.hidden = true;
         mediaNote.hidden = false;
         mediaNote.textContent = result.reason || '';
       });

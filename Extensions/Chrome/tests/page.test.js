@@ -225,6 +225,117 @@ test('a sentence from the subtitle line keeps its phrase, which the worker makes
   assert.deepEqual([repeated.occurrence, Boolean(repeated.video), repeated.usePageSource], [1, true, true]);
 });
 
+// A transcript as POST /v1/reading/transcripts returns it: the second sentence crosses two phrases,
+// and the last human caption holds two sentences, which take its bounds (`coarse`).
+const lecture = (() => {
+  const text = 'Then she left. The cat saw the dog, and the cat ran off. I missed it. Ana waved.';
+  const span = part => { const textStart = text.indexOf(part); return { textStart, textEnd: textStart + part.length }; };
+  const phrase = (part, start, end) => ({ id: `${start * 1000}-${end * 1000}`, text: part, ...span(part), start, end,
+    playbackStart: start - 0.4, playbackEnd: end + 0.2, speakerChange: false, recognized: false });
+  const sentence = (part, start, end, playbackStart, playbackEnd, coarse = false) => {
+    const range = span(part);
+    return { id: `${range.textStart}-${range.textEnd}`, ...range, text: part, start, end, playbackStart, playbackEnd, coarse };
+  };
+  return { text,
+    phrases: [phrase('Then she left.', 1, 2), phrase('The cat saw the dog,', 3, 5), phrase('and the cat ran off.', 5, 7),
+      phrase('I missed it. Ana waved.', 9, 12)],
+    sentences: [sentence('Then she left.', 1, 2, 0.6, 2.2), sentence('The cat saw the dog, and the cat ran off.', 3, 7, 2.6, 7.2),
+      sentence('I missed it.', 9, 12, 7.8, 12.2, true), sentence('Ana waved.', 9, 12, 7.8, 12.2, true)] };
+})();
+const onLine = (phrase, word, nth = 0) => {
+  let start = -1;
+  for (let found = 0; found <= nth; found++) start = phrase.text.indexOf(word, start + 1);
+  return { text: phrase.text, start, end: start + word.length };
+};
+const youtube = { url: 'https://www.youtube.com/watch?v=fixture', title: 'Lecture - YouTube' };
+
+test('a word on the subtitle line is looked up, mined, sourced, and recorded in its whole sentence across phrases', () => {
+  const second = lecture.phrases[2];
+  const selection = onLine(second, 'cat');
+  const sentence = model.lineSentence(lecture, second, selection);
+  assert.deepEqual(plain(sentence), lecture.sentences[1], 'The sentence the word is in, though it began on the phrase before.');
+  const phrase = { ...second, videoId: 'fixture', title: 'A lecture', sentence };
+  const block = model.sentenceBlock(phrase, selection);
+  assert.equal(block.text, 'The cat saw the dog, and the cat ran off.', 'The lookup reads the whole sentence.');
+  assert.equal(block.text.slice(block.start, block.end), 'cat');
+  assert.equal(model.wordMatches(block.text, 'cat', 'en').indexOf(block.start), 1, 'The second cat of the sentence, not the first of the phrase.');
+  // The app's context for that block (POST /v1/reading/lookups) is the sentence, at occurrence 1.
+  const picked = { expression: 'cat', sentence: block.text, occurrence: 1, phrase };
+  const choices = model.mineChoices(picked, undefined);
+  assert.equal(model.clozePreview({ ...choices, expression: 'cat', occurrence: 1 }), 'Cloze preview: The cat saw the dog, and the […] ran off.');
+  const { draft } = model.mineDraft({ ...choices, picked, term: { expression: 'cat' }, sentence: choices.sentence });
+  assert.deepEqual([draft.sentence, draft.occurrence, plain(draft.video.sentence)], [block.text, 1, lecture.sentences[1]]);
+  const body = vocabularySetBody(draft, { language: 'en', meaningLanguage: 'en' }, youtube);
+  assert.deepEqual(body.itemSource, { title: 'A lecture', url: youtube.url, excerpt: block.text, locator: { kind: 'timestamp', seconds: 3 } },
+    'The excerpt is the sentence, and the moment is when it starts.');
+  assert.deepEqual(plain(model.captureWindow(draft.video, 60)), { begin: 2.6, end: 7.2, middle: 5 }, 'The clip is the sentence\'s.');
+  assert.equal(model.mediaNote(draft.video), '', 'Nothing to say about a sentence timed by its captions.');
+  // A punctuation edit keeps the sentence the video's, with its moment and its clip.
+  const edited = model.mineDraft({ ...choices, picked, term: {}, sentence: 'The cat saw the dog and the cat ran off!' }).draft;
+  assert.deepEqual([edited.occurrence, plain(edited.video?.sentence)], [1, lecture.sentences[1]]);
+  // The phrase on screen keeps its own window for ‹ ↺ ›.
+  assert.deepEqual([phrase.playbackStart, phrase.playbackEnd], [4.6, 7.2]);
+});
+
+test('two sentences in one caption: the word\'s sentence is mined, with the caption\'s clip and a hint saying so', () => {
+  const caption = lecture.phrases[3];
+  const selection = onLine(caption, 'Ana');
+  const sentence = model.lineSentence(lecture, caption, selection);
+  assert.deepEqual(plain(sentence), lecture.sentences[3]);
+  const phrase = { ...caption, videoId: 'fixture', sentence };
+  assert.deepEqual(plain(model.sentenceBlock(phrase, selection)), { text: 'Ana waved.', start: 0, end: 3 },
+    'Ana starts its sentence: the app ranks its meanings as a sentence-initial word.');
+  assert.equal(model.mediaNote(phrase), 'The clip covers the whole caption around this sentence.');
+  assert.deepEqual(plain(model.captureWindow(phrase, 60)), { begin: 7.8, end: 12.2, middle: 10.5 });
+  const body = vocabularySetBody(model.mineDraft({ ...model.mineChoices({ expression: 'Ana', sentence: 'Ana waved.', phrase }, undefined),
+    picked: { expression: 'Ana', sentence: 'Ana waved.', phrase }, term: {}, sentence: 'Ana waved.' }).draft, { language: 'en' }, youtube);
+  assert.deepEqual([body.itemSource.excerpt, body.itemSource.locator.seconds], ['Ana waved.', 9]);
+  // The first sentence of the caption, for a word in it.
+  assert.equal(model.lineSentence(lecture, caption, onLine(caption, 'missed')).text, 'I missed it.');
+  // A selection that took the space before the word stays in the word's sentence.
+  const spaced = { ...selection, start: selection.start - 1 };
+  assert.equal(caption.text[spaced.start], ' ');
+  assert.deepEqual(plain(model.lineSentence(lecture, caption, spaced)), lecture.sentences[3]);
+  assert.deepEqual(plain(model.sentenceBlock(phrase, spaced)), { text: 'Ana waved.', start: 0, end: 3 });
+});
+
+test('the subtitle line falls back to its phrase without the app\'s sentences, or when a selection crosses them', () => {
+  const second = lecture.phrases[2];
+  const selection = onLine(second, 'cat');
+  // An app from before sentences sends phrases alone.
+  assert.equal(model.lineSentence({ phrases: lecture.phrases }, second, selection), null);
+  assert.equal(model.lineSentence({ ...lecture, sentences: [] }, second, selection), null);
+  assert.equal(model.lineSentence(lecture, { ...second, textStart: undefined }, selection), null);
+  assert.equal(model.lineSentence(lecture, second, { ...selection, text: 'Another line.' }), null, 'The line shows another phrase.');
+  const misplaced = 'and a dog ran off.';
+  assert.equal(model.lineSentence(lecture, { ...second, text: misplaced }, { ...selection, text: misplaced }), null,
+    'Offsets that don\'t read the phrase in the transcript.');
+  const caption = lecture.phrases[3];
+  assert.equal(model.lineSentence(lecture, caption, { text: caption.text, start: 2, end: 15 }), null, 'A selection over two sentences.');
+  const phrase = { ...second, videoId: 'fixture', title: 'A lecture' };
+  assert.equal(model.sentenceBlock(phrase, selection), null, 'The lookup sends the line as before.');
+  assert.deepEqual(plain(model.captureWindow(phrase, 60)), { begin: 4.6, end: 7.2, middle: 6 });
+  assert.equal(model.mediaNote(phrase), '');
+  const picked = { expression: 'cat', sentence: second.text, occurrence: 0, phrase };
+  const { draft } = model.mineDraft({ ...model.mineChoices(picked, undefined), picked, term: {}, sentence: second.text });
+  const body = vocabularySetBody(draft, { language: 'en' }, youtube);
+  assert.deepEqual([body.itemSource.excerpt, body.itemSource.locator.seconds], [second.text, 5]);
+});
+
+test('a sentence too long to record whole is recorded on its phrase, and the composer says so', () => {
+  const second = lecture.phrases[2];
+  const long = { ...lecture.sentences[1], start: 3, end: 30, playbackStart: 1.8, playbackEnd: 30.2 };
+  const phrase = { ...second, videoId: 'fixture', sentence: long };
+  assert.deepEqual(plain(model.captureWindow(phrase, 60)), { begin: 4.6, end: 7.2, middle: 6 }, 'The phrase on screen, with the word.');
+  assert.equal(model.mediaNote(phrase), 'The sentence is too long to record whole: the clip covers the subtitle line on screen.');
+  assert.equal(model.mediaNote({ ...phrase, sentence: { ...long, coarse: true } }),
+    'The sentence is too long to record whole: the clip covers the subtitle line on screen.');
+  // The moment is still the sentence's start.
+  const picked = { expression: 'cat', sentence: long.text, occurrence: 1, phrase };
+  const { draft } = model.mineDraft({ ...model.mineChoices(picked, undefined), picked, term: {}, sentence: long.text });
+  assert.equal(vocabularySetBody(draft, { language: 'en' }, youtube).itemSource.locator.seconds, 3);
+});
+
 test('a card set starts in the deck last picked for its language, while that deck exists', () => {
   const decks = [{ id: 'a', name: 'Browser vocabulary' }, { id: 'b', name: 'Ukrainian vocabulary' }];
   assert.equal(model.defaultDeck(decks, 'b'), 'b');
