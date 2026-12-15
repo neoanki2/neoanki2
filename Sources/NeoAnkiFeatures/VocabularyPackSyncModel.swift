@@ -9,6 +9,13 @@ public struct VocabularyPackTransferProgress: Sendable, Equatable {
     public var totalBytes: Int64
 }
 
+/// What a platform download activity shows: an iCloud or a catalog pack download.
+public struct VocabularyPackDownloadSubject: Sendable, Equatable {
+    public var title: String
+    public var byteCount: Int64
+    public init(title: String, byteCount: Int64) { self.title = title; self.byteCount = byteCount }
+}
+
 @MainActor public protocol VocabularyPackDownloadActivity: Sendable {
     func begin()
     func update(completedBytes: Int64, totalBytes: Int64)
@@ -19,7 +26,7 @@ public struct VocabularyPackTransferProgress: Sendable, Equatable {
 @MainActor @Observable
 public final class VocabularyPackSyncModel {
     public typealias DownloadActivityFactory = @MainActor (
-        CloudVocabularyPack, @escaping @MainActor () -> Void
+        VocabularyPackDownloadSubject, @escaping @MainActor () -> Void
     ) -> any VocabularyPackDownloadActivity
 
     public private(set) var catalog: [CloudVocabularyPack] = []
@@ -39,6 +46,9 @@ public final class VocabularyPackSyncModel {
     /// Catalog versions whose iCloud deletion is in progress.
     public private(set) var cloudDeletions: Set<String> = []
     public var isAvailable: Bool { transport != nil }
+    /// Pack IDs that a catalog download is downloading or installing. They count as transferring,
+    /// so an iCloud download or a removal of the same pack waits for it.
+    var catalogDownloadPackIDs: Set<String> = []
     private let rootURL: URL
     private let store: InstalledVocabularyPackStore
     private let transport: (any VocabularyPackCloudTransport)?
@@ -153,8 +163,11 @@ public final class VocabularyPackSyncModel {
         await refresh()
     }
 
-    public func installLocal(from url: URL) async throws -> InstalledVocabularyPack {
-        let installed = try await store.install(from: url)
+    /// Installs a validated copy of a local package. `replacingExisting` replaces an installed
+    /// pack with the same ID, as a catalog update does. Either way the pack then uploads to
+    /// iCloud like an import, when sync is on.
+    public func installLocal(from url: URL, replacingExisting: Bool = false) async throws -> InstalledVocabularyPack {
+        let installed = try await store.install(from: url, replacingExisting: replacingExisting)
         await reloadLocal()
         if let key = localKeys[installed.id] { markExplicitUpload(key, true) }
         Task { [weak self] in await self?.refresh() }
@@ -174,7 +187,7 @@ public final class VocabularyPackSyncModel {
         downloads[pack.id] = Task { [weak self] in
             guard let self else { return }
             var finished = false
-            let activity = self.makeDownloadActivity?(pack) { [weak self] in
+            let activity = self.makeDownloadActivity?(.init(title: pack.manifest.title, byteCount: pack.byteCount)) { [weak self] in
                 guard let self, epoch == self.generation, let task = self.downloads[pack.id], !task.isCancelled else { return }
                 self.errors[pack.id] = "Download paused. Tap Download again to resume."
                 task.cancel()
@@ -214,11 +227,13 @@ public final class VocabularyPackSyncModel {
     public func cancelDownload(id: String) { downloads[id]?.cancel() }
 
     public func isTransferring(packID: String) -> Bool {
+        if catalogDownloadPackIDs.contains(packID) { return true }
         if let key = localKeys[packID], transfers[key] != nil { return true }
         return catalog.contains { $0.manifest.id == packID && transfers[$0.id] != nil }
     }
 
     public func removeDownload(packID: String) async {
+        guard !catalogDownloadPackIDs.contains(packID) else { return }
         if let key = localKeys[packID], transfers[key] != nil { return }
         guard !transfers.keys.contains(where: { key in catalog.first { $0.id == key }?.manifest.id == packID }) else { return }
         do { try await store.remove(id: packID); await reloadLocal() }

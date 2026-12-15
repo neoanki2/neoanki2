@@ -50,7 +50,9 @@ link; anything else stays as plain text.
 
 On Mac, text fields support normal typing, selection, clipboard commands, and
 **Command-Z** / **Shift-Command-Z** for undo and redo. These commands edit the
-focused text even while a study session or image-mask editor is open.
+focused text even while a study session or image-mask editor is open. The one
+exception is a study answer field that focused itself as its card appeared:
+until you type in it, Command-Z undoes the last grade.
 Pasting into a rich-text field inserts the clipboard's plain-text content;
 apply formatting with the editor toolbar afterward.
 

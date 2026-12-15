@@ -102,6 +102,51 @@ private final class ObservationChangeProbe: @unchecked Sendable {
     #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: true, hasContext: true) == .text)
     #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: false, hasContext: true) == .context)
     #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: false, hasContext: false) == .none)
+    #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: true, hasContext: true, textHasHistory: false) == .text)
+}
+
+@Test func untouchedAutofocusedTextPassesUndoToAContextThatReachesIt() {
+    // A study answer field takes focus on its own; before anything is typed
+    // there, Command-Z still undoes the last grade.
+    #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: true, hasContext: true, textHasHistory: false,
+                                           contextReachesUntouchedText: true) == .context)
+    // Typing gives the text its own history, which Command-Z edits first.
+    #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: true, hasContext: true, textHasHistory: true,
+                                           contextReachesUntouchedText: true) == .text)
+    #expect(EditingCommandPolicy.undoOwner(textOwnsFocus: true, hasContext: false, textHasHistory: false,
+                                           contextReachesUntouchedText: true) == .text)
+}
+
+@Test func emptyTextKeepsShortcutsThatActWhenItIsEmpty() {
+    #expect(EditingCommandPolicy.permitsShortcut(textOwnsFocus: true, sameWindow: true, hasSheet: false, enabled: true,
+                                                 isRepeat: false, textFocus: .actsWhenTextIsEmpty, textIsEmpty: true))
+    #expect(!EditingCommandPolicy.permitsShortcut(textOwnsFocus: true, sameWindow: true, hasSheet: false, enabled: true,
+                                                  isRepeat: false, textFocus: .actsWhenTextIsEmpty, textIsEmpty: false))
+    #expect(!EditingCommandPolicy.permitsShortcut(textOwnsFocus: true, sameWindow: true, hasSheet: false, enabled: true,
+                                                  isRepeat: false, textFocus: .standsDown, textIsEmpty: true))
+    // A sheet, another window, a disabled action, or key repeat still blocks it.
+    for (sameWindow, sheet, enabled, repeating) in [(false, false, true, false), (true, true, true, false),
+                                                    (true, false, false, false), (true, false, true, true)] {
+        #expect(!EditingCommandPolicy.permitsShortcut(textOwnsFocus: true, sameWindow: sameWindow, hasSheet: sheet,
+                                                      enabled: enabled, isRepeat: repeating,
+                                                      textFocus: .actsWhenTextIsEmpty, textIsEmpty: true))
+    }
+}
+
+@Test @MainActor func anIMECompositionIsNotEmptyText() {
+    let text = NSTextView()
+    #expect(EditingRouter.textIsEmpty(text))
+    text.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+                       replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(text.hasMarkedText())
+    #expect(!EditingRouter.textIsEmpty(text))
+    text.unmarkText()
+    text.string = ""
+    let field = NSTextField(string: "Paris")
+    #expect(!EditingRouter.textIsEmpty(field))
+    field.stringValue = ""
+    #expect(EditingRouter.textIsEmpty(field))
+    #expect(!EditingRouter.textIsEmpty(NSView()))
 }
 
 @Test func returnBelongsToMultilineEditorsWhileFieldsKeepSubmit() {

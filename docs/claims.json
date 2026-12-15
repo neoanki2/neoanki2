@@ -194,6 +194,22 @@
       ]
     },
     {
+      "article": "user/privacy.md",
+      "contains": [
+        "Only when you open it does the app request the pack list from",
+        "without cookies, sign-in, or any identifier or library content"
+      ]
+    },
+    {
+      "article": "OFFLINE_VOCABULARY.md",
+      "contains": [
+        "larger than 1 MB, or with",
+        "more than 500 packs is rejected.",
+        "each file is at most 4 GB",
+        "twice the installed size plus the"
+      ]
+    },
+    {
       "article": "user/local-api.md",
       "contains": [
         "`vocabulary.read`",

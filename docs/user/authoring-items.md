@@ -64,7 +64,10 @@ the list opens quickly afterwards. Reading Mode reuses the same word states
 until you change a word or study its cards. NeoAnki2 itself reads the page text
 Reading Mode sends it: it splits the words, finds their dictionary forms in your
 installed packs, and decides each word's state, so the browser and the app always
-agree. On English pages it also treats
+agree. On a video's subtitle line, the same states decide what a hover does:
+resting the pointer on a word you don't know yet pauses the video, while Known and
+Ignored words pause it only with Option/Alt held. The pause still comes when
+Reading Mode redraws the line under a resting pointer. On English pages it also treats
 regular inflections of a word, such as plurals, *-ed*, *-ing*, comparatives, and
 possessives, as Known or Learning when the base word is; the Known Words list
 itself still shows only the forms you saved. Lookups match a word with or without

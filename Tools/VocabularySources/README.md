@@ -658,6 +658,28 @@ normalize selected records to `LexicalEntry` JSONL, preserve per-record
 provenance, and then invoke `VocabularyPackCompiler`. Raw wikitext, StarDict,
 DSL, VESUM, and corpus files cannot be selected directly in NeoAnki.
 
+## Export a built pack as text
+
+A compiled pack converts back to the JSONL and metadata that built it, so a
+pack can be kept or shared as text and rebuilt without its source archives:
+
+```sh
+swift run neoanki-vocab export \
+  --pack .local/vocab-packs/v3/NeoAnki-Ukrainian-Dictionary.neovocab \
+  --output .local/vocab-packs/neoanki.dictionary.uk-uk.jsonl
+swift run neoanki-vocab compile \
+  --input .local/vocab-packs/neoanki.dictionary.uk-uk.jsonl \
+  --metadata .local/vocab-packs/neoanki.dictionary.uk-uk.metadata.json \
+  --output .local/vocab-packs/Rebuilt-Ukrainian.neovocab
+```
+
+`--metadata` defaults to `NAME.metadata.json` beside `NAME.jsonl`. It keeps the
+pack's title, summary, languages, capabilities, and the full provenance,
+attribution, and license text. The rebuilt format 2 database is byte-identical
+to the exported one, which `compile` confirms with "Database matches the
+exported pack." See
+[Export a pack as text](../../docs/OFFLINE_VOCABULARY.md#export-a-pack-as-text).
+
 ## Downloaded inventory
 
 Retrieval date: **2026-07-31**; Wikiquote, Wikisource, UberText 2 sentence

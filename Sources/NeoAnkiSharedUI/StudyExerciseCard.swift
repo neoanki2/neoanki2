@@ -17,6 +17,13 @@ public struct StudyExerciseCard: View {
         self.showsControls = showsControls
     }
 
+    /// The instruction shown above the exercise, if any. Typed-target cards
+    /// show none: the gap field's own label ("Missing word or phrase",
+    /// "Replacement", or "Gap N") names the response for VoiceOver.
+    static func heading(for exercise: StudyExercise) -> String? {
+        exercise.mode == .target ? nil : exercise.mode.title
+    }
+
     private var content: StudyAnswerReviewProjection {
         StudyAnswerReviewProjection(components: card.studyComponents)
     }
@@ -24,10 +31,12 @@ public struct StudyExerciseCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(exercise.mode.title)
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("studyExerciseMode")
+                if let heading = Self.heading(for: exercise) {
+                    Text(heading)
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("studyExerciseMode")
+                }
                 ForEach(content.prompt.filter { $0.purpose == .supporting && $0.presentation.reveal == .always }) { component in
                     Text(ItemDisplay.plainText(from: component.value))
                         .font(.callout)

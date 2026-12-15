@@ -198,6 +198,13 @@ struct StudySessionView: View {
 
     private var navigationTitle: String { chrome.navigationTitle }
 
+    /// The typed field to focus (raising the keyboard) as the card appears;
+    /// nil while the editor, Read Full Card, an alert, or a confirmation is
+    /// presented over the card, so the keyboard never takes input from it.
+    private var typedResponseFocus: StudySessionPresentation.TypedResponseFocus? {
+        chrome.typedResponseFocus(isCovered: isEditing || showsFullContent || session.error != nil || confirmsDeleteDraft)
+    }
+
     private var completedSession: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -282,6 +289,7 @@ struct StudySessionView: View {
                 if let exercise = card.standaloneStudyExercise {
                     ScrollView {
                         StudyExerciseCard(card: card, exercise: exercise, model: session)
+                            .environment(\.studyTypedResponseFocus, typedResponseFocus)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .accessibilityFocused($answerFocused)
@@ -306,7 +314,8 @@ struct StudySessionView: View {
             studyActions
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { footerWidth = $0 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                // Balances the home-indicator strip the panel's material fills.
+                .studyFooterVerticalPadding(12)
         }
         .animation(
             (reduceMotionOverride ?? systemReduceMotion) ? nil : .snappy(duration: 0.24),
@@ -474,6 +483,14 @@ struct StudySessionView: View {
                 .autocorrectionDisabled(VocabularySet.supportsTypedResponse(card))
                 .textInputAutocapitalization(VocabularySet.supportsTypedResponse(card) ? .never : nil)
                 .textFieldStyle(.roundedBorder).submitLabel(.done).onSubmit { session.performPrimaryAction() }
+                .task(id: typedResponseFocus) {
+                    // Each new or returning card, and the card uncovered when
+                    // a sheet over it closes, raises the keyboard in the field.
+                    guard typedResponseFocus?.field == .answer else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    typedAnswerFocused = true
+                }
                 .frame(maxWidth: 520).accessibilityLabel("Typed answer")
         case .choose:
             // Choices answer from the footer; see `studyActions`.

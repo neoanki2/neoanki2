@@ -6,7 +6,7 @@ import UIKit
 
 @MainActor
 final class MobileVocabularyDownloadActivity: VocabularyPackDownloadActivity {
-    private let pack: CloudVocabularyPack
+    private let subject: VocabularyPackDownloadSubject
     private let onExpiration: @MainActor () -> Void
     private var requestIdentifier: String?
     private var continuedTask: BGTask?
@@ -14,8 +14,8 @@ final class MobileVocabularyDownloadActivity: VocabularyPackDownloadActivity {
     private var completedBytes: Int64 = 0
     private var isFinished = false
 
-    init(pack: CloudVocabularyPack, onExpiration: @escaping @MainActor () -> Void) {
-        self.pack = pack
+    init(subject: VocabularyPackDownloadSubject, onExpiration: @escaping @MainActor () -> Void) {
+        self.subject = subject
         self.onExpiration = onExpiration
     }
 
@@ -43,16 +43,16 @@ final class MobileVocabularyDownloadActivity: VocabularyPackDownloadActivity {
             self.requestIdentifier = nil
             self.continuedTask = task
             // Reserve a final unit for the local validation and installation.
-            task.progress.totalUnitCount = self.pack.byteCount + 1
+            task.progress.totalUnitCount = self.subject.byteCount + 1
             task.expirationHandler = { @Sendable [weak self] in
                 Task { @MainActor in self?.expire() }
             }
-            self.update(completedBytes: self.completedBytes, totalBytes: self.pack.byteCount)
+            self.update(completedBytes: self.completedBytes, totalBytes: self.subject.byteCount)
             self.endUIKitTask()
         }) else { return }
 
         let request = BGContinuedProcessingTaskRequest(identifier: identifier,
-            title: String(localized: "Downloading Dictionary"), subtitle: pack.manifest.title)
+            title: String(localized: "Downloading Dictionary"), subtitle: subject.title)
         request.strategy = .fail
         do {
             requestIdentifier = identifier

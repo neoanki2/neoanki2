@@ -10,6 +10,9 @@ import tempfile
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parent
+# Guards against a hung script only; these tests assert results, not speed. The tooling
+# lane runs beside the app build, where a ten-second budget was exceeded without a hang.
+HANG_SECONDS = 120
 
 
 class PerformanceRunnerTests(unittest.TestCase):
@@ -51,7 +54,7 @@ if layer not in os.environ["PROBE_OMITTED"].split(","):
                            "NEOANKI_PERF_OUTPUT": str(output), "NEOANKI_PERF_SCALE": "large" if slow else "small"}
             script = "run-performance-tests-slow.sh" if slow else "run-performance-tests.sh"
             result = subprocess.run(["/bin/bash", str(root / "Scripts" / script)],
-                                    cwd=directory, env=environment, capture_output=True, text=True, timeout=10)
+                                    cwd=directory, env=environment, capture_output=True, text=True, timeout=HANG_SECONDS)
             calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
             return result, calls
 

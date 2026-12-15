@@ -275,15 +275,22 @@ globalThis.NeoAnkiReadingModel = (() => {
   // an ordinary click on them still selects text.
   const opensOnClick = (state, altKey = false) => altKey || !['known', 'ignored'].includes(state);
 
+  // Two ranges over the same characters of the same text nodes.
+  const sameText = (a, b) => Boolean(a && b && a.startContainer === b.startContainer && a.startOffset === b.startOffset
+    && a.endContainer === b.endContainer && a.endOffset === b.endOffset);
+
   // Hovering a word on the subtitle line pauses the video, as a deliberate dwell: after `dwell` ms on
   // a word a click would open (`opensOnClick`) the video holds without opening the panel; leaving
   // it starts `grace` ms before it plays again. The pointer in the panel keeps the hold, and a click
   // that opens the word gives it to the panel (`open`; `close` once that panel closes); Escape
   // releases it and lets the word go until the pointer leaves it. A paused video owes no hold.
   // `move(word | null, now)`, `tick(now)`, and the others return 'hold', 'release', or null; `due`
-  // the ms until the next `tick` can change anything.
+  // the ms until the next `tick` can change anything. A word drawn again (an analysis reply or a
+  // lookahead redrawing the line) is a new object for the same word: the same key over the same
+  // text keeps its dwell, hold, and Escape.
   function hoverHold({ dwell = 350, grace = 300 } = {}) {
     let target = null, since = 0, held = false, left = null, inside = false, kept = false, ignored = null;
+    const same = (a, b) => a === b || Boolean(a && b && a.key !== undefined && a.key === b.key && sameText(a.range, b.range));
     const tick = (now, { paused = false } = {}) => {
       if (kept || inside) return null;
       if (!held && target && !paused && now - since >= dwell) { held = true; left = null; return 'hold'; }
@@ -294,9 +301,10 @@ globalThis.NeoAnkiReadingModel = (() => {
     return {
       get held() { return held; },
       move(word, now, { altKey = false, paused = false } = {}) {
-        if (word !== ignored) ignored = null;
-        const next = word && word !== ignored && opensOnClick(word.state, altKey) ? word : null;
-        if (next !== target) { target = next; since = now; }
+        if (!same(word, ignored)) ignored = null;
+        const next = word && !same(word, ignored) && opensOnClick(word.state, altKey) ? word : null;
+        if (same(next, target)) target = next;
+        else { target = next; since = now; }
         if (held) left = target ? null : left ?? now;
         return tick(now, { paused });
       },

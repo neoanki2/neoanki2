@@ -10,6 +10,8 @@ public struct InstalledVocabularyPack: Identifiable, Sendable, Equatable {
     public let hostLanguage: String?
     public let entryCount: Int
     public let packageURL: URL
+    /// The manifest's database checksum, which identifies the build of the pack.
+    public let databaseSHA256: String?
 
     public init(
         id: String,
@@ -18,7 +20,8 @@ public struct InstalledVocabularyPack: Identifiable, Sendable, Equatable {
         targetLanguage: String? = nil,
         hostLanguage: String? = nil,
         entryCount: Int,
-        packageURL: URL
+        packageURL: URL,
+        databaseSHA256: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -27,6 +30,7 @@ public struct InstalledVocabularyPack: Identifiable, Sendable, Equatable {
         self.hostLanguage = hostLanguage
         self.entryCount = entryCount
         self.packageURL = packageURL
+        self.databaseSHA256 = databaseSHA256
     }
 
     /// "Japanese → English"; see `VocabularyLanguagePair`.
@@ -307,7 +311,8 @@ public actor InstalledVocabularyPackStore {
             targetLanguage: manifest.targetLanguage,
             hostLanguage: manifest.hostLanguage,
             entryCount: manifest.entryCount,
-            packageURL: packageURL
+            packageURL: packageURL,
+            databaseSHA256: manifest.databaseSHA256.lowercased()
         )
     }
 }

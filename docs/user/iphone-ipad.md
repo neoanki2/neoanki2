@@ -137,8 +137,11 @@ Choose **Study** from All Decks, Unassigned, or a deck. The session opens full
 screen and uses the same due-card queue and seven interactions as the Mac app:
 Reveal, Type Answer, Choose, Arrange, Record, Audio Submission, and Cloze.
 
-On a Type Answer card, leave the field blank and tap **Check Answer** to see the
-answer and grade your recall.
+On a Type Answer card or typed exercise, the answer field is focused and the
+keyboard comes up as the card appears, so you can start typing. This happens
+again when the card comes back for another try and when a sheet over it, such
+as the editor or **Read Full Card**, closes. Leave the field blank and tap
+**Check Answer** to see the answer and grade your recall.
 
 On a Choose card or choice exercise, tap an option to check it. The options sit
 at the bottom of the screen, where the grade buttons appear next. Short options,
@@ -279,7 +282,7 @@ stays open for the next word. See [Quick vocabulary capture](../authoring-items/
 
 The standard **New Item** form contains the selected type's fields. For
 dictionary-assisted capture, choose **Add Word → Use Custom Item Type…**.
-Install packs through **Settings → Vocabulary Packs**. See
+Install or download packs through **Settings → Vocabulary Packs**. See
 [Quick vocabulary capture](../authoring-items/#add-a-word-quickly).
 
 ## Import, export, and build decks
@@ -301,7 +304,8 @@ another location off the device. See
 Created poems and prose passages are placed in their selected parent
 decks. Editing a generated unit from item details opens the whole source
 editor for that passage.
-**Vocabulary Packs** imports and removes local `.neovocab` directories. Packs
+**Vocabulary Packs** imports and removes local `.neovocab` directories, and
+**Download Packs** there installs [ready-made packs](../import-export/#download-a-ready-made-pack). Packs
 and generated previews stay on the device until you explicitly import their
 result into the library.
 

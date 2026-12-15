@@ -6,6 +6,10 @@ import subprocess
 import tempfile
 import unittest
 
+# Guards against a hung script only; these tests assert results, not speed. The tooling
+# lane runs beside the app build, where a ten-second budget was exceeded without a hang.
+HANG_SECONDS = 120
+
 SCRIPT = Path(__file__).with_name("validate-architecture.sh").resolve()
 
 
@@ -23,7 +27,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                 rg.chmod(0o755)
                 (tools / "dirname").symlink_to("/usr/bin/dirname")
             result = subprocess.run(["/bin/bash", str(SCRIPT)], capture_output=True, text=True,
-                                    env={**os.environ, "PATH": str(tools), "NEOANKI_ARCH_SCAN_LOG": str(log)}, timeout=10)
+                                    env={**os.environ, "PATH": str(tools), "NEOANKI_ARCH_SCAN_LOG": str(log)}, timeout=HANG_SECONDS)
             scans = log.read_text().splitlines() if log.exists() else []
             return result, scans
 
@@ -76,7 +80,7 @@ class PresentationBoundaryTests(unittest.TestCase):
             for name in ["ContentView.swift", "NeoAnki2App.swift"]:
                 (root / "Sources/NeoAnki2" / name).write_text("// fixture\n")
             (root / relative_file).write_text(source)
-            return subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=10)
+            return subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=HANG_SECONDS)
 
     def test_feature_state_can_keep_private_capabilities_but_cannot_publish_them(self):
         path = "Sources/NeoAnkiFeatures/Feature.swift"

@@ -304,6 +304,8 @@ it teaches and the language of its meanings, such as "Japanese → English" or
 shows only the language it teaches. Choose **Download** to install one. On iOS and iPadOS 26 or later, a download you start can continue when you
 lock the device or switch apps. If a download stops, return to **Vocabulary
 Packs** and start it again. NeoAnki2 reuses the saved progress.
+Packs installed through [Download Packs](../import-export/#download-a-ready-made-pack)
+upload to iCloud like imported ones.
 
 The catalog refreshes while the app is running. **Sync Now** also checks for
 changes. Use **Refresh** in the Vocabulary Packs toolbar when packs are listed.

@@ -95,6 +95,8 @@ def validate_ios_privacy_data(data, scope):
     required = {"NSPrivacyAccessedAPICategoryUserDefaults": {"1C8F.1"} | ({"CA92.1"} if scope == "app" else set())}
     if scope == "app":
         required["NSPrivacyAccessedAPICategoryFileTimestamp"] = {"C617.1", "3B52.1"}
+        # Free-space check before a vocabulary pack download.
+        required["NSPrivacyAccessedAPICategoryDiskSpace"] = {"E174.1"}
     validate_privacy_data(data, scope, required)
 
 

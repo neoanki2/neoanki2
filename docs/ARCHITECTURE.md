@@ -56,7 +56,8 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
   `NeoAnkiTimedMedia`, and `NeoAnkiVocabularyKit` are UI-free too, and
   `NeoAnkiCloudSync` owns no presentation code.
 - `NeoAnkiVocabularyKit` holds no observable models; pack sync and dictionary
-  lookup state live in `NeoAnkiFeatures`. It keys packs with Core's
+  lookup state live in `NeoAnkiFeatures`, as does the HTTPS client for the
+  ready-made pack catalog, whose downloads the kit verifies. It keys packs with Core's
   `VocabularyTerm.matchKey`.
 - `NeoAnkiWidgetContract` imports only Foundation.
 - `NeoAnkiSharedUI` cannot import AppKit, UIKit, or CloudKit, or name platform
@@ -80,7 +81,7 @@ the boundaries below in the PR unit gate (`Scripts/test-unit.sh tooling`):
 | Module | Responsibility | Must not own |
 | --- | --- | --- |
 | `NeoAnkiCore` | Domain values, schema validation, SQLite persistence, scheduling, generated-deck preparation | UI copy, navigation, CloudKit |
-| `NeoAnkiVocabularyKit` | Offline `.neovocab` dictionary packs: compile, install, lookup, known-word forms, pack transfer | UI, observable models, library persistence |
+| `NeoAnkiVocabularyKit` | Offline `.neovocab` dictionary packs: compile, install, lookup, known-word forms, pack transfer, and checking (not fetching) ready-made catalog packs | UI, observable models, library persistence, networking |
 | `NeoAnkiReading` | Reading Mode language analysis (vendored ICU segmentation) and dictionary lookup | UI, Application or API types |
 | `NeoAnkiTimedMedia` | Caption parsing, phrase planning, and browser audio/image decoding for mining videos | UI, persistence |
 | `NeoAnkiTextEditing` | Native plain-text, rich-text (Mac) and cloze (Mac) editors, the span attribute rules both platforms' rich-text editors share, editing commands and policy, draft-dismissal protection | Library access or persistence |

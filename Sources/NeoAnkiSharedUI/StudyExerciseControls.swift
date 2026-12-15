@@ -2,9 +2,26 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import SwiftUI
 
+private struct StudyTypedResponseFocusKey: EnvironmentKey {
+    static let defaultValue: StudySessionPresentation.TypedResponseFocus? = nil
+}
+
+public extension EnvironmentValues {
+    /// Set by a study screen to the exercise field that should take keyboard
+    /// focus as the card appears; see `StudySessionPresentation.typedResponseFocus`.
+    /// Unset (nil) anywhere else, so an exercise shown outside a session never
+    /// takes focus.
+    var studyTypedResponseFocus: StudySessionPresentation.TypedResponseFocus? {
+        get { self[StudyTypedResponseFocusKey.self] }
+        set { self[StudyTypedResponseFocusKey.self] = newValue }
+    }
+}
+
 struct StudyExerciseControls: View {
     let exercise: StudyExercise
     let model: StudyFeatureModel
+    @Environment(\.studyTypedResponseFocus) private var focusRequest
+    @FocusState private var focusedField: StudySessionPresentation.TypedResponseField?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,6 +42,7 @@ struct StudyExerciseControls: View {
                     #if os(iOS)
                     .autocorrectionDisabled()
                     #endif
+                    .focused($focusedField, equals: .exerciseRewrite)
                     .onSubmit(model.submitTypedAnswer)
                     .accessibilityIdentifier("studyRewrite")
                 }
@@ -40,6 +58,13 @@ struct StudyExerciseControls: View {
             }
         }
         .disabled(model.isGrading || model.isPreparingQueue)
+        .task(id: focusRequest) {
+            guard let field = focusRequest?.field else { return }
+            // One render pass mounts (and enables) the field before it takes focus.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focusedField = field
+        }
     }
 
     private func targetInput(_ index: Int) -> some View {
@@ -74,6 +99,7 @@ struct StudyExerciseControls: View {
         .textInputAutocapitalization(.never)
         #endif
         .disabled(model.exerciseTargets[index] == "")
+        .focused($focusedField, equals: .exerciseTarget(index))
         .onSubmit(model.submitTypedAnswer)
         .accessibilityIdentifier("studyTarget\(index)")
     }

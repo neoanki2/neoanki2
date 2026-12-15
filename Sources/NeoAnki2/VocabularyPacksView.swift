@@ -6,6 +6,7 @@ struct VocabularyPacksView: View {
     @Bindable var model: VocabularyPackLibraryModel
     let onImport: () -> Void
     let onDone: () -> Void
+    @State private var showsCatalog = false
 
     private var hasPacks: Bool { !model.installedPacks.isEmpty || !model.sync.catalog.isEmpty }
 
@@ -19,7 +20,7 @@ struct VocabularyPacksView: View {
                     ContentUnavailableView {
                         Label("No Vocabulary Packs", systemImage: "character.book.closed")
                     } description: {
-                        Text(model.sync.isEnabled ? "Import a .neovocab package. Packs from your other devices appear here after their upload finishes." : "Import a .neovocab package, or enable iCloud sync in Settings to download packs from your other devices.")
+                        Text(model.sync.isEnabled ? "Download a ready-made pack or import a .neovocab package. Packs from your other devices appear here after their upload finishes." : "Download a ready-made pack or import a .neovocab package. Enable iCloud sync in Settings to download packs from your other devices.")
                         if let error = model.sync.catalogError { Text(error).foregroundStyle(.red) }
                         if model.sync.isRefreshing { ProgressView("Refreshing dictionary catalog…") }
                     } actions: {
@@ -29,6 +30,12 @@ struct VocabularyPacksView: View {
                                 .controlSize(.large)
                                 .disabled(model.isImporting)
                                 .accessibilityIdentifier("importVocabularyPackEmptyState")
+
+                            if model.catalog.isAvailable {
+                                Button("\(VocabularyPackCatalogView.title)…") { showsCatalog = true }
+                                    .controlSize(.large)
+                                    .accessibilityIdentifier("downloadVocabularyPacksEmptyState")
+                            }
 
                             if model.sync.isEnabled {
                                 Button(model.sync.catalogError == nil ? "Refresh from iCloud" : "Retry iCloud Sync") {
@@ -55,6 +62,12 @@ struct VocabularyPacksView: View {
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("vocabularyPacksDone")
                 }
+                if !model.isLoading && hasPacks && model.catalog.isAvailable {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("\(VocabularyPackCatalogView.title)…", systemImage: "arrow.down.circle") { showsCatalog = true }
+                            .accessibilityIdentifier("downloadVocabularyPacks")
+                    }
+                }
                 if !model.isLoading && hasPacks {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Import Pack…", systemImage: "plus", action: onImport)
@@ -64,6 +77,7 @@ struct VocabularyPacksView: View {
                 }
             }
             .task { await model.load() }
+            .navigationDestination(isPresented: $showsCatalog) { VocabularyPackCatalogView(model: model.catalog) }
             .overlay {
                 if model.isImporting {
                     ZStack {

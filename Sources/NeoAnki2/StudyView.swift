@@ -104,14 +104,24 @@ struct StudyView: View {
             cardEditor
         }
         .focusedSceneValue(\.studyPrimaryActionHandler, primaryActionHandler)
-        .editingShortcut(.space, modifiers: [], isEnabled: surface.spaceAction != nil) {
+        // A typed answer field takes focus as its card appears. While it is
+        // still empty, the study keys keep their card actions; once it has
+        // text (or an IME composition) they type and edit as usual.
+        .editingShortcut(.space, modifiers: [], isEnabled: surface.spaceAction != nil,
+                         textFocus: .actsWhenTextIsEmpty) {
             if canGrade { Task { await model.grade(.good) } }
             else { primaryActionHandler.invoke() }
         }
-        .editingShortcut(.rightArrow, modifiers: [], isEnabled: canRevealWithoutChecking) {
+        .editingShortcut(.rightArrow, modifiers: [], isEnabled: canRevealWithoutChecking,
+                         textFocus: .actsWhenTextIsEmpty) {
             revealWithoutChecking()
         }
-        .editingShortcut("e", modifiers: .command, isEnabled: surface.canEditCard) {
+        .editingShortcut(.escape, modifiers: [], isEnabled: surface.typedResponseFocus != nil,
+                         textFocus: .actsWhenTextIsEmpty) {
+            endSession()
+        }
+        .editingShortcut("e", modifiers: .command, isEnabled: surface.canEditCard,
+                         textFocus: .actsWhenTextIsEmpty) {
             isEditingCard = true
         }
         .editingShortcut("p", modifiers: .command, isEnabled: recording.hasRecording && !isEditingCard) {
@@ -123,7 +133,9 @@ struct StudyView: View {
                 Task { await recording.start(persistentSubmission: model.currentCard?.response == .audioSubmission) }
             }
         }
-        .editingUndoContext(EditingUndoContext(canUndo: surface.canUndoLastGrade) {
+        // Command-Z in the autofocused answer field, before anything is typed
+        // there, still undoes the last grade.
+        .editingUndoContext(EditingUndoContext(canUndo: surface.canUndoLastGrade, reachesUntouchedText: true) {
             Task { await model.undoLastGrade() }
         })
     }
@@ -164,6 +176,7 @@ struct StudyView: View {
         StudySurfacePresentation(
             model: model,
             isEditingCard: isEditingCard,
+            isPresentingOverlay: showGradeGuide || showDeleteDraftConfirm,
             recording: .init(recording, cardID: model.currentCard?.id),
             gradingMode: gradingMode
         )
@@ -414,6 +427,7 @@ struct StudyView: View {
             GeometryReader { viewport in
                 ScrollView {
                     StudyExerciseCard(card: card, exercise: exercise, model: model.session)
+                        .environment(\.studyTypedResponseFocus, surface.typedResponseFocus)
                         .padding(.top, min(72, viewport.size.height * 0.12))
                         .frame(minHeight: viewport.size.height, alignment: .top)
                 }
@@ -503,6 +517,14 @@ struct StudyView: View {
                 .autocorrectionDisabled(VocabularySet.supportsTypedResponse(card))
                 .focused($typedAnswerFocused)
                 .onSubmit { model.submitTypedAnswer(); typedAnswerFocused = false }
+                .task(id: surface.typedResponseFocus) {
+                    // Each new or returning card, and the card uncovered when
+                    // the editor or Grade Help closes, lands in the field.
+                    guard surface.typedResponseFocus?.field == .answer else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    typedAnswerFocused = true
+                }
                 .accessibilityIdentifier("typedAnswer")
                 Text("Press Return to check. You’ll still choose your own grade.")
                     .font(DesignSystem.Typography.uiHint)
@@ -674,8 +696,8 @@ struct StudyView: View {
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, DesignSystem.Spacing.studyHorizontal)
-        .padding(.top, DesignSystem.Spacing.sm)
-        .padding(.bottom, DesignSystem.Spacing.studyHorizontal)
+        // Equal top and bottom gaps keep the panel's previous 32-point total.
+        .studyFooterVerticalPadding(DesignSystem.Spacing.md)
     }
 
     @ViewBuilder

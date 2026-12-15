@@ -73,6 +73,31 @@ public struct StudySessionPresentation {
         case exerciseOwnsControls
     }
 
+    /// The text field a typed response writes into.
+    public enum TypedResponseField: Hashable, Sendable {
+        /// A Type Answer card's single answer field.
+        case answer
+        /// A typed-target exercise's gap field, by target index.
+        case exerciseTarget(Int)
+        /// A rewrite exercise's sentence field.
+        case exerciseRewrite
+    }
+
+    /// The typed response that takes keyboard focus as its card appears, so
+    /// the learner can start typing at once (on iOS, the keyboard comes up).
+    /// Shells request focus each time this value changes to non-nil: a new
+    /// card, the same card presented again after a reveal (a repair round or
+    /// Undo), or the card uncovered when an editor or sheet over it closes.
+    public struct TypedResponseFocus: Hashable, Sendable {
+        public let cardID: UUID
+        public let field: TypedResponseField
+
+        public init(cardID: UUID, field: TypedResponseField) {
+            self.cardID = cardID
+            self.field = field
+        }
+    }
+
     /// Nil when no card is in front of the learner.
     public let footer: Footer?
     /// Structured exercises keep their own Check controls until checked;
@@ -95,6 +120,10 @@ public struct StudySessionPresentation {
     /// The completion screen offers extra cards from the same deck.
     public let offersExtraStudy: Bool
     public let offersUndoLastGrade: Bool
+    /// The typed field waiting for an answer, ignoring anything presented
+    /// over the card; see `typedResponseFocus(isCovered:)`. Nil once the
+    /// answer is revealed, so the grade keys never type into a field.
+    public let typedResponseFocus: TypedResponseFocus?
 
     public init(
         session: StudyFeatureModel,
@@ -131,6 +160,36 @@ public struct StudySessionPresentation {
                 isCompletingSubmission: session.isCompletingSubmission, recording: recording,
                 gradingMode: gradingMode, choices: choices
             )
+        }
+        typedResponseFocus = card.flatMap { card in
+            Self.typedResponseField(for: card, session: session).map { TypedResponseFocus(cardID: card.id, field: $0) }
+        }
+    }
+
+    /// The focus to request now: nil while an editor, sheet, popover, alert,
+    /// or confirmation is presented over the card, so autofocus never takes
+    /// input from it; closing it uncovers the card and requests focus again.
+    public func typedResponseFocus(isCovered: Bool) -> TypedResponseFocus? {
+        isCovered ? nil : typedResponseFocus
+    }
+
+    private static func typedResponseField(for card: DueCard, session: StudyFeatureModel) -> TypedResponseField? {
+        guard session.canShowAnswer else { return nil }
+        guard let exercise = card.standaloneStudyExercise else {
+            // The answer field accepts input while the rest of the queue is
+            // still being prepared, so the first card is focused at once.
+            return card.response == .type ? .answer : nil
+        }
+        // Exercise controls are disabled while a grade saves or the queue is prepared.
+        guard !session.isGrading, !session.isPreparingQueue else { return nil }
+        switch exercise.mode {
+        case .target:
+            // "No word" disables a gap; focus the first one that takes text.
+            return exercise.targets.indices.first { session.exerciseTargets[$0] != "" }.map { .exerciseTarget($0) }
+        case .rewrite:
+            return .exerciseRewrite
+        case .choose:
+            return nil
         }
     }
 

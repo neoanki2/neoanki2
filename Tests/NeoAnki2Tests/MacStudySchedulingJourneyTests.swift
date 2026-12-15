@@ -415,6 +415,61 @@ private func visibleCardText(_ model: StudyModel) throws -> String {
     #expect(try visibleCardText(journey.model).contains("Paris"))
 }
 
+@Test @MainActor func typedAnswerFieldTakesFocusOnArrivalAndReturnButNotUnderTheEditor() async throws {
+    typealias Focus = StudySessionPresentation.TypedResponseFocus
+    let journey = try await MacStudyJourney(scenario: "study-type")
+    await journey.startStudy()
+    let card = try #require(journey.model.currentCard)
+    let answerField = Focus(cardID: card.id, field: .answer)
+
+    // StudyView focuses the answer field whenever this becomes non-nil.
+    #expect(journey.surface.typedResponseFocus == answerField)
+    // Return checks from the field, and Space, Right Arrow, Escape, and
+    // Command-E keep their actions while it is still empty.
+    #expect(journey.surface.primaryActionEnabled)
+    #expect(journey.surface.spaceAction == .primaryAction)
+    #expect(journey.surface.canRevealWithoutChecking)
+    #expect(journey.surface.canEditCard)
+
+    // The card editor sheet and the Grade Help popover keep focus; closing
+    // them returns it to the field.
+    journey.isEditingCard = true
+    #expect(journey.surface.typedResponseFocus == nil)
+    journey.isEditingCard = false
+    #expect(StudySurfacePresentation(model: journey.model, isEditingCard: false, isPresentingOverlay: true)
+        .typedResponseFocus == nil)
+    #expect(journey.surface.typedResponseFocus == answerField)
+
+    // Revealed: no field, so the unmodified grade keys grade the card.
+    journey.triggerPrimaryAction()
+    #expect(journey.surface.typedResponseFocus == nil)
+    #expect(journey.surface.canUseGradeShortcuts)
+    await journey.pressGrade(.again)
+
+    // The Again card comes back focused.
+    #expect(journey.surface.typedResponseFocus == answerField)
+    journey.triggerPrimaryAction()
+    await journey.pressGrade(.good)
+    #expect(journey.model.isFinished)
+    #expect(journey.surface.typedResponseFocus == nil)
+    // Undo returns to the card revealed, to grade it again: the grade keys
+    // keep working and no field takes focus.
+    #expect(journey.surface.canUndoLastGrade)
+    await journey.model.undoLastGrade()
+    #expect(journey.model.currentCard?.id == card.id)
+    #expect(journey.model.isAnswerRevealed)
+    #expect(journey.surface.typedResponseFocus == nil)
+    #expect(journey.surface.canUseGradeShortcuts)
+}
+
+@Test @MainActor func showAnswerCardsTakeNoTypedFocus() async throws {
+    let journey = try await MacStudyJourney()
+    await journey.addBasicItem(front: "Focus Q", back: "Focus A")
+    await journey.startStudy()
+    #expect(journey.model.currentCard != nil)
+    #expect(journey.surface.typedResponseFocus == nil)
+}
+
 @Test @MainActor func choiceChecksInOneClickFromTheFooter() async throws {
     let journey = try await MacStudyJourney(scenario: "study-choose")
     await journey.startStudy()

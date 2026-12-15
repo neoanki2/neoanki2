@@ -153,6 +153,8 @@ def validate_mac_privacy(app):
     release.validate_privacy_data(path.read_bytes(), "Mac app", {
         "NSPrivacyAccessedAPICategoryUserDefaults": {"CA92.1"},
         "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1", "3B52.1"},
+        # Free-space check before a vocabulary pack download.
+        "NSPrivacyAccessedAPICategoryDiskSpace": {"E174.1"},
     })
 
 
