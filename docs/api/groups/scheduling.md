@@ -2,7 +2,7 @@
 title: Scheduling
 description: Generated NeoAnki local API operations for scheduling.
 audience: api
-contract_digest: sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1
+contract_digest: sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1
 parent: Local API reference
 permalink: /api/scheduling/
 ---
@@ -70,6 +70,6 @@ curl --request GET \
   --header 'Authorization: Bearer <token>'
 ```
 
-Contract digest: `sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1`.
+Contract digest: `sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

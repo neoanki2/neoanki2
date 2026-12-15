@@ -921,18 +921,37 @@ package enum APIOpenAPI {
                 "language": ["type": "string", "minLength": 2],
                 "tracks": array(reference("ReadingTranscriptTrackInput"), min: 1, max: APITranscriptLimits.maximumTracks),
             ]),
-            "ReadingTranscriptPhrase": object(["id", "text", "start", "end", "playbackStart", "playbackEnd", "speakerChange", "recognized"], [
+            "ReadingTranscriptPhrase": object([
+                "id", "text", "textStart", "textEnd", "start", "end", "playbackStart", "playbackEnd", "speakerChange", "recognized",
+            ], [
                 "id": ["type": "string"], "text": ["type": "string"],
+                "textStart": nonnegative, "textEnd": nonnegative,
                 "start": ["type": "number", "minimum": 0], "end": ["type": "number", "minimum": 0],
                 "playbackStart": ["type": "number", "minimum": 0], "playbackEnd": ["type": "number", "minimum": 0],
                 "speakerChange": ["type": "boolean"], "recognized": ["type": "boolean"],
             ]),
-            "ReadingTranscript": object(["track", "phrases"], [
+            "ReadingTranscriptAtom": object(["textStart", "textEnd", "start", "end", "recognized"], [
+                "textStart": nonnegative, "textEnd": nonnegative,
+                "start": ["type": "number", "minimum": 0], "end": ["type": "number", "minimum": 0],
+                "recognized": ["type": "boolean"],
+            ]),
+            "ReadingTranscriptSentence": object([
+                "id", "textStart", "textEnd", "text", "start", "end", "playbackStart", "playbackEnd", "coarse",
+            ], [
+                "id": ["type": "string"], "textStart": nonnegative, "textEnd": nonnegative, "text": ["type": "string"],
+                "start": ["type": "number", "minimum": 0], "end": ["type": "number", "minimum": 0],
+                "playbackStart": ["type": "number", "minimum": 0], "playbackEnd": ["type": "number", "minimum": 0],
+                "coarse": ["type": "boolean"],
+            ]),
+            "ReadingTranscript": object(["track", "text", "phrases", "atoms", "sentences"], [
                 "track": object(["index", "language", "kind"], [
                     "index": nonnegative, "language": ["type": "string"],
                     "kind": ["type": "string", "enum": ["captions", "recognized"]],
                 ]),
+                "text": ["type": "string"],
                 "phrases": array(reference("ReadingTranscriptPhrase"), min: 1),
+                "atoms": array(reference("ReadingTranscriptAtom"), min: 1),
+                "sentences": array(reference("ReadingTranscriptSentence"), min: 1),
             ]),
             "VocabularyFrequencyBand": object(["words", "total"], [
                 "words": array(["type": "string"], max: 20_000), "total": nonnegative,

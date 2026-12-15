@@ -33,7 +33,55 @@ public struct TimedTranscript: Sendable, Equatable {
     public var trackIndex: Int
     public var language: String
     public var kind: TimedTextTrack.Kind
+    /// The whole track's text: its atoms joined as phrases join them, so every phrase is
+    /// `text[textStart..<textEnd]` in UTF-16 offsets.
+    public var text: String
     public var phrases: [TimedPhrase]
+    /// The planner's atoms, kept to time any stretch of `text`.
+    var timing: [PhrasePlanner.Atom]
+    var sounds: [TimedTextCue]
+    var options: PhrasePlanner.Options
+
+    /// The atoms that time `text`, in order and without overlap.
+    public var atoms: [TimedAtom] {
+        timing.map {
+            TimedAtom(textStart: $0.textStart, textEnd: $0.textEnd, start: PhrasePlanner.rounded($0.start),
+                      end: PhrasePlanner.rounded($0.end), recognized: $0.recognized, speakerChange: $0.speakerChange)
+        }
+    }
+
+    /// The timing of `text[textStart..<textEnd]` (UTF-16 offsets): from the first to the last
+    /// atom it overlaps, with the playback window the planner would give a phrase of exactly
+    /// those atoms. A stretch that starts or ends inside an atom takes that whole atom and is
+    /// coarse. Nil when it overlaps no atom.
+    public func span(textStart: Int, textEnd: Int) -> TimedSpan? {
+        guard textStart < textEnd else { return nil }
+        // The first atom ending after the start, and the first starting at or after the end.
+        let first = Self.partition(timing) { $0.textEnd > textStart }
+        let end = Self.partition(timing) { $0.textStart >= textEnd }
+        guard first < end else { return nil }
+        let planner = PhrasePlanner(language: language, options: options)
+        let english = TimedTextLanguage.primary(language) == "en"
+        let window = planner.playbackWindow(
+            first, end, atoms: timing,
+            opening: planner.boundary(at: first, in: timing, english: english),
+            closing: planner.boundary(at: end, in: timing, english: english), sounds: sounds
+        )
+        let coarse = textStart > timing[first].textStart || textEnd < timing[end - 1].textEnd
+        return TimedSpan(textStart: textStart, textEnd: textEnd,
+                         start: PhrasePlanner.rounded(timing[first].start), end: PhrasePlanner.rounded(timing[end - 1].end),
+                         playbackStart: window.start, playbackEnd: window.end, coarse: coarse)
+    }
+
+    /// The first index whose atom satisfies `predicate`, which holds for a suffix of `atoms`.
+    private static func partition(_ atoms: [PhrasePlanner.Atom], _ predicate: (PhrasePlanner.Atom) -> Bool) -> Int {
+        var low = 0, high = atoms.count
+        while low < high {
+            let middle = (low + high) / 2
+            if predicate(atoms[middle]) { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
 
     public enum Failure: Error, Equatable, Sendable {
         /// No offered track is in the learning language.
@@ -64,10 +112,11 @@ public struct TimedTranscript: Sendable, Equatable {
                 catch { continue }
             }
             let cues = read.cues
-            let phrases = PhrasePlanner(language: track.language, options: options).plan(cues, sounds: read.sounds)
-            guard !phrases.isEmpty else { continue }
+            let layout = PhrasePlanner(language: track.language, options: options).layout(cues, sounds: read.sounds)
+            guard !layout.phrases.isEmpty else { continue }
             let kind = track.kind ?? (cues.allSatisfy(\.recognized) ? .recognized : .captions)
-            return TimedTranscript(trackIndex: index, language: track.language, kind: kind, phrases: phrases)
+            return TimedTranscript(trackIndex: index, language: track.language, kind: kind, text: layout.text,
+                                   phrases: layout.phrases, timing: layout.atoms, sounds: read.sounds, options: options)
         }
         throw .unreadable(firstError)
     }

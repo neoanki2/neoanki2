@@ -45,12 +45,22 @@ public struct PhrasePlanner: Sendable {
         self.options = options
     }
 
-    struct Atom {
+    struct Atom: Equatable {
         var text: String
         var start: Double
         var end: Double
         var recognized: Bool
         var speakerChange: Bool
+        /// UTF-16 offsets of the atom's text in the whole track's joined text.
+        var textStart = 0
+        var textEnd = 0
+    }
+
+    /// A planned track: its whole joined text, the atoms that time it, and its phrases.
+    struct Layout {
+        var text: String
+        var atoms: [Atom]
+        var phrases: [TimedPhrase]
     }
 
     struct Boundary {
@@ -69,8 +79,20 @@ public struct PhrasePlanner: Sendable {
     /// `sounds` are captioned non-speech (`(Laughter)`, `[Music]`): a phrase after one is not
     /// played from the last word before it.
     public func plan(_ cues: [TimedTextCue], sounds: [TimedTextCue] = []) -> [TimedPhrase] {
-        let atoms = Self.atoms(cues)
-        guard !atoms.isEmpty else { return [] }
+        layout(cues, sounds: sounds).phrases
+    }
+
+    /// The phrases with the track's whole text: each atom and phrase knows its UTF-16 range in
+    /// it, so a sentence found anywhere in the text maps back to the atoms that time it.
+    func layout(_ cues: [TimedTextCue], sounds: [TimedTextCue] = []) -> Layout {
+        var atoms = Self.atoms(cues)
+        guard !atoms.isEmpty else { return Layout(text: "", atoms: [], phrases: []) }
+        let joined = layoutText(atoms.map(\.text))
+        for (index, range) in joined.ranges.enumerated() {
+            atoms[index].textStart = range.lowerBound
+            atoms[index].textEnd = range.upperBound
+        }
+        let units = Array(joined.text.utf16)
         let english = TimedTextLanguage.primary(language) == "en"
         var counts = [0.0]
         for atom in atoms { counts.append(counts[counts.count - 1] + wordCount(atom.text)) }
@@ -104,33 +126,46 @@ public struct PhrasePlanner: Sendable {
             cuts.append((start, end))
             end = start
         }
-        return cuts.reversed().map { start, end in
-            let owned = atoms[start ..< end]
+        let phrases = cuts.reversed().map { start, end in
             let first = atoms[start]
             let last = atoms[end - 1]
-            let coarse = owned.allSatisfy { !$0.recognized }
-            let before = start > 0 ? atoms[start - 1] : nil
-            // A captioned sound fills the gap: no word there to protect, so the phrase gets its
-            // usual lead and never reaches back past the sound into the speech before it.
-            let afterSound = before.map { previous in sounds.contains { $0.end > previous.end && $0.start < first.start } } ?? false
-            let baseStart = playbackStart(first.start, boundary: boundaries[start], previous: before, afterSound: afterSound)
-            let baseEnd = playbackEnd(last, boundary: boundaries[end], next: end < atoms.count ? atoms[end] : nil)
-            let lead = baseStart - (coarse ? options.coarseLeadSafety : options.alignedLeadSafety)
-            let recognized = owned.allSatisfy(\.recognized)
-            var playbackStart = max(0, afterSound ? max(before?.end ?? 0, lead) : lead)
-            var playbackEnd = baseEnd + options.endSafety
-            if recognized {
-                playbackStart = max(playbackStart, first.start - options.recognizedMarginLimit)
-                playbackEnd = min(playbackEnd, last.end + options.recognizedMarginLimit)
-            }
+            let window = playbackWindow(start, end, atoms: atoms, opening: boundaries[start], closing: boundaries[end], sounds: sounds)
             return TimedPhrase(
                 id: "\(Int((first.start * 1_000).rounded()))-\(Int((last.end * 1_000).rounded()))",
-                text: join(owned.map(\.text)),
+                text: String(decoding: units[first.textStart ..< last.textEnd], as: UTF16.self),
+                textStart: first.textStart, textEnd: last.textEnd,
                 start: Self.rounded(first.start), end: Self.rounded(last.end),
-                playbackStart: Self.rounded(playbackStart), playbackEnd: Self.rounded(playbackEnd),
-                speakerChange: first.speakerChange, recognized: recognized
+                playbackStart: window.start, playbackEnd: window.end,
+                speakerChange: first.speakerChange, recognized: atoms[start ..< end].allSatisfy(\.recognized)
             )
         }
+        return Layout(text: joined.text, atoms: atoms, phrases: phrases)
+    }
+
+    /// The window that plays or records `atoms[start..<end]` without cutting a word, rounded.
+    /// `opening` and `closing` are the boundaries at `start` and `end`. Phrases and sentences
+    /// share it, so a sentence's audio follows the same lead and padding as a phrase's.
+    func playbackWindow(_ start: Int, _ end: Int, atoms: [Atom], opening: Boundary, closing: Boundary,
+                        sounds: [TimedTextCue]) -> (start: Double, end: Double) {
+        let owned = atoms[start ..< end]
+        let first = atoms[start]
+        let last = atoms[end - 1]
+        let coarse = owned.allSatisfy { !$0.recognized }
+        let before = start > 0 ? atoms[start - 1] : nil
+        // A captioned sound fills the gap: no word there to protect, so the phrase gets its
+        // usual lead and never reaches back past the sound into the speech before it.
+        let afterSound = before.map { previous in sounds.contains { $0.end > previous.end && $0.start < first.start } } ?? false
+        let baseStart = playbackStart(first.start, boundary: opening, previous: before, afterSound: afterSound)
+        let baseEnd = playbackEnd(last, boundary: closing, next: end < atoms.count ? atoms[end] : nil)
+        let lead = baseStart - (coarse ? options.coarseLeadSafety : options.alignedLeadSafety)
+        let recognized = owned.allSatisfy(\.recognized)
+        var playbackStart = max(0, afterSound ? max(before?.end ?? 0, lead) : lead)
+        var playbackEnd = baseEnd + options.endSafety
+        if recognized {
+            playbackStart = max(playbackStart, first.start - options.recognizedMarginLimit)
+            playbackEnd = min(playbackEnd, last.end + options.recognizedMarginLimit)
+        }
+        return (Self.rounded(playbackStart), Self.rounded(playbackEnd))
     }
 
     /// Milliseconds are as precise as captions get.
@@ -163,12 +198,84 @@ public struct PhrasePlanner: Sendable {
         return Double(max(1, text.split(whereSeparator: \.isWhitespace).count))
     }
 
-    func join(_ texts: [String]) -> String {
-        if TimedTextLanguage.runsTogether(language) { return texts.joined() }
-        return texts.joined(separator: " ")
-            .replacingOccurrences(of: #"\s+([,.;:!?…\])])"#, with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"([(\[])\s+"#, with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    func join(_ texts: [String]) -> String { layoutText(texts).text }
+
+    /// Atom texts joined into one line, with each atom's UTF-16 range in it. Unspaced scripts
+    /// run together. Otherwise atoms are joined with a space, and then, in this order, spaces
+    /// before `, . ; : ! ? … ] )` and after `( [` are dropped and other runs of spaces become
+    /// one (Deep Shadow's `/\s+([,.;:!?…\])])/`, `/([(\[])\s+/`, and `/\s+/` replacements).
+    func layoutText(_ texts: [String]) -> (text: String, ranges: [Range<Int>]) {
+        if TimedTextLanguage.runsTogether(language) {
+            var ranges: [Range<Int>] = []
+            var offset = 0
+            for text in texts {
+                let length = text.utf16.count
+                ranges.append(offset ..< offset + length)
+                offset += length
+            }
+            return (texts.joined(), ranges)
+        }
+        // Each scalar remembers its atom; the separator spaces belong to none.
+        var scalars: [(scalar: Unicode.Scalar, atom: Int)] = []
+        for (index, text) in texts.enumerated() {
+            if index > 0 { scalars.append((Unicode.Scalar(" "), -1)) }
+            scalars.append(contentsOf: text.unicodeScalars.map { ($0, index) })
+        }
+        /// Each maximal run of spaces, as `keep` decides from the scalars around it.
+        func runs(_ input: [(scalar: Unicode.Scalar, atom: Int)],
+                  _ keep: (_ before: Unicode.Scalar?, _ after: Unicode.Scalar?, _ run: ArraySlice<(scalar: Unicode.Scalar, atom: Int)>)
+                      -> [(scalar: Unicode.Scalar, atom: Int)]) -> [(scalar: Unicode.Scalar, atom: Int)] {
+            var output: [(scalar: Unicode.Scalar, atom: Int)] = []
+            output.reserveCapacity(input.count)
+            var index = 0
+            while index < input.count {
+                guard Self.isRegexSpace(input[index].scalar) else {
+                    output.append(input[index])
+                    index += 1
+                    continue
+                }
+                var end = index
+                while end < input.count, Self.isRegexSpace(input[end].scalar) { end += 1 }
+                output.append(contentsOf: keep(output.last?.scalar, end < input.count ? input[end].scalar : nil, input[index ..< end]))
+                index = end
+            }
+            return output
+        }
+        let closing: Set<Unicode.Scalar> = [",", ".", ";", ":", "!", "?", "…", "]", ")"]
+        scalars = runs(scalars) { _, after, run in after.map(closing.contains) == true ? [] : Array(run) }
+        scalars = runs(scalars) { before, _, run in before == "(" || before == "[" ? [] : Array(run) }
+        scalars = runs(scalars) { _, _, run in [(Unicode.Scalar(" "), run.first!.atom)] }
+
+        var text = String.UnicodeScalarView()
+        var ranges = [Range<Int>?](repeating: nil, count: texts.count)
+        var offset = 0
+        for (scalar, atom) in scalars {
+            text.append(scalar)
+            let length = UTF16.width(scalar)
+            if atom >= 0 { ranges[atom] = (ranges[atom]?.lowerBound ?? offset) ..< offset + length }
+            offset += length
+        }
+        // Atoms are trimmed and not empty, so each keeps at least one scalar; the fallback
+        // places an empty one at the end for safety.
+        var previousEnd = 0
+        let resolved = ranges.map { range -> Range<Int> in
+            let resolved = range ?? previousEnd ..< previousEnd
+            previousEnd = resolved.upperBound
+            return resolved
+        }
+        return (String(text), resolved)
+    }
+
+    /// ICU's regular expression `\s`: `[\t\n\f\r\p{Z}]`.
+    static func isRegexSpace(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar {
+        case "\t", "\n", "\u{0C}", "\r": return true
+        default:
+            switch scalar.properties.generalCategory {
+            case .spaceSeparator, .lineSeparator, .paragraphSeparator: return true
+            default: return false
+            }
+        }
     }
 
     static let closers = #"["'”’»)\]」』）】]*"#
@@ -176,11 +283,20 @@ public struct PhrasePlanner: Sendable {
     /// Sentence ends, in Latin and CJK punctuation, except English titles and initialisms.
     func isSentenceEnd(_ text: String, english: Bool) -> Bool {
         guard text.range(of: #"[.!?…。！？]"# + Self.closers + "$", options: .regularExpression) != nil else { return false }
-        guard english else { return true }
+        return !(english && Self.endsWithEnglishAbbreviation(text))
+    }
+
+    /// `text` ends with an English title or initialism whose period ends no sentence (Dr.,
+    /// U.S.), in an English transcript. Sentence segmentation uses it to keep "Dr. Smith" whole.
+    public func endsWithAbbreviation(_ text: String) -> Bool {
+        TimedTextLanguage.primary(language) == "en" && Self.endsWithEnglishAbbreviation(text)
+    }
+
+    static func endsWithEnglishAbbreviation(_ text: String) -> Bool {
         let abbreviation = #"(?i)\b(dr|jr|mr|mrs|ms|prof|sr|st|vs)\."# + Self.closers + "$"
         let initialism = #"(?i)\b([a-z]\.){2,}"# + Self.closers + "$"
-        return text.range(of: abbreviation, options: .regularExpression) == nil
-            && text.range(of: initialism, options: .regularExpression) == nil
+        return text.range(of: abbreviation, options: .regularExpression) != nil
+            || text.range(of: initialism, options: .regularExpression) != nil
     }
 
     func isClauseEnd(_ text: String) -> Bool {

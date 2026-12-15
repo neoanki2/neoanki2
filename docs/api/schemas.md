@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1
+contract_digest: sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -1183,8 +1183,23 @@ Type: **object**.
 
 ### Properties
 
+- `atoms` — array of ReadingTranscriptAtom; required
 - `phrases` — array of ReadingTranscriptPhrase; required
+- `sentences` — array of ReadingTranscriptSentence; required
+- `text` — string; required
 - `track` — object; required
+
+## ReadingTranscriptAtom {#schema-readingtranscriptatom}
+
+Type: **object**.
+
+### Properties
+
+- `end` — number; required
+- `recognized` — boolean; required
+- `start` — number; required
+- `textEnd` — integer; required
+- `textStart` — integer; required
 
 ## ReadingTranscriptCue {#schema-readingtranscriptcue}
 
@@ -1219,6 +1234,24 @@ Type: **object**.
 - `speakerChange` — boolean; required
 - `start` — number; required
 - `text` — string; required
+- `textEnd` — integer; required
+- `textStart` — integer; required
+
+## ReadingTranscriptSentence {#schema-readingtranscriptsentence}
+
+Type: **object**.
+
+### Properties
+
+- `coarse` — boolean; required
+- `end` — number; required
+- `id` — string; required
+- `playbackEnd` — number; required
+- `playbackStart` — number; required
+- `start` — number; required
+- `text` — string; required
+- `textEnd` — integer; required
+- `textStart` — integer; required
 
 ## ReadingTranscriptTrackInput {#schema-readingtranscripttrackinput}
 
@@ -1816,6 +1849,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1`.
+Contract digest: `sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1`.
 
 _Generated from the runtime schema catalog; do not edit by hand._
