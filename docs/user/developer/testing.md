@@ -10,14 +10,16 @@ permalink: /user/developer/testing/
 
 ## Fast contributor loop
 
-Run the same tests as the pull-request **CI Gate** from the repository root:
+Run the same tests as the pre-push merge gate from the repository root:
 
 ```bash
 ./Scripts/test-unit.sh
 ```
 
 App, Core, tooling, and Chrome companion tests run in parallel. The Chrome
-suite uses Node's built-in test runner and needs no npm install. Pass a lane name such as
+suite uses Node's built-in test runner and needs no npm install. After its
+tests pass, the app lane runs the Chrome companion's headless Chromium smoke
+test against the fixture API it just compiled. Pass a lane name such as
 `./Scripts/test-unit.sh app` to run it on its own. A full local run prints the
 log directory and shows diagnostics from any failed lane.
 
@@ -26,19 +28,17 @@ nothing for 15 minutes, which in practice means a deadlocked async test, the
 watchdog lists the tests that started without a result, stops the lane, and
 exits with status 124. Set `NEOANKI_UNIT_STALL_SECONDS` to change the limit.
 
-Local Swift builds are incremental. CI keys compiled products by each package's
-sources, tests, manifests, runner script, compiler, SDK, architecture, and
-workspace. Only an exact cache hit skips compilation. Every run executes tests.
+Local Swift builds are incremental. Every run executes tests.
 
 The Core lane runs `NeoAnkiCoreTests` and `NeoAnkiFSRSTests`. The app lane runs
 root-package unit and model suites, including the four focused visible-sync
-regressions. The generated fault and three-device sync campaigns, `NeoAnkiFlowTests`,
-architecture scans, mutation qualification, shared-platform builds, and unsigned
-iOS archives are available through **Extended validation**
-(`.github/workflows/validation.yml`) and the existing local scripts.
+regressions. The tooling lane includes the architecture scans.
 Use `./Scripts/test-fast.sh` for the broader local headless run, including
-Core flows, the sync campaigns, generated API freshness, and documentation
-validation. Performance benchmarks are opt-in. The repository has no UI test
+the generated fault and three-device sync campaigns, `NeoAnkiFlowTests`, Core
+flows, generated API freshness, and documentation validation. Mutation
+qualification, shared-platform builds, and unsigned iOS archives are available
+through the existing local scripts and manual **Extended validation**
+(`.github/workflows/validation.yml`). Performance benchmarks are opt-in. The repository has no UI test
 targets: unit tests are the verification layer for the apps' screens too.
 [What the tests cover](#what-the-tests-cover) describes how, and what still
 needs a person.
@@ -51,27 +51,35 @@ Enable the tracked Git hook in this checkout:
 ./Scripts/install-git-hooks.sh
 ```
 
-Commit your changes, integrate current GitHub main, and push from a clean
-checkout of the commit you want to send. The hook verifies the current base,
-runs all four unit lanes, and checks the diff and strict documentation.
+The hook is the only run of the merge checks; GitHub runs no tests for pull
+requests. Commit your changes, integrate current GitHub main, and push from a
+clean checkout of the commit you want to send. The hook verifies the current
+base, runs all four unit lanes and the Chrome smoke test, and checks the diff
+and strict documentation.
 Changes to the local API, its generator, or generated reference also run the
 API freshness check. When documentation build inputs change, the hook builds
 the site with the GitHub Pages Jekyll image and runs the same rendered-site,
 headless Chromium, and legacy redirect checks as the publish workflow.
 A failure stops the push.
 
+When every check passes, the hook records the commit's tree under
+`.build/local-validation/` and starts `Scripts/post-local-validation.sh` in the
+background. Once the pushed commit reaches GitHub, it posts the
+**Local validation** commit status that branch protection requires before a
+merge into `main`; its log is next to the receipt. The release controller
+accepts the same status as unit-test evidence for the merged tree. To validate
+a commit that is already on GitHub, such as a Dependabot pull request, check it
+out cleanly and run `Scripts/githooks/pre-push --head`.
+
 The rendered build needs a running Podman or Docker engine that supports Linux
 amd64 containers. Node and npm install the pinned browser tooling on first use.
 Run `python3 Scripts/test-docs-build.py` to check the rendered site on its own.
 
-The hook uses Apple Silicon and the exact Xcode build pinned for the app CI
-job in `Config/app-unit-xcode-build.txt`. Set `DEVELOPER_DIR` to that Xcode
+The hook uses Apple Silicon and the exact Xcode build pinned in
+`Config/app-unit-xcode-build.txt`. Set `DEVELOPER_DIR` to that Xcode
 installation's `Contents/Developer` directory if another Xcode is selected.
-The hosted Intel Core and Linux Chrome jobs verify their platforms separately.
-The app job then runs `./Scripts/test-chrome-integration.sh` on the same pinned
-Xcode runner, so **CI Gate** also runs the Chrome companion's headless smoke
-test while each run needs only one runner of that type.
-Documentation publishing runs after integration.
+Documentation publishing runs after integration and only renders, deploys,
+and verifies the published pages.
 
 ## Focused suites
 
@@ -155,7 +163,7 @@ document sizing, binding replacement, and putting OS publication back on
 command completion.
 Run relevant qualification locally before a release push or through manual
 Extended validation. Its campaigns have independent cold-build budgets; they do
-not run in the unit-only PR lane. Compilation failures and timeouts still fail
+not run in the pre-push gate. Compilation failures and timeouts still fail
 qualification; no assertion failures are retried or ignored.
 
 ### Study sessions and performance
@@ -169,7 +177,7 @@ transitions and snapshot validation) and
 simulated relaunch, and undo across two synchronized libraries).
 Core ordering tests compare stable selection against the previous policy and
 count family inspections, so ordinary-queue scaling is checked without timing
-thresholds in CI.
+thresholds in the merge gate.
 
 `Scripts/run-performance-tests.sh` runs both packages serially at small scale,
 propagates failures through its optional timeout, and requires measurements from
@@ -177,8 +185,8 @@ both layers. Use the slow runner for large/stress suites.
 `NeoAnkiFeaturesTests/HotspotUserFlowPerformanceTests` gates the three audited
 hotspots (mobile Home readiness, post-grade read-model settle, and a 10,000-row
 JSON import). Its wall-clock budgets apply only at large/stress scale in the slow
-runner, because hosted-runner timings are not deterministic enough for the PR
-gate; the small-scale run records the same flows without budgets. For an isolated,
+runner, because timings under parallel lanes are not deterministic enough for
+the merge gate; the small-scale run records the same flows without budgets. For an isolated,
 optimized queue benchmark, run from `NeoAnkiCore`:
 
 ```bash
@@ -198,7 +206,8 @@ lifetime high-water mark, not memory attributable to an individual flow.
 The extension needs no build step. Its unit tests run in Node, with no
 browser, in the Chrome lane of `./Scripts/test-unit.sh` (`node --test
 tests/*.test.js`). Its headless browser smoke test runs in
-`./Scripts/test-fast.sh` and in CI through `./Scripts/test-chrome-integration.sh`,
+the app lane of `./Scripts/test-unit.sh` and in `./Scripts/test-fast.sh` through
+`./Scripts/test-chrome-integration.sh`,
 or by hand:
 
 ```bash
@@ -399,7 +408,7 @@ fresh persistence IDs and anchors relative card schedules to the current date.
 It does not freeze arbitrary Swift executor interleavings or automatically
 shrink a failing scenario.
 
-Run these integration contracts locally or through manual Extended validation.
+Run these integration contracts locally through `./Scripts/test-fast.sh`.
 The **Sync stress** workflow is also manual: it runs 64 generated scenarios with
 40 operations each, split across four shards. Each shard derives its initial
 seed from the workflow run ID unless one is supplied. Its artifact contains the
@@ -571,13 +580,13 @@ Replace documentation screenshots as described in
 When a manual check finds a defect, move the deciding logic into a model or
 presentation type and add the unit test that would have caught it.
 
-## CI reliability
+## Test reliability
 
-The app unit job uses the Apple Silicon `xcode-27` image with Xcode 27.2.
-Core runs on `macos-26-intel` with Xcode 26.6. Manual platform validation and
-release archives retain iOS ARM64 and universal Mac build checks.
-The [official image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
-lists the pinned app CI installation.
+The merge gate runs once, locally, on Apple Silicon with the pinned Xcode.
+Pull requests run no hosted tests, so Core is no longer also checked with
+Xcode 26.6 on Intel, and GitHub does not rebuild the tests independently of the
+validating Mac. Manual platform validation and release archives retain iOS
+ARM64 and universal Mac build checks.
 
 Resource contracts check each checksum read's autorelease lifetime and pairing
 approval cancellation/completion directly. The former process-wide RSS growth
@@ -602,12 +611,12 @@ Inactive derivatives and signs remain exact; loss parity, independent finite
 differences, and optimizer parity retain their separate checks. This fixture
 tolerance is not an error bound for arbitrary review histories.
 
-Automatic PR CI runs the unit/model suites, isolated tooling tests, Chrome unit
-tests, and the headless Chrome companion integration suite.
-Broader integration/flow tests, platform builds, archives, mutation campaigns,
-architecture scans, and external-link checks are local or manually dispatched.
-This removes continuous PR coverage of those integration and packaging behaviors;
-they remain part of targeted pre-push verification or release preparation.
+The pre-push gate runs the unit/model suites, isolated tooling tests and
+architecture scans, Chrome unit tests, and the headless Chrome companion
+integration suite. Broader integration/flow tests, platform builds, archives,
+mutation campaigns, and external-link checks are local or manually dispatched,
+and no scheduled run repeats any of them. They remain part of targeted
+verification or release preparation.
 There are no native UI tests or screenshot capture to run. The launch smoke
 test was deleted earlier: it slept for two seconds and accepted both normal
 exit and a crash, providing no readiness check.
@@ -621,7 +630,7 @@ native menu actions. Examples include Actions runs `42831394331`, `42821536861`,
 simulator isolation and removal of private-service prewarming, which is why the
 UI targets were removed rather than kept for occasional investigations.
 
-Documentation CI still verifies committed screenshot files, checksums,
+The pre-push documentation check still verifies committed screenshot files, checksums,
 dimensions, provenance metadata, and display density. Screenshots are taken by
 hand. `--check-screenshot-freshness` lists screenshots whose feature sources
 changed after capture as warnings; it never fails. Nothing checks visual
@@ -636,12 +645,13 @@ swift Scripts/validate-docs.swift --require-screenshots
 
 Run the strict documentation check before release pushes. Run the API freshness
 check locally when changing reference tooling or generated docs. The controller
-runs it for released API source changes. **CI Gate** remains the required unit
-test gate. See [maintaining documentation](../documentation/) for generation
+runs it for released API source changes. The **Local validation** status from
+the pre-push hook remains the required merge gate. See [maintaining documentation](../documentation/) for generation
 and screenshot ownership.
 
-The separate documentation publication workflow validates coverage after merges
-into `main`. For changes to site inputs it builds and crawls Jekyll output and runs
-`Scripts/check-docs-responsive.mjs` in headless Chromium at 375, 768, and 1024
-pixels. It checks keyboard navigation, contained code blocks, and the absence
-of page-level horizontal overflow.
+For changes to site inputs, the pre-push hook builds and crawls the Jekyll
+output and runs `Scripts/check-docs-responsive.mjs` in headless Chromium at
+375, 768, and 1024 pixels. It checks keyboard navigation, contained code
+blocks, and the absence of page-level horizontal overflow. The documentation
+publication workflow does not repeat these checks after a merge into `main`;
+it renders the same source, deploys it, and verifies the published pages.

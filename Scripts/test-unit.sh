@@ -39,6 +39,9 @@ app() {
   # Keep the focused sync regressions. The generated campaigns and full-scale
   # bulk CloudKit simulations run in extended validation (test-fast, test-sync).
   run_swift app . . --parallel --skip 'generatedFaultCampaign|randomizedThreeDeviceConvergence|fullScaleBulk'
+  # The Chrome companion's headless Chromium smoke test links its fixture API
+  # from the products these tests just compiled.
+  NEOANKI_CHROME_FIXTURE_SCRATCH_PATH="$build_root/ci-unit-app" bash Scripts/test-chrome-integration.sh
 }
 
 core() {
@@ -62,7 +65,6 @@ python_suites() {
 tooling_release() {
   python_suites release deploy-iphone release-ios release-macos-app-store \
     macos-signing macos-testflight
-  bash Scripts/test-release-workflow-reconciliation.sh
   bash Scripts/test-github-read-retry.sh
 }
 

@@ -55,7 +55,7 @@ endpoint registry, tests, and generated `docs/api/` artifacts together.
   before invoking publication; a queued auto-merge is insufficient. The command
   requires a clean checkout matching remote `main`, records that main revision,
   and rejects old branch-built candidates on resume. It captures an immutable
-  worktree, reuses passing unit CI for the exact tree or runs the affected
+  worktree, reuses the passing pre-push validation of the exact tree or runs the affected
   headless checks when that evidence is missing, builds affected artifacts in
   parallel, uploads/submits Store builds with automatic release, and updates the
   official Homebrew cask. Apple processing/review and public availability are

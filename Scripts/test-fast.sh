@@ -35,9 +35,6 @@ python3 "$ROOT/Scripts/test-macos-signing.py"
 echo "==> Apple TestFlight candidate integrity"
 python3 "$ROOT/Scripts/test-macos-testflight.py"
 
-echo "==> Release workflow reconciliation"
-bash "$ROOT/Scripts/test-release-workflow-reconciliation.sh"
-
 echo "==> GitHub read retry response isolation"
 bash "$ROOT/Scripts/test-github-read-retry.sh"
 

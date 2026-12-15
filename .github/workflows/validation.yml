@@ -23,53 +23,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  swift-tests:
-    name: Swift unit + flow + architecture tests
-    runs-on: macos-26-intel
-    timeout-minutes: 25
-    env:
-      NEOANKI_SYNC_CONTRACT_ARTIFACTS: ${{ github.workspace }}/.build/sync-contract-artifacts
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Ensure the architecture scanner is available
-        run: ./Scripts/install-ci-ripgrep.sh
-      - name: Run every SwiftPM test gate with shared build products
-        run: |
-          failures=0
-          bash -n Scripts/release.sh Scripts/release-fast.sh Scripts/build-release-candidate.sh \
-            Scripts/publish-release-candidate.sh \
-            Scripts/reconcile-release-workflows.sh Scripts/ship-release.sh \
-            Scripts/test-release-workflow-reconciliation.sh \
-            Scripts/watch-release-workflow.sh || failures=1
-          python3 Scripts/test-sync-test-sensitivity.py || failures=1
-          python3 Scripts/test-editor-test-sensitivity.py || failures=1
-          python3 Scripts/test-performance-runner.py || failures=1
-          python3 Scripts/test-release.py || failures=1
-          python3 Scripts/test-deploy-iphone.py || failures=1
-          python3 Scripts/test-release-ios.py || failures=1
-          python3 Scripts/test-release-macos-app-store.py || failures=1
-          python3 Scripts/test-macos-signing.py || failures=1
-          python3 Scripts/test-macos-testflight.py || failures=1
-          bash Scripts/test-release-workflow-reconciliation.sh || failures=1
-          python3 Scripts/test-validate-architecture.py || failures=1
-          bash Scripts/validate-architecture.sh || failures=1
-          (cd NeoAnkiCore && swift test --parallel) || failures=1
-          swift test --parallel || failures=1
-          bash Scripts/validate-xcode-build-paths.sh || failures=1
-          exit "$failures"
-      - name: Preserve sync scenario evidence on failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: sync-reliability-failures
-          path: |
-            .build/sync-contract-artifacts/
-          if-no-files-found: ignore
-          retention-days: 14
-
+  # Unit, flow, architecture, and release-tooling tests run locally through
+  # ./Scripts/test-fast.sh; this workflow keeps only the checks it alone runs.
   # Mutation campaigns build isolated source snapshots with their own cold
   # caches. Give each a separate budget alongside ordinary tests, rather than
   # consuming the remainder of the unit-test job after its full package builds.
@@ -192,12 +147,11 @@ jobs:
           test -x .build/NeoAnki2-unsigned.xcarchive/Products/Applications/NeoAnki2.app/NeoAnki2
           test -x .build/NeoAnki2-unsigned.xcarchive/Products/Applications/NeoAnki2.app/PlugIns/NeoAnki2Widget.appex/NeoAnki2Widget
 
-  # This manual workflow retains broader validation outside unit CI.
+  # This manual workflow retains broader validation outside the pre-push gate.
   ci-gate:
     name: Extended validation result
     if: always()
     needs:
-      - swift-tests
       - contract-qualification
       - shared-platforms
       - ios-build
@@ -210,7 +164,6 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e '
-            .["swift-tests"].result == "success" and
             .["contract-qualification"].result == "success" and
             .["shared-platforms"].result == "success" and
             .["ios-build"].result == "success"

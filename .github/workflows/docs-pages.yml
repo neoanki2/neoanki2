@@ -4,11 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      base_ref:
-        description: Base revision for strict pull-request documentation validation
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -22,10 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate-content:
-    name: Documentation content validation
-    runs-on: macos-26-intel
-    timeout-minutes: 10
+  # The pre-push hook validated this source and its rendered site, so
+  # publication only renders, deploys, and verifies the live pages.
+  site-changes:
+    name: Detect site changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       site_changed: ${{ steps.site.outputs.changed }}
     steps:
@@ -34,15 +31,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate documentation and required updates
-        env:
-          BASE_REF: ${{ github.event_name == 'push' && github.event.before || inputs.base_ref }}
-        run: |
-          arguments=(--require-screenshots)
-          if [[ -n "$BASE_REF" ]]; then
-            arguments+=(--base-ref "$BASE_REF")
-          fi
-          swift Scripts/validate-docs.swift "${arguments[@]}"
       - name: Check whether the rendered site needs rebuilding
         id: site
         env:
@@ -56,8 +44,8 @@ jobs:
 
   build:
     name: Build documentation site
-    needs: validate-content
-    if: needs.validate-content.outputs.site_changed == 'true'
+    needs: site-changes
+    if: needs.site-changes.outputs.site_changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -71,10 +59,10 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
-      - name: Build and verify the rendered site and legacy redirects
+      - name: Render the site and build the legacy redirects
         env:
           INPUT_TOKEN: ${{ github.token }}
-        run: python3 Scripts/test-docs-build.py --redirect-site _redirect_site
+        run: python3 Scripts/test-docs-build.py --skip-checks --redirect-site _redirect_site
       - name: Upload compatibility redirect artifact
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9

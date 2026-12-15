@@ -88,28 +88,28 @@ full PR unit suites and strict documentation. It also builds and validates
 the rendered Pages site and checks API freshness when their inputs change. Use focused tests while iterating to catch failures
 before this full run.
 
-- GitHub's `.github/workflows/test.yml` is unit-only. Keep broader checks local
-  before pushing: use the relevant campaign path filters in the manual
-  `.github/workflows/validation.yml` to select additional headless checks, such
-  as `Scripts/check-editor-test-sensitivity.py` or
+- GitHub runs no tests for pull requests: the pre-push hook is the only run of
+  the merge checks, and it posts the required **Local validation** status. Keep
+  broader checks local before pushing: use the relevant campaign path filters in
+  the manual `.github/workflows/validation.yml` to select additional headless
+  checks, such as `Scripts/check-editor-test-sensitivity.py` or
   `Scripts/check-sync-test-sensitivity.py`, with fresh evidence directories.
   Do not add Simulator campaigns, screenshots, or physical acceptance checks.
-  When CI orchestration changes, validate the workflow and budget for cold builds;
-  local warm timings do not prove it fits. Keep platform builds, archives, and
-  mutation campaigns out of automatic unit-test CI.
+  Keep platform builds, archives, and mutation campaigns out of the pre-push gate,
+  and do not add hosted or scheduled runs that repeat it.
 - For changed scheduling/cache or asynchronous behavior, ensure the relevant
   regression coverage uses explicit clock boundaries and observable operation
-  gates. Keep those regressions in CI or the relevant manual campaign.
+  gates. Keep those regressions in the unit gate or the relevant manual campaign.
 
 Keep the candidate HEAD, base SHA, hook output, and unit lane logs under
 `.build/release-prepush/`. A failure blocks the push until its cause is fixed.
 Run the hook again after changing the candidate.
-The controller reuses a successful CI Gate result when it can prove that the
-workflow tested the exact merged tree. Otherwise it runs the affected suites
-from the pinned source. When retiring a required check, reconcile
+The controller reuses a passing **Local validation** status on the merged PR's
+head when that commit's tree is the exact merged tree. Otherwise it runs the
+affected suites from the pinned source. When retiring a required check, reconcile
 its GitHub branch-protection context through `gh` without weakening other rules;
-the unit-only workflow retains the **CI Gate** context. Do not dispatch the retired
-Documentation PR gate or manual extended validation just to satisfy old check names.
+**Local validation** is the required context. Do not dispatch manual extended
+validation just to satisfy old check names.
 
 ## Publish from merged main
 

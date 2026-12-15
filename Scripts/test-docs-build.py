@@ -99,17 +99,19 @@ def check_responsive(site):
             serving.join()
 
 
-def validate(site, redirects):
-    run(sys.executable, "Scripts/validate-built-docs.py", str(site), "--base-url", CANONICAL_URL)
-    check_responsive(site)
+def build(site, redirects, check=True):
+    if check:
+        run(sys.executable, "Scripts/validate-built-docs.py", str(site), "--base-url", CANONICAL_URL)
+        check_responsive(site)
     run(
         sys.executable, "Scripts/build-docs-redirect.py", str(site), str(redirects),
         "--canonical-base", CANONICAL_URL, "--legacy-prefix", "/neoanki2",
     )
-    run(
-        sys.executable, "Scripts/validate-docs-redirect.py", str(site), str(redirects),
-        "--canonical-base", CANONICAL_URL,
-    )
+    if check:
+        run(
+            sys.executable, "Scripts/validate-docs-redirect.py", str(site), str(redirects),
+            "--canonical-base", CANONICAL_URL,
+        )
 
 
 def main():
@@ -118,6 +120,10 @@ def main():
     mode.add_argument("--base", help="build only when site inputs differ from this revision")
     mode.add_argument("--changed", metavar="BASE", help="print whether site inputs changed")
     parser.add_argument("--redirect-site", type=Path, help="retain the verified redirects for deployment")
+    parser.add_argument(
+        "--skip-checks", action="store_true",
+        help="only render and build the redirects; the pre-push hook already checked this source",
+    )
     args = parser.parse_args()
     if args.changed:
         print(str(site_changed(args.changed)).lower())
@@ -129,7 +135,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="docs-build-", dir=scratch) as folder:
             directory = Path(folder)
             redirects = directory / "redirects"
-            validate(render(directory), redirects)
+            build(render(directory), redirects, check=not args.skip_checks)
             if args.redirect_site:
                 shutil.copytree(redirects, args.redirect_site)
 

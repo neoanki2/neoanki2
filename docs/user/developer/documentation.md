@@ -53,11 +53,10 @@ navigation unless it is explicitly marked as an archived audit.
 
 ## Publication
 
-Every merge into `main` triggers documentation publication, including merges
-that only change application code. The workflow validates, builds, and crawls
-the site, then dispatches the canonical `neoanki2.github.io` workflow with that
-merged revision. This keeps the published source revision current without adding
-documentation work to pull-request acceptance.
+Every merge into `main` starts documentation publication. When the site inputs
+changed, the workflow renders the site and its legacy redirects without
+repeating the checks the pre-push hook already ran, then dispatches the
+canonical `neoanki2.github.io` workflow with that merged revision.
 Its post-deployment smoke test waits for that exact SHA in the footer and checks
 `/api/`, `/api/decks/`, and byte-identical `/api/openapi.json`. The root-site
 repository retains its hourly recovery deployment. Configure the
@@ -65,6 +64,6 @@ repository retains its hourly recovery deployment. Configure the
 site; a missing token fails publication instead of silently leaving stale docs.
 
 Generic external-link checks are manually dispatched so transient network
-failures do not consume the unit-test CI lane. Validate repository-local GitHub
-targets during pre-push documentation checks. Publication runs after changes
-reach `main`, separately from the required unit-test gate.
+failures cannot block a merge. Validate repository-local GitHub targets during
+pre-push documentation checks. Publication runs after changes reach `main`,
+separately from the required pre-push gate, and does not repeat its checks.

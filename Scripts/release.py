@@ -24,6 +24,8 @@ from release_plan import AppInputs, next_version, plan, tree, version_tuple
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / ".build/releases"
 STATE_ASSET = "release-state.json"
+# Posted by Scripts/post-local-validation.sh after the pre-push checks pass.
+VALIDATION_CONTEXT = "Local validation"
 SIGNING = Path.home() / "Library/Application Support/NeoAnki2 Signing"
 TAP = "neoanki2/homebrew-tap"
 
@@ -146,7 +148,11 @@ class GitHub:
                 raise ValueError("Release source is not contained in remote main; publication blocked")
 
     def unit_validation(self, revision):
-        """Find a successful PR workflow that tested the exact release tree."""
+        """Find the pre-push validation that passed for the exact release tree.
+
+        Scripts/githooks/pre-push is the only run of the unit gate. It records a
+        pass as the "Local validation" status on the pull request's head commit.
+        """
         tree_id = run(["git", "rev-parse", revision + "^{tree}"])
         for pr in self.api(f"commits/{revision}/pulls"):
             if (not pr.get("merged_at") or pr.get("merge_commit_sha") != revision
@@ -155,27 +161,15 @@ class GitHub:
             head = pr["head"]["sha"]
             if not re.fullmatch(r"[0-9a-f]{40}", head):
                 continue
-            path = f"actions/workflows/test.yml/runs?head_sha={head}&status=success&per_page=10"
-            for workflow in self.api(path)["workflow_runs"]:
-                if (workflow.get("path", "").split("@", 1)[0] != ".github/workflows/test.yml"
-                        or workflow.get("event") not in ("pull_request", "workflow_dispatch")
-                        or workflow.get("head_sha") != head
-                        or workflow.get("status") != "completed" or workflow.get("conclusion") != "success"
-                        or workflow.get("repository", {}).get("full_name") != self.repository):
-                    continue
-                run_id, attempt = workflow["id"], workflow["run_attempt"]
-                name = f"unit-tested-tree-{attempt}"
-                artifacts = self.api(f"actions/runs/{run_id}/artifacts?name={name}")["artifacts"]
-                if len([a for a in artifacts if a["name"] == name and not a["expired"]]) != 1:
-                    continue
-                with tempfile.TemporaryDirectory(prefix="neoanki-unit-evidence-") as folder:
-                    run(["gh", "run", "download", str(run_id), "--repo", self.repository,
-                         "--name", name, "--dir", folder])
-                    receipt = Path(folder) / "tested-tree.txt"
-                    if not receipt.is_file() or receipt.read_text().strip() != tree_id:
-                        continue
-                return {"revision": revision, "tree": tree_id, "pull_request": pr["number"],
-                        "workflow_run": run_id, "workflow_attempt": attempt, "url": workflow["html_url"]}
+            # Statuses are newest first; only the latest one for the context counts.
+            statuses = self.api(f"commits/{head}/statuses?per_page=100")
+            latest = next((s for s in statuses if s.get("context") == VALIDATION_CONTEXT), None)
+            if not latest or latest.get("state") != "success":
+                continue
+            if self.api(f"git/commits/{head}")["tree"]["sha"] != tree_id:
+                continue
+            return {"revision": revision, "tree": tree_id, "pull_request": pr["number"], "head": head,
+                    "status": latest["id"], "url": pr["html_url"]}
         return None
 
     def reserve(self, state):
@@ -302,12 +296,12 @@ class Release:
         if ci is None and self.state["tests"] and not self.state.get("validation_progress"):
             receipt = self.github.unit_validation(self.state["revision"])
             if receipt:
-                log = self.directory / "ci-unit.json"
+                log = self.directory / "local-validation.json"
                 write_json(log, receipt)
-                ci = {"log": log.name, "sha256": sha(log), "kind": "github_unit_tests"}
+                ci = {"log": log.name, "sha256": sha(log), "kind": "local_validation"}
                 self.state["validation_ci"] = ci
                 self.save()
-                print("Reusing exact-tree unit tests from " + receipt["url"], flush=True)
+                print("Reusing the exact-tree pre-push validation of " + receipt["url"], flush=True)
         if ci and sha(self.directory / ci["log"]) != ci["sha256"]:
             raise RuntimeError("Validation evidence changed")
         commands = []

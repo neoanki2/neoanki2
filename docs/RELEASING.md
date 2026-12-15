@@ -85,8 +85,8 @@ changes, although their bundle IDs, signatures, sandboxing, and binaries differ.
 2. Records that `main` SHA, then atomically reserves the version tag and a draft
    release. Builds run from a
    detached worktree pinned to that source, so later edits cannot contaminate them.
-3. Reuses passing unit CI when the Git tree recorded by the merged PR's workflow
-   matches the pinned release tree. Otherwise it runs the affected headless
+3. Reuses the pre-push validation when the merged PR's head carries a passing
+   **Local validation** status and its tree matches the pinned release tree. Otherwise it runs the affected headless
    suites. The root and Core packages can run concurrently. API changes still
    get a generated reference check. Docs-only work selects no app release.
 4. Builds unsigned Store archives and the notarized universal Homebrew DMG in

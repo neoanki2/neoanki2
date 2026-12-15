@@ -20,7 +20,5 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Test external-link validation
-        run: python3 -m unittest discover -s Scripts/tests -p 'test_*.py'
       - name: Check external documentation links
         run: python3 Scripts/check-docs-external-links.py

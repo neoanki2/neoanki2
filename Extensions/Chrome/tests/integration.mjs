@@ -19,8 +19,12 @@ const extensionPath = fileURLToPath(new URL('..', import.meta.url));
 const repo = path.resolve(extensionPath, '../..');
 const results = path.join(extensionPath, 'test-results');
 await mkdir(results, { recursive: true });
-execFileSync('swift', ['build', '--product', 'neoanki-chrome-fixture'], { cwd: repo, stdio: 'inherit' });
-const bin = execFileSync('swift', ['build', '--show-bin-path'], { cwd: repo, encoding: 'utf8' }).trim();
+// The unit-test gate passes its app build directory and flags, so the fixture links from the
+// products those tests just compiled instead of rebuilding the package in the default .build.
+const scratch = process.env.NEOANKI_CHROME_FIXTURE_SCRATCH_PATH;
+const buildFlags = scratch ? ['--scratch-path', scratch, '--disable-index-store'] : [];
+execFileSync('swift', ['build', ...buildFlags, '--product', 'neoanki-chrome-fixture'], { cwd: repo, stdio: 'inherit' });
+const bin = execFileSync('swift', ['build', ...buildFlags, '--show-bin-path'], { cwd: repo, encoding: 'utf8' }).trim();
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'neoanki-chrome-'));
 const root = path.join(temporary, 'neoanki-chrome-api');
 await mkdir(root);
