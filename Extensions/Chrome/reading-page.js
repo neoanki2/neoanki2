@@ -585,6 +585,8 @@
       if (!toastUndo.hidden && toast.matches(':hover, :focus-within')) { statusTimer = setTimeout(clear, 1000); return; }
       live.textContent = '';
       toastUndo.hidden = true;
+      // A card set still waiting for Retry comes back once the corner is free.
+      composer.quiet();
     };
     statusTimer = setTimeout(clear, undo ? UNDO_MILLISECONDS : 4000);
   }

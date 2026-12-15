@@ -11,7 +11,8 @@ globalThis.NeoAnkiReadingComposer = page => {
   // opens, so the form never waits for them: `decks` (null until the first answer) and `lastDeck`,
   // the deck last picked for the language (changed here at once, remembered by the worker).
   let deckState;
-  // Card sets the worker is saving, by key: what Retry sends again and the underline it changed.
+  // Card sets the worker is saving, by key: what Retry sends again, the underline it changed, and
+  // the failure Retry is offered for (`failure`).
   const saves = new Map();
 
   function deckSource() {
@@ -234,21 +235,39 @@ globalThis.NeoAnkiReadingComposer = page => {
     if (state !== 'failed') return;
     if (record) { page.revert(record.shown); record.shown = undefined; }
     if (!retryable) { saves.delete(key); page.errorText({ message }); return; }
-    page.announce(message, () => { void retry(key); }, { label: 'Retry', lasting: true });
+    if (record) record.failure = message;
+    else saves.set(key, { failure: message });
+    offerRetry(key);
+  }
+
+  const offerRetry = key => page.announce(saves.get(key).failure, () => { void retry(key); }, { label: 'Retry', lasting: true });
+
+  // The corner is free again (another message came and went): the newest card set still waiting
+  // for Retry is offered again, so Retry outlasts the messages after it.
+  function quiet() {
+    const waiting = [...saves].reverse().find(([, record]) => record.failure && (!record.picked || page.current(record.picked)));
+    if (waiting) offerRetry(waiting[0]);
   }
 
   // Retry sends the same key: the worker saves the card set it kept, as it was.
   async function retry(key) {
     const record = saves.get(key);
-    if (record && page.current(record.picked)) record.shown = page.change(record.picked.match, { mined: true, spelling: record.spelling });
+    if (!record) return;
+    const { failure } = record;
+    delete record.failure;
+    if (record.picked && page.current(record.picked)) record.shown = page.change(record.picked.match, { mined: true, spelling: record.spelling });
     page.announce('Saving…', null, { lasting: true });
     try {
-      await page.send('EnqueueCreate', record?.message ?? { key });
+      await page.send('EnqueueCreate', record.message ?? { key });
     } catch (error) {
-      if (record) { page.revert(record.shown); record.shown = undefined; saves.delete(key); }
+      page.revert(record.shown);
+      record.shown = undefined;
+      // The worker no longer has the card set: nothing is left to retry.
+      if (record.message) record.failure = failure;
+      else saves.delete(key);
       page.errorText(error);
     }
   }
 
-  return { showComposer, saveStatus };
+  return { showComposer, saveStatus, quiet };
 };

@@ -759,16 +759,108 @@ test('an update removes what earlier versions stored, and keeps the connection a
     || key.startsWith('creator-pending:')), kept.join(', '));
 });
 
+test('a busy or signed-out app fails the save for Retry, keeping the media to upload again', async () => {
+  await start(47, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  let sent = requests.length;
+  const busy = await withRoute('POST /v1/media', upload => entry => entry.headers['NeoAnki-Media-Kind'] === 'audio'
+    ? Response.json({ detail: 'Busy.' }, { status: 503 }) : upload(entry), () => mine({ draft: videoDraft, key: 'busy', media: bothMedia }, page(47)));
+  assert.deepEqual([busy.state, busy.retryable], ['failed', true]);
+  assert.ok(!since(requests, sent).some(request => request.path === '/v1/vocabulary-sets'), 'Not saved without the audio it may still get.');
+  const kept = await job('busy');
+  assert.ok(kept.media?.audio && !kept.final, 'The audio waits for Retry.');
+  sent = requests.length;
+  assert.equal((await mine({ key: 'busy' }, page(47))).message, 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.');
+  assert.deepEqual(posts(sent).map(request => [request.path, request.headers['Idempotency-Key']]),
+    [['/v1/media', 'busy:audio'], ['/v1/vocabulary-sets', 'busy']]);
+  assert.ok(requests.at(-1).body.audio && requests.at(-1).body.screenshot);
+  // A revoked token: nothing is frozen without the media, and Retry after reconnecting attaches them.
+  const revoked = await withRoute('POST /v1/media', () => () => Response.json({}, { status: 401 }),
+    () => withRoute('POST /v1/vocabulary-sets', () => () => Response.json({}, { status: 401 }),
+      () => mine({ draft: videoDraft, key: 'revoked', media: bothMedia }, page(47))));
+  assert.deepEqual([revoked.state, revoked.retryable], ['failed', true]);
+  const saved = await mine({ key: 'revoked' }, page(47));
+  assert.equal(saved.message, 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.');
+  assert.ok(requests.at(-1).body.audio && requests.at(-1).body.screenshot);
+});
+
+test('failed card sets stay few and small: the newest keep their media, a navigation drops them, Stop forgets them', async () => {
+  await start(48, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  const failedJobs = async () => Object.entries(await session.get(null)).filter(([key, value]) => key.startsWith('pending-set:')
+    && value.state === 'failed' && value.tabId === 48);
+  await withRoute('POST /v1/media', () => () => { throw new TypeError('Failed to fetch'); }, async () => {
+    for (let index = 0; index < 12; index++) {
+      assert.equal((await mine({ draft: videoDraft, key: `evict-${index}`, media: bothMedia }, page(48))).state, 'failed');
+    }
+  });
+  const failed = await failedJobs();
+  assert.deepEqual(failed.map(([key]) => key).sort(), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(index => `pending-set:evict-${index}`).sort(),
+    'At most ten wait for Retry: the oldest go.');
+  assert.deepEqual(failed.filter(([, value]) => value.media).map(([key]) => key).sort(),
+    ['pending-set:evict-10', 'pending-set:evict-11', 'pending-set:evict-9'], 'Only the newest three keep their media.');
+  // Retry of one whose media went saves it without them, saying so.
+  assert.equal((await mine({ key: 'evict-2' }, page(48))).message, 'Saved without screenshot and audio: the companion couldn\'t keep them.');
+  onUpdated.listeners[0](48, { url: 'https://www.youtube.com/watch?v=next' }, { url: 'https://www.youtube.com/watch?v=next' });
+  await settle();
+  assert.ok((await failedJobs()).every(([, value]) => !value.media), 'Another video: the media go, Retry stays.');
+  assert.ok((await failedJobs()).length);
+  await value({ type: 'neoankiReadingStop' }, page(48));
+  assert.deepEqual(await failedJobs(), [], 'Stop forgets them.');
+});
+
+test('a card set session storage can\'t hold still saves, from memory', async () => {
+  await start(49, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  const set = session.set;
+  try {
+    // Full: nothing with media fits.
+    session.set = async items => {
+      if (Object.values(items).some(item => item?.media)) throw new Error('QUOTA_BYTES quota exceeded');
+      return set(items);
+    };
+    const saved = await mine({ draft: videoDraft, key: 'quota-media', media: bothMedia }, page(49));
+    assert.equal(saved.message, 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.', 'This worker still has the media.');
+    // Full: nothing fits at all.
+    session.set = async () => { throw new Error('QUOTA_BYTES quota exceeded'); };
+    assert.deepEqual(await enqueue({ draft: videoDraft, key: 'quota-none', media: bothMedia }, page(49)), { accepted: true });
+    assert.match(statusesFor('quota-none')[0].message, /restart/, 'Saving says it won\'t outlast a restart.');
+    assert.equal((await finished('quota-none')).state, 'saved');
+  } finally { session.set = set; }
+});
+
+test('the worker keeps itself running while card sets save, and no longer', async () => {
+  await start(50, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  const { setInterval: realSet, clearInterval: realClear } = globalThis;
+  const intervals = new Map();
+  let id = 1000, pings = 0;
+  globalThis.setInterval = (callback, ms) => { intervals.set(++id, { callback, ms }); return id; };
+  globalThis.clearInterval = timer => { intervals.delete(timer); };
+  chrome.runtime.getPlatformInfo = async () => { pings++; return { os: 'mac' }; };
+  const held = deferred();
+  try {
+    await withRoute('POST /v1/vocabulary-sets', () => async () => { await held.promise; return { itemId: 'item', cardIds: ['a', 'b'] }; }, async () => {
+      await enqueue({ draft: videoDraft, key: 'alive' }, page(50));
+      const timers = [...intervals.values()].filter(timer => timer.ms === 20000);
+      assert.equal(timers.length, 1, 'One keepalive, every 20 seconds.');
+      timers[0].callback();
+      assert.equal(pings, 1, 'A cheap extension call resets the worker\'s idle timer.');
+      held.release();
+      await finished('alive');
+    });
+    assert.equal([...intervals.values()].filter(timer => timer.ms === 20000).length, 0, 'It stops with the last card set.');
+  } finally { Object.assign(globalThis, { setInterval: realSet, clearInterval: realClear }); delete chrome.runtime.getPlatformInfo; }
+});
+
 // Last: it starts a second worker, as Chrome does after stopping an idle one.
 test('a card set still saving when the worker stops is saved by the next worker, under the same keys and body', async () => {
   await start(46, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
   let restarted = false;
+  // Answered only once the test is over, so the stopped worker's keepalive ends with its card set.
+  const stopped = deferred();
   const sent = requests.length;
   const final = { term: { expression: 'tal', language: 'es' }, meaning: 'such', meaningLanguage: 'en', sentence: 'Hola.', occurrence: 0,
     audio: { reservationId: 'kept', sha256: 'hash', fileExtension: 'webm' } };
   await withRoute('POST /v1/media', upload => async entry => {
     // The first worker stops during the audio upload: its request never answers.
-    if (entry.headers['NeoAnki-Media-Kind'] === 'audio' && !restarted) await new Promise(() => {});
+    if (entry.headers['NeoAnki-Media-Kind'] === 'audio' && !restarted) await stopped.promise;
     return upload(entry);
   }, async () => {
     await enqueue({ draft: videoDraft, key: 'restart', media: bothMedia }, page(46));
@@ -797,4 +889,6 @@ test('a card set still saving when the worker stops is saved by the next worker,
     'A card set whose attachments were resolved is sent as stored.');
   assert.equal(statusesFor('restart-failed').length, 0, 'A failed card set waits for Retry.');
   assert.equal((await job('restart-failed')).state, 'failed');
+  stopped.release();
+  while (statusesFor('restart').filter(status => status.state === 'saved').length < 2) await settle();
 });

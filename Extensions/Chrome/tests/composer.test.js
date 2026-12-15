@@ -219,3 +219,29 @@ test('the corner follows the card set: saving, saved with the word\'s cards, or 
   view.composer.saveStatus({ key: 'other', state: 'failed', message: 'Couldn\'t save the cards: No.', retryable: false });
   assert.deepEqual(view.log.at(-1), ['error', 'Couldn\'t save the cards: No.']);
 });
+
+test('Retry outlasts the messages after it: once the corner is free, the card set still waiting is offered again', async () => {
+  const view = compose();
+  await view.composer.showComposer();
+  view.save();
+  for (let tries = 0; tries < 50 && !view.log.some(([kind]) => kind === 'close'); tries++) await settle();
+  view.composer.saveStatus({ key: 'set-key', state: 'failed', message: 'Couldn\'t save the cards: Could not reach NeoAnki2.', retryable: true });
+  // Another word is marked known: its message takes the corner, then goes.
+  view.page.announce('plans marked as known.');
+  view.composer.quiet();
+  const [, text, lasting, label, retry] = view.log.at(-1);
+  assert.deepEqual([text, lasting, label], ['Couldn\'t save the cards: Could not reach NeoAnki2.', true, 'Retry']);
+  retry();
+  await settle();
+  const count = view.log.length;
+  view.composer.quiet();
+  assert.equal(view.log.length, count, 'Nothing to offer while it saves again.');
+  view.composer.saveStatus({ key: 'set-key', state: 'saved', message: 'Sentence mined: its cards are in NeoAnki2.' });
+  view.composer.quiet();
+  assert.equal(view.log.at(-1)[1], 'Sentence mined: its cards are in NeoAnki2.', 'Saved: nothing waits.');
+  // A failure the page didn't start (the worker resumed it) is offered too, by its key alone.
+  view.composer.saveStatus({ key: 'resumed', state: 'failed', message: 'Couldn\'t save the cards: Busy.', retryable: true });
+  view.log.at(-1)[4]();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(view.sent('EnqueueCreate').at(-1))), { key: 'resumed' });
+});

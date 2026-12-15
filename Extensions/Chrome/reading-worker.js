@@ -32,6 +32,7 @@ async function inject(tabId, mode) {
 
 async function stop(tabId) {
   await chrome.storage.session.remove(keyFor(tabId));
+  await forgetFailed(tabId).catch(() => {});
   await Promise.allSettled([
     chrome.tabs.sendMessage(tabId, { type: 'neoankiReadingStop' }, { frameId: 0 }),
     chrome.scripting.removeCSS({ target: { tabId }, files: ['reading.css'] }),
@@ -211,8 +212,26 @@ const jobKeyFor = key => `pending-set:${key}`;
 const SAVED = 'Sentence mined: its cards are in NeoAnki2.';
 const SAVED_WITH_MEDIA = 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.';
 const MEDIA = [['screenshot', 'image', 'a screenshot'], ['audio', 'audio', 'audio']];
-// Card sets this worker is saving, by key: another enqueue of one of them is ignored.
+// Failed card sets wait for Retry in session storage, which holds 10 MB for the whole extension:
+// at most FAILED_KEPT of them, of which only the newest FAILED_WITH_MEDIA keep their captures.
+const FAILED_KEPT = 10, FAILED_WITH_MEDIA = 3;
+const MEDIA_LOST = 'Saved without screenshot and audio: the companion couldn\'t keep them.';
+// Card sets this worker is saving, by key: another enqueue of one of them is ignored. While there
+// are any, a cheap extension call every 20 s keeps Chrome from stopping the worker mid-request
+// (an idle worker stops after 30 s, even with a fetch under way).
 const active = new Set();
+const KEEPALIVE_MS = 20000;
+let keepalive;
+function claim(key) {
+  active.add(key);
+  keepalive ??= setInterval(() => { void chrome.runtime.getPlatformInfo?.().catch(() => {}); }, KEEPALIVE_MS);
+}
+function done(key) {
+  active.delete(key);
+  if (active.size || keepalive === undefined) return;
+  clearInterval(keepalive);
+  keepalive = undefined;
+}
 
 // What a refused upload's notice says, for one capture or both.
 const refusal = (status, both) => status === 403 ? `reconnect in Settings to add ${both ? 'them' : 'it'}`
@@ -223,24 +242,58 @@ function refusedNotice(refused) {
   return names.map(([name, , label]) => `Saved without ${label}: ${refusal(refused[name], false)}.`).join(' ') || undefined;
 }
 
+// Stores the card set; false when session storage is full even without its captures, so it is
+// saved from this worker's memory alone and is lost if Chrome stops the worker first.
 async function storeJob(job) {
-  try { await chrome.storage.session.set({ [jobKeyFor(job.key)]: job }); }
+  try { await chrome.storage.session.set({ [jobKeyFor(job.key)]: job }); return true; }
   catch {
     // Too large for session storage: kept without its captures, which this worker still has.
     const { media, ...rest } = job;
-    await chrome.storage.session.set({ [jobKeyFor(job.key)]: { ...rest, ...(media ? { mediaLost: true } : {}) } });
+    try {
+      await chrome.storage.session.set({ [jobKeyFor(job.key)]: { ...rest, ...(media ? { mediaLost: true } : {}) } });
+      return true;
+    } catch { return false; }
   }
+}
+
+const storedJobs = async () => Object.entries(await chrome.storage.session.get(null))
+  .filter(([key, job]) => key.startsWith('pending-set:') && job && typeof job === 'object');
+const withoutMedia = ({ media, ...job }) => ({ ...job, ...(media ? { mediaLost: true } : {}) });
+
+// Keeps the failed card sets few and small: the oldest beyond FAILED_KEPT go (the page's Retry
+// then sends its card set again), and those beyond the newest FAILED_WITH_MEDIA lose their captures.
+async function pruneFailed() {
+  const failed = (await storedJobs()).filter(([, job]) => job.state === 'failed')
+    .sort(([, left], [, right]) => (right.failedAt || 0) - (left.failedAt || 0));
+  const gone = failed.slice(FAILED_KEPT).map(([key]) => key);
+  if (gone.length) await chrome.storage.session.remove(gone);
+  const shrunk = failed.slice(FAILED_WITH_MEDIA, FAILED_KEPT).filter(([, job]) => job.media);
+  if (shrunk.length) await chrome.storage.session.set(Object.fromEntries(shrunk.map(([key, job]) => [key, withoutMedia(job)])));
+}
+
+// A tab's failed card sets: forgotten when Reading Mode stops or the tab closes, and without
+// their captures once the tab shows another page (YouTube's next video is the same page, whose
+// Retry must still send the same card set).
+async function forgetFailed(tabId, { keepSets = false } = {}) {
+  const mine = (await storedJobs()).filter(([, job]) => job.tabId === tabId && job.state === 'failed');
+  if (!keepSets) { if (mine.length) await chrome.storage.session.remove(mine.map(([key]) => key)); return; }
+  const shrunk = mine.filter(([, job]) => job.media);
+  if (shrunk.length) await chrome.storage.session.set(Object.fromEntries(shrunk.map(([key, job]) => [key, withoutMedia(job)])));
 }
 
 const tell = (job, status) => chrome.tabs.sendMessage(job.tabId, { type: 'neoankiReadingSaveStatus', key: job.key, ...status },
   { frameId: 0 }).catch(() => {});
+
+// A failure worth retrying: NeoAnki2 unreachable or busy, or access to reconnect in Settings.
+const retryable = error => !(error instanceof APIError) || error.status >= 500 || [401, 403, 408, 429].includes(error.status);
+let lastFailure = 0;
 
 // Uploads each capture on its own, keeping every one the app took (`job.attached`) and the
 // reason for each it refused (`job.refused`, the HTTP status). A connection failure throws after
 // both have been tried: the card set waits for Retry with what was uploaded.
 async function resolveAttachments(job, api, config) {
   if (!job.media) {
-    if (job.mediaLost) job.notice = 'Saved without screenshot and audio: the companion restarted before uploading them.';
+    if (job.mediaLost) job.notice = MEDIA_LOST;
     return;
   }
   if (!(await hasCapabilities(config, [BROWSER_CAPTURES]))) {
@@ -262,7 +315,9 @@ async function resolveAttachments(job, api, config) {
         headers: { 'NeoAnki-Media-Kind': kind, 'NeoAnki-Media-Capture': 'browser', ...crop } });
       job.attached[name] = { reservationId: reservation.reservationId, sha256: reservation.assetHash, fileExtension: reservation.fileExtension };
     } catch (error) {
-      if (error instanceof APIError) job.refused[name] = error.status;
+      // The app refused this capture (a 403 is a grant without media.write): the set goes without
+      // it. A busy, unreachable, or signed-out app is tried again on Retry, with the capture.
+      if (error instanceof APIError && (error.status === 403 || !retryable(error))) job.refused[name] = error.status;
       else unreachable ??= error;
     }
   }));
@@ -270,12 +325,10 @@ async function resolveAttachments(job, api, config) {
   job.notice = refusedNotice(job.refused);
 }
 
-// A failure worth retrying: NeoAnki2 unreachable or busy, or access to reconnect in Settings.
-const retryable = error => !(error instanceof APIError) || error.status >= 500 || [401, 403, 408, 429].includes(error.status);
-
 async function runJob(job) {
   try {
-    await tell(job, { state: 'saving', message: 'Saving…' });
+    await tell(job, { state: 'saving', message: job.unstored
+      ? 'Saving… The companion has no room to keep these cards if it restarts first.' : 'Saving…' });
     const { config } = await readState();
     const api = makeAPI(config);
     if (!job.final) {
@@ -283,7 +336,7 @@ async function runJob(job) {
       job.final = { ...job.body, ...job.attached };
       delete job.media;
       delete job.body;
-      await storeJob(job);
+      if (!job.unstored) job.unstored = !(await storeJob(job));
     }
     await api('/v1/vocabulary-sets', { method: 'POST', key: job.key, body: job.final });
     await chrome.storage.session.remove(jobKeyFor(job.key));
@@ -293,10 +346,12 @@ async function runJob(job) {
     job.state = 'failed';
     job.retryable = retryable(error);
     job.message = `Couldn't save the cards: ${error.message}`;
-    if (job.retryable) await storeJob(job).catch(() => {});
+    job.failedAt = lastFailure = Math.max(Date.now(), lastFailure + 1);
+    delete job.unstored;
+    if (job.retryable) await storeJob(job).then(pruneFailed).catch(() => {});
     else await chrome.storage.session.remove(jobKeyFor(job.key)).catch(() => {});
     await tell(job, { state: 'failed', message: job.message, retryable: job.retryable });
-  } finally { active.delete(job.key); }
+  } finally { done(job.key); }
 }
 
 // A card set from the page, or Retry of one that failed (the stored set, whatever the page sends).
@@ -304,7 +359,7 @@ async function enqueue(message, mode, sender, tabId) {
   const { key } = message;
   if (typeof key !== 'string' || !/^[\w:.-]{1,200}$/.test(key)) throw new Error('Missing card set key.');
   if (active.has(key)) return { accepted: true };
-  active.add(key);
+  claim(key);
   try {
     const stored = (await chrome.storage.session.get(jobKeyFor(key)))[jobKeyFor(key)];
     let job;
@@ -320,11 +375,11 @@ async function enqueue(message, mode, sender, tabId) {
     job.state = 'saving';
     delete job.message;
     delete job.retryable;
-    await storeJob(job);
+    job.unstored = !(await storeJob(job));
     void runJob(job);
     return { accepted: true };
   } catch (error) {
-    active.delete(key);
+    done(key);
     throw error;
   }
 }
@@ -424,6 +479,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url) void forgetFailed(tabId, { keepSets: true }).catch(() => {});
   if (info.status !== 'complete') return;
   void (async () => {
     const mode = await modeFor(tabId);
@@ -435,15 +491,13 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 chrome.tabs.onRemoved.addListener(tabId => {
   void chrome.storage.session.remove(keyFor(tabId));
   // A failed card set's Retry was in the closed tab.
-  void chrome.storage.session.get(null).then(values => chrome.storage.session.remove(Object.entries(values)
-    .filter(([key, job]) => key.startsWith('pending-set:') && job?.tabId === tabId && job.state === 'failed').map(([key]) => key)))
-    .catch(() => {});
+  void forgetFailed(tabId).catch(() => {});
 });
 // Card sets a stopped worker was saving are saved now; failed ones wait for Retry.
 void chrome.storage.session.get(null).then(values => {
   for (const [key, job] of Object.entries(values)) {
     if (!key.startsWith('pending-set:') || job?.state === 'failed' || typeof job?.key !== 'string' || active.has(job.key)) continue;
-    active.add(job.key);
+    claim(job.key);
     void runJob(job);
   }
 }).catch(() => {});
