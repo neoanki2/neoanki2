@@ -705,41 +705,32 @@ class StoreTests(unittest.TestCase):
 
 
 class GitHubEvidenceTests(unittest.TestCase):
-    def test_only_a_passing_workflow_for_the_exact_tree_is_reusable(self):
+    def test_only_the_latest_passing_local_validation_for_the_exact_tree_is_reusable(self):
         revision, head, tree_id = "a" * 40, "b" * 40, "c" * 40
         hub = object.__new__(controller.GitHub)
         hub.repository = "owner/repo"
-        pr = {"number": 10, "merged_at": "now", "merge_commit_sha": revision,
+        pr = {"number": 10, "merged_at": "now", "merge_commit_sha": revision, "html_url": "https://github.com/owner/repo/pull/10",
               "base": {"ref": "main"}, "head": {"sha": head}}
-        workflow = {"id": 20, "run_attempt": 2, "html_url": "https://github.com/owner/repo/actions/runs/20",
-                    "path": ".github/workflows/test.yml", "event": "pull_request", "head_sha": head,
-                    "status": "completed", "conclusion": "success", "repository": {"full_name": hub.repository}}
-
-        for tree_match, passed in ((True, True), (False, True), (True, False)):
-            with self.subTest(tree_match=tree_match, passed=passed):
-                workflow["conclusion"] = "success" if passed else "failure"
-                name = "unit-tested-tree-2"
-
+        passed = {"id": 30, "context": controller.VALIDATION_CONTEXT, "state": "success"}
+        other = {"id": 31, "context": "Something else", "state": "success"}
+        failed = {"id": 32, "context": controller.VALIDATION_CONTEXT, "state": "failure"}
+        cases = (([passed], tree_id, True), ([other, passed], tree_id, True), ([passed], "d" * 40, False),
+                 ([failed, passed], tree_id, False), ([other], tree_id, False), ([], tree_id, False))
+        for statuses, head_tree, reusable in cases:
+            with self.subTest(statuses=[s["id"] for s in statuses], head_tree=head_tree):
                 def api(path):
                     if path == f"commits/{revision}/pulls":
                         return [pr]
-                    if path.startswith("actions/workflows/test.yml/runs?"):
-                        self.assertIn(f"head_sha={head}", path)
-                        return {"workflow_runs": [workflow]}
-                    self.assertTrue(passed)
-                    self.assertEqual(path, f"actions/runs/20/artifacts?name={name}")
-                    return {"artifacts": [{"name": name, "expired": False}]}
+                    if path == f"commits/{head}/statuses?per_page=100":
+                        return statuses
+                    self.assertEqual(path, f"git/commits/{head}")
+                    return {"tree": {"sha": head_tree}}
 
-                def run(args):
-                    if args[0] == "git":
-                        return tree_id
-                    self.assertIn(name, args)
-                    (Path(args[-1]) / "tested-tree.txt").write_text(tree_id if tree_match else "d" * 40)
-
-                with patch.object(hub, "api", side_effect=api), patch.object(controller, "run", side_effect=run):
+                with patch.object(hub, "api", side_effect=api), patch.object(controller, "run", return_value=tree_id):
                     proof = hub.unit_validation(revision)
-                if tree_match and passed:
-                    self.assertEqual((proof["tree"], proof["workflow_run"], proof["workflow_attempt"]), (tree_id, 20, 2))
+                if reusable:
+                    self.assertEqual((proof["tree"], proof["head"], proof["status"], proof["pull_request"]),
+                                     (tree_id, head, 30, 10))
                 else:
                     self.assertIsNone(proof)
 
@@ -907,14 +898,14 @@ class RecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             release.directory = Path(directory)
             release.state.update(tests={"": ["RootTests"], "NeoAnkiCore": ["CoreTests"]}, changed_paths=[])
-            receipt = {"url": "https://github.com/owner/repo/actions/runs/1", "revision": release.state["revision"]}
+            receipt = {"url": "https://github.com/owner/repo/pull/1", "revision": release.state["revision"]}
             with patch.object(release.github, "unit_validation", return_value=receipt) as evidence, \
                  patch.object(controller, "run", side_effect=AssertionError("tests or SDK lookup repeated")):
                 release.validate()
                 release.validate()
             evidence.assert_called_once_with(release.state["revision"])
             entry, = release.state["validation"]
-            self.assertEqual(entry["kind"], "github_unit_tests")
+            self.assertEqual(entry["kind"], "local_validation")
             (release.directory / entry["log"]).write_text("changed")
             with self.assertRaisesRegex(RuntimeError, "evidence changed"):
                 release.validate()

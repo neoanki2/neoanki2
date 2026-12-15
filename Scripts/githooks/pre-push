@@ -6,13 +6,21 @@ fail() {
   exit 1
 }
 
+# This is the only run of the merge checks: GitHub runs no tests. A pass is
+# recorded on GitHub as the "Local validation" commit status that branch
+# protection requires. Run `Scripts/githooks/pre-push --head` to validate a
+# commit that is already on GitHub, such as a Dependabot pull request.
 head=$(git rev-parse HEAD)
-branch_update=false
-while read -r local_ref local_sha remote_ref remote_sha; do
-  [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
-  [[ "$local_sha" == "$head" ]] || fail "Check out the commit being pushed to $remote_ref."
+if [[ "${1:-}" == --head ]]; then
   branch_update=true
-done
+else
+  branch_update=false
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
+    [[ "$local_sha" == "$head" ]] || fail "Check out the commit being pushed to $remote_ref."
+    branch_update=true
+  done
+fi
 [[ "$branch_update" == true ]] || exit 0
 
 require_clean_head() {
@@ -65,4 +73,12 @@ if [[ -n "$api_changes" ]]; then
 fi
 require_clean_head
 [[ "$(remote_main)" == "$base" ]] || fail "GitHub main advanced during validation. Integrate it and run the checks again."
-printf 'Pre-push: all checks passed for %s.\n' "$head"
+receipts="$PWD/.build/local-validation"
+mkdir -p "$receipts"
+printf '%s %s\n' "$(git rev-parse "$head^{tree}")" "$actual_build" > "$receipts/$head.passed"
+# The pushed commit reaches GitHub only after this hook returns, so a detached
+# session waits for it and then posts the status.
+python3 -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+  "$PWD/Scripts/post-local-validation.sh" "$head" < /dev/null > "$receipts/$head.log" 2>&1 &
+printf 'Pre-push: all checks passed for %s. The Local validation status follows the push (log: %s).\n' \
+  "$head" "$receipts/$head.log"
