@@ -110,8 +110,9 @@ can add one in Item Type Studio. A document is a list of blocks:
   "2. Particles").
 - **List**, bulleted or numbered 1, 2, 3, a, b, c, or A, B, C, starting at a
   number you choose.
-- **Table**, with header cells and cells that span rows or columns. A table too
-  wide for the window scrolls sideways.
+- **Table**, with header cells and cells that span rows or columns. Each
+  column is as wide as its content; long text wraps to fit the window, and
+  a table that still doesn't fit scrolls sideways.
 - **Callout**, a highlighted box marked as a note, tip, warning, correct
   example, or incorrect example. Each kind has its own icon and color, and
   VoiceOver names the kind.

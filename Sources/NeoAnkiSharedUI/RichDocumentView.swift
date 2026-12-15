@@ -278,31 +278,25 @@ private struct DocumentTableView: View {
 
     var body: some View {
         let grid = RichDocumentLayout.tableGrid(rows)
-        let scrollingWidth = RichDocumentLayout.scrollingTableWidth(columnCount: grid.columnCount)
-        // A table that fits wraps its cells in the column; a wide one keeps
-        // readable columns and scrolls sideways.
+        let placements = DocumentTableLayout.placements(grid)
+        // Columns size to their content and wrap down to a readable minimum;
+        // only a table whose minimums exceed the column scrolls sideways.
         ViewThatFits(in: .horizontal) {
-            table(grid)
-                .frame(idealWidth: scrollingWidth, maxWidth: .infinity, alignment: .leading)
+            table(grid, placements)
+                .frame(maxWidth: .infinity, alignment: .leading)
             ScrollView(.horizontal) {
-                table(grid).frame(width: scrollingWidth)
+                table(grid, placements)
             }
         }
     }
 
-    private func table(_ grid: RichDocumentLayout.TableGrid) -> some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-            ForEach(grid.rows.indices, id: \.self) { rowIndex in
-                GridRow {
-                    ForEach(grid.rows[rowIndex].indices, id: \.self) { slotIndex in
-                        let slot = grid.rows[rowIndex][slotIndex]
-                        slotView(slot).gridCellColumns(slot.columnSpan)
-                    }
-                }
+    private func table(_ grid: RichDocumentLayout.TableGrid,
+                       _ placements: [DocumentTableLayout.Placement]) -> some View {
+        DocumentTableLayout(rowCount: grid.rows.count, columnCount: grid.columnCount, placements: placements) {
+            ForEach(placements.indices, id: \.self) { index in
+                slotView(placements[index].slot)
             }
         }
-        // Rows take their tallest cell's height, so every cell fills its row.
-        .fixedSize(horizontal: false, vertical: true)
         .overlay {
             RoundedRectangle(cornerRadius: 4).stroke(DocumentMetrics.rule).accessibilityHidden(true)
         }
@@ -350,6 +344,101 @@ private struct CellRules: ViewModifier {
             .overlay(alignment: .leading) {
                 Rectangle().fill(DocumentMetrics.rule).frame(width: 1)
             }
+    }
+}
+
+/// Places table slots in content-sized columns (see
+/// `RichDocumentLayout.tableColumnWidths`). Each row is as tall as its
+/// tallest source cell at its column width, and every slot fills its row.
+/// An unspecified width yields the narrowest readable table, which is what
+/// `ViewThatFits` compares and a sideways scroll view shows.
+private struct DocumentTableLayout: Layout {
+    struct Placement {
+        let slot: RichDocumentLayout.TableSlot
+        let row: Int
+        let column: Int
+        let columnSpan: Int
+        /// Only source cells have content; placeholders take their row's size.
+        var isMeasured: Bool {
+            if case .cell = slot { true } else { false }
+        }
+    }
+
+    struct Arrangement {
+        var size: CGSize
+        var columnOffsets: [CGFloat]
+        var rowOffsets: [CGFloat]
+        var rowHeights: [CGFloat]
+    }
+
+    let rowCount: Int
+    let columnCount: Int
+    let placements: [Placement]
+
+    static func placements(_ grid: RichDocumentLayout.TableGrid) -> [Placement] {
+        grid.rows.indices.flatMap { row in
+            var column = 0
+            return grid.rows[row].map { slot in
+                defer { column += slot.columnSpan }
+                return Placement(slot: slot, row: row, column: column, columnSpan: slot.columnSpan)
+            }
+        }
+    }
+
+    /// Unwrapped cell widths don't depend on the proposal, so measure them once.
+    func makeCache(subviews: Subviews) -> [CGFloat] {
+        zip(placements, subviews).map { placement, subview in
+            placement.isMeasured ? subview.sizeThatFits(.unspecified).width : 0
+        }
+    }
+
+    func updateCache(_ cache: inout [CGFloat], subviews: Subviews) {
+        cache = makeCache(subviews: subviews)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat]) -> CGSize {
+        arrange(width: proposal.width, subviews: subviews, idealWidths: cache).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout [CGFloat]) {
+        let arrangement = arrange(width: bounds.width, subviews: subviews, idealWidths: cache)
+        for (placement, subview) in zip(placements, subviews) {
+            let x = arrangement.columnOffsets[placement.column]
+            let width = arrangement.columnOffsets[placement.column + placement.columnSpan] - x
+            subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + arrangement.rowOffsets[placement.row]),
+                          proposal: ProposedViewSize(width: width, height: arrangement.rowHeights[placement.row]))
+        }
+    }
+
+    private func arrange(width: CGFloat?, subviews: Subviews, idealWidths: [CGFloat]) -> Arrangement {
+        let extents = zip(placements, idealWidths).compactMap { placement, ideal in
+            placement.isMeasured
+                ? RichDocumentLayout.TableCellExtent(column: placement.column, columnSpan: placement.columnSpan,
+                                                     idealWidth: Double(ideal))
+                : nil
+        }
+        let widths = RichDocumentLayout.tableColumnWidths(columnCount: columnCount, cells: extents,
+                                                          available: width.map(Double.init))
+        var columnOffsets: [CGFloat] = [0]
+        for width in widths { columnOffsets.append(columnOffsets[columnOffsets.count - 1] + CGFloat(width)) }
+
+        var rowHeights = Array(repeating: CGFloat(0), count: rowCount)
+        for (placement, subview) in zip(placements, subviews) where placement.isMeasured {
+            let width = columnOffsets[placement.column + placement.columnSpan] - columnOffsets[placement.column]
+            let height = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            rowHeights[placement.row] = max(rowHeights[placement.row], height)
+        }
+        // A row of placeholders alone (under a row span) keeps a visible strip.
+        rowHeights = rowHeights.map { $0 > 0 ? $0 : CGFloat(RichDocumentLayout.emptyColumnWidth) }
+        var rowOffsets: [CGFloat] = []
+        var y: CGFloat = 0
+        for height in rowHeights {
+            rowOffsets.append(y)
+            y += height
+        }
+        return Arrangement(size: CGSize(width: columnOffsets[columnOffsets.count - 1], height: y),
+                           columnOffsets: columnOffsets, rowOffsets: rowOffsets, rowHeights: rowHeights)
     }
 }
 

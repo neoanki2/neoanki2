@@ -74,8 +74,50 @@ import Testing
 @Test func longDocumentsRenderLazily() {
     #expect(!RichDocumentLayout.rendersLazily(blockCount: 10))
     #expect(RichDocumentLayout.rendersLazily(blockCount: 300))
-    #expect(RichDocumentLayout.scrollingTableWidth(columnCount: 3) == 3 * RichDocumentLayout.minimumColumnWidth)
-    #expect(RichDocumentLayout.scrollingTableWidth(columnCount: 0) == RichDocumentLayout.minimumColumnWidth)
+}
+
+private func extent(_ column: Int, _ width: Double, span: Int = 1) -> RichDocumentLayout.TableCellExtent {
+    RichDocumentLayout.TableCellExtent(column: column, columnSpan: span, idealWidth: width)
+}
+
+@Test func shortTableColumnsHugTheirContentWithoutScrolling() {
+    // A compact chart on a phone: each column keeps its own width, unpadded.
+    let cells = [extent(0, 60), extent(1, 70), extent(2, 110), extent(0, 50), extent(1, 66), extent(2, 90)]
+    let widths = RichDocumentLayout.tableColumnWidths(columnCount: 3, cells: cells, available: 350)
+    #expect(widths == [60, 70, 110])
+    // Its narrowest readable form also fits, so it never scrolls.
+    let narrowest = RichDocumentLayout.tableColumnWidths(columnCount: 3, cells: cells, available: nil)
+    #expect(narrowest == [60, 70, 100])
+    #expect(narrowest.reduce(0, +) <= 350)
+}
+
+@Test func wideTableColumnsShrinkTowardTheMinimumBeforeScrolling() {
+    let minimum = RichDocumentLayout.minimumColumnWidth
+    let cells = [extent(0, 40), extent(1, 400), extent(2, 200)]
+    let widths = RichDocumentLayout.tableColumnWidths(columnCount: 3, cells: cells, available: 400)
+    // Narrow content keeps its width; long columns give space in proportion.
+    #expect(widths[0] == 40)
+    #expect(abs(widths.reduce(0, +) - 400) < 0.001)
+    #expect(widths[1] > widths[2])
+    #expect(widths[2] > minimum)
+    // Too narrow for every minimum: the minimums, wider than the space, scroll.
+    #expect(RichDocumentLayout.tableColumnWidths(columnCount: 3, cells: cells, available: 200)
+        == [40, minimum, minimum])
+}
+
+@Test func tableColumnWidthsHandleSpansAndEmptyColumns() {
+    let empty = RichDocumentLayout.emptyColumnWidth
+    #expect(RichDocumentLayout.tableColumnWidths(columnCount: 0, cells: [], available: 300) == [])
+    #expect(RichDocumentLayout.tableColumnWidths(columnCount: 2, cells: [extent(0, 50)], available: 300)
+        == [50, empty])
+    // A spanning cell wider than its columns widens them evenly.
+    let spanned = RichDocumentLayout.tableColumnWidths(
+        columnCount: 2, cells: [extent(0, 40), extent(1, 40), extent(0, 120, span: 2)], available: 300)
+    #expect(spanned == [60, 60])
+    // Out-of-range and non-finite measurements can't crash or poison widths.
+    let malformed = RichDocumentLayout.tableColumnWidths(
+        columnCount: 2, cells: [extent(5, 30, span: 9), extent(0, .infinity)], available: 300)
+    #expect(malformed == [empty, 30])
 }
 
 private func cell(_ text: String, header: Bool = false, rows: Int = 1, columns: Int = 1) -> DocumentTableCell {
