@@ -103,7 +103,9 @@ page as its source. On YouTube, Reading Mode reads the video's subtitles, checks
 upcoming lines ahead of time so their words show their state as each line
 appears, and a
 [sentence mined from a video](../chrome-companion/#mine-sentences-from-youtube-videos)
-also keeps its screenshot, its audio, and the moment it was said. Its audio is
+also keeps its screenshot, its audio, and the moment it was said. The video
+plays on while the cards finish saving, and a failed save can be retried
+without recording the phrase again. Its audio is
 the phrase itself, with a moment of lead-in, not the laughter or music around
 it. Its word shows as **Not known** until you review one of its cards, just
 as it does here. On a page, though, unreviewed cards never hide a form you
