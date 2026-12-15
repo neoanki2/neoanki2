@@ -692,6 +692,8 @@ struct MobileStudyScreen {
             let card = try #require(session.currentCard)
             let exercise = try #require(card.standaloneStudyExercise)
             #expect(exercise.mode.title == title)
+            // Typed-target cards show no instruction; the gap field's label names the response.
+            #expect(StudyExerciseCard.heading(for: exercise) == (exercise.mode == .target ? nil : title))
             var screen = try MobileStudyScreen(session)
             if exercise.mode == .choose {
                 // Choice exercises answer from the footer like every choice card.

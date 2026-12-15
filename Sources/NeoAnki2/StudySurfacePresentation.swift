@@ -68,14 +68,19 @@ struct StudySurfacePresentation {
     let showsUndoBanner: Bool
     /// Completion screen: Done is the primary action above these.
     let finishedSecondaryActions: [FinishedSecondaryAction]
+    /// The typed field to focus when the card appears; nil while the editor
+    /// sheet, the Grade Help popover, or a confirmation is over the card.
+    let typedResponseFocus: StudySessionPresentation.TypedResponseFocus?
 
     init(
         model: StudyModel,
         isEditingCard: Bool,
+        isPresentingOverlay: Bool = false,
         recording: Recording = Recording(),
         gradingMode: StudyGradingMode = .standard
     ) {
         session = StudySessionPresentation(session: model.session, recording: recording, gradingMode: gradingMode)
+        typedResponseFocus = session.typedResponseFocus(isCovered: isEditingCard || isPresentingOverlay)
         let card = model.currentCard
         let interaction = card?.response
         let revealed = model.isAnswerRevealed

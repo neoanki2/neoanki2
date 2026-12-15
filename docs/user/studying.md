@@ -35,7 +35,8 @@ cards and their ordering. Moving an item retains its type and scheduling history
 
 Every active card uses a predefined **Study Stage**. Its flexible card region
 yields space to the response and status region, and the fixed interaction or
-grading footer reserves its full height with bottom breathing room. By default,
+grading footer reserves its full height, with its controls vertically centered
+in the footer panel and clear of the iPhone home indicator. By default,
 the stage does not scroll or scale. Text that exceeds the available card region scrolls
 inside that region while the footer stays visible; visual media receives a finite
 height proposal so it can aspect-fit. On Mac, the study window is limited to the visible
@@ -336,6 +337,13 @@ Read the prompt, recall the answer, then choose **Show Answer**. This is the int
 
 Enter a response in **Your answer**, then press Return or choose **Check Answer**. Checking ignores case and diacritics, normalizes whitespace, and ignores surrounding punctuation. It compares your response with usable text representations on the answer side. A match shows **Your response matches**; otherwise, NeoAnki2 asks you to compare your response with the answer.
 
+The answer field is focused as the card appears, so you can start typing at
+once; on iPhone and iPad the keyboard comes up. The field is focused again when
+the card comes back for another try and when the card editor or another sheet
+over it closes. Typed exercises focus their first gap or their rewrite field the
+same way. Once the answer is revealed, nothing is focused, so the grade keys
+grade the card.
+
 Leave the field blank and choose **Check Answer** to see the answer and grade
 your recall. On Mac, you can also choose **More → Reveal & Self-Grade**.
 If the answer side has no checkable text, the app reveals it for self-grading.
@@ -526,6 +534,12 @@ shortcuts follow the current card's state:
 - Escape: end the session immediately.
 
 Interaction-specific shortcuts are described above. Shortcuts are enabled only when their corresponding action is valid, which prevents grading before reveal or comparing a Record card before recording.
+
+On a Type card, the focused answer field receives what you type. While it is
+empty, Space, Right Arrow, Command-E, and Escape keep the actions above, and
+until you type in it, Command-Z still undoes the last grade. Once the field
+holds text, including an unfinished input-method composition, these keys type
+and edit there; Return checks the answer.
 
 ## Undo and ending a session
 
