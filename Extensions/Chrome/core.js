@@ -80,15 +80,22 @@ export function languageName(code, locale = globalThis.navigator?.language || 'e
 }
 
 // The caption tracks of a video to send to the app: those in the learning language, matching the
-// primary language subtag (`pt` for `pt-BR`), at most four. The app chooses among them and
-// prefers human captions itself; they are put first here too so the cap never drops them, and so
-// they are read first.
+// primary language subtag (`pt` for `pt-BR`), at most four, ranked as the app ranks them
+// (TimedTranscript's rank): human captions, then a name without "translat", then the exact
+// regional language, then YouTube's order. The cap never drops a preferred track, and the page
+// reads and asks the player for them in this order. Each keeps its name and vssId, which tell
+// same-language variants apart.
 export function captionTracksFor(tracks, language) {
   const primary = value => languageTag(value).split('-')[0];
-  const wanted = primary(language);
+  const wanted = languageTag(language);
+  const rank = track => [track.kind === 'recognized', /translat/i.test(String(track.name || '')),
+    languageTag(track.languageCode) !== wanted].map(Number);
   return (Array.isArray(tracks) ? tracks : [])
-    .filter(track => typeof track?.baseUrl === 'string' && track.baseUrl && primary(track.languageCode) === wanted)
-    .sort((left, right) => (left.kind === 'recognized') - (right.kind === 'recognized'))
+    .filter(track => typeof track?.baseUrl === 'string' && track.baseUrl && primary(track.languageCode) === primary(wanted))
+    .map(track => ({ track, rank: rank(track) }))
+    // Stable: equal ranks keep YouTube's order.
+    .sort((left, right) => left.rank.reduce((order, value, index) => order || value - right.rank[index], 0))
+    .map(({ track }) => track)
     .slice(0, 4);
 }
 
@@ -208,12 +215,13 @@ export function itemSourceOf(page, sentence, { prefix = '', suffix = '' } = {}, 
 // card and one Cloze card. The term's language comes from the tab's Reading Mode, and the page
 // (`{ url, title }`, from the tab, never from the page) is a source only while its own sentence
 // is used: as text on the card and as the item's source, with the text around the sentence
-// (`draft.quote`), or the subtitle phrase it came from on a video (`draft.video`). Dictionary
+// (`draft.quote`, whose `exact` is the page's own wording when the card's differs only in case,
+// spacing, or punctuation), or the subtitle phrase it came from on a video (`draft.video`). Dictionary
 // examples name their sources.
 export function vocabularySetBody(draft, mode, page) {
   const pageSource = draft.usePageSource !== false ? safeSource(page || {}) : null;
   const source = [pageSource?.title, pageSource?.url, ...(draft.dictionarySources || [])].filter(Boolean).join('\n');
-  const itemSource = pageSource ? itemSourceOf(pageSource, draft.sentence, draft.quote, draft.video) : null;
+  const itemSource = pageSource ? itemSourceOf(pageSource, draft.quote?.exact || draft.sentence, draft.quote, draft.video) : null;
   return {
     term: { ...draft.term, language: mode.language }, meaning: draft.meaning,
     meaningLanguage: draft.meaningLanguage || mode.meaningLanguage, sentence: draft.sentence,

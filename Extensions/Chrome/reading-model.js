@@ -5,7 +5,9 @@
 // A classic script: content scripts cannot import modules, so it publishes one global.
 globalThis.NeoAnkiReadingModel = (() => {
   // The panel names a state it shows before the app reports it again (after a judgment).
-  const labels = { known: 'Known', learning: 'Learning', unfamiliar: 'Not known', unassessed: 'Unassessed', ignored: 'Ignored' };
+  // `pending`: no state reported yet (the lookup is on its way).
+  const labels = { known: 'Known', learning: 'Learning', unfamiliar: 'Not known', unassessed: 'Unassessed', ignored: 'Ignored',
+    pending: 'Checking…' };
   const label = state => labels[state] || labels.unassessed;
   // One analysis request takes at most this many blocks and UTF-16 code units of text
   // (APIReadingLimits in NeoAnkiAPI).
@@ -172,6 +174,80 @@ globalThis.NeoAnkiReadingModel = (() => {
     return found >= 0 && time < phrases[found].end + linger ? found : -1;
   }
 
+  // Video mining analyzes the subtitle line ahead of playback (POST /v1/reading/analysis, one block
+  // per phrase). The phrases to ask for at `index` among `phrases`: the current one and those
+  // starting within `seconds` of it, up to `characters` UTF-16 code units (at least one), each id
+  // once, leaving out those `cached` (a predicate or a Set of ids) or on their way. Between phrases
+  // (`index` -1) it starts at the next phrase after `time`, when known.
+  function upcomingPhrases(phrases, index, { seconds = 30, characters = 600, cached, time } = {}) {
+    const list = phrases || [];
+    const from = index >= 0 ? index : time === undefined ? -1 : list.findIndex(phrase => phrase.end > time);
+    if (from < 0 || from >= list.length) return [];
+    const skip = typeof cached === 'function' ? cached : phrase => Boolean(cached?.has?.(phrase.id));
+    const until = list[from].start + seconds, seen = new Set(), result = [];
+    let size = 0;
+    for (let next = from; next < list.length && list[next].start < until; next++) {
+      const phrase = list[next];
+      if (seen.has(phrase.id)) continue;
+      seen.add(phrase.id);
+      if (skip(phrase)) continue;
+      if (result.length && size + phrase.text.length > characters) break;
+      result.push(phrase);
+      size += phrase.text.length;
+    }
+    return result;
+  }
+
+  // The lookahead queue once the line moved to phrase `index`: planned again from there, so a seek or
+  // a jump drops what was queued for the phrases it left; between phrases without a time, it stands.
+  const replan = (queued, phrases, index, options = {}) =>
+    index < 0 && options.time === undefined ? queued : upcomingPhrases(phrases, index, options);
+
+  // A phrase's cached analysis: the video, its caption track, the phrase and its text, and the
+  // language and pack the app segments it with.
+  const lookaheadKey = ({ videoId, track, phrase, language, packId }) =>
+    [videoId ?? '', (typeof track === 'object' ? track?.index : track) ?? '', phrase.id, phrase.text, language ?? '', packId ?? ''].join('|');
+
+  const samePacks = (left, right) => !left || !right || (left.length === right.length && left.every((id, index) => id === right[index]));
+
+  // Whether a cached phrase analysis (`entry` `{ units, version, packIds, epoch }`) draws the line as
+  // it appears, by the rules replies follow (`drawable`): 'draw'; 'requeue' when asked before a
+  // judgment (`epoch`): the new line has no words yet, so it draws and is analyzed again; 'miss'
+  // when Known Words (`version`) or the packs changed since, or there is none.
+  function cachedUsable({ entry, epoch, version, packIds }) {
+    if (!entry || (version != null && entry.version !== version) || !samePacks(entry.packIds, packIds)) return 'miss';
+    return entry.epoch === epoch ? 'draw' : 'requeue';
+  }
+
+  // The cached phrase analyses, at most `limit`, the least recently used going first. `observe` the
+  // newest reply's Known Words version and packs: a change empties the cache (true).
+  function lookaheadCache(limit = 300) {
+    const entries = new Map();
+    let seen = null;
+    return {
+      get(key) {
+        const entry = entries.get(key);
+        if (entry) { entries.delete(key); entries.set(key, entry); }
+        return entry;
+      },
+      has: key => entries.has(key),
+      set(key, entry) {
+        entries.delete(key);
+        entries.set(key, entry);
+        while (entries.size > limit) entries.delete(entries.keys().next().value);
+      },
+      observe({ version, packIds }) {
+        const next = JSON.stringify([version ?? null, packIds ?? null]);
+        const changed = seen !== null && next !== seen;
+        seen = next;
+        if (changed) entries.clear();
+        return changed;
+      },
+      clear: () => entries.clear(),
+      get size() { return entries.size; },
+    };
+  }
+
   // Page coverage from the words on the page (`occurrences`, `{ key, state }`): known occurrences
   // of countable units, without ignored ones, and distinct unassessed match keys. The app counts
   // each request alike; the page adds its batches up.
@@ -199,12 +275,59 @@ globalThis.NeoAnkiReadingModel = (() => {
   // an ordinary click on them still selects text.
   const opensOnClick = (state, altKey = false) => altKey || !['known', 'ignored'].includes(state);
 
+  // Hovering a word on the subtitle line pauses the video, as a deliberate dwell: after `dwell` ms on
+  // a word a click would open (`opensOnClick`) the video holds without opening the panel; leaving
+  // it starts `grace` ms before it plays again. The pointer in the panel keeps the hold, and a click
+  // that opens the word gives it to the panel (`open`; `close` once that panel closes); Escape
+  // releases it and lets the word go until the pointer leaves it. A paused video owes no hold.
+  // `move(word | null, now)`, `tick(now)`, and the others return 'hold', 'release', or null; `due`
+  // the ms until the next `tick` can change anything.
+  function hoverHold({ dwell = 350, grace = 300 } = {}) {
+    let target = null, since = 0, held = false, left = null, inside = false, kept = false, ignored = null;
+    const tick = (now, { paused = false } = {}) => {
+      if (kept || inside) return null;
+      if (!held && target && !paused && now - since >= dwell) { held = true; left = null; return 'hold'; }
+      if (held && left !== null && now - left >= grace) { held = false; left = null; return 'release'; }
+      return null;
+    };
+    const forget = () => { ignored = target ?? ignored; target = null; held = kept = inside = false; left = null; };
+    return {
+      get held() { return held; },
+      move(word, now, { altKey = false, paused = false } = {}) {
+        if (word !== ignored) ignored = null;
+        const next = word && word !== ignored && opensOnClick(word.state, altKey) ? word : null;
+        if (next !== target) { target = next; since = now; }
+        if (held) left = target ? null : left ?? now;
+        return tick(now, { paused });
+      },
+      tick,
+      due(now) {
+        if (kept || inside) return undefined;
+        if (!held) return target && since + dwell > now ? since + dwell - now : undefined;
+        return left === null ? undefined : Math.max(0, left + grace - now);
+      },
+      enterPanel() { inside = true; left = null; return null; },
+      leavePanel(now) { inside = false; if (held && !target) left = now; return null; },
+      open() { kept = true; left = null; return null; },
+      escape() {
+        const owed = held && !kept;
+        forget();
+        return owed ? 'release' : null;
+      },
+      close() { if (kept) forget(); },
+    };
+  }
+
   // The meaning shown for a word (the app's lookup `options`): the one chosen, else the first
   // unless the meanings are offered only by choice (`automatic: false`).
   function chosenGloss(options, choice) {
     const meanings = options?.meanings || [];
     return choice !== undefined ? meanings[choice] : options?.automatic === false ? undefined : meanings[0];
   }
+
+  // The meaning chosen when a word opens: the first ranked one when there are several the app offers
+  // automatically; none when one shows by itself or they are offered only by choice.
+  const defaultChoice = options => options?.automatic !== false && (options?.meanings?.length ?? 0) >= 2 ? 0 : undefined;
 
   // The state a judgment gives the word: removed from Known, a word with reviewed cards is learning.
   const stateAfter = (status, judgment) => judgment === 'unfamiliar' && status?.hasReviewedCards ? 'learning' : judgment;
@@ -229,15 +352,15 @@ globalThis.NeoAnkiReadingModel = (() => {
   // What the word panel shows for `picked` (its lookup `options`, `choice`, the app's `status`,
   // the `state` the page shows, and `pending`): the meaning chooser only for several automatic
   // meanings (or any offered only by choice), the definition, the status line, and the buttons.
-  // Mine sentence waits for a meaning when there are several to choose from.
+  // Mine sentence waits for the lookup; several meanings start on the first (`defaultChoice`). Until
+  // the lookup returns the word is checking, not unassessed.
   function panelView({ options, choice, status, state: shownState, pending = false, undo }) {
     const meanings = options?.meanings || [];
     const automatic = options?.automatic !== false;
     const gloss = chosenGloss(options, choice);
     const note = options?.note;
-    const state = shownState || status?.state || 'unassessed';
+    const state = shownState || status?.state || (options ? 'unassessed' : 'pending');
     const known = state === 'known';
-    const unresolved = automatic && meanings.length > 1 && choice === undefined;
     return {
       chooser: meanings.length >= (automatic ? 2 : 1),
       definition: options ? gloss?.meaning || note || 'No definition found. You can enter one when you mine the sentence.' : null,
@@ -248,8 +371,7 @@ globalThis.NeoAnkiReadingModel = (() => {
       known, mark: known ? 'Remove from Known' : 'I know this',
       ignore: state !== 'ignored',
       changes: Boolean(undo) || Boolean(status?.explicit),
-      mine: !pending && Boolean(options) && !unresolved,
-      hint: unresolved,
+      mine: !pending && Boolean(options),
     };
   }
 
@@ -269,21 +391,52 @@ globalThis.NeoAnkiReadingModel = (() => {
   const chosenExample = (examples, value) => value ? examples[Number(value)] ?? null : null;
   const secondExample = ({ examples, pageSentence }, value) => pageSentence ? chosenExample(examples, value) : null;
 
+  // Where `target` occurs in `text` as a whole word, matched without case: both ends on word
+  // boundaries, as the app counts a selection's occurrence (ReadingContext.swift).
+  function wordMatches(text, target, language) {
+    const haystack = String(text || '').toLowerCase(), sought = String(target || '').toLowerCase();
+    if (!sought) return [];
+    const starts = new Set(Array.from(new Intl.Segmenter(language || undefined, { granularity: 'word' }).segment(haystack), part => part.index));
+    const found = [];
+    for (let at = haystack.indexOf(sought); at >= 0; at = haystack.indexOf(sought, at + sought.length)) {
+      if (starts.has(at) && (at + sought.length === haystack.length || starts.has(at + sought.length))) found.push(at);
+    }
+    return found;
+  }
+
   // The Cloze preview: the Cloze card's sentence (the second example, else the sentence) with the
-  // word's form in it blanked, matched without case.
-  function clozePreview({ sentence, second, readingExample, expression }) {
+  // word's form in it blanked: the `occurrence` the card saves in the sentence, the first in an
+  // example. A form the word segmenter cuts differently still matches as text.
+  function clozePreview({ sentence, second, readingExample, expression, occurrence = 0, language }) {
     const text = second?.sentence || sentence;
     const target = second?.form || readingExample?.form || expression;
-    const index = text.toLowerCase().indexOf(target.toLowerCase());
+    const matches = wordMatches(text, target, language);
+    const index = matches[second?.sentence ? 0 : occurrence] ?? matches[0] ?? text.toLowerCase().indexOf(target.toLowerCase());
     return index < 0 ? 'Use an example containing the selected word or phrase.'
       : `Cloze preview: ${text.slice(0, index)}[…]${text.slice(index + target.length)}`;
+  }
+
+  // A sentence read the same ignoring case, spaces, and punctuation: a minor edit keeps it the page's.
+  const bare = value => String(value || '').toLowerCase().replace(/[\p{P}\s]+/gu, '');
+  const sameSentence = (sentence, original) => Boolean(bare(original)) && bare(sentence) === bare(original);
+
+  // The occurrence of the word a `sentence` saves: the app's in the page's own sentence, the same
+  // word (by its place among the letters) after a minor edit, else the first.
+  function sentenceOccurrence(picked, sentence, language) {
+    if (sentence === picked.sentence) return picked.occurrence ?? 0;
+    if (!sameSentence(sentence, picked.sentence)) return 0;
+    const at = wordMatches(picked.sentence, picked.expression, language)[picked.occurrence ?? 0];
+    if (at === undefined) return 0;
+    const place = bare(picked.sentence.slice(0, at)).length;
+    return Math.max(0, wordMatches(sentence, picked.expression, language).findIndex(index => bare(sentence.slice(0, index)).length === place));
   }
 
   // The deck a new card set starts in: the one last picked for this language while it still exists.
   const defaultDeck = (decks, lastDeck) => (decks || []).some(value => value.id === lastDeck) ? lastDeck : '';
 
   // The draft the worker turns into a card set (core.js `vocabularySetBody`). The page is the
-  // source only while its own sentence is mined, then with the subtitle `phrase` it is on; a
+  // source only while its own sentence is mined (`sameSentence`: case, spacing, and punctuation
+  // edits keep it), then with the subtitle `phrase` it is on; a
   // dictionary example in the sentence's place is saved under its own form, with the word as its
   // dictionary form. `spelling`: the set is saved under the word's own spelling.
   function mineDraft({ picked, term, sentence, meaning, meaningLanguage, deckID, pageSentence, readingExample, second }) {
@@ -292,10 +445,10 @@ globalThis.NeoAnkiReadingModel = (() => {
       saved.lemma ??= picked.expression;
       saved.expression = readingExample.form;
     }
-    const fromPage = Boolean(pageSentence && sentence === pageSentence);
-    const draft = { term: saved, meaning, meaningLanguage, sentence, occurrence: sentence === picked.sentence ? picked.occurrence : 0,
+    const fromPage = Boolean(pageSentence && sameSentence(sentence, pageSentence));
+    const draft = { term: saved, meaning, meaningLanguage, sentence, occurrence: sentenceOccurrence(picked, sentence),
       deckID, productionSentence: second?.sentence, productionForm: second?.form,
-      usePageSource: fromPage, quote: { prefix: picked.prefix || '', suffix: picked.suffix || '' },
+      usePageSource: fromPage, quote: { prefix: picked.prefix || '', exact: pageSentence || '', suffix: picked.suffix || '' },
       ...(picked.phrase && fromPage ? { video: picked.phrase } : {}),
       dictionarySources: [...new Set([readingExample?.source, second?.source].filter(Boolean))] };
     return { draft, spelling: !readingExample };
@@ -380,8 +533,9 @@ globalThis.NeoAnkiReadingModel = (() => {
       : 'Saved without screenshot and audio: this video doesn\'t allow capture.';
   }
 
-  return { anticipate, badgeText, captureProblem, captureWindow, chosenExample, chosenGloss, clozePreview, coverage, defaultDeck,
-    drawable, judgmentChange, judgmentMessage, label, mineChoices, mineDraft, nextBatch, opensOnClick, overlay, panelView,
-    phraseAt, playbackHold, replyOrder, requests, restBatch, restEntries, restRequest, restResult, restSummary, restToggle,
-    secondExample, shown, stateAfter, toggleRest, underline, videoIdOf, youtubeHost };
+  return { anticipate, badgeText, cachedUsable, captureProblem, captureWindow, chosenExample, chosenGloss, clozePreview, coverage,
+    defaultChoice, defaultDeck, drawable, hoverHold, judgmentChange, judgmentMessage, label, lookaheadCache, lookaheadKey,
+    mineChoices, mineDraft, nextBatch, opensOnClick, overlay, panelView, phraseAt, playbackHold, replan, replyOrder, requests,
+    restBatch, restEntries, restRequest, restResult, restSummary, restToggle, sameSentence, secondExample, sentenceOccurrence, shown,
+    stateAfter, toggleRest, underline, upcomingPhrases, videoIdOf, wordMatches, youtubeHost };
 })();

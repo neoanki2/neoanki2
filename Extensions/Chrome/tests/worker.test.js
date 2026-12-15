@@ -23,23 +23,32 @@ function storageArea() {
     async setAccessLevel() {},
   };
 }
-const event = () => { const listeners = []; return { listeners, addListener: listener => listeners.push(listener) }; };
+const event = () => {
+  const listeners = [];
+  return { listeners, addListener: listener => listeners.push(listener),
+    removeListener: listener => { if (listeners.includes(listener)) listeners.splice(listeners.indexOf(listener), 1); } };
+};
 
 // The browser: tabs by id, and every call the worker makes into it, in order.
 const tabs = new Map();
 const browser = [];
 let pageScript = async () => [];
 let injectionFails = false;
+let capturing = () => {};
 const local = storageArea(), session = storageArea();
-const onMessage = event(), onUpdated = event(), onRemoved = event(), onInstalled = event();
+const onMessage = event(), onUpdated = event(), onRemoved = event(), onInstalled = event(), onActivated = event();
 globalThis.chrome = {
   runtime: { getURL: path => `${EXTENSION}/${path}`, onMessage, onInstalled },
   storage: { local, session },
   tabs: {
     get: async id => tabs.get(id),
     sendMessage: async (tabId, message, options) => { browser.push(['sendMessage', tabId, message, options]); return true; },
-    captureVisibleTab: async (windowId, options) => { browser.push(['captureVisibleTab', windowId, options]); return 'data:image/jpeg;base64,AAAA'; },
-    onUpdated, onRemoved,
+    captureVisibleTab: async (windowId, options) => {
+      browser.push(['captureVisibleTab', windowId, options]);
+      await capturing();
+      return 'data:image/jpeg;base64,AAAA';
+    },
+    onUpdated, onRemoved, onActivated,
   },
   scripting: {
     insertCSS: async details => { browser.push(['insertCSS', details]); },
@@ -306,35 +315,92 @@ test('a video phrase\'s frame and audio upload as raw bytes with keys from the s
     assert.equal(saved.notice, 'Saved without screenshot and audio: update NeoAnki2 to add them.');
     assert.ok(!since(requests, sent).some(request => request.path === '/v1/media'));
   } finally { await setConfig({ port: 8766 }); }
-  assert.equal(await value({ type: 'neoankiReadingCaptureTab' }, page(18)), 'data:image/jpeg;base64,AAAA');
-  assert.deepEqual(browser.at(-1), ['captureVisibleTab', 3, { format: 'jpeg', quality: 92 }]);
+});
+
+test('the screenshot fallback captures the tab only while it is the sender\'s, active in its window', async () => {
+  await start(31, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  const tab = Object.assign(tabs.get(31), { active: true, windowId: 3 });
+  const capture = () => value({ type: 'neoankiReadingCaptureTab' }, page(31));
+  try {
+    let calls = browser.length;
+    assert.equal(await capture(), 'data:image/jpeg;base64,AAAA');
+    assert.deepEqual(since(browser, calls), [['captureVisibleTab', 3, { format: 'jpeg', quality: 92 }]]);
+    assert.equal(onActivated.listeners.length, 0, 'The activation watch ends with the capture.');
+    tab.active = false;
+    calls = browser.length;
+    assert.equal(await capture(), null, 'Another tab is showing: no capture at all.');
+    assert.deepEqual(since(browser, calls), []);
+    tab.active = true;
+    // The viewer switches away and back while Chrome captures: the pixels may be the other tab's.
+    capturing = () => { for (const listener of [...onActivated.listeners]) listener({ tabId: 32, windowId: 3 }); };
+    assert.equal(await capture(), null);
+    capturing = () => { for (const listener of [...onActivated.listeners]) listener({ tabId: 40, windowId: 9 }); };
+    assert.equal(await capture(), 'data:image/jpeg;base64,AAAA', 'Another window\'s activation changes nothing here.');
+    capturing = () => { tab.windowId = 4; };
+    assert.equal(await capture(), null, 'A tab dragged to another window mid-capture isn\'t what was captured.');
+    assert.equal(onActivated.listeners.length, 0);
+  } finally { capturing = () => {}; }
 });
 
 // The player's data and caption requests as YouTube serves them: a plain request for a track's
-// captions is answered with nothing; the player's own request carries a proof token, and YouTube
-// clears its resource timings, so the worker observes requests as they happen.
-function youtubePage({ videoId = 'abc', title = 'Una clase', live = false, tracks, captions = {}, proof = false } = {}) {
-  const observers = new Set(), seen = [], fetched = [];
+// captions is answered with nothing when `proof` is set (or with `direct`'s body for the track); the
+// player's own request carries a proof token, and YouTube clears its resource timings, so the worker
+// observes requests as they happen. Bodies are keyed `lang:kind`, plus `:name` for a named variant.
+// A `stalls` key never answers until aborted; the player never asks for an `ignores` key, nor for
+// recognized captions beside human ones when `requestsAsr` is false. `prior` is the viewer's
+// caption choice, whose request the player already made. Waits are the page function's, made short.
+function youtubePage({ videoId = 'abc', title = 'Una clase', live = false, tracks, captions = {}, direct = {}, proof = false,
+  stalls = [], ignores = [], requestsAsr = true, tracklist = false, prior, loadedModules = [], delay = 20,
+  waits = { readMs: 100, playerMs: 300 } } = {}) {
+  const observers = new Set(), seen = [], fetched = [], log = [];
+  const absolute = path => new URL(path, 'https://www.youtube.com').href;
+  const keyOf = url => {
+    const params = new URL(url).searchParams;
+    return `${params.get('lang')}:${params.get('kind') === 'asr' ? 'asr' : 'human'}${params.get('name') ? `:${params.get('name')}` : ''}`;
+  };
   const time = url => { seen.push(url); for (const observer of observers) observer.callback({ getEntries: () => [{ name: url }] }); };
   const pageFetch = async (url, options) => {
     fetched.push([url, options.credentials]);
     time(url);
-    const params = new URL(url).searchParams;
-    const body = captions[`${params.get('lang')}:${params.get('kind') === 'asr' ? 'asr' : 'human'}`] ?? '';
-    return new Response(proof && !params.get('pot') ? '' : body);
+    const key = keyOf(url), pot = new URL(url).searchParams.get('pot');
+    log.push(`fetch ${key}`);
+    if (stalls.includes(key)) {
+      return new Promise((_, reject) => options.signal?.addEventListener('abort', () => {
+        log.push(`abort ${key}`);
+        reject(new DOMException('The operation was aborted.', 'AbortError'));
+      }));
+    }
+    const body = !pot && key in direct ? direct[key] : proof && !pot ? '' : captions[key] ?? '';
+    return new Response(body);
   };
+  const recognized = track => track.kind === 'asr';
+  const entryOf = track => ({ languageCode: track.languageCode, kind: track.kind || '', vss_id: track.vssId,
+    name: track.name?.simpleText ?? null });
+  const trackFor = value => tracks.find(track => value.vss_id ? track.vssId === value.vss_id
+    : track.languageCode === value.languageCode && recognized(track) === (value.kind === 'asr'));
+  const proofURL = track => `${absolute(track.baseUrl)}&pot=proof`;
+  if (prior) seen.push(proofURL(trackFor(prior)));
   const player = {
     getPlayerResponse: () => ({ videoDetails: { videoId, title, isLive: live },
       captions: { playerCaptionsTracklistRenderer: { captionTracks: tracks } } }),
-    loadModule() {},
+    loaded: new Set(loadedModules),
+    loadModule(name) { this.loaded.add(name); },
+    unloadModule(name) { this.loaded.delete(name); },
+    getOptions() { return [...this.loaded]; },
+    current: prior,
+    getOption(module, option) {
+      if (option === 'track') return this.current;
+      if (option === 'tracklist') return tracklist && this.loaded.has('captions') ? tracks.map(entryOf) : [];
+    },
     options: [],
     setOption(module, option, value) {
       this.options.push(value);
+      this.current = value;
       // The player asks for the track it turned on, with its proof token, after the worker first looks.
-      if (value.languageCode) {
-        const url = `https://www.youtube.com/api/timedtext?v=${videoId}&lang=${value.languageCode}${value.kind ? `&kind=${value.kind}` : ''}&pot=proof`;
-        setTimeout(() => pageFetch(url, {}), 150);
-      }
+      const track = value.languageCode && trackFor(value);
+      if (!track || ignores.includes(keyOf(absolute(track.baseUrl)))) return;
+      if (recognized(track) && !requestsAsr && tracks.some(other => !recognized(other))) return;
+      setTimeout(() => pageFetch(proofURL(track), {}), delay);
     },
   };
   const globals = {
@@ -347,20 +413,22 @@ function youtubePage({ videoId = 'abc', title = 'Una clase', live = false, track
     },
     fetch: pageFetch,
   };
-  // Runs a worker function in the page's world (MAIN), with the page's globals.
+  // Runs a worker function in the page's world (MAIN), with the page's globals and short waits.
   const run = async details => {
     assert.equal(details.world, 'MAIN');
     assert.deepEqual(details.target.frameIds, [0]);
+    const args = [...(details.args || [])];
+    if (args.length) args[2] = { ...args[2], ...waits };
     const saved = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
     for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-    try { return [{ result: await details.func(...(details.args || [])) }]; }
+    try { return [{ result: await details.func(...args) }]; }
     finally {
       for (const [key, descriptor] of Object.entries(saved)) {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
       }
     }
   };
-  return { run, player, fetched };
+  return { run, player, fetched, log };
 }
 const json3 = text => JSON.stringify({ events: [{ tStartMs: 500, dDurationMs: 2000, segs: [{ utf8: text }] }] });
 
@@ -384,21 +452,97 @@ test('a video\'s captions in the learning language go to the app raw, human capt
   assert.deepEqual(youtube.player.options, [], 'Captions that come at once leave the player alone.');
 });
 
-test('captions YouTube shares only with its player come from the player\'s own request for each track', async () => {
+const transcriptTracks = sent => since(requests, sent).filter(request => request.path === '/v1/reading/transcripts')
+  .map(request => request.body.tracks.map(track => [track.kind, track.name ?? '', track.body]))[0];
+const englishTracks = [
+  { baseUrl: '/api/timedtext?v=abc&lang=en', languageCode: 'en', name: { simpleText: 'English' }, vssId: '.en' },
+  { baseUrl: '/api/timedtext?v=abc&lang=en&kind=asr', languageCode: 'en', kind: 'asr', name: { simpleText: 'English (auto)' }, vssId: 'a.en' }];
+const englishCaptions = { 'en:human': json3('The novel revealed a subtlety.'), 'en:asr': json3('the novel revealed a subtlety') };
+
+test('captions YouTube shares only with its player come from the player\'s own request, track by track in rank', async () => {
   await start(20, 'https://www.youtube.com/watch?v=abc', 'en', 'en');
-  const youtube = youtubePage({ proof: true, tracks: [
-    { baseUrl: '/api/timedtext?v=abc&lang=en', languageCode: 'en', name: { simpleText: 'English' } },
-    { baseUrl: '/api/timedtext?v=abc&lang=en&kind=asr', languageCode: 'en', kind: 'asr', name: { simpleText: 'English (auto)' } }],
-  captions: { 'en:human': json3('The novel revealed a subtlety.'), 'en:asr': json3('the novel revealed a subtlety') } });
+  // The player never asks for the human track, so the recognized one is turned on next.
+  const youtube = youtubePage({ proof: true, tracks: englishTracks, captions: englishCaptions, ignores: ['en:human'] });
   pageScript = youtube.run;
   const sent = requests.length;
   await value({ type: 'neoankiReadingCaptions' }, page(20));
-  const [posted] = since(requests, sent).filter(request => request.path === '/v1/reading/transcripts');
-  assert.deepEqual(posted.body.tracks.map(track => [track.kind, track.body]),
-    [['captions', json3('The novel revealed a subtlety.')], ['recognized', json3('the novel revealed a subtlety')]],
-    'Each track\'s body comes from the player\'s request for that track, not another\'s.');
+  assert.deepEqual(transcriptTracks(sent), [['recognized', 'English (auto)', json3('the novel revealed a subtlety')]],
+    'The recognized track\'s body comes from the player\'s request for it, not another\'s.');
   assert.deepEqual(youtube.player.options, [{ languageCode: 'en' }, { languageCode: 'en', kind: 'asr' }, {}],
-    'The player turns each track on in turn, then captions off.');
+    'The player turns each track on in turn, then the viewer\'s choice (none) back.');
+  assert.ok(!youtube.player.loaded.has('captions'), 'The captions module isn\'t left loaded when it wasn\'t before.');
+});
+
+test('a usable human body from the player returns at once, without waiting on recognized captions', async () => {
+  await start(41, 'https://www.youtube.com/watch?v=abc', 'en', 'en');
+  // YouTube doesn't request recognized captions beside human ones: polling for them waits out the cap.
+  const youtube = youtubePage({ proof: true, requestsAsr: false, tracks: englishTracks, captions: englishCaptions,
+    waits: { readMs: 100, playerMs: 1000 } });
+  pageScript = youtube.run;
+  const sent = requests.length, began = performance.now();
+  await value({ type: 'neoankiReadingCaptions' }, page(41));
+  assert.ok(performance.now() - began < 500, `No wait for the optional track (${Math.round(performance.now() - began)} ms).`);
+  assert.deepEqual(transcriptTracks(sent), [['captions', 'English', json3('The novel revealed a subtlety.')]]);
+  assert.deepEqual(youtube.player.options, [{ languageCode: 'en' }, {}]);
+});
+
+test('a usable recognized body read directly still lets the player fetch the missing preferred human track', async () => {
+  await start(42, 'https://www.youtube.com/watch?v=abc', 'en', 'en');
+  const youtube = youtubePage({ tracks: englishTracks, captions: englishCaptions, direct: { 'en:human': '' } });
+  pageScript = youtube.run;
+  const sent = requests.length;
+  await value({ type: 'neoankiReadingCaptions' }, page(42));
+  assert.deepEqual(transcriptTracks(sent), [['captions', 'English', json3('The novel revealed a subtlety.')],
+    ['recognized', 'English (auto)', json3('the novel revealed a subtlety')]]);
+  assert.deepEqual(youtube.player.options, [{ languageCode: 'en' }, {}], 'Only the track ranked above the usable one is asked for.');
+});
+
+test('a malformed or empty body counts as missing, and doesn\'t keep the player from the track', async () => {
+  await start(43, 'https://www.youtube.com/watch?v=abc', 'en', 'en');
+  const youtube = youtubePage({ tracks: englishTracks, captions: { 'en:human': json3('Proper.') },
+    direct: { 'en:human': '{"events": [', 'en:asr': '{"events": []}' } });
+  pageScript = youtube.run;
+  const sent = requests.length;
+  await value({ type: 'neoankiReadingCaptions' }, page(43));
+  assert.deepEqual(transcriptTracks(sent), [['captions', 'English', json3('Proper.')]], 'Unusable bodies never reach the app.');
+});
+
+test('a stalled caption request is aborted at its deadline, reads run together, and another track wins', { timeout: 5000 }, async () => {
+  await start(44, 'https://www.youtube.com/watch?v=abc', 'en', 'en');
+  let youtube = youtubePage({ tracks: englishTracks, captions: englishCaptions, stalls: ['en:human'] });
+  pageScript = youtube.run;
+  const sent = requests.length;
+  await value({ type: 'neoankiReadingCaptions' }, page(44));
+  assert.deepEqual(transcriptTracks(sent), [['recognized', 'English (auto)', json3('the novel revealed a subtlety')]]);
+  youtube = youtubePage({ tracks: englishTracks, stalls: ['en:human', 'en:asr'] });
+  youtube.player.setOption = undefined;
+  pageScript = youtube.run;
+  assert.equal((await send({ type: 'neoankiReadingCaptions' }, page(44))).status, 503);
+  assert.deepEqual(youtube.log, ['fetch en:human', 'fetch en:asr', 'abort en:human', 'abort en:asr'], 'Both reads start before either ends.');
+});
+
+test('same-language variants are told apart, and the viewer\'s caption choice is put back', async () => {
+  await start(45, 'https://www.youtube.com/watch?v=abc', 'en', 'en');
+  const variants = [
+    { baseUrl: '/api/timedtext?v=abc&lang=en&name=US', languageCode: 'en', name: { simpleText: 'English (US)' }, vssId: '.en.US' },
+    { baseUrl: '/api/timedtext?v=abc&lang=en&name=UK', languageCode: 'en', name: { simpleText: 'English (UK)' }, vssId: '.en.UK' }];
+  const captions = { 'en:human:US': json3('Color.'), 'en:human:UK': json3('Colour.') };
+  const entry = track => ({ languageCode: 'en', kind: '', vss_id: track.vssId, name: track.name.simpleText });
+  // The viewer watches with the UK track on: its request is already in the timings.
+  let youtube = youtubePage({ proof: true, tracks: variants, captions, tracklist: true, prior: entry(variants[1]), loadedModules: ['captions'] });
+  pageScript = youtube.run;
+  let sent = requests.length;
+  await value({ type: 'neoankiReadingCaptions' }, page(45));
+  assert.deepEqual(transcriptTracks(sent), [['captions', 'English (US)', json3('Color.')]], 'The US track gets its own body, not the UK request.');
+  assert.deepEqual(youtube.player.options, [entry(variants[0]), entry(variants[1])], 'The player\'s own entry is turned on, then the viewer\'s back.');
+  assert.ok(youtube.player.loaded.has('captions'), 'A module the viewer had loaded stays loaded.');
+  // The player never asks for the US track: the UK one gets the UK body.
+  youtube = youtubePage({ proof: true, tracks: variants, captions, tracklist: true, prior: entry(variants[1]),
+    loadedModules: ['captions'], ignores: ['en:human:US'] });
+  pageScript = youtube.run;
+  sent = requests.length;
+  await value({ type: 'neoankiReadingCaptions' }, page(45));
+  assert.deepEqual(transcriptTracks(sent), [['captions', 'English (UK)', json3('Colour.')]]);
 });
 
 test('a video without usable captions says why, and asks again later while the player isn\'t ready', async () => {

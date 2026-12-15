@@ -40,14 +40,14 @@ test('a plain click opens a word still to learn; known and ignored words open wi
 test('the word panel shows its buttons at once and its meanings as they arrive', () => {
   const opening = model.panelView({ state: 'unassessed' });
   assert.deepEqual(plain(opening), { chooser: false, definition: null, definitionLanguage: '', note: '', status: 'Unassessed',
-    cloze: false, known: false, mark: 'I know this', ignore: true, changes: false, mine: false, hint: false },
-  'Before the lookup: I know this and Ignore work; Mine sentence waits for a meaning.');
+    cloze: false, known: false, mark: 'I know this', ignore: true, changes: false, mine: false },
+  'Before the lookup: I know this and Ignore work; Mine sentence waits for the meanings.');
   const bank = { meanings: [{ meaning: 'A financial institution.' }, { meaning: 'Land beside a river.', language: 'en' }] };
-  const unchosen = model.panelView({ options: bank, state: 'unassessed' });
-  assert.deepEqual([unchosen.chooser, unchosen.hint, unchosen.mine, unchosen.definition], [true, true, false, 'A financial institution.'],
-    'Several meanings: choose one below to mine the sentence.');
+  const ranked = model.panelView({ options: bank, choice: model.defaultChoice(bank), state: 'unassessed' });
+  assert.deepEqual([ranked.chooser, ranked.mine, ranked.definition], [true, true, 'A financial institution.'],
+    'Several meanings: the first ranked one is chosen, and Mine sentence works at once.');
   const chosen = model.panelView({ options: bank, choice: 1, state: 'unassessed' });
-  assert.deepEqual([chosen.hint, chosen.mine, chosen.definition, chosen.definitionLanguage], [false, true, 'Land beside a river.', 'en']);
+  assert.deepEqual([chosen.mine, chosen.definition, chosen.definitionLanguage], [true, 'Land beside a river.', 'en']);
   assert.equal(model.panelView({ options: bank, choice: 1, state: 'unassessed', pending: true }).mine, false);
   const single = model.panelView({ options: { meanings: [{ meaning: 'по́ручні — Невисока огорожа, за яку можна триматися.', language: 'uk' }] } });
   assert.deepEqual([single.chooser, single.mine, single.definition], [false, true, 'по́ручні — Невисока огорожа, за яку можна триматися.'],
@@ -57,11 +57,28 @@ test('the word panel shows its buttons at once and its meanings as they arrive',
   assert.equal(missing.mine, true, 'A word without a definition can still be mined.');
   // Function words offer the dictionary's meanings only by choice, with the app's note.
   const functionWord = model.panelView({ options: { automatic: false, note: 'A function word.', meanings: [{ meaning: 'Used before nouns.' }] } });
-  assert.deepEqual([functionWord.chooser, functionWord.definition, functionWord.note, functionWord.hint], [true, 'A function word.', '', false]);
+  assert.deepEqual([functionWord.chooser, functionWord.definition, functionWord.note, functionWord.mine], [true, 'A function word.', '', true]);
   const noted = model.panelView({ options: { note: 'Also IT.', meanings: [{ meaning: 'A thing.' }] } });
   assert.deepEqual([noted.definition, noted.note], ['A thing.', 'Also IT.']);
   assert.equal(model.chosenGloss({ automatic: false, meanings: [{ meaning: 'x' }] }, 0).meaning, 'x');
   assert.equal(model.chosenGloss(undefined), undefined);
+});
+
+test('the ranked first meaning is the default only when the app offers it automatically', () => {
+  const meanings = [{ meaning: 'A financial institution.' }, { meaning: 'Land beside a river.' }];
+  assert.equal(model.defaultChoice({ meanings }), 0, 'Several meanings: the first.');
+  assert.equal(model.defaultChoice({ meanings: meanings.slice(0, 1) }), undefined, 'One meaning shows without a choice.');
+  assert.equal(model.defaultChoice({ meanings: [] }), undefined);
+  assert.equal(model.defaultChoice(undefined), undefined, 'Before the lookup.');
+  assert.equal(model.defaultChoice({ automatic: false, meanings }), undefined, 'Function words offer meanings only by choice.');
+});
+
+test('a word the app hasn\'t reported yet is checking, not unassessed', () => {
+  assert.equal(model.panelView({}).status, 'Checking…');
+  assert.equal(model.panelView({ options: { meanings: [] } }).status, 'Unassessed', 'A finished lookup without a state, or a failed one, stops checking.');
+  assert.equal(model.panelView({ state: 'unassessed' }).status, 'Unassessed');
+  assert.equal(model.panelView({ status: { state: 'unassessed', label: 'Unassessed' } }).status, 'Unassessed');
+  assert.equal(model.panelView({}).mark, 'I know this');
 });
 
 test('the panel names the word\'s status as the app explains it while they agree, and offers what fits it', () => {
@@ -102,16 +119,48 @@ test('Mine sentence starts from the page\'s sentence, previews its Cloze, and ke
     meaningLanguage: 'en', deckID: 'deck', ...choices, second: null });
   assert.equal(mined.spelling, true);
   assert.deepEqual(plain(mined.draft), { term: { expression: 'subtlety' }, meaning: 'a fine distinction', meaningLanguage: 'en',
-    sentence: novel.sentence, occurrence: 0, deckID: 'deck', usePageSource: true, quote: { prefix: 'Chapter one. ', suffix: ' Then she left.' },
+    sentence: novel.sentence, occurrence: 0, deckID: 'deck', usePageSource: true, quote: { prefix: 'Chapter one. ', exact: novel.sentence, suffix: ' Then she left.' },
     dictionarySources: [] });
   const body = vocabularySetBody(mined.draft, { language: 'en', meaningLanguage: 'en' }, page);
   assert.deepEqual([body.source, body.itemSource.url, body.itemSource.locator.kind, body.itemSource.locator.exact],
     [`${page.title}\n${page.url}`, page.url, 'textQuote', novel.sentence], 'The card set keeps its source.');
+  // Punctuation alone keeps the page as the source, and the quote stays the page's own wording.
+  const repunctuated = model.mineDraft({ ...choices, picked: novel, term: { expression: 'subtlety' }, sentence: novel.sentence.replace(/\.$/, '!'),
+    meaning: '', meaningLanguage: 'en', deckID: '', second: null }).draft;
+  assert.equal(vocabularySetBody(repunctuated, { language: 'en', meaningLanguage: 'en' }, page).itemSource.locator.exact, novel.sentence);
   // An edited sentence is no longer the page's: no source, and the occurrence starts over.
   const edited = model.mineDraft({ ...choices, picked: { ...novel, occurrence: 2 }, term: { expression: 'subtlety' }, sentence: 'A subtlety.',
     meaning: '', meaningLanguage: 'en', deckID: '', second: null }).draft;
   assert.deepEqual([edited.usePageSource, edited.occurrence], [false, 0]);
   assert.equal(model.mineDraft({ ...choices, picked: { ...novel, occurrence: 2 }, term: {}, sentence: novel.sentence }).draft.occurrence, 2);
+});
+
+test('the Cloze preview blanks the occurrence the app found, as a whole word', () => {
+  assert.equal(model.clozePreview({ sentence: 'The cat saw the cat.', expression: 'cat', occurrence: 1 }), 'Cloze preview: The cat saw the […].');
+  assert.equal(model.clozePreview({ sentence: 'The cat saw the cat.', expression: 'cat' }), 'Cloze preview: The […] saw the cat.');
+  assert.equal(model.clozePreview({ sentence: 'Salt and an egg.', expression: 'an' }), 'Cloze preview: Salt and […] egg.', 'Not inside "and".');
+  assert.equal(model.clozePreview({ sentence: 'Concatenate the cat.', expression: 'cat' }), 'Cloze preview: Concatenate the […].');
+  assert.equal(model.clozePreview({ sentence: 'The cat saw the cat.', second: { sentence: 'A cat sat.', form: 'cat' }, expression: 'cat', occurrence: 1 }),
+    'Cloze preview: A […] sat.', 'A dictionary example has its own form, once.');
+  assert.equal(model.clozePreview({ sentence: '猫が猫を見た。', expression: '猫', occurrence: 1, language: 'ja' }), 'Cloze preview: 猫が[…]を見た。');
+  // The composer passes the occurrence of the sentence it shows: the app's, or the same word after a minor edit.
+  const picked = { expression: 'cat', sentence: 'The cat saw the cat.', occurrence: 1 };
+  assert.deepEqual(['The cat saw the cat.', 'The cat saw the cat!', 'the cat, saw the  cat', 'A cat.'].map(sentence => model.sentenceOccurrence(picked, sentence)),
+    [1, 1, 1, 0]);
+});
+
+test('Mine sentence saves the ranked first meaning by default and follows a changed choice', () => {
+  const options = { meanings: [{ meaning: 'A financial institution.' }, { meaning: 'Land beside a river.' }] };
+  const picked = { expression: 'bank', sentence: 'She sat on the bank.', occurrence: 0, options, choice: model.defaultChoice(options) };
+  // As the composer does: the chosen meaning is the term's sense.
+  const sense = ({ options, choice }) => choice === undefined ? undefined : options.meanings[choice].meaning;
+  const draftFor = picked => model.mineDraft({ ...model.mineChoices(picked, model.chosenGloss(picked.options, picked.choice)), picked,
+    term: { expression: 'bank', sense: sense(picked) }, sentence: picked.sentence, meaning: model.chosenGloss(picked.options, picked.choice).meaning }).draft;
+  const first = draftFor(picked);
+  assert.deepEqual([first.term.sense, first.meaning], ['A financial institution.', 'A financial institution.']);
+  assert.equal(vocabularySetBody(first, { language: 'en', meaningLanguage: 'en' }, page).term.sense, 'A financial institution.');
+  const changed = draftFor({ ...picked, choice: 1 });
+  assert.deepEqual([changed.term.sense, changed.meaning], ['Land beside a river.', 'Land beside a river.']);
 });
 
 test('a Ukrainian sentence can take a dictionary example for its Cloze card, citing the dictionary beside the page', () => {
@@ -168,6 +217,12 @@ test('a sentence from the subtitle line keeps its phrase, which the worker makes
   assert.deepEqual(body.itemSource, { title: 'A lecture on luck', url: 'https://www.youtube.com/watch?v=fixture', excerpt: phrase.text,
     locator: { kind: 'timestamp', seconds: 3 } });
   assert.equal(model.mineDraft({ ...choices, picked, term: {}, sentence: 'Edited.' }).draft.video, undefined);
+  // A change of case, spacing, or punctuation keeps the sentence the video's, and its target.
+  const lightly = model.mineDraft({ ...choices, picked, term: {}, sentence: 'serendipity changed her  plans' }).draft;
+  assert.deepEqual([plain(lightly.video), lightly.usePageSource], [phrase, true]);
+  const cats = { expression: 'cat', sentence: 'The cat saw the cat.', occurrence: 1, phrase: { ...phrase, text: 'The cat saw the cat.' } };
+  const repeated = model.mineDraft({ ...model.mineChoices(cats, undefined), picked: cats, term: {}, sentence: 'The cat saw the cat!' }).draft;
+  assert.deepEqual([repeated.occurrence, Boolean(repeated.video), repeated.usePageSource], [1, true, true]);
 });
 
 test('a card set starts in the deck last picked for its language, while that deck exists', () => {

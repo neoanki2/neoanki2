@@ -252,7 +252,41 @@ try {
     const rect = range.getBoundingClientRect();
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   });
+  assert.ok(await watch.evaluate(() => 'neoankiVideoPage' in document.documentElement.dataset),
+    'YouTube\'s own captions are hidden once Reading Mode\'s subtitles are ready.');
+  // Lookahead: the next cue is underlined as it appears, without waiting for its own analysis.
+  await watch.evaluate(() => {
+    const line = document.querySelector('[data-neoanki-subtitle]');
+    window.neoankiFirstFrames = [];
+    new MutationObserver(() => window.neoankiFirstFrames.push({ text: line.textContent,
+      drawn: Array.from(CSS.highlights.get('neoanki-new') || []).some(range => line.contains(range.startContainer) && String(range) === 'plans') }))
+      .observe(line, { childList: true, characterData: true, subtree: true });
+  });
+  await watch.locator('video').evaluate(video => new Promise(resolve => {
+    video.addEventListener('seeked', resolve, { once: true });
+    video.currentTime = 0.6;
+  }));
+  await subtitle.filter({ hasText: 'Then she left the bank.' }).waitFor();
+  await watch.waitForTimeout(500);
   await watch.locator('video').evaluate(video => video.play());
+  await subtitle.filter({ hasText: 'Serendipity changed her plans.' }).waitFor({ timeout: 8000 });
+  await watch.locator('video').evaluate(video => video.pause());
+  const firstFrame = (await watch.evaluate(() => window.neoankiFirstFrames)).find(frame => frame.text.includes('Serendipity'));
+  assert.ok(firstFrame?.drawn, 'The next cue is underlined on its first frame.');
+  // Resting the pointer on an unfamiliar word pauses the video; moving away plays it again.
+  await watch.locator('video').evaluate(video => new Promise(resolve => {
+    video.addEventListener('seeked', resolve, { once: true });
+    video.currentTime = 4.2;
+  }));
+  await watch.locator('video').evaluate(video => video.play());
+  await watch.mouse.move(wordPoint.x, wordPoint.y);
+  await watch.waitForFunction(() => document.querySelector('video').paused, null, { timeout: 3000 });
+  await watch.mouse.move(5, 5);
+  await watch.waitForFunction(() => !document.querySelector('video').paused, null, { timeout: 3000 });
+  await watch.locator('video').evaluate(video => new Promise(resolve => {
+    video.addEventListener('seeked', resolve, { once: true });
+    video.currentTime = 4.2;
+  }));
   await watch.mouse.click(wordPoint.x, wordPoint.y);
   await watch.waitForFunction(() => document.querySelector('video').paused, null, { timeout: 5000 });
   const watchCDP = await context.newCDPSession(watch);
@@ -278,7 +312,7 @@ try {
   await videoPopup.locator('#reading-toggle').filter({ hasText: 'Stop reading' }).click();
   await videoPopup.locator('#status').filter({ hasText: 'Reading Mode is off.' }).waitFor();
   await watch.waitForFunction(() => !document.querySelector('[data-neoanki-video]'));
-  console.log('PASS: YouTube: the subtitle line, and a mined phrase with its timestamp source, frame, and audio');
+  console.log('PASS: YouTube: the subtitle line, lookahead underlines, hover pause, and a mined phrase with its timestamp source, frame, and audio');
 
   assert.deepEqual(failures, [], 'No uncaught extension errors or rejected API requests.');
   console.log(`Screenshots: ${results}`);
