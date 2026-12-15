@@ -2,7 +2,7 @@
 title: Vocabulary
 description: Generated NeoAnki local API operations for vocabulary.
 audience: api
-contract_digest: sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1
+contract_digest: sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1
 parent: Local API reference
 permalink: /api/vocabulary/
 ---
@@ -190,7 +190,7 @@ curl --request POST \
 ```
 ## `POST /v1/reading/transcripts`
 
-Plan reading transcript through the loopback-only NeoAnki API. Video sentence mining's subtitles, planned in the app: send the caption tracks a page offers in its own formats (YouTube json3 or srv1/srv3 XML, WebVTT, SRT, each as body with an optional format, otherwise sniffed; or cues a browser already parsed, in seconds) with their languages and kinds (captions or recognized). The app uses the best track in the learning language: human captions before recognized ones, a track's own language before a machine translation, then the order sent; a track that cannot be read or has no speech yields to the next. Its cues are grouped into phrases at silences, speaker changes, and sentence and clause ends, near 5.5 seconds and 12 words and at most 7 seconds and 16 words unless one human caption is longer; recognized words split where needed, and human captions are never split. start and end bound each phrase's text; playbackStart and playbackEnd are the wider window to play or record it without cutting a word. Sound descriptions such as [Music] are dropped, and >> marks a new speaker. Send 1 to 8 tracks and at most 16,000,000 bytes (413 otherwise). no_captions_in_language (422) means no track is in the learning language; unreadable_captions (422) means none could be read. Advertised as the video.mining capability.
+Plan reading transcript through the loopback-only NeoAnki API. Video sentence mining's subtitles, planned in the app: send the caption tracks a page offers in its own formats (YouTube json3 or srv1/srv3 XML, WebVTT, SRT, each as body with an optional format, otherwise sniffed; or cues a browser already parsed, in seconds) with their languages and kinds (captions or recognized). The app uses the best track in the learning language: human captions before recognized ones, a track's own language before a machine translation, then the order sent; a track that cannot be read or has no speech yields to the next. Its cues are grouped into phrases at silences, speaker changes, and sentence and clause ends, near 5.5 seconds and 12 words and at most 7 seconds and 16 words unless one human caption is longer; recognized words split where needed, and human captions are never split. start and end bound each phrase's text; playbackStart and playbackEnd are the wider window to play or record it without cutting a word. text is the whole track as the phrases join, and every textStart and textEnd is a UTF-16 offset into it. atoms are the timing units: each recognized word or segment (recognized true) or whole human caption (false). sentences come from segmenting text in the track's language, with standard abbreviations such as Dr. and Mr. kept inside their sentence, and a new speaker starting one; a stretch without sentence punctuation that crosses phrases, or a sentence over 30 seconds, is cut at the phrases. Each sentence is timed by the atoms it overlaps: recognized words give word bounds, and a sentence that shares a human caption takes that caption's bounds with coarse true. Its playbackStart and playbackEnd follow the same lead and padding as a phrase's. Sound descriptions such as [Music] are dropped, and >> marks a new speaker. Send 1 to 8 tracks and at most 16,000,000 bytes (413 otherwise). no_captions_in_language (422) means no track is in the learning language; unreadable_captions (422) means none could be read. Advertised as the video.mining capability.
 
 - **Operation ID:** `planReadingTranscript`
 - **Authorization:** Bearer token with `any`
@@ -587,6 +587,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:345bbd2380a7d1fa2a4542cbd66cff75d44679917ee1e6925d270abf68ee3ff1`.
+Contract digest: `sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

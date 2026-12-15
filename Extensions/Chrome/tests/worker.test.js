@@ -74,14 +74,16 @@ const routes = {
   'POST /v1/reading/transcripts': ({ body }) => ({ track: body.tracks[0].kind, phrases: [{ text: 'Hola.', start: 1, end: 2 }] }),
   'POST /v1/media': ({ headers }) => ({ reservationId: `reserved-${headers['NeoAnki-Media-Kind']}`, assetHash: 'hash', fileExtension: 'webm' }),
   'POST /v1/vocabulary-sets': () => ({ itemId: 'item', cardIds: ['a', 'b'] }),
+  'GET /v1/clients/current': () => ({ scopes: ['library.read', 'items.write', 'vocabulary.read', 'media.write'] }),
 };
 const apiFetch = async (url, request) => {
   const parsed = new URL(url);
   const body = typeof request.body === 'string' ? JSON.parse(request.body) : request.body;
-  const entry = { port: Number(parsed.port), method: request.method, path: parsed.pathname + parsed.search, headers: request.headers, body };
+  const entry = { port: Number(parsed.port), method: request.method, path: parsed.pathname + parsed.search, headers: request.headers, body,
+    text: typeof request.body === 'string' ? request.body : undefined };
   requests.push(entry);
   const route = routes[`${request.method} ${parsed.pathname}`] ?? (parsed.pathname.endsWith('/undo') ? () => ({ recorded: 1 }) : undefined);
-  const value = route ? route(entry) : undefined;
+  const value = route ? await route(entry) : undefined;
   return value instanceof Response ? value : value === undefined ? new Response('{}', { status: 404 }) : Response.json(value);
 };
 globalThis.fetch = apiFetch;
@@ -255,12 +257,58 @@ test('judgments go out as batches whose keys derive from the operation\'s, in th
     ['/v1/known-words/judgment-batches/later/undo', 'undo:1'], [`/v1/known-words/judgment-batches/${receipt.batchIds[0]}/undo`, 'undo:0']]);
 });
 
-test('a mined sentence is saved once per key, sourced from the tab, never from the page\'s own claims', async () => {
+// The save statuses the worker pushed to a tab's page for the card set `key`.
+const statusesFor = key => browser.filter(([name, , message]) => name === 'sendMessage' && message?.type === 'neoankiReadingSaveStatus'
+  && message.key === key).map(([, tabId, message, options]) => ({ tabId, frameId: options?.frameId, ...message }));
+// The card set's last status once it is no longer saving.
+async function finished(key) {
+  for (let tries = 0; tries < 500; tries++) {
+    const last = statusesFor(key).at(-1);
+    if (last && last.state !== 'saving') return last;
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.fail(`${key} is still saving.`);
+}
+const enqueue = (message, sender) => value({ type: 'neoankiReadingEnqueueCreate', ...message }, sender);
+// Sentence mining: the page hands the card set over, and hears how saving it went.
+async function mine(message, sender) {
+  assert.deepEqual(await enqueue(message, sender), { accepted: true });
+  return finished(message.key);
+}
+const job = async key => (await session.get(`pending-set:${key}`))[`pending-set:${key}`];
+// A route answered only when the test says so.
+function deferred() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+const videoDraft = { term: { expression: 'tal' }, meaning: 'such', sentence: 'Hola, ¿qué tal?', usePageSource: true,
+  video: { videoId: 'abc', title: 'Una clase', text: 'Hola, ¿qué tal?', start: 41.9 }, dictionarySources: [] };
+const bothMedia = { screenshot: { data: btoa('\xff\xd8jpeg'), type: 'image/jpeg', crop: [10.4, 20.6, 640, 360] },
+  audio: { data: btoa('\x1aE\xdf\xa3webm'), type: 'audio/webm' } };
+const posts = start => since(requests, start).filter(request => request.method === 'POST');
+// Runs `body` with the app's route `name` replaced by `replace(original)`.
+async function withRoute(name, replace, body) {
+  const original = routes[name];
+  routes[name] = replace(original);
+  try { return await body(); } finally { routes[name] = original; }
+}
+
+test('a mined sentence is accepted at once, saved once per key in the background, sourced from the tab, never from the page\'s own claims', async () => {
   await start(17, 'https://example.org/novel', 'en', 'uk', 'A novel');
   const sent = requests.length;
   const draft = { term: { expression: 'subtlety' }, meaning: 'a fine distinction', sentence: 'The novel revealed a subtlety she had missed.',
     occurrence: 0, deckID: DECK, usePageSource: true, quote: { prefix: '', suffix: ' Then she left.' }, dictionarySources: [] };
-  assert.deepEqual(await value({ type: 'neoankiReadingCreate', draft, key: 'set-1' }, page(17)), { itemId: 'item', cardIds: ['a', 'b'] });
+  const held = deferred();
+  await withRoute('POST /v1/vocabulary-sets', () => async () => { await held.promise; return { itemId: 'item', cardIds: ['a', 'b'] }; }, async () => {
+    assert.deepEqual(await enqueue({ draft, key: 'set-1' }, page(17)), { accepted: true }, 'The page hears back before the card set is saved.');
+    assert.ok((await job('set-1')), 'The card set waits in session storage until it is saved.');
+    assert.deepEqual(statusesFor('set-1').map(status => status.state), ['saving']);
+    held.release();
+    assert.deepEqual(await finished('set-1'), { tabId: 17, frameId: 0, type: 'neoankiReadingSaveStatus', key: 'set-1', state: 'saved',
+      message: 'Sentence mined: its cards are in NeoAnki2.' });
+  });
+  assert.equal(await job('set-1'), undefined, 'A saved card set no longer waits.');
   const [saved] = since(requests, sent);
   assert.equal(saved.path, '/v1/vocabulary-sets');
   assert.equal(saved.headers['Idempotency-Key'], 'set-1');
@@ -268,17 +316,16 @@ test('a mined sentence is saved once per key, sourced from the tab, never from t
   assert.equal(saved.body.meaningLanguage, 'uk');
   assert.equal(saved.body.source, 'A novel\nhttps://example.org/novel');
   assert.deepEqual(saved.body.itemSource.locator, { kind: 'textQuote', prefix: '', exact: draft.sentence, suffix: ' Then she left.' });
+  assert.equal((await send({ type: 'neoankiReadingEnqueueCreate', key: 'never-enqueued' }, page(17))).error,
+    'This card set is no longer waiting to be saved. Mine the sentence again.', 'A retry without its card set says so.');
 });
 
 test('a video phrase\'s frame and audio upload as raw bytes with keys from the set\'s, and attach to the set', async () => {
   await start(18, 'https://www.youtube.com/watch?v=abc', 'es', 'en', 'Una clase - YouTube');
-  const draft = { term: { expression: 'tal' }, meaning: 'such', sentence: 'Hola, ¿qué tal?', usePageSource: true,
-    video: { videoId: 'abc', title: 'Una clase', text: 'Hola, ¿qué tal?', start: 41.9 }, dictionarySources: [] };
-  const media = { screenshot: { data: btoa('\xff\xd8jpeg'), type: 'image/jpeg', crop: [10.4, 20.6, 640, 360] },
-    audio: { data: btoa('\x1aE\xdf\xa3webm'), type: 'audio/webm' } };
   let sent = requests.length;
-  await value({ type: 'neoankiReadingCreate', draft, key: 'set-2', media }, page(18));
-  const [screenshot, audio, set] = since(requests, sent).filter(request => request.method === 'POST');
+  const status = await mine({ draft: videoDraft, key: 'set-2', media: bothMedia }, page(18));
+  assert.equal(status.message, 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.');
+  const [screenshot, audio, set] = posts(sent);
   assert.deepEqual([screenshot.path, screenshot.headers['Idempotency-Key'], screenshot.headers['Content-Type'], screenshot.headers['NeoAnki-Media-Kind'],
     screenshot.headers['NeoAnki-Media-Capture'], screenshot.headers['NeoAnki-Media-Crop']],
   ['/v1/media', 'set-2:screenshot', 'image/jpeg', 'image', 'browser', '10,21,640,360']);
@@ -292,29 +339,135 @@ test('a video phrase\'s frame and audio upload as raw bytes with keys from the s
     locator: { kind: 'timestamp', seconds: 41 } });
   // Unknown types and bad crops are left out; a refused upload saves the set with a notice.
   sent = requests.length;
-  await value({ type: 'neoankiReadingCreate', draft, key: 'set-3', media: { screenshot: { data: 'AA==', type: 'image/gif' },
+  await mine({ draft: videoDraft, key: 'set-3', media: { screenshot: { data: 'AA==', type: 'image/gif' },
     audio: { data: 'AA==', type: 'audio/webm', crop: [1, 2, 3] } } }, page(18));
-  assert.deepEqual(since(requests, sent).filter(request => request.method === 'POST').map(request => [request.path, request.headers['NeoAnki-Media-Crop']]),
+  assert.deepEqual(posts(sent).map(request => [request.path, request.headers['NeoAnki-Media-Crop']]),
     [['/v1/media', undefined], ['/v1/vocabulary-sets', undefined]]);
-  const upload = routes['POST /v1/media'];
-  try {
-    for (const [status, notice] of [[403, 'Saved without screenshot and audio: reconnect in Settings to add them.'],
-      [422, 'Saved without screenshot and audio: NeoAnki2 couldn\'t use this capture.']]) {
-      routes['POST /v1/media'] = () => Response.json({ detail: 'No.' }, { status });
-      const saved = await value({ type: 'neoankiReadingCreate', draft, key: `set-${status}`, media }, page(18));
-      assert.equal(saved.notice, notice);
+  for (const [status, notice] of [[403, 'Saved without screenshot and audio: reconnect in Settings to add them.'],
+    [422, 'Saved without screenshot and audio: NeoAnki2 couldn\'t use this capture.']]) {
+    await withRoute('POST /v1/media', () => () => Response.json({ detail: 'No.' }, { status }), async () => {
+      const saved = await mine({ draft: videoDraft, key: `set-${status}`, media: bothMedia }, page(18));
+      assert.deepEqual([saved.state, saved.message], ['saved', notice]);
       assert.equal(requests.at(-1).path, '/v1/vocabulary-sets');
       assert.equal(requests.at(-1).body.screenshot, undefined);
-    }
-  } finally { routes['POST /v1/media'] = upload; }
+    });
+  }
+  // The page's own capture problem is the notice when the app took what there was.
+  const partial = await mine({ draft: videoDraft, key: 'set-partial', media: { audio: bothMedia.audio },
+    problem: 'Saved without a screenshot: this video doesn\'t allow it.' }, page(18));
+  assert.equal(partial.message, 'Saved without a screenshot: this video doesn\'t allow it.');
   capabilitiesByPort.set(9302, ALL.filter(value => value !== 'media.browser-captures'));
   await setConfig({ port: 9302 });
   try {
     sent = requests.length;
-    const saved = await value({ type: 'neoankiReadingCreate', draft, key: 'set-old', media }, page(18));
-    assert.equal(saved.notice, 'Saved without screenshot and audio: update NeoAnki2 to add them.');
+    const saved = await mine({ draft: videoDraft, key: 'set-old', media: bothMedia }, page(18));
+    assert.equal(saved.message, 'Saved without screenshot and audio: update NeoAnki2 to add them.');
     assert.ok(!since(requests, sent).some(request => request.path === '/v1/media'));
   } finally { await setConfig({ port: 8766 }); }
+});
+
+test('the frame and the audio upload independently: a refused one doesn\'t cost the other', async () => {
+  await start(41, 'https://www.youtube.com/watch?v=abc', 'es', 'en', 'Una clase - YouTube');
+  for (const [refused, kept, notice] of [['audio', 'screenshot', 'Saved without audio: NeoAnki2 couldn\'t use it.'],
+    ['image', 'audio', 'Saved without a screenshot: NeoAnki2 couldn\'t use it.']]) {
+    await withRoute('POST /v1/media', upload => entry => entry.headers['NeoAnki-Media-Kind'] === refused
+      ? Response.json({ detail: 'No.' }, { status: 422 }) : upload(entry), async () => {
+      const sent = requests.length;
+      const saved = await mine({ draft: videoDraft, key: `independent-${refused}`, media: bothMedia }, page(41));
+      assert.deepEqual([saved.state, saved.message], ['saved', notice]);
+      assert.equal(posts(sent).filter(request => request.path === '/v1/media').length, 2, 'Both were tried.');
+      const set = requests.at(-1);
+      assert.equal(set.path, '/v1/vocabulary-sets');
+      assert.ok(set.body[kept]?.reservationId, `The ${kept} is kept.`);
+      assert.equal(set.body[refused === 'image' ? 'screenshot' : 'audio'], undefined);
+    });
+  }
+  // 403 on one of them names Settings.
+  await withRoute('POST /v1/media', upload => entry => entry.headers['NeoAnki-Media-Kind'] === 'audio'
+    ? Response.json({}, { status: 403 }) : upload(entry), async () => {
+    assert.equal((await mine({ draft: videoDraft, key: 'independent-403', media: bothMedia }, page(41))).message,
+      'Saved without audio: reconnect in Settings to add it.');
+  });
+});
+
+test('a connection failure keeps the card set for Retry, which sends the same body under the same key', async () => {
+  await start(42, 'https://www.youtube.com/watch?v=abc', 'es', 'en', 'Una clase - YouTube');
+  let sent = requests.length;
+  const failed = await withRoute('POST /v1/media', upload => entry => {
+    if (entry.headers['NeoAnki-Media-Kind'] === 'audio') throw new TypeError('Failed to fetch');
+    return upload(entry);
+  }, () => mine({ draft: videoDraft, key: 'offline', media: bothMedia }, page(42)));
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.retryable, true);
+  assert.match(failed.message, /^Couldn't save the cards: Could not reach NeoAnki2/);
+  assert.ok(!since(requests, sent).some(request => request.path === '/v1/vocabulary-sets'), 'Nothing is saved without its media.');
+  assert.equal((await job('offline')).state, 'failed');
+  // Retry: the stored card set, not whatever the page sends now; the frame already uploaded stays.
+  sent = requests.length;
+  const saved = await mine({ draft: { ...videoDraft, meaning: 'changed' }, key: 'offline', media: bothMedia }, page(42));
+  assert.equal(saved.state, 'saved');
+  const retried = posts(sent);
+  assert.deepEqual(retried.map(request => [request.path, request.headers['Idempotency-Key']]),
+    [['/v1/media', 'offline:audio'], ['/v1/vocabulary-sets', 'offline']]);
+  assert.equal(retried[1].body.meaning, 'such');
+  assert.ok(retried[1].body.screenshot && retried[1].body.audio);
+  // A failed create sends byte-identical JSON on Retry.
+  sent = requests.length;
+  const offline = await withRoute('POST /v1/vocabulary-sets', () => () => { throw new TypeError('Failed to fetch'); },
+    () => mine({ draft: videoDraft, key: 'offline-create', media: bothMedia }, page(42)));
+  assert.deepEqual([offline.state, offline.retryable], ['failed', true]);
+  assert.equal((await mine({ key: 'offline-create' }, page(42))).state, 'saved', 'Retry needs only the key.');
+  const creates = since(requests, sent).filter(request => request.path === '/v1/vocabulary-sets');
+  assert.equal(creates.length, 2);
+  assert.equal(creates[1].text, creates[0].text, 'The same JSON, byte for byte.');
+  assert.deepEqual(creates.map(request => request.headers['Idempotency-Key']), ['offline-create', 'offline-create']);
+  assert.equal(since(requests, sent).filter(request => request.path === '/v1/media').length, 2, 'Uploaded media isn\'t uploaded again.');
+});
+
+test('a key the app already used for another card set fails without Retry, and is not saved twice', async () => {
+  await start(43, 'https://example.org/novel', 'en', 'en');
+  const draft = { term: { expression: 'subtlety' }, meaning: 'x', sentence: 'A subtlety.', usePageSource: true, dictionarySources: [] };
+  const sent = requests.length;
+  const failed = await withRoute('POST /v1/vocabulary-sets', () => () => Response.json({ detail: 'This Idempotency-Key was used with a different request.' },
+    { status: 409 }), () => mine({ draft, key: 'reused' }, page(43)));
+  assert.deepEqual([failed.state, failed.retryable, failed.message], ['failed', false,
+    'Couldn\'t save the cards: This Idempotency-Key was used with a different request.']);
+  assert.equal(since(requests, sent).length, 1);
+  assert.equal(await job('reused'), undefined, 'Nothing is kept for a Retry that can\'t succeed.');
+});
+
+test('the same card set enqueued again while it saves is saved once', async () => {
+  await start(44, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  const held = deferred();
+  const sent = requests.length;
+  await withRoute('POST /v1/vocabulary-sets', () => async () => { await held.promise; return { itemId: 'item', cardIds: ['a', 'b'] }; }, async () => {
+    const replies = await Promise.all([1, 2, 3].map(() => enqueue({ draft: videoDraft, key: 'twice', media: bothMedia }, page(44))));
+    assert.deepEqual(replies, [{ accepted: true }, { accepted: true }, { accepted: true }]);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    await enqueue({ draft: videoDraft, key: 'twice', media: bothMedia }, page(44));
+    held.release();
+    assert.equal((await finished('twice')).state, 'saved');
+  });
+  assert.deepEqual(posts(sent).map(request => request.path), ['/v1/media', '/v1/media', '/v1/vocabulary-sets']);
+});
+
+test('Mine sentence offers a screenshot and audio only when the app and the grant take them', async () => {
+  await start(45, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  assert.deepEqual(await value({ type: 'neoankiReadingCanCapture' }, page(45)), { capture: true });
+  await withRoute('GET /v1/clients/current', () => () => ({ scopes: ['library.read', 'items.write', 'vocabulary.read'] }), async () => {
+    assert.deepEqual(await value({ type: 'neoankiReadingCanCapture' }, page(45)), { capture: false,
+      reason: 'Reconnect in Settings to save a screenshot and audio.' });
+  });
+  capabilitiesByPort.set(9304, ALL.filter(value => value !== 'media.browser-captures'));
+  await setConfig({ port: 9304 });
+  try {
+    assert.deepEqual(await value({ type: 'neoankiReadingCanCapture' }, page(45)), { capture: false,
+      reason: 'Update NeoAnki2 to save a screenshot and audio.' });
+  } finally { await setConfig({ port: 8766 }); }
+  await withRoute('GET /v1/clients/current', () => () => { throw new TypeError('Failed to fetch'); }, async () => {
+    assert.deepEqual(await value({ type: 'neoankiReadingCanCapture' }, page(45)), { capture: true },
+      'Unknown is not no: saving says what happened.');
+  });
 });
 
 test('the screenshot fallback captures the tab only while it is the sender\'s, active in its window', async () => {
@@ -604,4 +757,44 @@ test('an update removes what earlier versions stored, and keeps the connection a
   assert.ok(kept.includes('config') && kept.includes('card-set-deck:uk') && kept.includes('card-set-deck:en'));
   assert.ok(!kept.some(key => ['draft', 'lastDeck', 'readingLanguages'].includes(key) || key.startsWith('known-words-snapshot:')
     || key.startsWith('creator-pending:')), kept.join(', '));
+});
+
+// Last: it starts a second worker, as Chrome does after stopping an idle one.
+test('a card set still saving when the worker stops is saved by the next worker, under the same keys and body', async () => {
+  await start(46, 'https://www.youtube.com/watch?v=abc', 'es', 'en');
+  let restarted = false;
+  const sent = requests.length;
+  const final = { term: { expression: 'tal', language: 'es' }, meaning: 'such', meaningLanguage: 'en', sentence: 'Hola.', occurrence: 0,
+    audio: { reservationId: 'kept', sha256: 'hash', fileExtension: 'webm' } };
+  await withRoute('POST /v1/media', upload => async entry => {
+    // The first worker stops during the audio upload: its request never answers.
+    if (entry.headers['NeoAnki-Media-Kind'] === 'audio' && !restarted) await new Promise(() => {});
+    return upload(entry);
+  }, async () => {
+    await enqueue({ draft: videoDraft, key: 'restart', media: bothMedia }, page(46));
+    while (!since(requests, sent).some(request => request.headers['Idempotency-Key'] === 'restart:audio')) await settle();
+    assert.equal((await job('restart')).state, 'saving');
+    await session.set({
+      'pending-set:restart-final': { key: 'restart-final', tabId: 46, state: 'saving', final },
+      'pending-set:restart-failed': { key: 'restart-failed', tabId: 46, state: 'failed', retryable: true, final },
+    });
+    const events = [onMessage, onUpdated, onRemoved, onInstalled];
+    const counts = events.map(item => item.listeners.length);
+    restarted = true;
+    try {
+      await import('../reading-worker.js?restarted');
+      assert.equal((await finished('restart')).state, 'saved');
+      assert.equal((await finished('restart-final')).state, 'saved');
+    } finally { events.forEach((item, index) => item.listeners.splice(counts[index])); }
+  });
+  const after = since(requests, sent).filter(request => request.method === 'POST');
+  assert.ok(after.filter(request => request.path === '/v1/media').every(request => /^restart:(screenshot|audio)$/.test(request.headers['Idempotency-Key'])));
+  const created = after.filter(request => request.path === '/v1/vocabulary-sets');
+  assert.deepEqual(created.map(request => request.headers['Idempotency-Key']).sort(), ['restart', 'restart-final']);
+  const resumed = created.find(request => request.headers['Idempotency-Key'] === 'restart');
+  assert.ok(resumed.body.screenshot && resumed.body.audio, 'The media the first worker had are uploaded again under their keys.');
+  assert.equal(created.find(request => request.headers['Idempotency-Key'] === 'restart-final').text, JSON.stringify(final),
+    'A card set whose attachments were resolved is sent as stored.');
+  assert.equal(statusesFor('restart-failed').length, 0, 'A failed card set waits for Retry.');
+  assert.equal((await job('restart-failed')).state, 'failed');
 });

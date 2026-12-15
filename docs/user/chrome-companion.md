@@ -178,7 +178,12 @@ or a letter goes into the text instead of controlling the video.
 **Mine sentence** uses the phrase as the sentence. **Screenshot and audio** is
 on by default. When you save, the companion plays the phrase once to record its
 audio and takes the frame halfway through it, then returns the video to where it
-was. NeoAnki2 stores the audio as an `.m4a` file and the frame as a JPEG. The
+was and lets it play on. The cards finish saving in the background, and the
+message in the corner says **Saving…** until they're in NeoAnki2. If saving fails, it
+says why and offers **Retry**, which saves the same cards without recording
+again. Turn off **Screenshot and audio** to save at once, with the moment the
+phrase starts but no recording. If NeoAnki2 or the companion's connection can't
+accept media, the option is off and says why. NeoAnki2 stores the audio as an `.m4a` file and the frame as a JPEG. The
 set's source is the video's link with the moment the phrase starts, so item
 detail offers **Open at 1:23**. The recognition card shows the screenshot and
 plays the audio when you tap it. The Cloze card plays the audio only with the

@@ -39,6 +39,8 @@
   };
 
   let mode, host, panel, live, toast, toastUndo, summary, restButton, observer, timer, retryTimer, scrollTimer, statusTimer, selection;
+  // The corner's message lasts until the next one (an operation still under way, such as saving cards).
+  let statusLasting = false;
   let root;
   // `offline`: the last analysis could not reach NeoAnki2. Analysis then pauses until
   // `retryAt`, doubling up to 5 minutes; underlines already shown stay.
@@ -560,19 +562,24 @@
 
   function errorText(error) {
     clearTimeout(statusTimer);
+    statusLasting = false;
     if (!live) return;
     live.textContent = error.message;
     toastUndo.hidden = true;
   }
 
-  // A message in the corner, gone after a few seconds. `undo` adds an Undo button beside it, kept a
-  // little longer and for as long as the pointer or focus is on it.
-  function announce(message, undo) {
+  // A message in the corner, gone after a few seconds. `undo` adds an Undo button (or `label`)
+  // beside it, kept a little longer and for as long as the pointer or focus is on it. A `lasting`
+  // message stays until the next one: an operation still under way, or one to retry.
+  function announce(message, undo, { label = 'Undo', lasting = false } = {}) {
     clearTimeout(statusTimer);
+    statusLasting = lasting;
     if (!live) return;
     live.textContent = message;
+    toastUndo.textContent = label;
     toastUndo.hidden = !undo;
     toastUndo.onclick = undo ? () => { toastUndo.hidden = true; undo(); } : null;
+    if (lasting) return;
     const clear = () => {
       if (!toast) return;
       if (!toastUndo.hidden && toast.matches(':hover, :focus-within')) { statusTimer = setTimeout(clear, 1000); return; }
@@ -606,12 +613,17 @@
     panel.hidden = true;
     selection = undefined;
     shown = false;
-    // The hold the word panel owns (a Mark the rest panel has none); the hover may hold again.
-    if (panelHold !== null) video?.release(panelHold);
-    panelHold = null;
+    releaseHold();
     hover.close();
     updateBadge();
     if (restoreFocus) before?.focus?.({ preventScroll: true });
+  }
+
+  // The hold the word panel owns (a Mark the rest panel has none), released when it closes, or
+  // earlier when Mine sentence no longer needs the video still; the hover may hold again.
+  function releaseHold() {
+    if (panelHold !== null) video?.release(panelHold);
+    panelHold = null;
   }
 
   // Shows the panel for `picked`, a word or Mark the rest.
@@ -628,8 +640,9 @@
 
   async function open(capture) {
     if (selection?.pending) return;
-    // A judgment's Undo stays while the next word opens, so marking words one after another keeps it.
-    if (toastUndo.hidden) live.textContent = '';
+    // A judgment's Undo stays while the next word opens, so marking words one after another keeps
+    // it; so does the word of cards still saving.
+    if (toastUndo.hidden && !statusLasting) live.textContent = '';
     touched.add(capture.expression);
     // A word on the subtitle line pauses the video while the panel is open: the hover's hold, when
     // it took one, is the same hold (video-page.js), from now on the panel's.
@@ -1041,7 +1054,7 @@
     model, video, send, node, button, closeButton, blockData, touched, baselines,
     get mode() { return mode; }, get session() { return session; }, get epoch() { return epoch; },
     get selection() { return selection; }, get panel() { return panel; },
-    showPanel, close, renderPanel, positionPanel, errorText, announce, current, work, render, updateBadge, judged,
+    showPanel, close, releaseHold, renderPanel, positionPanel, errorText, announce, current, work, render, updateBadge, judged,
     change, settle, revert, chosenGloss, termOf,
   };
   const rest = globalThis.NeoAnkiReadingRest(page);
@@ -1051,5 +1064,7 @@
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === 'neoankiReadingStart') { start(message.mode); respond(true); }
     if (message.type === 'neoankiReadingStop') { stop(); respond(true); }
+    // How saving a mined sentence goes, from the worker (reading-composer.js `saveStatus`).
+    if (message.type === 'neoankiReadingSaveStatus') { if (mode) composer.saveStatus(message); respond(true); }
   });
 })();

@@ -144,4 +144,83 @@ final class PhrasePlannerTests: XCTestCase {
         XCTAssertFalse(phrases.isEmpty)
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
+
+    // MARK: - Text layout
+
+    /// The planner's former regex join, kept here as the reference the tracked join must match.
+    private func regexJoin(_ texts: [String]) -> String {
+        texts.joined(separator: " ")
+            .replacingOccurrences(of: #"\s+([,.;:!?…\])])"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"([(\[])\s+"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    }
+
+    private func slice(_ text: String, _ start: Int, _ end: Int) -> String {
+        let units = Array(text.utf16)
+        return String(decoding: units[start ..< end], as: UTF16.self)
+    }
+
+    func testAtomOffsetsAndTimingSurvivePlanning() {
+        let cues = [
+            TimedTextCue(start: 1, end: 2, text: "Hello"),
+            TimedTextCue(start: 2, end: 3.5, text: ", world."),
+            TimedTextCue(start: 4, end: 5, text: "( aside )"),
+            TimedTextCue(start: 5, end: 6.25, text: "two \u{00A0} spaces", speakerChange: true),
+        ]
+        let layout = PhrasePlanner(language: "en").layout(cues)
+        XCTAssertEqual(layout.text, "Hello, world. (aside) two spaces")
+        XCTAssertEqual(layout.text, regexJoin(cues.map(\.text)))
+        XCTAssertEqual(layout.atoms.map { [$0.textStart, $0.textEnd] }, [[0, 5], [5, 13], [14, 21], [22, 32]])
+        XCTAssertEqual(layout.atoms.map(\.start), [1, 2, 4, 5])
+        XCTAssertEqual(layout.atoms.map(\.end), [2, 3.5, 5, 6.25])
+        XCTAssertEqual(layout.atoms.map(\.speakerChange), [false, false, false, true])
+        XCTAssertFalse(layout.atoms.contains(where: \.recognized))
+        for phrase in layout.phrases {
+            XCTAssertEqual(slice(layout.text, phrase.textStart, phrase.textEnd), phrase.text)
+        }
+        XCTAssertEqual(layout.phrases.first?.textStart, 0)
+        XCTAssertEqual(layout.phrases.last?.textEnd, layout.text.utf16.count)
+    }
+
+    func testTrackedJoinMatchesTheRegexJoin() {
+        let samples: [[String]] = [
+            ["Wait", "...", "what?"], ["[", "laughs", "]"], ["(", "(", "x", ")", ")"], ["a\tb", "c\n\nd", "e"],
+            ["Claro,", "¡me", "encanta", "el", "mar!"], ["emoji 👍🏽", "!", "next"], ["x", "…", "y"],
+            ["U.S.", "army"], ["one", ":", "two", ";", "three"],
+        ]
+        let planner = PhrasePlanner(language: "en")
+        for texts in samples {
+            let cues = texts.enumerated().map { TimedTextCue(start: Double($0.offset), end: Double($0.offset) + 1, text: $0.element) }
+            let layout = planner.layout(cues)
+            XCTAssertEqual(layout.text, regexJoin(texts), "\(texts)")
+            XCTAssertEqual(planner.join(texts), regexJoin(texts), "\(texts)")
+            // Every atom keeps its non-space text, in order, without overlap.
+            for (atom, text) in zip(layout.atoms, texts) {
+                XCTAssertEqual(slice(layout.text, atom.textStart, atom.textEnd).filter { !$0.isWhitespace },
+                               text.filter { !$0.isWhitespace }, "\(texts)")
+            }
+            for (previous, next) in zip(layout.atoms, layout.atoms.dropFirst()) {
+                XCTAssertLessThanOrEqual(previous.textEnd, next.textStart)
+            }
+        }
+    }
+
+    func testRecognizedAndUnspacedAtomsIndexIntoTheText() throws {
+        let english = PhrasePlanner(language: "en").layout(try TimedTextParser.parse(try fixture("english-recognized.json3"), language: "en"))
+        XCTAssertEqual(english.text, "so today we talk about photosynthesis plants turn light into sugar and that feeds the whole planet")
+        XCTAssertTrue(english.atoms.allSatisfy(\.recognized))
+        XCTAssertEqual(english.atoms.count, 17)
+        XCTAssertEqual(slice(english.text, english.atoms[5].textStart, english.atoms[5].textEnd), "photosynthesis")
+        XCTAssertEqual(english.atoms[5].start, 1.64, accuracy: 1e-9)
+        XCTAssertEqual(english.atoms[5].end, 2.22, accuracy: 1e-9)
+        XCTAssertTrue(english.atoms[11].speakerChange)
+
+        let japanese = PhrasePlanner(language: "ja").layout(try TimedTextParser.parse(try fixture("japanese-recognized.json3"), language: "ja"))
+        XCTAssertEqual(japanese.text, "今日は天気がいいですね散歩に行きましょう")
+        XCTAssertEqual(japanese.atoms.map { slice(japanese.text, $0.textStart, $0.textEnd) },
+                       ["今日", "は", "天気", "が", "いい", "です", "ね", "散歩", "に", "行き", "ましょう"])
+        for phrase in japanese.phrases {
+            XCTAssertEqual(slice(japanese.text, phrase.textStart, phrase.textEnd), phrase.text)
+        }
+    }
 }

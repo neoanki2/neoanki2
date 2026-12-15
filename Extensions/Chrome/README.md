@@ -82,7 +82,12 @@ ad the player's captions are the ad's, so the subtitle line waits until it ends.
 Keys typed in the panel stay in the panel: YouTube's shortcuts (space, `k`, `m`,
 `f`, digits) would otherwise take the text and pause, mute, or seek the video.
 
-Saving a mined phrase plays it once. `MediaRecorder` records the audio of
+Saving a mined phrase plays it once while the panel holds the video, within
+one deadline, then gives playback back. The worker keeps the frozen save in
+`chrome.storage.session`, uploads each capture under its own idempotency key,
+stores the final `/v1/vocabulary-sets` body, and reports saving, saved, or a
+retryable failure to the tab; a retry sends the same body with the same key,
+and a restarted worker resumes the job. `MediaRecorder` records the audio of
 `video.captureStream()` as WebM with Opus, and a canvas takes the frame. When
 the canvas may not read the video, the visible tab is captured instead, with
 the video's rectangle as a crop. Both go to `/v1/media` as browser captures
@@ -94,6 +99,8 @@ parses, transcodes, and resizes nothing.
 that behaves as YouTube does where the live site showed it matters:
 proof-token captions that arrive only with the player's own request, separate
 recognized-track requests, and the worker's own requests in the timings.
+`tests/video.test.js` drives `video-page.js` with a fake player: sessions,
+holds, Stop, navigation, ads, and every capture wait running out.
 `tests/integration.mjs` routes `https://www.youtube.com/` to a fixture page
 with a player stub, captions, and `tests/fixtures/lecture.webm`.
 
@@ -128,8 +135,11 @@ Only tests need npm packages. `npm test` runs the unit tests in Node, with no
 browser: `unit.test.js` (core.js and the popup), `worker.test.js` (the worker
 against a fake `chrome` and a fake app: message routing, per-tab state, page
 script order, deck memory, judgment batches and their keys, captions, and
-media uploads), `page.test.js` (the page scripts' rules and text offsets), and
-`reader.test.js` (mining over the public-domain corpus).
+media uploads, and background saves), `page.test.js` (the page scripts' rules
+and text offsets), `lookahead.test.js` (subtitle lookahead and the hover pause),
+`video.test.js` (the video page script), `composer.test.js` (Mine sentence's
+save order, decks, and status), and `reader.test.js` (mining over the
+public-domain corpus).
 
 `npm run test:integration` is a smoke test of what only a browser shows. It
 builds `neoanki-chrome-fixture`, loads the unmodified extension in headless
@@ -139,8 +149,9 @@ expose that popup as a controllable page, the same production popup document is
 driven in a 320-wide headless tab whose `chrome.tabs.query` answers with the
 page under test. On a web page it starts Reading Mode, checks an underline,
 marks a word known, mines a sentence with the page as its source, and stops; on
-the YouTube fixture it checks the subtitle line and mines a phrase with its
-timestamp source, frame, and audio. It fails on any uncaught extension error.
+the YouTube fixture it checks the subtitle line, underlines on a cue's first
+frame, and the hover pause, and mines a phrase with its timestamp source,
+frame, and audio while playback resumes before the save finishes. It fails on any uncaught extension error.
 The tests use a temporary profile, SQLite library, vocabulary pack, and
 loopback ports. They never open the installed NeoAnki2 app or the user's Chrome
 profile.

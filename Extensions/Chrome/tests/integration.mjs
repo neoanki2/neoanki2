@@ -296,8 +296,23 @@ try {
   await watchCDP.send('DOM.focus', { backendNodeId: await watchFind('textbox', 'Meaning') });
   await watch.keyboard.press('ControlOrMeta+A');
   await watch.keyboard.type('a happy moment');
+  // The card set is saved in the background: the app is held answering it, and the video plays on
+  // once the phrase is recorded, well before the cards are saved.
+  let releaseCreate, createAsked = false;
+  const createHeld = new Promise(resolve => { releaseCreate = resolve; });
+  await context.route(`${base}/v1/vocabulary-sets`, async route => { createAsked = true; await createHeld; await route.continue(); });
   await watchTap('button', 'Save cards');
+  for (const end = Date.now() + 20000; !createAsked; await watch.waitForTimeout(50)) {
+    if (Date.now() > end) throw new Error('The card set never reached the app.');
+  }
+  await watch.waitForFunction(() => !document.querySelector('video').paused, null, { timeout: 3000 });
+  await watchFind('StaticText', 'Saving…');
+  await watch.waitForTimeout(2000);
+  const { nodes: whileSaving } = await watchCDP.send('Accessibility.getFullAXTree');
+  assert.ok(!whileSaving.some(node => node.name?.value?.startsWith('Sentence mined')), 'Playback resumed before the cards were saved.');
+  releaseCreate();
   await watchFind('StaticText', 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.');
+  await context.unroute(`${base}/v1/vocabulary-sets`);
   await watch.screenshot({ path: path.join(results, 'video-mined.png') });
   const fromVideo = (await items()).find(item => item.source?.url === watchURL);
   assert.ok(fromVideo, 'The set\'s source is the video\'s canonical link.');

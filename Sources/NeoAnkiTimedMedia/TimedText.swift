@@ -34,6 +34,9 @@ public struct TimedTextCue: Equatable, Sendable {
 public struct TimedPhrase: Equatable, Sendable, Codable {
     public var id: String
     public var text: String
+    /// UTF-16 offsets of `text` in the transcript's whole text.
+    public var textStart: Int
+    public var textEnd: Int
     public var start: Double
     public var end: Double
     public var playbackStart: Double
@@ -42,16 +45,66 @@ public struct TimedPhrase: Equatable, Sendable, Codable {
     /// Every word in the phrase came from automatic speech recognition.
     public var recognized: Bool
 
-    public init(id: String, text: String, start: Double, end: Double, playbackStart: Double, playbackEnd: Double,
-                speakerChange: Bool, recognized: Bool) {
+    public init(id: String, text: String, textStart: Int, textEnd: Int, start: Double, end: Double,
+                playbackStart: Double, playbackEnd: Double, speakerChange: Bool, recognized: Bool) {
         self.id = id
         self.text = text
+        self.textStart = textStart
+        self.textEnd = textEnd
         self.start = start
         self.end = end
         self.playbackStart = playbackStart
         self.playbackEnd = playbackEnd
         self.speakerChange = speakerChange
         self.recognized = recognized
+    }
+}
+
+/// One timing atom of a transcript: a recognized word or segment, or a whole human caption.
+/// `textStart` and `textEnd` are UTF-16 offsets into the transcript's text.
+public struct TimedAtom: Equatable, Sendable {
+    public var textStart: Int
+    public var textEnd: Int
+    public var start: Double
+    public var end: Double
+    /// Automatic speech recognition timed it: its start is reliable, its end an estimate.
+    /// Otherwise it is a human caption, whose internal timing is unknown.
+    public var recognized: Bool
+    /// A new speaker starts with it.
+    public var speakerChange: Bool
+
+    public init(textStart: Int, textEnd: Int, start: Double, end: Double, recognized: Bool, speakerChange: Bool) {
+        self.textStart = textStart
+        self.textEnd = textEnd
+        self.start = start
+        self.end = end
+        self.recognized = recognized
+        self.speakerChange = speakerChange
+    }
+}
+
+/// The timing of a stretch of a transcript's text, such as a sentence, from the atoms it
+/// overlaps. Its playback window follows the planner's rules for a phrase of those atoms.
+public struct TimedSpan: Equatable, Sendable {
+    public var textStart: Int
+    public var textEnd: Int
+    public var start: Double
+    public var end: Double
+    public var playbackStart: Double
+    public var playbackEnd: Double
+    /// The stretch starts or ends inside an atom, so its bounds and window are that whole
+    /// atom's: usually a human caption it shares with other text, whose internal timing is unknown.
+    public var coarse: Bool
+
+    public init(textStart: Int, textEnd: Int, start: Double, end: Double, playbackStart: Double, playbackEnd: Double,
+                coarse: Bool) {
+        self.textStart = textStart
+        self.textEnd = textEnd
+        self.start = start
+        self.end = end
+        self.playbackStart = playbackStart
+        self.playbackEnd = playbackEnd
+        self.coarse = coarse
     }
 }
 

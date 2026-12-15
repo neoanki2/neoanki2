@@ -198,30 +198,149 @@ async function captions(tabId, mode) {
   return { videoId: player.videoId, title: player.title, ...transcript };
 }
 
-// The frame and audio a mined phrase brings, uploaded for NeoAnki2 to convert (WebM audio to
-// AAC, the frame to JPEG, cut to the video when the whole tab was captured). Keys derive from
-// the set's, so a retry uploads the same reservations. A set is saved without them, with a
-// notice, when the app or the connection can't take them.
-async function uploadCaptures(api, config, media, key) {
-  if (!(await hasCapabilities(config, [BROWSER_CAPTURES]))) return { notice: 'Saved without screenshot and audio: update NeoAnki2 to add them.' };
-  const attached = {};
-  try {
-    for (const [name, kind] of [['screenshot', 'image'], ['audio', 'audio']]) {
-      const capture = media?.[name];
-      if (!capture?.data || !['image/jpeg', 'image/png', 'audio/webm'].includes(capture.type)) continue;
-      const crop = Array.isArray(capture.crop) && capture.crop.length === 4 && capture.crop.every(Number.isFinite)
-        ? { 'NeoAnki-Media-Crop': capture.crop.map(value => Math.round(value)).join(',') } : {};
-      const reservation = await api('/v1/media', { method: 'POST', key: `${key}:${name}`, timeout: 60000,
+// Sentence mining saves in the background, so the video plays on while it does: the page hands
+// over the card set (`neoankiReadingEnqueueCreate`) and is answered at once, and the worker keeps
+// it in session storage (`pending-set:KEY`) until NeoAnki2 has it, telling the tab how it went
+// (`neoankiReadingSaveStatus`: saving, saved, or failed, with Retry when trying again can help).
+// A worker Chrome stopped meanwhile leaves the card set to the next one, which saves it at start.
+// The set's Idempotency-Key is the page's; each upload's derives from it (`KEY:screenshot`,
+// `KEY:audio`). Once the uploads are settled the request body is stored too, so a retry sends
+// the same JSON under the same key: the app replays its first receipt instead of refusing a
+// different body (409).
+const jobKeyFor = key => `pending-set:${key}`;
+const SAVED = 'Sentence mined: its cards are in NeoAnki2.';
+const SAVED_WITH_MEDIA = 'Sentence mined with its screenshot and audio: its cards are in NeoAnki2.';
+const MEDIA = [['screenshot', 'image', 'a screenshot'], ['audio', 'audio', 'audio']];
+// Card sets this worker is saving, by key: another enqueue of one of them is ignored.
+const active = new Set();
+
+// What a refused upload's notice says, for one capture or both.
+const refusal = (status, both) => status === 403 ? `reconnect in Settings to add ${both ? 'them' : 'it'}`
+  : both ? 'NeoAnki2 couldn\'t use this capture' : 'NeoAnki2 couldn\'t use it';
+function refusedNotice(refused) {
+  const names = MEDIA.filter(([name]) => refused[name] !== undefined);
+  if (names.length === 2 && refused.screenshot === refused.audio) return `Saved without screenshot and audio: ${refusal(refused.audio, true)}.`;
+  return names.map(([name, , label]) => `Saved without ${label}: ${refusal(refused[name], false)}.`).join(' ') || undefined;
+}
+
+async function storeJob(job) {
+  try { await chrome.storage.session.set({ [jobKeyFor(job.key)]: job }); }
+  catch {
+    // Too large for session storage: kept without its captures, which this worker still has.
+    const { media, ...rest } = job;
+    await chrome.storage.session.set({ [jobKeyFor(job.key)]: { ...rest, ...(media ? { mediaLost: true } : {}) } });
+  }
+}
+
+const tell = (job, status) => chrome.tabs.sendMessage(job.tabId, { type: 'neoankiReadingSaveStatus', key: job.key, ...status },
+  { frameId: 0 }).catch(() => {});
+
+// Uploads each capture on its own, keeping every one the app took (`job.attached`) and the
+// reason for each it refused (`job.refused`, the HTTP status). A connection failure throws after
+// both have been tried: the card set waits for Retry with what was uploaded.
+async function resolveAttachments(job, api, config) {
+  if (!job.media) {
+    if (job.mediaLost) job.notice = 'Saved without screenshot and audio: the companion restarted before uploading them.';
+    return;
+  }
+  if (!(await hasCapabilities(config, [BROWSER_CAPTURES]))) {
+    job.notice = 'Saved without screenshot and audio: update NeoAnki2 to add them.';
+    return;
+  }
+  job.attached ??= {};
+  job.refused ??= {};
+  let unreachable;
+  await Promise.all(MEDIA.map(async ([name, kind]) => {
+    const capture = job.media[name];
+    if (job.attached[name] || job.refused[name] !== undefined) return;
+    if (!capture?.data || !['image/jpeg', 'image/png', 'audio/webm'].includes(capture.type)) return;
+    const crop = Array.isArray(capture.crop) && capture.crop.length === 4 && capture.crop.every(Number.isFinite)
+      ? { 'NeoAnki-Media-Crop': capture.crop.map(value => Math.round(value)).join(',') } : {};
+    try {
+      const reservation = await api('/v1/media', { method: 'POST', key: `${job.key}:${name}`, timeout: 60000,
         raw: { bytes: bytesOf(capture.data), type: capture.type },
         headers: { 'NeoAnki-Media-Kind': kind, 'NeoAnki-Media-Capture': 'browser', ...crop } });
-      attached[name] = { reservationId: reservation.reservationId, sha256: reservation.assetHash, fileExtension: reservation.fileExtension };
+      job.attached[name] = { reservationId: reservation.reservationId, sha256: reservation.assetHash, fileExtension: reservation.fileExtension };
+    } catch (error) {
+      if (error instanceof APIError) job.refused[name] = error.status;
+      else unreachable ??= error;
     }
+  }));
+  if (unreachable) throw unreachable;
+  job.notice = refusedNotice(job.refused);
+}
+
+// A failure worth retrying: NeoAnki2 unreachable or busy, or access to reconnect in Settings.
+const retryable = error => !(error instanceof APIError) || error.status >= 500 || [401, 403, 408, 429].includes(error.status);
+
+async function runJob(job) {
+  try {
+    await tell(job, { state: 'saving', message: 'Saving…' });
+    const { config } = await readState();
+    const api = makeAPI(config);
+    if (!job.final) {
+      await resolveAttachments(job, api, config);
+      job.final = { ...job.body, ...job.attached };
+      delete job.media;
+      delete job.body;
+      await storeJob(job);
+    }
+    await api('/v1/vocabulary-sets', { method: 'POST', key: job.key, body: job.final });
+    await chrome.storage.session.remove(jobKeyFor(job.key));
+    const withMedia = Boolean(job.final.screenshot || job.final.audio);
+    await tell(job, { state: 'saved', message: job.notice || job.problem || (withMedia ? SAVED_WITH_MEDIA : SAVED) });
   } catch (error) {
-    if (!(error instanceof APIError)) throw error;
-    return { notice: error.status === 403 ? 'Saved without screenshot and audio: reconnect in Settings to add them.'
-      : 'Saved without screenshot and audio: NeoAnki2 couldn\'t use this capture.' };
+    job.state = 'failed';
+    job.retryable = retryable(error);
+    job.message = `Couldn't save the cards: ${error.message}`;
+    if (job.retryable) await storeJob(job).catch(() => {});
+    else await chrome.storage.session.remove(jobKeyFor(job.key)).catch(() => {});
+    await tell(job, { state: 'failed', message: job.message, retryable: job.retryable });
+  } finally { active.delete(job.key); }
+}
+
+// A card set from the page, or Retry of one that failed (the stored set, whatever the page sends).
+async function enqueue(message, mode, sender, tabId) {
+  const { key } = message;
+  if (typeof key !== 'string' || !/^[\w:.-]{1,200}$/.test(key)) throw new Error('Missing card set key.');
+  if (active.has(key)) return { accepted: true };
+  active.add(key);
+  try {
+    const stored = (await chrome.storage.session.get(jobKeyFor(key)))[jobKeyFor(key)];
+    let job;
+    if (stored) job = { ...stored, tabId };
+    else {
+      if (!message.draft) throw new Error('This card set is no longer waiting to be saved. Mine the sentence again.');
+      const media = message.media && typeof message.media === 'object'
+        ? Object.fromEntries(MEDIA.filter(([name]) => message.media[name]).map(([name]) => [name, message.media[name]])) : undefined;
+      job = { key, tabId, body: vocabularySetBody(message.draft, mode, { url: sender.url, title: sender.tab?.title }),
+        ...(media && Object.keys(media).length ? { media } : {}),
+        ...(typeof message.problem === 'string' && message.problem ? { problem: message.problem.slice(0, 500) } : {}) };
+    }
+    job.state = 'saving';
+    delete job.message;
+    delete job.retryable;
+    await storeJob(job);
+    void runJob(job);
+    return { accepted: true };
+  } catch (error) {
+    active.delete(key);
+    throw error;
   }
-  return { attached };
+}
+
+// Whether Mine sentence can bring a screenshot and audio: the app converts browser captures, and
+// the grant includes media.write. When that can't be told, saving says what happened.
+async function canCapture() {
+  const { config } = await readState();
+  try {
+    if (!(await hasCapabilities(config, [BROWSER_CAPTURES]))) return { capture: false, reason: 'Update NeoAnki2 to save a screenshot and audio.' };
+    const client = await makeAPI(config)('/v1/clients/current');
+    if (Array.isArray(client?.scopes) && !client.scopes.includes('media.write')) {
+      return { capture: false, reason: 'Reconnect in Settings to save a screenshot and audio.' };
+    }
+  } catch { /* Unknown is not no. */ }
+  return { capture: true };
 }
 
 // The sender's tab as pixels, or null: Chrome captures whichever tab is active in the window, so
@@ -275,6 +394,8 @@ async function handle(message, sender) {
   if (message.type === 'neoankiReadingDecks') return decks(mode);
   if (message.type === 'neoankiReadingCaptions') return captions(tabId, mode);
   if (message.type === 'neoankiReadingCaptureTab') return captureTab(sender.tab);
+  if (message.type === 'neoankiReadingCanCapture') return canCapture();
+  if (message.type === 'neoankiReadingEnqueueCreate') return enqueue(message, mode, sender, tabId);
   if (message.type === 'neoankiReadingRememberDeck') {
     const { deckID } = message;
     if (deckID !== '' && (typeof deckID !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(deckID))) {
@@ -293,13 +414,7 @@ async function handle(message, sender) {
     return postJudgmentBatches(api, entries, message.key);
   }
   if (message.type === 'neoankiReadingUndoBatches') return undoJudgmentBatches(api, message.batchIds, message.key);
-  if (message.type !== 'neoankiReadingCreate') throw new Error('Unknown Reading Mode action.');
-  // Sentence mining: one meaning-recall card and one Cloze card for the word, from its sentence,
-  // with a video's frame and audio when the phrase was mined from one.
-  const body = vocabularySetBody(message.draft, mode, { url: sender.url, title: sender.tab?.title });
-  const { attached = {}, notice } = message.media ? await uploadCaptures(api, config, message.media, message.key) : {};
-  const receipt = await api('/v1/vocabulary-sets', { method: 'POST', key: message.key, body: { ...body, ...attached } });
-  return { ...receipt, ...(notice ? { notice } : {}) };
+  throw new Error('Unknown Reading Mode action.');
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -317,7 +432,21 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     try { await inject(tabId, mode); } catch { await stop(tabId); }
   })();
 });
-chrome.tabs.onRemoved.addListener(tabId => { void chrome.storage.session.remove(keyFor(tabId)); });
+chrome.tabs.onRemoved.addListener(tabId => {
+  void chrome.storage.session.remove(keyFor(tabId));
+  // A failed card set's Retry was in the closed tab.
+  void chrome.storage.session.get(null).then(values => chrome.storage.session.remove(Object.entries(values)
+    .filter(([key, job]) => key.startsWith('pending-set:') && job?.tabId === tabId && job.state === 'failed').map(([key]) => key)))
+    .catch(() => {});
+});
+// Card sets a stopped worker was saving are saved now; failed ones wait for Retry.
+void chrome.storage.session.get(null).then(values => {
+  for (const [key, job] of Object.entries(values)) {
+    if (!key.startsWith('pending-set:') || job?.state === 'failed' || typeof job?.key !== 'string' || active.has(job.key)) continue;
+    active.add(job.key);
+    void runJob(job);
+  }
+}).catch(() => {});
 // Earlier versions kept a copy of the known words per language (the app now analyzes the page),
 // stored popup drafts and Card Creator state (both retired; Reading Mode is the companion), and
 // the last languages chosen in the popup (NeoAnki2's language pairs decide them now).
