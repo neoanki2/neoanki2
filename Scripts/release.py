@@ -26,6 +26,10 @@ WORK = ROOT / ".build/releases"
 STATE_ASSET = "release-state.json"
 # Posted by Scripts/post-local-validation.sh after the pre-push checks pass.
 VALIDATION_CONTEXT = "Local validation"
+# Wait for Apple processing until the Store builds can be submitted, so an
+# unattended release does not stop with uploads left unsubmitted.
+PUBLICATION_WAIT_SECONDS = 6 * 60 * 60
+PUBLICATION_POLL_SECONDS = 30
 SIGNING = Path.home() / "Library/Application Support/NeoAnki2 Signing"
 TAP = "neoanki2/homebrew-tap"
 
@@ -546,19 +550,21 @@ class Release:
              "--draft=false", "--latest=" + ("true" if "homebrew" in self.state["selected"] else "false")])
 
     def publish_until_ready(self, wait_seconds):
+        # Apple processing usually takes minutes but can take hours. Each check
+        # reads GitHub and App Store Connect, so poll at a modest interval.
         deadline = time.monotonic() + wait_seconds
         errors, waiting = self.publish()
         if waiting and not errors:
             print("Waiting for Apple processing/cancellation; completed channels are retained.", flush=True)
         while waiting and not errors and time.monotonic() < deadline:
-            time.sleep(min(5, max(0, deadline - time.monotonic())))
+            time.sleep(min(PUBLICATION_POLL_SECONDS, max(0, deadline - time.monotonic())))
             errors, waiting = self.publish()
         return errors, waiting
 
 
 def iphone_identity(state):
-    """The iOS version/build the phone receives once this release is published."""
-    if "ios" in state["selected"]:
+    """The iOS version/build this release delivers to the phone."""
+    if "ios" in state.get("selected", ()):
         return {"version": state["version"], "build": state["build"]}
     ios = state["channels"]["ios"]
     return {"version": ios["version"], "build": ios["build"]}
@@ -605,11 +611,27 @@ def prepare_release_iphone(release):
     print("IPHONE_DEPLOY_STATUS=prepared", flush=True)
 
 
+def deliver_release_iphone(release, device=None):
+    """Prepare the signed phone update, then install it at once.
+
+    Runs while Apple processes the Store uploads, so the phone does not wait for
+    publication. Returns the installation error, or None. When preparation is
+    deferred, the installation runs after publication instead.
+    """
+    prepare_release_iphone(release)
+    if release.state.get("local_iphone", {}).get("status", "planned") == "planned":
+        return None
+    try:
+        install_release_iphone(release, device)
+    except Exception as error:
+        return str(error)
+    return None
+
+
 def install_release_iphone(release, device=None):
-    """Finish local delivery independently of the already published channels."""
+    """Finish local delivery independently of the Store channels' progress."""
     state = release.state
-    ios = state["channels"]["ios"]
-    identity = {"version": ios["version"], "build": ios["build"], "sourceRevision": state["revision"]}
+    identity = {**iphone_identity(state), "sourceRevision": state["revision"]}
     local = state.setdefault("local_iphone", {"status": "planned"})
     device = device or local.get("requested_device")
     if device:
@@ -652,7 +674,8 @@ def install_release_iphone(release, device=None):
         local.pop("error", None)
         release.save()
         command = [str(ROOT / "Scripts/deploy-iphone.sh"), "--source-dir", str(release.source),
-                   "--resume" if resume else "--output", str(output), "--version", ios["version"], "--build", ios["build"],
+                   "--resume" if resume else "--output", str(output), "--version", identity["version"],
+                   "--build", identity["build"],
                    "--signing-dir", str(release.signing)]
         if device:
             command += ["--device", device]
@@ -703,8 +726,9 @@ def main(argv=None):
     mode.add_argument("--status", action="store_true", help="read-only latest release/Apple state")
     parser.add_argument("--version", help="optional explicit shared version, greater than all existing versions")
     parser.add_argument("--notes", default="Bug fixes and reliability improvements.", help="App Store What's New and release notes")
-    parser.add_argument("--wait-seconds", type=int, default=600,
-                        help="bounded Apple processing/cancellation wait (default 600; 0 returns a checkpoint immediately)")
+    parser.add_argument("--wait-seconds", type=int, default=PUBLICATION_WAIT_SECONDS,
+                        help="bounded Apple processing/cancellation wait, so an unattended release still "
+                             "submits (default 21600, six hours; 0 returns a checkpoint immediately)")
     parser.add_argument("--config", type=Path, default=SIGNING / "app-store-connect.json")
     parser.add_argument("--signing-dir", type=Path, default=SIGNING)
     parser.add_argument("--device", help="target iPhone name, CoreDevice identifier, or UDID for local installation")
@@ -828,6 +852,7 @@ def main(argv=None):
         defer_iphone = args.defer_iphone or local_iphone.get("deferred", False)
         print("Release " + state["version"] + ": " + ", ".join(state["selected"]), flush=True)
         errors, waiting = {}, {}
+        phone_attempted = False
         if not state.get("complete"):
             release.validate()
             # Build unsigned Store archives and the notarized DMG concurrently;
@@ -840,14 +865,18 @@ def main(argv=None):
             if defer_iphone:
                 errors, waiting = release.publish_until_ready(args.wait_seconds)
             else:
-                # Prepare the phone update while Apple processes the Store uploads.
+                # Prepare and install the phone update while Apple processes the Store uploads.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    preparing = pool.submit(prepare_release_iphone, release)
+                    delivering = pool.submit(deliver_release_iphone, release, args.device)
                     errors, waiting = release.publish_until_ready(args.wait_seconds)
-                    preparing.result()
+                    phone_error = delivering.result()
+                # A failed early installation is reported once; resume retries it.
+                phone_attempted = state.get("local_iphone", {}).get("status", "planned") != "planned"
+                if phone_error:
+                    errors["iphone"] = phone_error
         else:
             release.finish_publication()
-        if state.get("complete") and not defer_iphone:
+        if state.get("complete") and not defer_iphone and not phone_attempted:
             try:
                 install_release_iphone(release, args.device)
             except Exception as error:

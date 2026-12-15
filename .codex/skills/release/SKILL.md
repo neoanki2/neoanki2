@@ -121,7 +121,9 @@ before using the controller for publication.
 After source integration, the command handles change detection, version
 reservation, relevant headless checks, parallel builds, signing, Store
 upload/submission, Homebrew publication, and receipts.
-After publication finishes, it also runs the local iPhone deployment automatically.
+It also runs the local iPhone deployment automatically as soon as the signed
+update is ready, while Apple processes the Store uploads. It waits up to six
+hours for that processing, so an unattended release still submits.
 Do not reconstruct these phases or invoke the retired per-platform/fast/ship
 entry points. Do not run a release merely because the user asks to develop or
 edit the release process.
@@ -132,7 +134,7 @@ edit the release process.
 - Every selected artifact uses the same marketing version and build. Unchanged
   apps retain their last version and skip that release number. Do not allocate
   independent Store/Homebrew versions.
-- The controller reuses exact-tree CI evidence or runs relevant headless tests
+- The controller reuses exact-tree pre-push validation or runs relevant headless tests
   when that evidence is unavailable. Do not add broad UI journeys,
   screenshot capture, fresh privacy browser reviews, physical acceptance, or
   independent review ceremonies to routine publication. Add checks only for the
@@ -159,13 +161,13 @@ edit the release process.
   release with no newer Mac version needs no local upgrade. Do not install
   TestFlight or manipulate Store containers; no other GUI interaction is allowed.
 - Every release also includes updating the user's paired iPhone. The controller
-  invokes `./Scripts/deploy-iphone.sh` with pinned source and the latest released
-  iOS version/build, verifies the device-reported installed version, and saves
+  invokes `./Scripts/deploy-iphone.sh` with pinned source and this release's
+  iOS version/build (the latest released one for a Mac-only release), verifies the device-reported installed version, and saves
   local receipts and live `IPHONE_DEPLOY_*` telemetry. A Mac-only release keeps
   the latest iOS version. An already-current phone skips installation. Do not
   launch the app as a delivery gate or repeat a successful deployment.
   Preparation requires no phone. Do not request connection/unlock before CI,
-  publication, build, and signing finish. Do not ask the user to keep the phone
+  build, and signing finish. Do not ask the user to keep the phone
   awake or confirm readiness. An available wired/wireless paired phone is used
   automatically. Only if the installer emits `waiting_for_device`, tell the user
   the update is ready and to connect the phone; connection is detected without a

@@ -147,9 +147,15 @@ class PlanningTests(unittest.TestCase):
     def test_deferred_phone_skips_preparation_and_installs_only_on_explicit_resume(self):
         self.one_command_release(defer_phone=True)
 
-    def one_command_release(self, block_phone=False, defer_phone=False):
+    def test_signed_phone_update_installs_while_apple_processes_the_store_uploads(self):
+        self.one_command_release(early_phone=True)
+
+    def test_failed_early_phone_install_is_reported_once_and_resumed(self):
+        self.one_command_release(early_phone=True, block_phone=True)
+
+    def one_command_release(self, block_phone=False, defer_phone=False, early_phone=False):
         self.write('Sources/NeoAnkiIOS/Home.swift','after')
-        calls=[];owner=self
+        calls=[];owner=self;installing=threading.Event()
         class Hub:
             repository='example/app'
             def baseline(inner):return copy.deepcopy(owner.baseline),[]
@@ -179,25 +185,37 @@ class PlanningTests(unittest.TestCase):
                 inner.save(remote=True)
             def publish_until_ready(inner,seconds):
                 calls.append(('publish',inner.state['selected']))
+                if early_phone:
+                    # Apple is still processing: the prepared update installs meanwhile.
+                    owner.assertTrue(installing.wait(10))
                 inner.state['channels']['ios']={'version':inner.state['version'],'build':inner.state['build'],
                     'revision':inner.state['revision'],'inputs':inner.state['inputs']['ios']}
                 inner.state['complete']=True;inner.save(remote=True)
                 return {},{}
         def install(release, device):
-            calls.append(('iphone',release.state['channels']['ios']['version']))
-            if block_phone and len([c for c in calls if c[0]=='iphone']) == 1:
-                release.state['local_iphone']={'status':'blocked'}
+            calls.append(('iphone',controller.iphone_identity(release.state)['version']))
+            if not release.state['complete']:
+                calls.append(('iphone-before-publication',))
+            try:
+                if block_phone and len([c for c in calls if c[0]=='iphone']) == 1:
+                    release.state['local_iphone']={'status':'blocked'}
+                    release.save()
+                    raise RuntimeError('No available paired iPhone')
+                release.state['local_iphone']={'status':'installed'}
                 release.save()
-                raise RuntimeError('No available paired iPhone')
-            release.state['local_iphone']={'status':'installed'}
-            release.save()
+            finally:
+                installing.set()
+        def prepare(release):
+            calls.append(('prepare-iphone',release.state['complete']))
+            if early_phone:
+                release.state['local_iphone']={'status':'prepared'}
         # All effects are confined to this temporary Git repo and these fakes.
         with patch.object(controller,'ROOT',self.root),patch.object(controller,'WORK',self.root/'.build/releases'),\
              patch.object(controller,'GitHub',Hub),patch.object(controller,'Release',Release),\
              patch.object(controller.AppInputs,'load',return_value=self.inputs),\
              patch.object(controller,'preflight'),patch.object(controller,'make_api',return_value=(API(),'app')),\
              patch.object(controller,'install_release_iphone',side_effect=install),\
-             patch.object(controller,'prepare_release_iphone',side_effect=lambda r:calls.append(('prepare-iphone',r.state['complete']))),\
+             patch.object(controller,'prepare_release_iphone',side_effect=prepare),\
              patch.object(controller,'status',return_value={}):
             self.write('.gitignore','.build/\n')
             self.git('add','.');self.git('commit','-qm','merged release input')
@@ -220,6 +238,8 @@ class PlanningTests(unittest.TestCase):
         self.assertIn(('verify',{'':['MobileTests']}),calls)
         self.assertEqual([c for c in calls if c[0]=='publish'],[('publish',['ios'])])
         self.assertEqual([c for c in calls if c[0]=='iphone'],[('iphone','1.0.320')] * (2 if block_phone else 1))
+        # An early installation precedes publication; a failed one is retried only by the resume.
+        self.assertEqual(calls.count(('iphone-before-publication',)), 1 if early_phone else 0)
         # Resuming complete publication re-sends its checkpoint, which a failed upload may have missed.
         resumes = (1 if block_phone else 0) + (1 if defer_phone else 0)
         self.assertEqual([c for c in calls if c[0]=='finish-publication'],[('finish-publication','1.0.320')] * resumes)

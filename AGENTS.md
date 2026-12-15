@@ -83,11 +83,13 @@ endpoint registry, tests, and generated `docs/api/` artifacts together.
 - Every release also installs the latest released iOS version on the user's
   paired iPhone through `./Scripts/deploy-iphone.sh` and verifies the version
   reported by the device. Do not launch the app as an installation gate.
-  The controller uses its pinned source and the iOS channel's version/build;
+  The controller uses its pinned source and this release's iOS version/build;
   Mac-only releases retain the latest iOS version rather than inventing a new
   one. Use `--device NAME_OR_IDENTIFIER` if multiple iPhones are available.
-  Build/sign without the phone. Finish CI, publication, and phone preparation
-  before asking for any phone interaction. The installer automatically
+  Build/sign without the phone. The signed update installs as soon as it is
+  ready, while Apple processes the Store uploads; do not wait for Store
+  submission. Finish CI and phone preparation before asking for any phone
+  interaction. The installer automatically
   uses an available wired/wireless paired phone, skips an already-current app,
   and waits for connection only after the signed update is ready. Do not ask for
   an early unlock, a readiness confirmation, or keeping the phone awake during

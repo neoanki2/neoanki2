@@ -116,8 +116,10 @@ changes, although their bundle IDs, signatures, sandboxing, and binaries differ.
    source and the iOS version and build this release publishes (or the latest
    released iOS version for a Mac-only release). The build is logged in
    `iphone-N-prepare.log`; a failed preparation is retried after publication.
-   Once all selected channels are published/submitted, the controller resumes
-   that prepared update. It signs with the saved Ad Hoc
+   As soon as the signed update is ready, the controller installs it, still
+   while Apple processes the uploads; the phone does not wait for Store
+   submission. A failed installation is reported when the run ends and retried by
+   `--resume`. It signs with the saved Ad Hoc
    profiles before contacting the phone, installs in place on the paired iPhone,
    and verifies the version/build reported by the device. An already-current
    phone skips installation. Both the app and widget versions are checked before
@@ -127,7 +129,7 @@ changes, although their bundle IDs, signatures, sandboxing, and binaries differ.
    version number. Every release requires this verified iPhone installation as
    well as the applicable local Mac upgrade before the agent reports completion.
 
-No phone interaction is needed during CI, publication, building, or signing.
+No phone interaction is needed during CI, building, or signing.
 The installer uses an available wired/wireless paired iPhone automatically. If
 none is reachable after the signed update is ready, it emits
 `IPHONE_DEPLOY_STATUS=waiting_for_device` and waits up to ten minutes for a
@@ -172,7 +174,9 @@ retained when another channel is still processing or fails.
 ```
 
 The normal command resumes a pending release when current app inputs still match.
-It waits up to ten minutes for Apple processing/cancellation; `--wait-seconds 0`
+It waits up to six hours for Apple processing/cancellation, checking every 30
+seconds, and submits each Store build as soon as Apple finishes processing it.
+An unattended release therefore submits without a resume. `--wait-seconds 0`
 returns immediately with the resume command. Apple review itself is not waited
 on. Another version is never allocated just because processing is slow.
 The controller confirms that a superseded review is no longer active using
