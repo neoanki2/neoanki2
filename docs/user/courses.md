@@ -106,7 +106,8 @@ lesson item has no cards, so it never adds to due or new counts.
 A lesson document can contain headings, lists, tables, highlighted boxes,
 example sentences with translations and recordings, images, audio, and
 sections you open on request. Tap a small play button to hear a sentence
-while keeping your place. A wide table scrolls sideways. A long lesson
+while keeping your place. Table columns fit their content, and long text
+wraps; a table scrolls sideways only when it can't fit. A long lesson
 appears progressively as you scroll.
 
 To change a lesson's text, edit its item; see

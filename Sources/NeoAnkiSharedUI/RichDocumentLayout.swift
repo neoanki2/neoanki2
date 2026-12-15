@@ -137,13 +137,65 @@ public enum RichDocumentLayout {
 
     // MARK: Tables
 
-    /// The narrowest a table column gets before the table scrolls sideways.
-    public static let minimumColumnWidth: Double = 140
+    /// The narrowest a column of long content shrinks to, wrapping its text,
+    /// before the table scrolls sideways. Shorter content keeps its own width.
+    public static let minimumColumnWidth: Double = 100
+    /// The width of a column no cell measures, such as an empty ragged column.
+    public static let emptyColumnWidth: Double = 16
     /// Bounds a malformed span so one cell can't allocate a huge grid.
     public static let maximumColumnSpan = 64
 
-    public static func scrollingTableWidth(columnCount: Int) -> Double {
-        Double(max(1, columnCount)) * minimumColumnWidth
+    /// A measured cell: the columns it covers and its unwrapped content width.
+    public struct TableCellExtent: Equatable, Sendable {
+        public let column: Int
+        public let columnSpan: Int
+        public let idealWidth: Double
+
+        public init(column: Int, columnSpan: Int, idealWidth: Double) {
+            self.column = column
+            self.columnSpan = columnSpan
+            self.idealWidth = idealWidth
+        }
+    }
+
+    /// Column widths in the manner of an HTML auto-layout table. Each column
+    /// takes its widest cell's unwrapped width, so short content isn't padded
+    /// out. When those don't fit `available`, columns shrink toward their
+    /// minimum (`minimumColumnWidth`, or less for narrower content) in
+    /// proportion to how much they can give, wrapping their text. Below the
+    /// minimums, or with no `available` width, the minimums are returned and
+    /// the table scrolls. Spanning cells widen their columns evenly.
+    public static func tableColumnWidths(columnCount: Int, cells: [TableCellExtent],
+                                         available: Double?) -> [Double] {
+        guard columnCount > 0 else { return [] }
+        var ideal = Array(repeating: emptyColumnWidth, count: columnCount)
+        var minimum = ideal
+
+        func widen(_ widths: inout [Double], _ columns: Range<Int>, to target: Double) {
+            let current = columns.reduce(0) { $0 + widths[$1] }
+            guard target > current else { return }
+            let share = (target - current) / Double(columns.count)
+            for column in columns { widths[column] += share }
+        }
+
+        // Single-column cells settle their columns before spans add any excess.
+        for cell in cells.sorted(by: { $0.columnSpan < $1.columnSpan }) {
+            guard cell.idealWidth.isFinite else { continue }
+            let start = min(max(0, cell.column), columnCount - 1)
+            let columns = start..<min(columnCount, start + max(1, cell.columnSpan))
+            let width = max(0, cell.idealWidth)
+            widen(&ideal, columns, to: width)
+            widen(&minimum, columns, to: min(width, minimumColumnWidth * Double(columns.count)))
+        }
+        minimum = zip(minimum, ideal).map { min($0, $1) }
+
+        guard let available, available.isFinite else { return minimum }
+        let totalIdeal = ideal.reduce(0, +)
+        let totalMinimum = minimum.reduce(0, +)
+        if totalIdeal <= available { return ideal }
+        if totalMinimum >= available { return minimum }
+        let ratio = (available - totalMinimum) / (totalIdeal - totalMinimum)
+        return zip(minimum, ideal).map { $0 + ($1 - $0) * ratio }
     }
 
     /// One cell of a laid-out table row, in column order.
@@ -171,8 +223,8 @@ public enum RichDocumentLayout {
     }
 
     /// Places cells as HTML tables do: each cell takes the next free column
-    /// in its row, and row spans reserve columns in the rows below. SwiftUI
-    /// `Grid` has no row spans, so covered positions become placeholders.
+    /// in its row, and row spans reserve columns in the rows below. Rows are
+    /// laid out independently, so covered positions become placeholders.
     public static func tableGrid(_ rows: [DocumentTableRow]) -> TableGrid {
         struct Origin { let row: Int; let cell: Int; let column: Int; let columnSpan: Int; let lastRow: Int }
         var owner: [[Int: Origin]] = Array(repeating: [:], count: rows.count)
