@@ -112,6 +112,34 @@ test('a hover pauses the video after 350 ms on a word to inspect, and lets it pl
   assert.equal(back.tick(1000), null, 'Coming back within the grace keeps the hold.');
 });
 
+test('a word drawn again under a resting pointer keeps its dwell, its hold, and its Escape', () => {
+  const node = {};
+  const drawn = (key = 'plans', start = 13) => ({ key, state: 'unassessed', range: { startContainer: node, startOffset: start, endContainer: node, endOffset: start + 5 } });
+  const dwell = model.hoverHold();
+  dwell.move(drawn(), 0);
+  assert.equal(dwell.move(drawn(), 200), null, 'A reply redrawing the line mid-dwell is the same word.');
+  assert.equal(dwell.due(200), 150, 'The dwell keeps its start.');
+  assert.equal(dwell.tick(350), 'hold');
+  assert.equal(dwell.move(drawn(), 400), null);
+  assert.equal(dwell.move(null, 450), null);
+  assert.equal(dwell.tick(750), 'release', 'Redrawn, the held word still releases once the pointer leaves.');
+  const other = model.hoverHold();
+  other.move(drawn(), 0);
+  other.move(drawn('friends', 29), 200);
+  assert.equal(other.tick(350), null, 'Another word starts its own dwell.');
+  assert.equal(other.tick(550), 'hold');
+  const moved = model.hoverHold();
+  moved.move(drawn(), 0);
+  moved.move(drawn('plans', 20), 200);
+  assert.equal(moved.tick(350), null, 'The same word elsewhere on the line is another occurrence.');
+  const escaped = model.hoverHold();
+  escaped.move(drawn(), 0);
+  escaped.tick(350);
+  assert.equal(escaped.escape(), 'release');
+  escaped.move(drawn(), 400);
+  assert.equal(escaped.tick(2000), null, 'Escape still lets a redrawn word go until the pointer leaves it.');
+});
+
 test('a hover owes nothing on a paused video, nor on a known word without Option/Alt', () => {
   const paused = model.hoverHold();
   assert.equal(paused.move(word(), 0, { paused: true }), null);

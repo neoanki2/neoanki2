@@ -295,6 +295,10 @@ try {
     video.currentTime = 6;
   }));
   await watch.locator('video').evaluate(video => video.play());
+  // The pointer arrives over a drawn line: its cue shown, analyzed, and "plans" underlined.
+  await subtitle.filter({ hasText: 'she made new plans' }).waitFor();
+  await watch.waitForFunction(() => !document.querySelector('[data-neoanki-subtitle]')?.hasAttribute('data-neoanki-pending'));
+  await underlined(watch, 'plans', ['neoanki-new']);
   await watch.mouse.move(wordPoint.x, wordPoint.y);
   await watch.waitForFunction(heldBeforeTheEnd, null, { timeout: 3000 });
   await watch.mouse.move(5, 5);
