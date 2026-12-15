@@ -292,6 +292,11 @@ test('two sentences in one caption: the word\'s sentence is mined, with the capt
   assert.deepEqual([body.itemSource.excerpt, body.itemSource.locator.seconds], ['Ana waved.', 9]);
   // The first sentence of the caption, for a word in it.
   assert.equal(model.lineSentence(lecture, caption, onLine(caption, 'missed')).text, 'I missed it.');
+  // A selection that took the space before the word stays in the word's sentence.
+  const spaced = { ...selection, start: selection.start - 1 };
+  assert.equal(caption.text[spaced.start], ' ');
+  assert.deepEqual(plain(model.lineSentence(lecture, caption, spaced)), lecture.sentences[3]);
+  assert.deepEqual(plain(model.sentenceBlock(phrase, spaced)), { text: 'Ana waved.', start: 0, end: 3 });
 });
 
 test('the subtitle line falls back to its phrase without the app\'s sentences, or when a selection crosses them', () => {

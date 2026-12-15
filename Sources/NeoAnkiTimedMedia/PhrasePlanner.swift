@@ -286,12 +286,8 @@ public struct PhrasePlanner: Sendable {
         return !(english && Self.endsWithEnglishAbbreviation(text))
     }
 
-    /// `text` ends with an English title or initialism whose period ends no sentence (Dr.,
-    /// U.S.), in an English transcript. Sentence segmentation uses it to keep "Dr. Smith" whole.
-    public func endsWithAbbreviation(_ text: String) -> Bool {
-        TimedTextLanguage.primary(language) == "en" && Self.endsWithEnglishAbbreviation(text)
-    }
-
+    /// The text ends with an English title or initialism whose period ends no phrase (Dr., U.S.).
+    /// NeoAnkiReading's `ReadingRules.endsWithAbbreviation` holds the same pattern for sentences.
     static func endsWithEnglishAbbreviation(_ text: String) -> Bool {
         let abbreviation = #"(?i)\b(dr|jr|mr|mrs|ms|prof|sr|st|vs)\."# + Self.closers + "$"
         let initialism = #"(?i)\b([a-z]\.){2,}"# + Self.closers + "$"

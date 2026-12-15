@@ -526,8 +526,19 @@ globalThis.NeoAnkiReadingModel = (() => {
   // line shows `phrase`, and the phrase's `textStart` places it in the transcript's `text`. Null
   // when the app sent no sentences (before they existed), the line isn't the phrase, or the
   // selection crosses sentences: the phrase stands in for the sentence, as before.
+  // A selection without the spaces around it: a drag or a double-click can take the space beside a
+  // word, which lies between two sentences.
+  function trimmedSelection(block) {
+    let { start, end } = block;
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return block;
+    while (start < end && /\s/u.test(block.text[start] || '')) start++;
+    while (end > start && /\s/u.test(block.text[end - 1] || '')) end--;
+    return { ...block, start, end };
+  }
+
   function lineSentence(transcript, phrase, block) {
     const { text, sentences } = transcript || {};
+    if (block) block = trimmedSelection(block);
     if (typeof text !== 'string' || !Array.isArray(sentences) || !sentences.length || !phrase || !block) return null;
     const { textStart, textEnd } = phrase;
     if (!Number.isInteger(textStart) || !Number.isInteger(textEnd) || block.text !== phrase.text
@@ -556,7 +567,8 @@ globalThis.NeoAnkiReadingModel = (() => {
     const sentence = phrase?.sentence;
     if (!sentence || !block) return null;
     const offset = phrase.textStart - sentence.textStart;
-    return { text: sentence.text, start: block.start + offset, end: block.end + offset };
+    const { start, end } = trimmedSelection(block);
+    return { text: sentence.text, start: start + offset, end: end + offset };
   }
 
   // What a mined phrase records: its sentence when the app found one that fits a recording, else

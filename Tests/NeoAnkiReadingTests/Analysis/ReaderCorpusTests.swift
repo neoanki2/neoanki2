@@ -204,6 +204,43 @@ private func frequentLearner(_ language: String, _ count: Int) async throws -> [
             && middle.suffix == " no. 'No,' said Lizzie, 'No, no.", "Up to 32 UTF-16 units on each side")
 }
 
+/// The context of the first occurrence of `selection` in `text`.
+private func context(_ text: String, _ selection: String, language: String = "en") -> ReadingContext {
+    let start = (text as NSString).range(of: selection).location
+    return ReadingSegmenter(language: language).context(in: text, start: start, end: start + selection.utf16.count, expression: selection)
+}
+
+@Test func selectionContextKeepsTitlesAndInitialismsInTheirSentence() {
+    // ICU alone ends a sentence after "Mr." here; the standard suppressions and the English rule keep it whole.
+    let text = "Mr. Smith went home."
+    for selection in ["home", "Mr", "Mr. Smith", "Smith"] {
+        #expect(context(text, selection).sentence == text, "\(selection)")
+    }
+    #expect(context(text, "Mr").initial && !context(text, "Smith").initial, "Smith follows a title, not a sentence end")
+    let two = "Dr. Smith arrived. Then she left."
+    #expect(context(two, "arrived").sentence == "Dr. Smith arrived.")
+    #expect(context(two, "Dr").sentence == "Dr. Smith arrived.")
+    #expect(context(two, "left").sentence == "Then she left." && context(two, "Then").initial)
+    #expect(context(two, "arrived. Then").sentence.isEmpty, "A selection across sentences has none")
+    let army = "She joined the U.S. Army in May. It was cold."
+    #expect(context(army, "Army").sentence == "She joined the U.S. Army in May.")
+    #expect(ReadingSegmenter(language: "en-GB").miningSentences(two).map(\.index) == [0, 19])
+}
+
+@Test func miningSentencesLeaveOtherLanguagesToICU() {
+    let japanese = "今日は晴れです。散歩に行きましょう。"
+    #expect(context(japanese, "晴れ", language: "ja").sentence == "今日は晴れです。")
+    #expect(context(japanese, "散歩", language: "ja").sentence == "散歩に行きましょう。")
+    let ukrainian = "Добрий день, друзі! Сьогодні ми говоримо про погоду."
+    #expect(context(ukrainian, "друзі", language: "uk").sentence == "Добрий день, друзі!")
+    #expect(context(ukrainian, "погоду", language: "uk").sentence == "Сьогодні ми говоримо про погоду.")
+    // The English titles are English only: in Ukrainian, "Dr." ends a sentence as ICU finds it.
+    let segmenter = ReadingSegmenter(language: "uk")
+    #expect(segmenter.miningSentences("Dr. Smith. Так.") == segmenter.sentences("Dr. Smith. Так."))
+    #expect(!ReadingRules.endsWithAbbreviation("Dr.", language: "uk") && ReadingRules.endsWithAbbreviation("(Dr.)", language: "en"))
+    #expect(!ReadingRules.endsWithAbbreviation("Madr.", language: "en") && !ReadingRules.endsWithAbbreviation("Dr. Smith", language: "en"))
+}
+
 @Test func aLongPageIsAnalyzedQuicklyInScreenSizedBatches() async throws {
     // About 150,000 characters of Japanese, the hardest language to join, analyzed 40 blocks at a time.
     var blocks: [ReadingBlock] = []

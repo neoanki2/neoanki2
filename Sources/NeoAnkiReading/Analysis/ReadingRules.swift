@@ -101,6 +101,27 @@ public enum ReadingRules {
         return Array(((selected.map { [$0.id] } ?? []) + others).prefix(max(0, limit)))
     }
 
+    /// `text` ends with an English title or initialism whose period ends no sentence (Dr., U.S.,
+    /// before any closing quotes or brackets), in English. `ReadingSegmenter.miningSentences`
+    /// joins such a sentence to the next; the phrase planner (NeoAnkiTimedMedia) applies the same
+    /// pattern to its phrase cuts.
+    public static func endsWithAbbreviation(_ text: String, language: String) -> Bool {
+        guard ReadingText.primaryLanguage(language) == "en" else { return false }
+        // Only a period, perhaps before closers, can end one: skip the regular expressions otherwise.
+        let scalars = text.unicodeScalars
+        guard let last = scalars.last(where: { !abbreviationClosers.contains($0) }), last == "." else { return false }
+        // Neither pattern crosses a space, and a word boundary at a space is one at the start of
+        // the text: matching the last space-free run alone is the same, and bounded by that run.
+        let run = String(scalars[(scalars.lastIndex(where: ReadingText.isJavaScriptSpace).map(scalars.index(after:)) ?? scalars.startIndex)...])
+        return run.range(of: englishTitle, options: .regularExpression) != nil
+            || run.range(of: englishInitialism, options: .regularExpression) != nil
+    }
+
+    private static let abbreviationClosers = Set(#""'”’»)]」』）】"#.unicodeScalars)
+    private static let closers = #"["'”’»)\]」』）】]*"#
+    private static let englishTitle = #"(?i)\b(dr|jr|mr|mrs|ms|prof|sr|st|vs)\."# + closers + "$"
+    private static let englishInitialism = #"(?i)\b([a-z]\.){2,}"# + closers + "$"
+
     /// Whether a word starts its sentence, given the sentence's text before it: nothing but spaces,
     /// opening quotes, brackets, and dashes; or an opening quote after punctuation and a space,
     /// which starts quoted speech ('No,' said Lizzie, 'No, no'), but not a quoted word (in “May”).

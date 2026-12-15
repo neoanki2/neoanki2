@@ -1,5 +1,6 @@
 import Foundation
 @testable import NeoAnkiAPI
+import NeoAnkiReading
 import Testing
 
 // POST /v1/reading/transcripts: the caption tracks a video page offers, planned into phrases by
@@ -308,4 +309,52 @@ private func cues(_ items: [(Double, Double, String)]) -> [[String: Any]] {
         ExpectedSentence(text: "Добрий день, друзі!", range: (0, 19), start: 20, end: 22, playback: (18.62, 22.2), coarse: false),
         ExpectedSentence(text: "Сьогодні ми говоримо про погоду.", range: (20, 52), start: 22.5, end: 27, playback: (20.8, 27.2), coarse: false),
     ])
+}
+
+// MARK: - Transcript sentences are lookup sentences
+
+@Test func eachTranscriptSentenceIsTheLookupSentenceOfItsWords() async throws {
+    let client = try await TranscriptClient.start()
+    // The Chrome companion sends a transcript sentence as a lookup's block: every word in it must
+    // find that same sentence, so the card's sentence matches the excerpt and the clip.
+    let requests: [(String, [String: Any])] = [
+        ("en", ["language": "en", "cues": cues([
+            (10, 13.5, "When the rain finally stopped this morning,"), (13.5, 17, "we walked down to the old river"),
+            (17, 20.5, "and watched the fishing boats."),
+        ])]),
+        ("en", ["language": "en", "cues": cues([(2, 5, "I missed it. Ana waved.")])]),
+        ("en", ["language": "en", "cues": cues([(3, 6, "Dr. Smith arrived. He sat down.")])]),
+        ("en", ["language": "en", "cues": cues([(1, 4, "Mr. Smith went home."), (4, 7, "The U.S. Army waited. Then it left.")])]),
+        ("en", ["language": "en", "cues": cues([(11, 13, "Are you coming"), (13, 14.5, ">> Yes, right now.")])]),
+        ("en", ["language": "en", "kind": "captions", "body": try captionFixture("english.srv1.xml")]),
+        ("en", ["language": "en", "kind": "captions", "body": try captionFixture("english.srv3.xml")]),
+        ("en", ["language": "en", "body": try captionFixture("lecture.srt")]),
+        ("en", ["language": "en", "kind": "recognized", "format": "json3", "body": try captionFixture("english-recognized.json3")]),
+        ("ja", ["language": "ja", "kind": "recognized", "format": "json3", "body": try captionFixture("japanese-recognized.json3")]),
+        ("ja", ["language": "ja", "cues": cues([(10, 13, "今日は晴れです。散歩に"), (13, 14.5, "行きましょう。")])]),
+        ("uk", ["language": "uk", "body": try captionFixture("ukrainian.vtt")]),
+        ("uk", ["language": "uk", "cues": cues([
+            (20, 22, "Добрий день, друзі!"), (22.5, 25, "Сьогодні ми говоримо"), (25, 27, "про погоду."),
+        ])]),
+        ("es", ["language": "es", "kind": "captions", "format": "json3", "body": try captionFixture("spanish-captions.json3")]),
+    ]
+    var checked = 0
+    for (language, track) in requests {
+        let answer = try await client.post(["language": language, "tracks": [track]])
+        #expect(answer.status == 200, "\(language): \(answer.body)")
+        let sentences = try #require(answer.body["sentences"] as? [[String: Any]])
+        #expect(!sentences.isEmpty, "\(language)")
+        let segmenter = ReadingSegmenter(language: language)
+        for sentence in sentences {
+            let text = try #require(sentence["text"] as? String)
+            let units = Array(text.utf16)
+            for word in segmenter.wordLike(text) {
+                let expression = String(decoding: units[word.index ..< word.end], as: UTF16.self)
+                let context = segmenter.context(in: text, start: word.index, end: word.end, expression: expression)
+                #expect(context.sentence == text, "\(language): \(expression) in \(text)")
+                checked += 1
+            }
+        }
+    }
+    #expect(checked > 100)
 }

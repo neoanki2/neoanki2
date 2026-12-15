@@ -129,8 +129,10 @@ globalThis.NeoAnkiReadingComposer = page => {
       withMedia.checked = true;
       label.append(' Screenshot and audio');
       // The clip and the moment follow the word's sentence; this says when they can't exactly.
-      const clipNote = model.mediaNote(picked.phrase);
-      if (clipNote) node('p', clipNote, form, { class: 'hint' });
+      // It goes with the recording: hidden when nothing will be recorded.
+      const note = model.mediaNote(picked.phrase);
+      const clipNote = note ? node('p', note, form, { class: 'hint' }) : null;
+      if (clipNote) withMedia.addEventListener('change', () => { clipNote.hidden = !withMedia.checked; });
       const mediaNote = node('p', '', form, { class: 'hint', hidden: '' });
       capturable = page.send('CanCapture').catch(() => ({ capture: true }));
       void capturable.then(result => {
@@ -138,6 +140,7 @@ globalThis.NeoAnkiReadingComposer = page => {
         mediaBlocked = true;
         withMedia.checked = false;
         withMedia.disabled = true;
+        if (clipNote) clipNote.hidden = true;
         mediaNote.hidden = false;
         mediaNote.textContent = result.reason || '';
       });

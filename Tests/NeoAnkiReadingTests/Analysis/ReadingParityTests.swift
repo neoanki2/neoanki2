@@ -90,6 +90,9 @@ private func compact(_ value: Any) -> String {
 struct ParityReport {
     var segments = 0, segmentsSame = 0, blocks = 0, blocksSame = 0
     var units = 0, unitsSame = 0
+    /// Contexts whose sentence the mining segmentation keeps whole across a title or initialism
+    /// (Mr. Bennet), where the JavaScript's plain ICU sentences ended one.
+    var titleJoins = 0
     var differences: [String] = []
 
     var unitShare: Double { units == 0 ? 1 : Double(unitsSame) / Double(units) }
@@ -123,11 +126,23 @@ private func parity(_ language: String) async throws -> ParityReport {
             let block = text.blocks[context["block"] as! Int]
             let start = context["start"] as! Int, end = context["end"] as! Int
             let expression = ReadingSegmenter.trim(UTF16Text(block).slice(start, end))
-            let actual = segmenter.context(in: block, start: start, end: end, expression: expression)
+            // The JavaScript cut blocks into ICU's plain sentences: with those, the context matches exactly.
+            let actual = segmenter.context(in: block, start: start, end: end, expression: expression,
+                                           sentences: segmenter.sentences(block))
             let expected = ReadingContext(sentence: context["sentence"] as! String, occurrence: context["occurrence"] as! Int,
                                           prefix: context["prefix"] as! String, suffix: context["suffix"] as! String,
                                           initial: context["initial"] as! Bool)
             if actual != expected { report.differences.append("\(text.slug)#\(context["block"]!) \(start)..<\(end): context \(actual) ≠ \(expected)") }
+            // Lookups use the mining sentences, which only join plain ones after a title or initialism.
+            let mined = segmenter.context(in: block, start: start, end: end, expression: expression)
+            if mined != actual {
+                report.titleJoins += 1
+                // A selection across a title ("Mr. Bennet") had no plain sentence and now has one.
+                let joined = (actual.sentence.isEmpty || mined.sentence.contains(actual.sentence))
+                    && mined.sentence.count > actual.sentence.count
+                    && mined.prefix == actual.prefix && mined.suffix == actual.suffix
+                if !joined { report.differences.append("\(text.slug)#\(context["block"]!) \(start)..<\(end): mined \(mined) ≠ \(actual)") }
+            }
         }
         for name in ["plain", "learner"] {
             let knownWords = ReadingCorpus.knownWords(snapshots[name]!, language: language)
@@ -186,7 +201,7 @@ func readingAnalysisMatchesTheExtensionsJavaScript(language: String) async throw
     let report = try await parity(language)
     if let path = ProcessInfo.processInfo.environment["NEOANKI_READING_PARITY_REPORT"] {
         let summary = "\(language): segments \(report.segmentsSame)/\(report.segments), blocks \(report.blocksSame)/\(report.blocks), "
-            + "units \(report.unitsSame)/\(report.units)\n" + report.differences.map { "  \($0)\n" }.joined()
+            + "units \(report.unitsSame)/\(report.units), title joins \(report.titleJoins)\n" + report.differences.map { "  \($0)\n" }.joined()
         let handle = FileHandle(forWritingAtPath: path) ?? {
             FileManager.default.createFile(atPath: path, contents: nil)
             return FileHandle(forWritingAtPath: path)!
@@ -200,5 +215,7 @@ func readingAnalysisMatchesTheExtensionsJavaScript(language: String) async throw
     #expect(report.unitShare >= 0.995, "\(language): \(report.unitsSame) of \(report.units) units")
     // Every known difference is listed in docs/testing/reading-parity.md; today there are none.
     #expect(report.differences.isEmpty, "\(report.differences.prefix(20).joined(separator: "\n"))")
+    // Pride and Prejudice's Mr. and Mrs. are joined; Ukrainian and Japanese sentences are ICU's alone.
+    #expect(language == "en" ? report.titleJoins > 0 : report.titleJoins == 0, "\(language): \(report.titleJoins) title joins")
     #expect(ReadingSegmenter.icuVersion == "78.3")
 }

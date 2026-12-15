@@ -255,6 +255,14 @@ test('a sentence timed by its whole caption says so, and the sentence the word i
   await view.composer.showComposer();
   const hint = view.page.panel.find(element => element.textContent === 'The clip covers the whole caption around this sentence.');
   assert.ok(hint && !hint.hidden, 'The composer says the clip and moment follow the caption.');
+  // Nothing recorded, nothing to say about the clip.
+  const media = view.page.panel.find(element => element.type === 'checkbox');
+  media.checked = false;
+  media.dispatch('change');
+  assert.equal(hint.hidden, true);
+  media.checked = true;
+  media.dispatch('change');
+  assert.equal(hint.hidden, false);
   const textarea = view.page.panel.find(element => element.tagName === 'TEXTAREA');
   assert.equal(textarea.value, 'Ana waved.');
   // A punctuation edit keeps the sentence the video's.

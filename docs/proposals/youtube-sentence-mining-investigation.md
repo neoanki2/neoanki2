@@ -103,7 +103,6 @@ For the first delivery, prioritize safe playback ownership, subtitle readiness, 
 
 ### Remaining work
 
-- The lookup segments its block without the transcript's abbreviation rules, so a transcript sentence such as *Dr. Smith arrived.* can return the card sentence *Smith arrived.* while the excerpt and clip cover the full sentence. Share one segmentation between lookups and transcripts.
 - Measure the latency targets on the installed app and a large library, and confirm caption-variant matching on live YouTube.
 - Two overlapping saves share one status line, so the newer status replaces the older one until it clears.
 
