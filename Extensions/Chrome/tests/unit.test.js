@@ -347,6 +347,21 @@ test('a video sends the app its caption tracks in the learning language, human c
   assert.deepEqual(captionTracksFor(undefined, 'es'), []);
 });
 
+test('caption tracks are ranked as the app ranks them: human, untranslated name, exact region, then order', () => {
+  const tracks = [
+    { baseUrl: '/t?1', languageCode: 'es', kind: 'recognized', name: 'Español (generados automáticamente)', vssId: 'a.es' },
+    { baseUrl: '/t?2', languageCode: 'es-419', kind: 'captions', name: 'Español (Latinoamérica)', vssId: '.es-419' },
+    { baseUrl: '/t?3', languageCode: 'es', kind: 'captions', name: 'Spanish (translated)', vssId: '.es.tr' },
+    { baseUrl: '/t?4', languageCode: 'ES', kind: 'captions', name: 'Español', vssId: '.es' },
+    { baseUrl: '/t?5', languageCode: 'es', kind: 'captions', name: 'Español (España)', vssId: '.es.ES' },
+  ];
+  const chosen = captionTracksFor(tracks, 'es');
+  assert.deepEqual(chosen.map(track => track.vssId), ['.es', '.es.ES', '.es-419', '.es.tr'],
+    'Exact-language human tracks keep YouTube\'s order; the cap drops the recognized track last.');
+  assert.deepEqual(chosen[0], tracks[3], 'Each track keeps its name and vssId, which tell same-language variants apart.');
+  assert.deepEqual(captionTracksFor(tracks, 'es-419').map(track => track.vssId), ['.es-419', '.es', '.es.ES', '.es.tr']);
+});
+
 test('captured media upload as raw bytes with their headers, and pairing asks for media.write', async () => {
   assert.ok(SCOPES.includes('media.write'));
   assert.deepEqual([...bytesOf(btoa('\x00\xffab'))], [0, 255, 97, 98]);

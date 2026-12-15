@@ -90,55 +90,88 @@ function playerCaptions() {
   const tracks = response.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
   return { videoId: String(details.videoId), title: String(details.title || ''), live: Boolean(details.isLive),
     tracks: tracks.map(track => ({ baseUrl: String(track.baseUrl || ''), languageCode: String(track.languageCode || ''),
-      kind: track.kind === 'asr' ? 'recognized' : 'captions',
+      kind: track.kind === 'asr' ? 'recognized' : 'captions', vssId: String(track.vssId || ''),
       name: String(track.name?.simpleText ?? (track.name?.runs || []).map(run => run.text).join('')) })) };
 }
 
-// Runs in the page (world MAIN): each track's captions as YouTube's json3. An empty answer means
-// YouTube wants the proof its player adds, so the track is turned on in the player and the
-// player's own caption request for this video, language, and kind is read again. YouTube
-// clears its resource timings, so the requests are observed as they happen.
-async function captionBodies(videoId, tracks) {
+// Runs in the page (world MAIN): each track's captions as YouTube's json3, '' where none is usable.
+// The tracks come ranked (captionTracksFor) and are read together, each read bounded by `readMs`.
+// A track ranked above the best body read directly may need the proof YouTube's player adds: it is
+// turned on in the player and the player's own request for it, seen within `playerMs`, is read
+// again. The first usable one ends the search, since nothing below it is preferred, so a usable
+// human body never waits on recognized captions. YouTube clears its resource timings, so the
+// requests are observed as they happen; the viewer's caption choice is put back after.
+async function captionBodies(videoId, tracks, { readMs = 3000, playerMs = 4000 } = {}) {
   const json3 = value => { const url = new URL(value, location.origin); url.searchParams.set('fmt', 'json3'); return url.href; };
+  // A body the app can plan: json3 with timed events (TimedTextParser). Anything else is missing.
+  const usable = body => { try { return JSON.parse(body).events.some(event => Number.isFinite(event?.tStartMs)); } catch { return false; } };
   // This function's own requests are in the timings too; only the player's carry its proof.
   const own = new Set();
   const read = async url => {
     own.add(json3(url));
-    try { const response = await fetch(json3(url), { credentials: 'include' }); return response.ok ? await response.text() : ''; }
-    catch { return ''; }
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), readMs);
+    try {
+      const response = await fetch(json3(url), { credentials: 'include', signal: deadline.signal });
+      const body = response.ok ? await response.text() : '';
+      return usable(body) ? body : '';
+    } catch { return ''; } finally { clearTimeout(timer); }
   };
-  const bodies = [];
-  for (const track of tracks) bodies.push(await read(track.baseUrl));
+  const bodies = await Promise.all(tracks.map(track => read(track.baseUrl)));
+  const best = () => { const index = bodies.findIndex(Boolean); return index < 0 ? tracks.length : index; };
   const player = document.getElementById('movie_player');
-  if (bodies.some(body => body.trim()) || typeof player?.setOption !== 'function') return bodies;
-  const requested = [];
+  if (best() === 0 || typeof player?.setOption !== 'function') return bodies;
+  const requested = [], used = new Set();
+  let heard = () => {};
   const observer = new PerformanceObserver(list => {
     for (const entry of list.getEntries()) if (entry.name.includes('/api/timedtext')) requested.push(entry.name);
+    heard();
   });
-  observer.observe({ type: 'resource', buffered: true });
+  // The player's request for this track: video, language, kind, and variant, where both sides name
+  // one (the `name` URL parameter, or a `vss_id`; unverified against live YouTube), and never one
+  // already read for another track.
   const matches = (name, track) => {
-    const params = new URL(name).searchParams;
-    return !own.has(json3(name)) && params.get('v') === videoId && params.get('lang') === track.languageCode
-      && (params.get('kind') === 'asr') === (track.kind === 'recognized');
+    const asked = new URL(name).searchParams, listed = new URL(track.baseUrl, location.origin).searchParams;
+    const vssId = asked.get('vss_id') ?? asked.get('vssId');
+    return !own.has(json3(name)) && !used.has(name) && asked.get('v') === videoId && asked.get('lang') === track.languageCode
+      && (asked.get('kind') === 'asr') === (track.kind === 'recognized')
+      && (!asked.get('name') || !listed.get('name') || asked.get('name') === listed.get('name'))
+      && (!vssId || !track.vssId || vssId === track.vssId);
   };
+  const requestFor = track => new Promise(resolve => {
+    const timer = setTimeout(() => done(), playerMs);
+    const done = url => { clearTimeout(timer); heard = () => {}; resolve(url); };
+    heard = () => { const url = requested.findLast(name => matches(name, track)); if (url) done(url); };
+    heard();
+  });
+  // The player's own tracklist entry, by vssId, where it lists one (unverified against live YouTube).
+  const entryFor = track => {
+    let listed = [];
+    try { listed = player.getOption?.('captions', 'tracklist'); } catch {}
+    return (Array.isArray(listed) ? listed : []).find(entry => track.vssId && (entry?.vss_id ?? entry?.vssId) === track.vssId);
+  };
+  let prior, loaded = true;
+  try { prior = player.getOption?.('captions', 'track'); } catch {}
+  // Without the player's module list, assume the viewer's captions module stays.
+  try { loaded = player.getOptions?.()?.includes?.('captions') ?? true; } catch {}
+  observer.observe({ type: 'resource', buffered: true });
   try {
     for (const [index, track] of tracks.entries()) {
+      if (index >= best()) break;
       try {
         player.loadModule?.('captions');
-        player.setOption('captions', 'track', { languageCode: track.languageCode, ...(track.kind === 'recognized' ? { kind: 'asr' } : {}) });
+        player.setOption('captions', 'track', entryFor(track)
+          ?? { languageCode: track.languageCode, ...(track.kind === 'recognized' ? { kind: 'asr' } : {}) });
       } catch { continue; }
       // A track the player never asks for (YouTube hides recognized captions beside human ones) stays empty.
-      let url;
-      for (let waited = 0; !url && waited < 4000; waited += 100) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        url = requested.findLast(name => matches(name, track));
-      }
-      if (url) bodies[index] = await read(url);
+      const url = await requestFor(track);
+      if (url) { used.add(url); bodies[index] = await read(url); }
     }
   } finally {
     observer.disconnect();
+    try { player.setOption('captions', 'track', prior ?? {}); } catch {}
+    if (!loaded) try { player.unloadModule?.('captions'); } catch {}
   }
-  try { player.setOption('captions', 'track', {}); } catch {}
   return bodies;
 }
 
@@ -156,7 +189,7 @@ async function captions(tabId, mode) {
   const chosen = captionTracksFor(player.tracks, mode.language);
   if (!chosen.length) throw new Error(`This video has no captions in ${languageName(mode.language, 'en')}.`);
   const [{ result: bodies = [] } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: captionBodies,
-    args: [player.videoId, chosen.map(({ baseUrl, languageCode, kind }) => ({ baseUrl, languageCode, kind }))] });
+    args: [player.videoId, chosen.map(({ baseUrl, languageCode, kind, vssId }) => ({ baseUrl, languageCode, kind, vssId }))] });
   const tracks = chosen.map((track, index) => ({ language: track.languageCode, kind: track.kind,
     ...(track.name ? { name: wellFormed(track.name) } : {}), body: wellFormed(bodies[index] || '') })).filter(track => track.body.trim());
   if (!tracks.length) throw notReady('YouTube hasn\'t shared the captions yet. Play the video for a moment.');
@@ -189,6 +222,21 @@ async function uploadCaptures(api, config, media, key) {
       : 'Saved without screenshot and audio: NeoAnki2 couldn\'t use this capture.' };
   }
   return { attached };
+}
+
+// The sender's tab as pixels, or null: Chrome captures whichever tab is active in the window, so
+// the capture counts only when the sender's tab is active there before and after it and no tab
+// was activated in that window meanwhile. Without it the page saves no screenshot, keeping audio.
+async function captureTab({ id, windowId }) {
+  const showing = async () => { try { const tab = await chrome.tabs.get(id); return Boolean(tab?.active) && tab.windowId === windowId; } catch { return false; } };
+  if (!(await showing())) return null;
+  let switched = false;
+  const watch = info => { if (info.windowId === windowId) switched = true; };
+  chrome.tabs.onActivated.addListener(watch);
+  try {
+    const image = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 92 });
+    return !switched && (await showing()) ? image : null;
+  } finally { chrome.tabs.onActivated.removeListener(watch); }
 }
 
 async function handle(message, sender) {
@@ -226,9 +274,7 @@ async function handle(message, sender) {
   if (message.type === 'neoankiReadingLookup') return lookup(message, mode);
   if (message.type === 'neoankiReadingDecks') return decks(mode);
   if (message.type === 'neoankiReadingCaptions') return captions(tabId, mode);
-  if (message.type === 'neoankiReadingCaptureTab') {
-    return chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 92 });
-  }
+  if (message.type === 'neoankiReadingCaptureTab') return captureTab(sender.tab);
   if (message.type === 'neoankiReadingRememberDeck') {
     const { deckID } = message;
     if (deckID !== '' && (typeof deckID !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(deckID))) {

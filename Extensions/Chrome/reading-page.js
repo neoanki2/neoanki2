@@ -26,6 +26,12 @@
   const WORD_PANEL_HEIGHT = 300;
   // How long a judgment's message keeps its Undo.
   const UNDO_MILLISECONDS = 8000;
+  // Video mining analyzes the subtitle phrases about to be said in a lane of its own, one request at
+  // a time and never in the screen's slots, so each phrase can draw on the frame it appears
+  // (`model.upcomingPhrases`, `model.cachedUsable`). The cache keeps a few hundred phrases.
+  const LOOKAHEAD = { seconds: 30, characters: 600 }, LOOKAHEAD_ENTRIES = 300;
+  // Resting the pointer on a word of the subtitle line pauses the video (`model.hoverHold`).
+  const HOVER = { dwell: 350, grace: 300 };
   const send = async (action, data) => {
     const reply = await chrome.runtime.sendMessage({ type: `neoankiReading${action}`, ...data });
     if (reply?.error) throw Object.assign(new Error(reply.error), { status: reply.status });
@@ -57,6 +63,15 @@
   // What each word showed while it followed your reviews, by match key, as the panel last saw it
   // with no judgment of yours: Use review history goes back to it at once.
   const baselines = new Map();
+  // Video mining's lookahead: phrase analyses by `model.lookaheadKey`, the phrases queued for the
+  // next request and those on their way (`aheadWaiting`, keys), the phrase on the line, and the
+  // newest reply's packs. Lookahead failures back off on their own (`aheadRetryAt`).
+  let ahead = model.lookaheadCache(LOOKAHEAD_ENTRIES), aheadQueue = [], aheadBusy = false, aheadTimer, aheadRetryAt = 0,
+    aheadBackoff = 0, aheadOffline = false, packIds = null, linePhrase = null;
+  const aheadWaiting = new Set();
+  // The hover over the subtitle line (`hoverRoot`) and the hold it took (`hoverToken`); `panelHold` is
+  // the hold the open word panel owns. Tokens come from video-page.js `hold()`.
+  let hover = model.hoverHold(HOVER), hoverToken = null, panelHold = null, hoverTimer, hoverFrame = 0, pointer = null, hoverRoot = null;
 
   const mainRoot = () => video?.root() || document.querySelector('main, [role="main"]') || document.querySelector('article') || document.body;
   // Single-page apps can replace <main>; the next pass then collects the new root.
@@ -102,6 +117,8 @@
         positions.get(part.node).push({ word, lower: Math.max(0, start - part.start), upper: Math.min(part.node.length, end - part.start) });
       }
     }
+    // A pointer resting on the line before its words arrived finds its word now.
+    hoverSoon();
   }
 
   // Shows `word` as the app reported it, or as a change on the page made it (`expected`).
@@ -188,8 +205,10 @@
         if (text.unchanged(blockData.get(block)?.group, group)) continue;
         forget(block);
         for (const part of group.parts) groups.set(part.node, group);
-        blockData.set(block, { id: idOf(block), group, words: [], epoch: -1 });
-        queue.set(block, false);
+        const data = { id: idOf(block), group, words: [], epoch: -1,
+          phrase: block === video?.root() && linePhrase?.text === group.text ? linePhrase : undefined };
+        blockData.set(block, data);
+        if (!drawCached(block, data)) queue.set(block, false);
       }
     }
     // A block hidden by an attribute change is still connected but no longer collected.
@@ -199,6 +218,8 @@
     }
     dirty.clear();
     for (const block of [...blockData.keys()]) if (!block.isConnected) forget(block);
+    listenHover();
+    markPending();
     updateBadge();
     pump();
   }
@@ -231,10 +252,29 @@
     pump();
   }
 
-  // After a judgment: analyze every block again, those that show `key` first.
+  // After a judgment: analyze every block again, those that show `key` first, and the phrases ahead.
   function judged(key) {
     epoch++;
+    ahead.clear();
     outdate(data => Boolean(key) && data.words.some(word => word.key === key));
+    planAhead();
+  }
+
+  // The newest reply's Known Words version and packs (`order`). A new version (a review, or another
+  // device) has every block but `except` analyzed again; a new version or packs empty the lookahead
+  // cache. True when the reply's analyses are current at the epoch that follows.
+  function noteReply(result, number, sentEpoch, except) {
+    if (!order.newest(number)) return false;
+    ahead.observe(result);
+    packIds = result.packIds ?? null;
+    let advanced = false;
+    if (version !== null && result.version !== version && sentEpoch === epoch) {
+      epoch++;
+      outdate(() => false, except);
+      advanced = true;
+    }
+    version = result.version;
+    return advanced;
   }
 
   async function analyze(list, screen) {
@@ -246,7 +286,10 @@
       if (requested !== session) return;
       offline = false;
       backoff = 0;
+      // NeoAnki2 answers again: a lookahead that couldn't reach it tries again.
+      if (aheadOffline) aheadRetryAt = aheadBackoff = 0;
       const units = new Map((result?.blocks || []).map(value => [value.id, value.units || []]));
+      const drawn = [];
       for (const { block, data } of sent) {
         // A block collected again meanwhile waits for its own answer.
         // A reply asked before a judgment draws only a block with no words yet; the block is
@@ -254,15 +297,14 @@
         if (blockData.get(block) !== data || !model.drawable({ sent: sentEpoch, rendered: data.epoch, current: epoch })) continue;
         render(data, units.get(data.id) || [], sentEpoch);
         data.epoch = sentEpoch;
+        drawn.push(data);
       }
       // Known Words changed in the app (a review, or another device): the rest of the page too.
-      if (order.newest(number)) {
-        if (version !== null && result.version !== version && sentEpoch === epoch) {
-          epoch++;
-          outdate(() => false, new Set(list));
-        }
-        version = result.version;
-      }
+      const current = noteReply(result, number, sentEpoch, new Set(list));
+      // The subtitle line's own analysis draws its phrase at once when it shows again.
+      for (const data of drawn) if (data.phrase) remember(data.phrase, units.get(data.id) || [], result, current ? epoch : sentEpoch);
+      markPending();
+      planAhead();
     } catch (error) {
       if (requested !== session) return;
       for (const { block, data } of sent) if (blockData.get(block) === data && !queue.has(block)) queue.set(block, false);
@@ -279,6 +321,127 @@
         pump();
       }
     }
+  }
+
+  // Video mining's lookahead (`LOOKAHEAD`). The cache key of a phrase of the loaded `listing`
+  // (video-page.js `transcript()`), and whether its cached analysis draws the line.
+  const aheadKey = (phrase, listing = video?.transcript?.()) =>
+    listing ? model.lookaheadKey({ videoId: listing.videoId, track: listing.track, phrase, language: mode.language, packId: mode.packId }) : null;
+  const aheadVerdict = key => model.cachedUsable({ entry: key ? ahead.get(key) : undefined, epoch, version, packIds });
+
+  function remember(phrase, units, result, sentEpoch) {
+    const key = aheadKey(phrase);
+    if (key) ahead.set(key, { units, version: result.version, packIds: result.packIds ?? null, epoch: sentEpoch });
+  }
+
+  // The subtitle line drawn from its phrase's cached analysis, as it appears. True when the line
+  // needs no analysis of its own; one asked before a judgment draws and is analyzed again.
+  function drawCached(block, data) {
+    if (!linePhrase || block !== video?.root() || linePhrase.text !== data.group.text) return false;
+    const key = aheadKey(linePhrase), verdict = aheadVerdict(key);
+    if (verdict === 'miss') return false;
+    const entry = ahead.get(key);
+    render(data, entry.units, entry.epoch);
+    data.epoch = entry.epoch;
+    return verdict === 'draw';
+  }
+
+  // A lookahead reply for the phrase on the line, which still waits for its own: drawn now.
+  function drawLine() {
+    const line = video?.root(), data = line && blockData.get(line);
+    if (data && data.epoch < 0 && drawCached(line, data)) queue.delete(line);
+    markPending();
+  }
+
+  // The subtitle line shows `data-neoanki-pending` until an analysis has drawn it; a line of known
+  // words alone is drawn without underlines.
+  function markPending() {
+    const line = video?.root();
+    if (!line) return;
+    const data = blockData.get(line);
+    line.toggleAttribute('data-neoanki-pending', Boolean(line.textContent) && !(data?.epoch >= 0 && data.group.text === line.textContent));
+  }
+
+  // The video element of the player the line is in, for its time and whether it plays.
+  function playerVideo() {
+    const player = video?.root()?.closest('#movie_player');
+    return player?.querySelector('video.html5-main-video') || player?.querySelector('video') || null;
+  }
+
+  // Plans the lookahead from the phrase on the line (`model.replan`): a seek or a jump plans from the
+  // destination and drops what was queued. The line's own phrase is the screen's to analyze.
+  function planAhead() {
+    const listing = mode && video?.transcript?.();
+    if (!listing) { aheadQueue = []; return; }
+    aheadQueue = model.replan(aheadQueue, listing.phrases, listing.index, { ...LOOKAHEAD, time: playerVideo()?.currentTime,
+      cached: phrase => phrase.id === linePhrase?.id || aheadWaiting.has(aheadKey(phrase, listing))
+        || aheadVerdict(aheadKey(phrase, listing)) === 'draw' });
+    pumpAhead();
+  }
+
+  // Sends the queued phrases, one block each, while no lookahead request is on its way and neither
+  // lane is backing off.
+  function pumpAhead() {
+    clearTimeout(aheadTimer);
+    aheadTimer = undefined;
+    if (!mode || aheadBusy || !aheadQueue.length) return;
+    const wait = Math.max(retryAt, aheadRetryAt) - Date.now();
+    if (wait > 0) { aheadTimer = setTimeout(pumpAhead, wait); return; }
+    const listing = video?.transcript?.();
+    const phrases = aheadQueue;
+    aheadQueue = [];
+    if (listing) void analyzeAhead(phrases, listing);
+  }
+
+  async function analyzeAhead(phrases, listing) {
+    const requested = session, sentEpoch = epoch, number = order.next();
+    const keys = phrases.map(phrase => aheadKey(phrase, listing));
+    aheadBusy = true;
+    for (const key of keys) aheadWaiting.add(key);
+    try {
+      const result = await send('Analyze', { blocks: phrases.map(phrase => ({ id: String(phrase.id), text: phrase.text })) });
+      if (requested !== session) return;
+      aheadRetryAt = aheadBackoff = 0;
+      aheadOffline = false;
+      const current = noteReply(result, number, sentEpoch, new Set());
+      const units = new Map((result?.blocks || []).map(value => [value.id, value.units || []]));
+      phrases.forEach((phrase, index) => ahead.set(keys[index], { units: units.get(String(phrase.id)) || [], version: result.version,
+        packIds: result.packIds ?? null, epoch: current ? epoch : sentEpoch }));
+      drawLine();
+    } catch (error) {
+      // The subtitle line still reads and the screen's analysis goes on; the lookahead waits.
+      if (requested !== session) return;
+      aheadOffline = !error.status;
+      aheadBackoff = Math.min(aheadBackoff * 2 || 30000, 300000);
+      aheadRetryAt = Date.now() + aheadBackoff;
+    } finally {
+      if (requested === session) {
+        aheadBusy = false;
+        for (const key of keys) aheadWaiting.delete(key);
+        planAhead();
+      }
+    }
+  }
+
+  // video-page.js shows `phrase` on the subtitle `line` (null: none). A phrase analyzed ahead draws
+  // now, on the frame it appears, rather than after a mutation's 120 ms; the lookahead moves on.
+  function lineShown(line, phrase) {
+    if (!mode) return;
+    linePhrase = phrase ?? null;
+    if (phrase && aheadVerdict(aheadKey(phrase)) !== 'miss') { dirty.add(line); work(); } else markPending();
+    planAhead();
+  }
+
+  // Another video, player element, or ad, or Stop (video-page.js): the panel, the hover, and the
+  // lookahead belonged to the one before.
+  function sessionChanged() {
+    // A panel saving its sentence stays open, so a failed save can still be retried; the session
+    // already let its hold go.
+    if (selection?.pending && selection.composing) panelHold = null;
+    else close();
+    resetHover();
+    aheadQueue = [];
+    linePhrase = null;
   }
 
   // Collect only the blocks a mutation touched (`text.touch`). Removed blocks are dropped in the
@@ -309,6 +472,70 @@
     return { expression, block: text.blockContext(group, start, end), unit, rect: range.getBoundingClientRect() };
   }
 
+  // The word drawn at a point on the page, if any.
+  function wordAt(x, y) {
+    const caret = document.caretRangeFromPoint(x, y);
+    const hit = caret && positions.get(caret.startContainer)?.find(value =>
+      caret.startOffset >= value.lower && caret.startOffset <= value.upper
+      && Array.from(value.word.range.getClientRects()).some(rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom));
+    return hit?.word ?? null;
+  }
+
+  // Hover on the subtitle line (`HOVER`): followed once a frame, the hold taken and released as
+  // `model.hoverHold` says. A hold the panel took over is the panel's to release.
+  function listenHover() {
+    const line = video?.root() ?? null;
+    if (line === hoverRoot) return;
+    hoverRoot?.removeEventListener('pointermove', hovered);
+    hoverRoot?.removeEventListener('pointerleave', unhovered);
+    hoverRoot = line;
+    line?.addEventListener('pointermove', hovered, { passive: true });
+    line?.addEventListener('pointerleave', unhovered);
+  }
+
+  function hovered(event) {
+    pointer = { x: event.clientX, y: event.clientY, altKey: event.altKey };
+    hoverSoon();
+  }
+
+  function hoverSoon() {
+    if (!pointer || hoverFrame) return;
+    hoverFrame = requestAnimationFrame(() => {
+      hoverFrame = 0;
+      if (pointer) hoverDo(hover.move(wordAt(pointer.x, pointer.y), performance.now(), { altKey: pointer.altKey, paused: paused() }));
+    });
+  }
+
+  function unhovered() {
+    pointer = null;
+    hoverDo(hover.move(null, performance.now()));
+  }
+
+  const paused = () => playerVideo()?.paused ?? false;
+
+  function hoverDo(action) {
+    if (!mode) return;
+    // The panel's hold stays the panel's: a hover over the line while it is open owns nothing.
+    if (action === 'hold') { const token = video?.hold(); hoverToken = token === panelHold ? null : token; }
+    if (action === 'release') {
+      if (hoverToken !== null) video?.release(hoverToken);
+      hoverToken = null;
+    }
+    clearTimeout(hoverTimer);
+    const wait = hover.due(performance.now());
+    hoverTimer = wait === undefined ? undefined : setTimeout(() => hoverDo(hover.tick(performance.now(), { paused: paused() })), wait);
+  }
+
+  function resetHover() {
+    clearTimeout(hoverTimer);
+    cancelAnimationFrame(hoverFrame);
+    hoverTimer = undefined;
+    hoverFrame = 0;
+    if (hoverToken !== null) video?.release(hoverToken);
+    hoverToken = null;
+    hover = model.hoverHold(HOVER);
+  }
+
   // Click an underlined word to open it. Known and ignored words open with Option/Alt-click,
   // so an ordinary click on them still selects text.
   function findSelection(event) {
@@ -321,15 +548,12 @@
       return;
     }
     if (event.type !== 'pointerup' || event.button !== 0) return;
-    const caret = document.caretRangeFromPoint(event.clientX, event.clientY);
-    const hit = caret && positions.get(caret.startContainer)?.find(value =>
-      caret.startOffset >= value.lower && caret.startOffset <= value.upper
-      && Array.from(value.word.range.getClientRects()).some(rect => event.clientX >= rect.left
-        && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom));
-    if (hit && model.opensOnClick(hit.word.state, event.altKey)) {
-      const capture = captureFrom(hit.word.range, hit.word);
+    const word = wordAt(event.clientX, event.clientY);
+    if (word && model.opensOnClick(word.state, event.altKey)) {
+      const capture = captureFrom(word.range, word);
       if (capture) void open(capture);
-    } else { close(); }
+    // A click elsewhere while the cards are being saved keeps the panel, and the video paused.
+    } else if (!(selection?.pending && selection.composing)) close();
   }
 
   const closeButton = parent => globalThis.NeoAnkiReadingPanel.closeButton(parent, () => close(true));
@@ -362,13 +586,14 @@
   // changed meanwhile (then the rest of the page follows). An earlier failure is retried now.
   function refresh() {
     if (!mode) return;
-    retryAt = backoff = 0;
+    retryAt = backoff = aheadRetryAt = aheadBackoff = 0;
     clearTimeout(retryTimer);
     if (rootMoved()) schedule();
     for (const [block] of blockData) {
       if (!queue.has(block) && text.viewportDistance(block.getBoundingClientRect()) === 0) queue.set(block, false);
     }
     pump();
+    planAhead();
   }
 
   function scrolled() {
@@ -381,7 +606,10 @@
     panel.hidden = true;
     selection = undefined;
     shown = false;
-    video?.release();
+    // The hold the word panel owns (a Mark the rest panel has none); the hover may hold again.
+    if (panelHold !== null) video?.release(panelHold);
+    panelHold = null;
+    hover.close();
     updateBadge();
     if (restoreFocus) before?.focus?.({ preventScroll: true });
   }
@@ -403,8 +631,11 @@
     // A judgment's Undo stays while the next word opens, so marking words one after another keeps it.
     if (toastUndo.hidden) live.textContent = '';
     touched.add(capture.expression);
-    // A word on the subtitle line pauses the video while the panel is open.
-    video?.hold();
+    // A word on the subtitle line pauses the video while the panel is open: the hover's hold, when
+    // it took one, is the same hold (video-page.js), from now on the panel's.
+    hover.open();
+    panelHold = video?.hold();
+    hoverToken = null;
     const phrase = video?.phrase() ?? null;
     const picked = { ...capture, phrase, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
       prefix: '', suffix: '', focus: document.activeElement, session,
@@ -415,6 +646,8 @@
     try {
       const options = await request;
       picked.options = options;
+      // Several meanings start on the first ranked one: Mine sentence works at once.
+      picked.choice ??= model.defaultChoice(options);
       picked.match ??= options.key;
       picked.state ??= options.state;
       // A judgment made while the lookup was on its way asks for the status again.
@@ -507,7 +740,6 @@
       const changes = node('div', '', panel, { class: 'actions judgments' });
       const undo = button(changes, 'Undo', () => { void judge(); });
       const history = button(changes, 'Use review history', () => { void judge('reviewHistory'); });
-      const hint = node('p', 'Choose a meaning below to mine this sentence.', panel, { class: 'hint' });
       const label = node('label', 'Meaning', panel);
       const choices = node('select', '', label);
       choices.addEventListener('change', () => {
@@ -518,7 +750,7 @@
       const note = node('p', '', panel, { class: 'hint' });
       const status = node('div', '', panel, { class: 'status' });
       const cloze = node('div', 'Cloze recall', panel, { class: 'hint' });
-      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, changes, undo, history, create, hint };
+      picked.controls = { label, choices, definition, note, status, cloze, mark, ignore, changes, undo, history, create };
       built = true;
     }
     const controls = picked.controls;
@@ -529,9 +761,10 @@
     const view = model.panelView(picked);
     controls.label.hidden = !view.chooser;
     if (view.chooser && !controls.choices.options.length) {
-      controls.choices.add(new Option('Choose the meaning', ''));
+      // Meanings offered only by choice start on none; others on the one chosen (`model.defaultChoice`).
+      if (picked.options.automatic === false) controls.choices.add(new Option('Choose the meaning', ''));
       for (const [index, gloss] of picked.options.meanings.entries()) controls.choices.add(new Option(gloss.meaning, String(index)));
-      if (picked.choice !== undefined) controls.choices.value = String(picked.choice);
+      controls.choices.value = picked.choice === undefined ? '' : String(picked.choice);
     }
     controls.definition.hidden = view.definition === null;
     controls.definition.textContent = view.definition ?? 'No definition found. You can enter one when you mine the sentence.';
@@ -551,7 +784,6 @@
     controls.history.classList.toggle('reserved', !picked.status?.explicit);
     controls.history.disabled = picked.pending;
     controls.create.disabled = !view.mine;
-    controls.hint.hidden = !view.hint;
     // Placed once, as it opens: content arriving later never moves the panel or its buttons.
     if (built) positionPanel();
     if (focus) controls.mark.focus();
@@ -723,6 +955,9 @@
     live = node('output', '', toast, { role: 'status' });
     toastUndo = button(toast, 'Undo', () => {});
     toastUndo.hidden = true;
+    // The pointer resting in the panel keeps a hover's hold.
+    panel.addEventListener('pointerenter', () => hoverDo(hover.enterPanel()));
+    panel.addEventListener('pointerleave', () => hoverDo(hover.leavePanel(performance.now())));
     document.documentElement.append(host);
     for (const name of underlines) {
       highlights[name] = new Highlight();
@@ -733,7 +968,7 @@
     window.addEventListener('focus', refresh);
     window.addEventListener('resize', positionPanel);
     window.addEventListener('scroll', scrolled, { passive: true, capture: true });
-    video?.start({ mode, send });
+    video?.start({ mode, send, onLine: lineShown, onSession: sessionChanged });
     observer = new MutationObserver(changed);
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
       attributeOldValue: true, attributeFilter: ['hidden', 'class', 'style', 'open', 'aria-hidden'] });
@@ -741,7 +976,8 @@
   }
 
   function keyboard(event) {
-    if (event.key === 'Escape') close(true);
+    // Escape lets the hovered word go only once no panel is left open (a saving panel stays).
+    if (event.key === 'Escape') { close(true); if (!shown) hoverDo(hover.escape()); }
     if (event.shiftKey && (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End')) findSelection(event);
   }
 
@@ -757,7 +993,14 @@
     clearTimeout(retryTimer);
     clearTimeout(scrollTimer);
     clearTimeout(statusTimer);
-    timer = retryTimer = scrollTimer = statusTimer = undefined;
+    clearTimeout(aheadTimer);
+    timer = retryTimer = scrollTimer = statusTimer = aheadTimer = undefined;
+    resetHover();
+    hoverRoot?.removeEventListener('pointermove', hovered);
+    hoverRoot?.removeEventListener('pointerleave', unhovered);
+    hoverRoot?.removeAttribute('data-neoanki-pending');
+    hoverRoot = pointer = null;
+    panelHold = null;
     observer?.disconnect();
     observer = undefined;
     document.removeEventListener('pointerup', findSelection);
@@ -780,8 +1023,13 @@
     offline = false;
     retryAt = backoff = screenRequests = pageRequests = 0;
     epoch = 0;
-    version = null;
+    version = packIds = linePhrase = null;
     order = model.replyOrder();
+    ahead = model.lookaheadCache(LOOKAHEAD_ENTRIES);
+    aheadQueue = [];
+    aheadWaiting.clear();
+    aheadBusy = aheadOffline = false;
+    aheadRetryAt = aheadBackoff = 0;
     selection = undefined;
     shown = false;
     host?.remove();

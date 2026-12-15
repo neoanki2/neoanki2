@@ -150,8 +150,10 @@ text around it, so item detail shows where you read it. The Deck field
 remembers your last choice for each learning language, including
 **Unassigned**.
 
-When the dictionary offers several meanings, choose one in the panel before
-mining the sentence.
+When the dictionary offers several meanings, the panel starts on the first
+one, and you can choose another before mining the sentence. For common function
+words, and for a word whose only match differs in capitalization, nothing is
+chosen until you pick a meaning.
 
 ### Mine sentences from YouTube videos
 
@@ -160,11 +162,17 @@ Start Reading Mode on a YouTube video page (`youtube.com/watch` or
 line over the video, built by NeoAnki2 from the video's captions in your
 learning language. Human captions are used before automatic ones. Each line is
 one phrase, grouped at pauses, speaker changes, and sentence ends, and it stays
-until the phrase has been said. During an ad the line waits for the video. Words on the
-line are underlined like words on a page. **‹** and **›** move to the
+until the phrase has been said. During an ad the line waits for the video, and
+YouTube's own captions stay visible until Reading Mode's subtitles are ready.
+Words on the line are underlined like words on a page. Reading Mode analyzes
+upcoming phrases ahead of time, so their underlines usually appear with the
+words. A word whose state isn't known yet shows **Checking…** in its panel. **‹** and **›** move to the
 previous and next phrase, and **↺** replays the current one.
 
-Click a word to open its panel; the video pauses until you close the panel.
+Rest the pointer on a word you don't know yet for a moment to pause the video. Moving away
+resumes it, and moving into the word's panel keeps it paused. Click a word to
+open its panel; the video stays paused until you close the panel. If you play,
+pause, or seek the video yourself meanwhile, Reading Mode leaves playback to you.
 While you type in the panel, YouTube's keyboard shortcuts stay off, so a space
 or a letter goes into the text instead of controlling the video.
 **Mine sentence** uses the phrase as the sentence. **Screenshot and audio** is

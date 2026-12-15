@@ -78,7 +78,7 @@ globalThis.NeoAnkiReadingComposer = page => {
     const secondExample = () => model.secondExample(choices, dictionaryChoice?.value);
     const previewText = () => {
       preview.textContent = model.clozePreview({ sentence: sentence.value, second: secondExample(), readingExample,
-        expression: picked.expression });
+        expression: picked.expression, occurrence: model.sentenceOccurrence(picked, sentence.value, mode.language), language: mode.language });
       const definition = meaning.value.trim();
       hint.hidden = !definition;
       hint.textContent = `Cloze hint · ${definition}`;
