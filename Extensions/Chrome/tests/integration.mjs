@@ -286,21 +286,26 @@ try {
   const firstFrame = (await watch.evaluate(() => window.neoankiFirstFrames)).find(frame => frame.text.includes('plans'));
   assert.ok(firstFrame?.drawn, 'A later cue is underlined on its first frame.');
   // Resting the pointer on an unfamiliar word pauses the video; moving away plays it again.
+  // The fixture ends 2 s after this cue, and an ended video also reads as paused, so the hold
+  // is observed as paused before the end, at a quarter speed that leaves 8 s of runway.
+  const heldBeforeTheEnd = () => { const video = document.querySelector('video'); return video.paused && !video.ended; };
   await watch.locator('video').evaluate(video => new Promise(resolve => {
     video.addEventListener('seeked', resolve, { once: true });
+    video.playbackRate = 0.25;
     video.currentTime = 6;
   }));
   await watch.locator('video').evaluate(video => video.play());
   await watch.mouse.move(wordPoint.x, wordPoint.y);
-  await watch.waitForFunction(() => document.querySelector('video').paused, null, { timeout: 3000 });
+  await watch.waitForFunction(heldBeforeTheEnd, null, { timeout: 3000 });
   await watch.mouse.move(5, 5);
   await watch.waitForFunction(() => !document.querySelector('video').paused, null, { timeout: 3000 });
   await watch.locator('video').evaluate(video => new Promise(resolve => {
     video.addEventListener('seeked', resolve, { once: true });
+    video.playbackRate = 1;
     video.currentTime = 6;
   }));
   await watch.mouse.click(wordPoint.x, wordPoint.y);
-  await watch.waitForFunction(() => document.querySelector('video').paused, null, { timeout: 5000 });
+  await watch.waitForFunction(heldBeforeTheEnd, null, { timeout: 5000 });
   const watchCDP = await context.newCDPSession(watch);
   const watchFind = accessible(watchCDP), watchTap = tapper(watchCDP, watch, watchFind);
   await watchTap('button', 'Mine sentence');
