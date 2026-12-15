@@ -73,7 +73,7 @@ const phrase = { videoId: 'fixture', title: 'A lecture on luck', text: 'Serendip
 // The page around one composer: what it sent, announced, and did to the video, in order.
 function compose({ decks = { decks: [{ id: DECK, name: 'Browser vocabulary' }], lastDeck: DECK }, canCapture = { capture: true },
   capture = async () => ({ screenshot: { data: 'AAAA', type: 'image/jpeg' }, audio: { data: 'BBBB', type: 'audio/webm' } }),
-  enqueue = async () => ({ accepted: true }), video = true } = {}) {
+  enqueue = async () => ({ accepted: true }), video = true, selection = {} } = {}) {
   const log = [];
   const answers = {
     Decks: () => page.decksAnswer ? page.decksAnswer() : typeof decks === 'function' ? decks() : decks,
@@ -83,7 +83,7 @@ function compose({ decks = { decks: [{ id: DECK, name: 'Browser vocabulary' }], 
   };
   const page = {
     model, node, button, session: 1, mode: { language: 'en', meaningLanguage: 'en' }, panel: new Element('section'), baselines: new Map(),
-    video: { capture: async picked => { log.push(['capture', picked.text]); return capture(); } },
+    video: { capture: async picked => { log.push(['capture', picked.text, picked.sentence?.text]); return capture(); } },
     send: async (action, data) => { log.push(['send', action, data]); return answers[action](data); },
     announce: (message, undo, options) => log.push(['announce', message, Boolean(options?.lasting), undo ? options?.label : undefined, undo]),
     errorText: error => log.push(['error', error.message]),
@@ -99,7 +99,7 @@ function compose({ decks = { decks: [{ id: DECK, name: 'Browser vocabulary' }], 
     termOf: picked => ({ expression: picked.expression }),
   };
   page.selection = { expression: 'plans', sentence: phrase.text, occurrence: 0, match: 'plans', key: 'set-key', options: { meanings: [] },
-    ...(video ? { phrase } : {}) };
+    ...(video ? { phrase } : {}), ...selection };
   const composer = context.NeoAnkiReadingComposer(page);
   const picked = page.selection;
   const form = () => page.panel.find(element => element.tagName === 'FORM');
@@ -244,4 +244,29 @@ test('Retry outlasts the messages after it: once the corner is free, the card se
   view.log.at(-1)[4]();
   await settle();
   assert.deepEqual(JSON.parse(JSON.stringify(view.sent('EnqueueCreate').at(-1))), { key: 'resumed' });
+});
+
+test('a sentence timed by its whole caption says so, and the sentence the word is in is what is recorded', async () => {
+  const text = 'I missed it. Ana waved.';
+  const sentence = { id: '13-23', textStart: 13, textEnd: 23, text: 'Ana waved.', start: 2, end: 5, playbackStart: 0.62, playbackEnd: 5.2,
+    coarse: true };
+  const view = compose({ selection: { expression: 'Ana', sentence: 'Ana waved.', match: 'ana',
+    phrase: { ...phrase, text, textStart: 0, textEnd: 23, start: 2, end: 5, playbackStart: 0.62, playbackEnd: 5.2, sentence } } });
+  await view.composer.showComposer();
+  const hint = view.page.panel.find(element => element.textContent === 'The clip covers the whole caption around this sentence.');
+  assert.ok(hint && !hint.hidden, 'The composer says the clip and moment follow the caption.');
+  const textarea = view.page.panel.find(element => element.tagName === 'TEXTAREA');
+  assert.equal(textarea.value, 'Ana waved.');
+  // A punctuation edit keeps the sentence the video's.
+  textarea.value = 'Ana waved!';
+  textarea.dispatch('input');
+  view.save();
+  for (let tries = 0; tries < 50 && !view.sent('EnqueueCreate').length; tries++) await settle();
+  assert.deepEqual(view.log.find(([kind]) => kind === 'capture'), ['capture', text, 'Ana waved.']);
+  const { draft } = view.sent('EnqueueCreate')[0];
+  assert.deepEqual([draft.sentence, draft.usePageSource, draft.video.sentence.text], ['Ana waved!', true, 'Ana waved.']);
+  // A phrase without the app's sentence has nothing to say.
+  const plain = compose();
+  await plain.composer.showComposer();
+  assert.ok(!plain.page.panel.find(element => element.textContent?.startsWith('The clip covers') && !element.hidden));
 });

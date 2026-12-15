@@ -196,9 +196,12 @@ try {
 
   // (b) A YouTube watch page, routed to a fixture: a player stub whose getPlayerResponse() lists a
   // caption track, its captions, and a short video with sound from the same origin, so the page
-  // may record it and read its frames.
+  // may record it and read its frames. The second sentence runs over two captions, too many words
+  // for one phrase: the line shows them one after the other, and the card takes the whole sentence.
   const lecture = await readFile(new URL('./fixtures/lecture.webm', import.meta.url));
-  const captions = JSON.stringify({ events: [[0.5, 3, 'Then she left the bank.'], [3.5, 6.5, 'Serendipity changed her plans.']]
+  const sentence = 'Serendipity changed everything for her that summer by the sea, and so she made new plans with the friends she met.';
+  const captions = JSON.stringify({ events: [[0.5, 3, 'Then she left the bank.'],
+    [3.5, 5.5, 'Serendipity changed everything for her that summer by the sea, and so'], [5.5, 7.5, 'she made new plans with the friends she met.']]
     .map(([start, end, text]) => ({ tStartMs: start * 1000, dDurationMs: (end - start) * 1000, segs: [{ utf8: text }] })) });
   const watchPage = `<!doctype html><html lang="en"><title>Lecture - YouTube</title><body><main>
     <div id="movie_player" class="html5-video-player" style="position:relative;width:768px;height:432px;background:#000">
@@ -243,8 +246,13 @@ try {
     video.currentTime = 4.2;
   }));
   const subtitle = watch.locator('[data-neoanki-subtitle]');
-  await subtitle.filter({ hasText: 'Serendipity changed her plans.' }).waitFor();
-  // Serendipity is known since (a); "plans" is still to learn.
+  await subtitle.filter({ hasText: 'Serendipity changed everything' }).waitFor();
+  await watch.locator('video').evaluate(video => new Promise(resolve => {
+    video.addEventListener('seeked', resolve, { once: true });
+    video.currentTime = 6;
+  }));
+  await subtitle.filter({ hasText: 'she made new plans with the friends she met.' }).waitFor();
+  // "plans", on the sentence's second phrase, is still to learn.
   await underlined(watch, 'plans', ['neoanki-new']);
   const wordPoint = await subtitle.evaluate(line => {
     const range = document.createRange(), start = line.firstChild.data.indexOf('plans');
@@ -269,14 +277,14 @@ try {
   await subtitle.filter({ hasText: 'Then she left the bank.' }).waitFor();
   await watch.waitForTimeout(500);
   await watch.locator('video').evaluate(video => video.play());
-  await subtitle.filter({ hasText: 'Serendipity changed her plans.' }).waitFor({ timeout: 8000 });
+  await subtitle.filter({ hasText: 'she made new plans' }).waitFor({ timeout: 10000 });
   await watch.locator('video').evaluate(video => video.pause());
-  const firstFrame = (await watch.evaluate(() => window.neoankiFirstFrames)).find(frame => frame.text.includes('Serendipity'));
-  assert.ok(firstFrame?.drawn, 'The next cue is underlined on its first frame.');
+  const firstFrame = (await watch.evaluate(() => window.neoankiFirstFrames)).find(frame => frame.text.includes('plans'));
+  assert.ok(firstFrame?.drawn, 'A later cue is underlined on its first frame.');
   // Resting the pointer on an unfamiliar word pauses the video; moving away plays it again.
   await watch.locator('video').evaluate(video => new Promise(resolve => {
     video.addEventListener('seeked', resolve, { once: true });
-    video.currentTime = 4.2;
+    video.currentTime = 6;
   }));
   await watch.locator('video').evaluate(video => video.play());
   await watch.mouse.move(wordPoint.x, wordPoint.y);
@@ -285,7 +293,7 @@ try {
   await watch.waitForFunction(() => !document.querySelector('video').paused, null, { timeout: 3000 });
   await watch.locator('video').evaluate(video => new Promise(resolve => {
     video.addEventListener('seeked', resolve, { once: true });
-    video.currentTime = 4.2;
+    video.currentTime = 6;
   }));
   await watch.mouse.click(wordPoint.x, wordPoint.y);
   await watch.waitForFunction(() => document.querySelector('video').paused, null, { timeout: 5000 });
@@ -293,6 +301,8 @@ try {
   const watchFind = accessible(watchCDP), watchTap = tapper(watchCDP, watch, watchFind);
   await watchTap('button', 'Mine sentence');
   await watchFind('checkbox', 'Screenshot and audio');
+  // The composer starts from the whole sentence, though its first half was the phrase before.
+  await watchFind('StaticText', `Cloze preview: ${sentence.replace('plans', '[…]')}`);
   await watchCDP.send('DOM.focus', { backendNodeId: await watchFind('textbox', 'Meaning') });
   await watch.keyboard.press('ControlOrMeta+A');
   await watch.keyboard.type('a happy moment');
@@ -316,7 +326,10 @@ try {
   await watch.screenshot({ path: path.join(results, 'video-mined.png') });
   const fromVideo = (await items()).find(item => item.source?.url === watchURL);
   assert.ok(fromVideo, 'The set\'s source is the video\'s canonical link.');
+  // The sentence starts at 3.5 s, on the caption before the phrase the word was on (5.5 s).
   assert.deepEqual(fromVideo.source.locator, { kind: 'timestamp', seconds: 3 });
+  assert.equal(fromVideo.source.excerpt, sentence, 'The source quotes the whole sentence.');
+  assert.ok(JSON.stringify(fromVideo.fields).includes(JSON.stringify(sentence).slice(1, -1)), 'The card holds the whole sentence.');
   // Typing in the panel reaches the panel alone: the page's shortcuts neither took the spaces nor muted the video.
   assert.ok(JSON.stringify(fromVideo.fields).includes('a happy moment'), 'The typed meaning keeps its spaces.');
   assert.equal(await watch.locator('video').evaluate(video => video.muted), false, 'Typing m in the panel does not mute the video.');
@@ -327,7 +340,7 @@ try {
   await videoPopup.locator('#reading-toggle').filter({ hasText: 'Stop reading' }).click();
   await videoPopup.locator('#status').filter({ hasText: 'Reading Mode is off.' }).waitFor();
   await watch.waitForFunction(() => !document.querySelector('[data-neoanki-video]'));
-  console.log('PASS: YouTube: the subtitle line, lookahead underlines, hover pause, and a mined phrase with its timestamp source, frame, and audio');
+  console.log('PASS: YouTube: the subtitle line, lookahead underlines, hover pause, and a sentence over two phrases mined with its timestamp source, frame, and audio');
 
   assert.deepEqual(failures, [], 'No uncaught extension errors or rejected API requests.');
   console.log(`Screenshots: ${results}`);

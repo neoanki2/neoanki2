@@ -105,9 +105,10 @@ appears, and a
 [sentence mined from a video](../chrome-companion/#mine-sentences-from-youtube-videos)
 also keeps its screenshot, its audio, and the moment it was said. The video
 plays on while the cards finish saving, and a failed save can be retried
-without recording the phrase again. Its audio is
-the phrase itself, with a moment of lead-in, not the laughter or music around
-it. Its word shows as **Not known** until you review one of its cards, just
+without recording the phrase again. Its card
+sentence is the whole sentence from the video's captions, even across several
+subtitle lines, and its audio is that sentence, with a moment of lead-in, not the
+laughter or music around it. Its word shows as **Not known** until you review one of its cards, just
 as it does here. On a page, though, unreviewed cards never hide a form you
 already know: if you mined *spoke* the noun but know *speak*, *spoke* still
 reads as known through *speak*, unless you mark *spoke* **Not known**. With

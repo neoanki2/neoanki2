@@ -3,13 +3,14 @@
 
   // Video sentence mining on YouTube: the subtitle line Reading Mode reads. NeoAnki2 picks the
   // caption track and plans the phrases (POST /v1/reading/transcripts, through the worker); this
-  // script only shows the phrase being said, moves between phrases, and, when a sentence is
-  // mined, records the phrase's audio and grabs a frame for the app to convert. Reading Mode
-  // (reading-page.js) underlines the line and opens the word panel on it like any page text.
+  // script only shows the phrase being said, moves between phrases, finds the transcript sentence
+  // a word on the line is in, and, when a sentence is mined, records its audio and grabs a frame
+  // for the app to convert. Reading Mode (reading-page.js) underlines the line and opens the word
+  // panel on it like any page text.
   const model = globalThis.NeoAnkiReadingModel;
   const { node } = globalThis.NeoAnkiReadingPanel;
-  // The app keeps recordings of at most 30 s; a phrase is at most 7 s unless one caption is longer.
-  const MAX_RECORDING = 28;
+  // A phrase is at most 7 s unless one caption is longer; a sentence at most about 30 s.
+  const MAX_RECORDING = model.maxRecording;
   const TICK = 100;
   // A capture may take the phrase's length and this much more (ms); tests shorten it. The seek
   // and each frame wait take only part of it, so playing the phrase still fits.
@@ -111,6 +112,8 @@
     const owner = state;
     owner.videoId = videoId;
     owner.phrases = [];
+    owner.text = undefined;
+    owner.sentences = undefined;
     owner.track = undefined;
     owner.loaded = false;
     owner.index = -1;
@@ -126,6 +129,12 @@
       if (!current()) return;
       if (transcript.videoId && transcript.videoId !== videoId) { owner.videoId = null; return; }
       owner.phrases = transcript.phrases || [];
+      // The transcript's whole text and its sentences, by UTF-16 offsets into it: an app from
+      // before them sends phrases alone.
+      if (typeof transcript.text === 'string' && Array.isArray(transcript.sentences)) {
+        owner.text = transcript.text;
+        owner.sentences = transcript.sentences;
+      }
       owner.track = transcript.track;
       owner.title = transcript.title || document.title;
       owner.loaded = true;
@@ -244,16 +253,24 @@
   // The subtitle line, while a video page is open: Reading Mode's root.
   const root = () => (state && videoIdOf() ? state.line : null);
 
-  // The phrase on screen, with the video it belongs to, when the word panel opens on it.
-  function phrase() {
+  // The phrase on screen, with the video it belongs to, when the word panel opens on it. With the
+  // selection on the line (`block`, `{ text, start, end }` in the line's text), it also carries
+  // the transcript sentence the selection is in (`sentence`, `model.lineSentence`), when the app
+  // sent sentences: the lookup, the card, its source, and the recording follow the sentence, and
+  // the phrase keeps its own window for ‹ ↺ ›.
+  function phrase(block) {
     if (!state || state.index < 0 || state.shown !== state.phrases[state.index]) return null;
-    return { ...state.phrases[state.index], videoId: state.videoId, title: state.title };
+    const shown = { ...state.phrases[state.index], videoId: state.videoId, title: state.title };
+    const sentence = block ? model.lineSentence(state, shown, block) : null;
+    return sentence ? { ...shown, sentence } : shown;
   }
 
-  // The loaded transcript of the session's video: its caption track, phrases, and the phrase on screen.
+  // The loaded transcript of the session's video: its caption track, phrases, the phrase on
+  // screen, and, from an app that sends them, its whole text and sentences.
   function transcript() {
     if (!state?.loaded || !state.session || state.session.videoId !== state.videoId) return null;
-    return { videoId: state.videoId, track: state.track, phrases: state.phrases, index: state.index, session: state.session.id };
+    return { videoId: state.videoId, track: state.track, phrases: state.phrases, index: state.index, session: state.session.id,
+      ...(state.sentences ? { text: state.text, sentences: state.sentences } : {}) };
   }
 
   // The panel pauses the video while it is open and resumes it when it closes. The token names
@@ -326,9 +343,10 @@
     }
   }
 
-  // One pass over the phrase: plays it from its playback start, records its audio, and grabs the
-  // frame halfway through its text, then puts the player back as it was. Either part may be
-  // missing when the page doesn't allow it; `problem` says why. The capture belongs to the
+  // One pass over the phrase's sentence (`model.captureWindow`: the phrase itself without one, or
+  // when the sentence is too long to record): plays it from its playback start, records its
+  // audio, and grabs the frame halfway through its text, then puts the player back as it was.
+  // Either part may be missing when the page doesn't allow it; `problem` says why. The capture belongs to the
   // phrase's video in this player element: Stop, navigation, a replaced element, or an ad end it
   // with nothing kept, and every wait ends at one deadline.
   async function capture(picked) {

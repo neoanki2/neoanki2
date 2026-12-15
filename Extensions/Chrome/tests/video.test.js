@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const settle = () => wait(5);
+// Values from the script's realm have other prototypes; compare their JSON.
+const plain = value => JSON.parse(JSON.stringify(value));
 
 class Target {
   constructor() { this.listeners = []; }
@@ -391,4 +393,70 @@ test('the screenshot falls back to the tab only while it stays visible, and wait
   const tab = await shown.api.capture({ ...phrases[0], videoId: 'first' });
   assert.deepEqual(JSON.parse(JSON.stringify(tab.screenshot)), { data: 'dGFi', type: 'image/jpeg', crop: [0, 0, 1280, 720] });
   shown.api.stop();
+});
+
+// A transcript with the app's sentences: the second crosses two phrases, and the last caption
+// holds two (`coarse`). Times are fractions of a second so a capture plays on the real clock.
+const lecture = (() => {
+  const text = 'Then she left. The cat saw the dog, and the cat ran off. I missed it. Ana waved.';
+  const span = part => { const textStart = text.indexOf(part); return { textStart, textEnd: textStart + part.length }; };
+  const phrase = (part, start, end, playbackStart) => ({ id: `${start}`, text: part, ...span(part), start, end,
+    playbackStart, playbackEnd: end + 0.02 });
+  const sentence = (part, start, end, playbackStart, playbackEnd, coarse = false) => {
+    const range = span(part);
+    return { id: `${range.textStart}-${range.textEnd}`, ...range, text: part, start, end, playbackStart, playbackEnd, coarse };
+  };
+  return { videoId: 'first', title: 'First video', track: { index: 0, language: 'en', kind: 'captions' }, text,
+    phrases: [phrase('Then she left.', 0.5, 0.7, 0.45), phrase('The cat saw the dog,', 1, 1.2, 0.95),
+      phrase('and the cat ran off.', 1.2, 1.4, 1.15), phrase('I missed it. Ana waved.', 2, 2.2, 1.95)],
+    sentences: [sentence('Then she left.', 0.5, 0.7, 0.45, 0.72), sentence('The cat saw the dog, and the cat ran off.', 1, 1.4, 0.95, 1.42),
+      sentence('I missed it.', 2, 2.2, 1.95, 2.22, true), sentence('Ana waved.', 2, 2.2, 1.95, 2.22, true)] };
+})();
+const lineSelection = (line, word) => { const start = line.indexOf(word); return { text: line, start, end: start + word.length }; };
+
+test('a word on the line maps to its sentence across phrases, which the capture records; the line keeps its phrase', async () => {
+  const fake = await watching({}, { send: async type => (type === 'Captions' ? lecture : null) });
+  fake.player.video.position = 1.25;
+  fake.tick();
+  const shown = fake.calls.line.at(-1).phrase;
+  assert.equal(shown.text, 'and the cat ran off.');
+  const picked = fake.api.phrase(lineSelection(shown.text, 'cat'));
+  assert.deepEqual(plain(picked.sentence), lecture.sentences[1], 'The sentence began on the phrase before.');
+  assert.deepEqual([picked.text, picked.playbackStart, picked.videoId, picked.title], ['and the cat ran off.', 1.15, 'first', 'First video']);
+  assert.equal(fake.api.phrase().sentence, undefined, 'Without a selection, the phrase alone.');
+  const transcript = fake.api.transcript();
+  assert.deepEqual([transcript.text, plain(transcript.sentences)], [lecture.text, lecture.sentences]);
+  // The capture plays the sentence from its start, not the phrase on screen.
+  const video = fake.player.video;
+  video.log.length = 0;
+  const media = await fake.api.capture(picked);
+  assert.ok(media.screenshot && media.audio);
+  assert.deepEqual(video.log.find(([op]) => op === 'seek'), ['seek', 0.95]);
+  // Two sentences in one caption: the word's own, with the caption's bounds.
+  video.position = 2.05;
+  fake.tick();
+  const caption = fake.api.phrase(lineSelection('I missed it. Ana waved.', 'Ana'));
+  assert.deepEqual([caption.sentence.text, caption.sentence.coarse], ['Ana waved.', true]);
+  fake.api.stop();
+});
+
+test('an app without sentences, or a line that is not the phrase, keeps the phrase for lookup and capture', async () => {
+  const older = { ...lecture, text: undefined, sentences: undefined };
+  const fake = await watching({}, { send: async type => (type === 'Captions' ? older : null) });
+  fake.player.video.position = 1.25;
+  fake.tick();
+  const picked = fake.api.phrase(lineSelection('and the cat ran off.', 'cat'));
+  assert.deepEqual([picked.text, picked.sentence], ['and the cat ran off.', undefined]);
+  const transcript = fake.api.transcript();
+  assert.deepEqual(['text' in transcript, 'sentences' in transcript], [false, false]);
+  const video = fake.player.video;
+  video.log.length = 0;
+  await fake.api.capture(picked);
+  assert.deepEqual(video.log.find(([op]) => op === 'seek'), ['seek', 1.15], 'The phrase\'s own window.');
+  fake.api.stop();
+  const current = await watching({}, { send: async type => (type === 'Captions' ? lecture : null) });
+  current.player.video.position = 1.25;
+  current.tick();
+  assert.equal(current.api.phrase(lineSelection('The cat saw the dog,', 'cat')).sentence, undefined, 'The line shows another phrase.');
+  current.api.stop();
 });

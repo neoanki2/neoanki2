@@ -175,16 +175,20 @@ open its panel; the video stays paused until you close the panel. If you play,
 pause, or seek the video yourself meanwhile, Reading Mode leaves playback to you.
 While you type in the panel, YouTube's keyboard shortcuts stay off, so a space
 or a letter goes into the text instead of controlling the video.
-**Mine sentence** uses the phrase as the sentence. **Screenshot and audio** is
-on by default. When you save, the companion plays the phrase once to record its
-audio and takes the frame halfway through it, then returns the video to where it
-was and lets it play on. The cards finish saving in the background, and the
+**Mine sentence** uses the whole sentence the word belongs to, even when it
+began on an earlier subtitle line. **Screenshot and audio** is on by default.
+When you save, the companion plays the sentence once to record its audio and
+takes the frame halfway through it, then returns the video to where it was and
+lets it play on. When a caption holds more than one sentence and the video
+doesn't time its words, the clip covers that whole caption, and the panel says
+so. A sentence longer than the 28-second recording limit records the subtitle
+line on screen instead. The cards finish saving in the background, and the
 message in the corner says **Saving…** until they're in NeoAnki2. If saving fails, it
 says why and offers **Retry**, which saves the same cards without recording
 again. Turn off **Screenshot and audio** to save at once, with the moment the
-phrase starts but no recording. If NeoAnki2 or the companion's connection can't
+sentence starts but no recording. If NeoAnki2 or the companion's connection can't
 accept media, the option is off and says why. NeoAnki2 stores the audio as an `.m4a` file and the frame as a JPEG. The
-set's source is the video's link with the moment the phrase starts, so item
+set's source is the video's link with the moment the sentence starts, so item
 detail offers **Open at 1:23**. The recognition card shows the screenshot and
 plays the audio when you tap it. The Cloze card plays the audio only with the
 answer, because the audio would say the missing word.

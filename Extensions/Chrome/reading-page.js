@@ -651,8 +651,11 @@
     hover.open();
     panelHold = video?.hold();
     hoverToken = null;
-    const phrase = video?.phrase() ?? null;
-    const picked = { ...capture, phrase, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
+    // On the subtitle line, the word is looked up in the transcript sentence it is in, which may
+    // begin or end on another phrase; without the app's sentences, in the phrase on screen.
+    const phrase = video?.phrase(capture.block) ?? null;
+    const block = model.sentenceBlock(phrase, capture.block) ?? capture.block;
+    const picked = { ...capture, block, phrase, match: capture.unit?.key, state: capture.unit?.state, sentence: '', occurrence: 0,
       prefix: '', suffix: '', focus: document.activeElement, session,
       undo: undefined, options: null, status: undefined, pending: false, key: crypto.randomUUID() };
     showPanel(picked);
