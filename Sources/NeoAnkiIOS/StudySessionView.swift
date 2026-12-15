@@ -396,6 +396,12 @@ struct StudySessionView: View {
             }
             .buttonStyle(.borderedProminent).neoAnkiMobilePrimaryActionTint()
             .controlSize(.large)
+        case let .choices(options, arrangement):
+            StudyChoicePicker(options: options, arrangement: arrangement, showsShortcuts: false) { option in
+                session.choose(option)
+            } decline: {
+                session.declineChoice()
+            }
         case .exerciseOwnsControls, nil:
             EmptyView()
         }
@@ -470,29 +476,8 @@ struct StudySessionView: View {
                 .textFieldStyle(.roundedBorder).submitLabel(.done).onSubmit { session.performPrimaryAction() }
                 .frame(maxWidth: 520).accessibilityLabel("Typed answer")
         case .choose:
-            StudyChoiceLayout(options: session.choiceOptions) { index, option, compact in
-                let selected = session.selectedChoice == option
-                Button { session.selectChoice(option) } label: {
-                    if compact {
-                        CompactStudyChoiceLabel(option, isSelected: selected)
-                    } else {
-                        HStack {
-                            Text(option).multilineTextAlignment(.leading)
-                            Spacer()
-                            if selected {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                            .frame(maxWidth: .infinity, minHeight: 44).padding(.horizontal, 12)
-                    }
-                }
-                .studyChoiceButtonStyle(compact: compact, selected: selected)
-                .accessibilityLabel(option)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("choiceOption\(index)")
-            }
-            .frame(maxWidth: 520)
+            // Choices answer from the footer; see `studyActions`.
+            EmptyView()
         case .arrange:
             VStack(spacing: 8) {
                 ForEach(Array(session.arrangedItems.enumerated()), id: \.offset) { index, value in

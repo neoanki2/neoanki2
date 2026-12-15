@@ -177,10 +177,13 @@ struct StudyAnswerReveal<Answer: View, Explanation: View>: View {
         VStack(alignment: alignment, spacing: SharedDesignSystem.standardSpacing) {
             if let verdict = StudyAnswerFeedback.verdictIdentifier(for: evaluation) {
                 let correct = evaluation == .correct
+                // A missed check without a response is "I don't know"; blank
+                // typed answers reveal unchecked instead.
+                let unanswered = !correct && feedback.submitted == nil
                 Label {
-                    Text(correct ? LocalizedStringKey("Correct") : "Incorrect")
+                    Text(correct ? LocalizedStringKey("Correct") : unanswered ? "Not answered" : "Incorrect")
                 } icon: {
-                    Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle")
+                    Image(systemName: correct ? "checkmark.circle.fill" : unanswered ? "questionmark.circle" : "xmark.circle")
                         .foregroundStyle(correct ? Color.green : Color.secondary)
                 }
                 .font(.headline)

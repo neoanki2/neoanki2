@@ -30,18 +30,8 @@ struct StudyExerciseControls: View {
                 }
                 checkAnswer
             case .choose:
-                ForEach(exercise.options) { option in
-                    Button {
-                        model.submitExerciseChoice(option.id)
-                    } label: {
-                        Text(option.label)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("studyExerciseChoice-\(option.id)")
-                }
+                // Choices answer from the footer, like every choice card.
+                EmptyView()
             }
 
             if let message = model.interactionMessage {

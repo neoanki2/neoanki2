@@ -344,13 +344,25 @@ If the answer side has no checkable text, the app reveals it for self-grading.
 
 ### Choose
 
-Select an option, then choose **Check Choice**. A Choose card with a visual
-prompt and a Study Exercise uses the exercise’s authored options. Short choices
-appear in a row when there is room and wrap at narrower widths. Other Choose
-cards derive up to four options from the answer, item fields, and prompt. If
-there are no usable options, reveal the answer and self-grade.
+Choose an option to check it. There is no separate check step: the answer
+appears at once, and you still choose the grade. If you don’t know, choose
+**I don’t know** under the options. The answer appears, the check counts as
+missed, and **I Was Right** is not offered because there is no response to
+accept.
 
-Press the plain number shown beside an option to select it before reveal.
+Every Choose card and choice Study Exercise uses the same options at the
+bottom of the study area, where the grade buttons appear next. A Choose card
+with a visual prompt and a Study Exercise uses the exercise’s authored options.
+Other Choose cards derive up to four options from the answer, item fields, and
+prompt. If there are no usable options, choose **Show Answer** and self-grade.
+
+The layout follows the options. Short single words, such as note names, appear
+as a row of tiles that splits into two rows on narrow screens. Four or more
+short phrases appear in two columns. Sentences appear as a list, which scrolls
+after four rows.
+
+On Mac, press the number shown on an option to choose it, or 0 for
+**I don’t know**.
 
 ### Arrange
 

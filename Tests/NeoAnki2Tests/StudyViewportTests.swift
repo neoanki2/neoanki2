@@ -451,7 +451,7 @@ private func paintedTextBounds<V: View>(_ view: V) throws -> CGRect {
             model.updateTypedAnswer("Does it work?")
             model.submitTypedAnswer()
         } else {
-            model.submitExerciseChoice("both")
+            model.choose(try #require(exercise.options.first { $0.id == "both" }).label)
         }
         #expect(model.isAnswerRevealed)
         #expect(model.answerEvaluation == .correct)

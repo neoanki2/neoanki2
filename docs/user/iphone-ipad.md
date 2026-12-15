@@ -140,6 +140,13 @@ Reveal, Type Answer, Choose, Arrange, Record, Audio Submission, and Cloze.
 On a Type Answer card, leave the field blank and tap **Check Answer** to see the
 answer and grade your recall.
 
+On a Choose card or choice exercise, tap an option to check it. The options sit
+at the bottom of the screen, where the grade buttons appear next. Short options,
+such as note names, fit in one row of tiles and split into two rows on narrow
+screens; sentences appear as a list. Tap **I don’t know** under the options to
+see the answer without choosing; the check counts as missed. See
+[Choose](../studying/#choose).
+
 Once a deck is caught up, tap **Study Extra Cards** on the deck or on its
 regular session completion screen. Choose the batch size, then tap
 **Start Extra Session**. The batch uses the same full-screen study controls.

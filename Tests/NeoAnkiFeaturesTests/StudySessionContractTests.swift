@@ -528,7 +528,12 @@ private actor FirstStudyQueueLoadGate {
         case .type:
             model.updateTypedAnswer("one two")
         case .choose:
-            model.selectChoice(try #require(model.choiceOptions.first))
+            // A choice is the answer: one key or click checks it.
+            model.choose(try #require(model.choiceOptions.first))
+            #expect(model.isAnswerRevealed)
+            await model.grade(.good)
+            #expect(model.isFinished)
+            continue
         case .arrange:
             model.selectArrangementItem(at: 0)
             model.moveSelectedArrangementItem(by: 1)
@@ -575,9 +580,9 @@ private actor FirstStudyQueueLoadGate {
 
 @Test @MainActor func choiceInputValidationDoesNotSoftLock() async throws {
     let (choiceModel, _) = try await makeInteractionModel(.choose)
+    // Choices answer directly; there is no check step for Return to take.
     choiceModel.performPrimaryAction()
     #expect(choiceModel.isAnswerRevealed == false)
-    #expect(choiceModel.interactionMessage != nil)
     choiceModel.revealAnswer()
     #expect(choiceModel.isAnswerRevealed)
 }
@@ -612,13 +617,50 @@ private actor FirstStudyQueueLoadGate {
     #expect(card.studyComponents.contains { $0.purpose == .question && $0.value.mediaReference?.kind == .image })
     #expect(model.choiceOptions == options)
     #expect(StudyResponseEvaluator.evaluate("G", for: card) == .incorrect)
-    model.selectChoice("F")
-    #expect(!model.isAnswerRevealed)
-    model.performPrimaryAction()
+    model.choose("F")
+    #expect(model.isAnswerRevealed)
     #expect(model.answerEvaluation == .correct)
     #expect(model.reviewResponse == "F")
     await model.grade(.good)
     #expect(model.isFinished)
+}
+
+@Test @MainActor func choiceExerciseChecksByOptionIDInOneStep() async throws {
+    let exercise = StudyExercise(mode: .choose, prompt: "",
+                                 options: [.init(id: "1", label: "I need a better version."),
+                                           .init(id: "2", label: "I need better version.")],
+                                 correctOptionID: "1")
+    let (right, _) = try await makeInteractionModel(.choose, exercise: exercise)
+    #expect(right.currentCard?.standaloneStudyExercise != nil)
+    #expect(right.choiceOptions == ["I need a better version.", "I need better version."])
+    #expect(right.choiceArrangement == .list)
+    right.choose("I need a better version.")
+    #expect(right.isAnswerRevealed)
+    #expect(right.answerEvaluation == .correct)
+    #expect(right.reviewResponse == "I need a better version.")
+
+    let (wrong, _) = try await makeInteractionModel(.choose, exercise: exercise)
+    wrong.choose("Not an option")
+    #expect(!wrong.isAnswerRevealed, "Only offered options answer")
+    wrong.choose("I need better version.")
+    #expect(wrong.answerEvaluation == .incorrect)
+    #expect(wrong.canOverrideEvaluation)
+}
+
+@Test @MainActor func iDontKnowRevealsAMissThatStatisticsCountAsChecked() async throws {
+    let (model, _) = try await makeInteractionModel(.choose, answer: .text("Paris"))
+    #expect(!model.choiceOptions.isEmpty)
+    model.declineChoice()
+    #expect(model.isAnswerRevealed)
+    #expect(model.didDeclineChoice)
+    #expect(model.answerEvaluation == .incorrect)
+    #expect(model.reviewResponse == nil)
+    #expect(!model.canOverrideEvaluation)
+    model.declineChoice()
+    model.choose(try #require(model.choiceOptions.first))
+    #expect(model.reviewResponse == nil, "A revealed card no longer takes answers")
+    await model.grade(.again)
+    #expect(model.reviewedCount == 1)
 }
 
 @Test @MainActor func checkAnswerDistinguishesBlankExerciseFromExplicitOmission() async throws {
@@ -673,8 +715,7 @@ private actor FirstStudyQueueLoadGate {
 
 @Test @MainActor func answerReviewKeepsChoiceAndCharacterArrangement() async throws {
     let (choice, _) = try await makeInteractionModel(.choose, answer: .text("Paris"))
-    choice.selectChoice("Paris")
-    choice.submitChoice()
+    choice.choose("Paris")
     #expect(choice.reviewResponse == "Paris")
 
     let (characters, _) = try await makeInteractionModel(.arrange, answer: .text("word"))

@@ -130,6 +130,7 @@ extension StudySessionPresentation.Footer {
         switch self {
         case let .grades(choices): choices.map(\.rating.gradeAccessibilityIdentifier)
         case .primaryAction, .practiceRecording(.compare): ["primaryStudyAction"]
+        case let .choices(options, _): options.indices.map { "choiceOption\($0)" } + ["declineChoice"]
         case .practiceRecording(.start): ["startRecording"]
         case .practiceRecording(.stop): ["stopRecording"]
         case .audioSubmission(.start): ["startAudioSubmission"]
