@@ -12,6 +12,10 @@ public struct VocabularyCLI {
                [--media-directory DIR] [--source-id ID] [--source-name NAME]
                [--attribution TEXT] [--license TEXT] [--source-url URL]
                [--format-version 1|2]
+      compile  --input entries.jsonl --metadata entries.metadata.json
+               --output Pack.neovocab [any option above, which overrides it]
+      export   --pack Pack.neovocab --output entries.jsonl
+               [--metadata entries.metadata.json]
       validate --pack Pack.neovocab
       install  --pack Pack.neovocab --root "Vocabulary Packs"
       search   --pack Pack.neovocab --query TEXT [--exact] [--language CODE]
@@ -37,6 +41,8 @@ public struct VocabularyCLI {
             switch command {
             case "compile":
                 try compile(options: options, output: output)
+            case "export":
+                try await export(options: options, output: output)
             case "validate":
                 try await validate(options: options, output: output)
             case "install":
@@ -56,8 +62,8 @@ public struct VocabularyCLI {
 
     private func compile(options: ParsedOptions, output: (String) -> Void) throws {
         try options.rejectUnknown([
-            "input", "output", "id", "title", "summary", "language", "target-language", "host-language", "capability",
-            "media-directory", "source-id", "source-name", "record-id", "attribution",
+            "input", "output", "metadata", "id", "title", "summary", "language", "target-language", "host-language",
+            "capability", "media-directory", "source-id", "source-name", "record-id", "attribution",
             "license", "source-url", "format-version",
         ])
         let input = try localURL(options.required("input"), label: "input")
@@ -65,18 +71,34 @@ public struct VocabularyCLI {
         let mediaDirectory = try options.first("media-directory").map {
             try localURL($0, label: "media directory")
         }
-        let languages = options.values("language")
-        guard !languages.isEmpty else { throw CLIError.usage("At least one --language is required.") }
-        // The learned language defaults to the only --language; a multilingual pack names it.
-        guard let targetLanguage = options.first("target-language") ?? (languages.count == 1 ? languages[0] : nil) else {
-            throw CLIError.usage("--target-language is required when the pack has more than one --language.")
+        // Exported metadata supplies every other option; an explicit option overrides it.
+        let metadata = try options.first("metadata").map {
+            try VocabularyPackMetadata.read(from: localURL($0, label: "metadata"))
         }
-        guard languages.contains(targetLanguage) else {
+        let flagLanguages = options.values("language")
+        let languages = flagLanguages.isEmpty ? metadata?.languages ?? [] : flagLanguages
+        guard !languages.isEmpty else { throw CLIError.usage("At least one --language is required.") }
+        let targetLanguage: String?
+        if let flag = options.first("target-language") {
+            targetLanguage = flag
+        } else if let metadata, flagLanguages.isEmpty {
+            // As exported: a pack compiled before target languages existed keeps none.
+            targetLanguage = metadata.targetLanguage
+        } else {
+            // The learned language defaults to the only --language; a multilingual pack names it.
+            guard languages.count == 1 else {
+                throw CLIError.usage("--target-language is required when the pack has more than one --language.")
+            }
+            targetLanguage = languages[0]
+        }
+        if let targetLanguage, !languages.contains(targetLanguage) {
             throw CLIError.usage("--target-language must be one of the pack's --language values.")
         }
-        guard let hostLanguage = options.first("host-language"),
-              !hostLanguage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw CLIError.usage("--host-language is required: the language the pack's meanings are written in.")
+        let hostLanguage = options.first("host-language") ?? metadata?.hostLanguage
+        if metadata == nil || options.first("host-language") != nil {
+            guard let hostLanguage, !hostLanguage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIError.usage("--host-language is required: the language the pack's meanings are written in.")
+            }
         }
         // Format 2 is the default; format 1 opens in older versions of NeoAnki2.
         let formatVersion = try options.first("format-version").map { raw in
@@ -84,10 +106,9 @@ public struct VocabularyCLI {
                 throw CLIError.usage("--format-version must be 1 or 2.")
             }
             return version
-        } ?? VocabularyPackManifest.currentFormatVersion
+        } ?? metadata?.packFormatVersion ?? VocabularyPackManifest.currentFormatVersion
         let rawCapabilities = options.values("capability")
-        guard !rawCapabilities.isEmpty else { throw CLIError.usage("At least one --capability is required.") }
-        let capabilities = try Set(rawCapabilities.map { raw in
+        let capabilities = try rawCapabilities.isEmpty ? Set(metadata?.capabilities ?? []) : Set(rawCapabilities.map { raw in
             guard let capability = VocabularyCapability(rawValue: raw) else {
                 throw CLIError.usage(
                     "Unknown capability \(raw). Expected: \(VocabularyCapability.allCases.map(\.rawValue).joined(separator: ", "))."
@@ -95,23 +116,32 @@ public struct VocabularyCLI {
             }
             return capability
         })
-        let provenance = options.first("source-id").map { sourceID in
-            Provenance(
-                sourceID: sourceID,
-                sourceName: options.first("source-name"),
-                recordID: options.first("record-id"),
-                attribution: options.first("attribution"),
-                license: options.first("license"),
-                sourceURL: options.first("source-url")
-            )
+        guard !capabilities.isEmpty else { throw CLIError.usage("At least one --capability is required.") }
+        var provenance = metadata?.provenance
+        if let sourceID = options.first("source-id") {
+            if provenance == nil { provenance = Provenance(sourceID: sourceID) }
+            provenance?.sourceID = sourceID
+        }
+        if provenance != nil {
+            if let value = options.first("source-name") { provenance?.sourceName = value }
+            if let value = options.first("record-id") { provenance?.recordID = value }
+            if let value = options.first("attribution") { provenance?.attribution = value }
+            if let value = options.first("license") { provenance?.license = value }
+            if let value = options.first("source-url") { provenance?.sourceURL = value }
+        }
+        guard let id = options.first("id") ?? metadata?.id, !id.isEmpty else {
+            throw CLIError.usage("Missing required option --id.")
+        }
+        guard let title = options.first("title") ?? metadata?.title, !title.isEmpty else {
+            throw CLIError.usage("Missing required option --title.")
         }
         let manifest = try VocabularyPackCompiler.compile(
             jsonlURL: input,
             to: destination,
             descriptor: VocabularyPackDescriptor(
-                id: try options.required("id"),
-                title: try options.required("title"),
-                summary: options.first("summary"),
+                id: id,
+                title: title,
+                summary: options.first("summary") ?? metadata?.summary,
                 languages: languages,
                 targetLanguage: targetLanguage,
                 hostLanguage: hostLanguage,
@@ -122,6 +152,28 @@ public struct VocabularyCLI {
         )
         output("Compiled \(manifest.entryCount) entries to \(destination.path)")
         output("SHA-256: \(manifest.databaseSHA256)")
+        if let exported = metadata?.databaseSHA256 {
+            output(exported.lowercased() == manifest.databaseSHA256
+                ? "Database matches the exported pack."
+                : "Database differs from the exported pack (SHA-256 \(exported)).")
+        }
+    }
+
+    private func export(options: ParsedOptions, output: (String) -> Void) async throws {
+        try options.rejectUnknown(["pack", "output", "metadata"])
+        let packURL = try localURL(options.required("pack"), label: "pack")
+        let jsonlURL = try localURL(options.required("output"), label: "output")
+        let metadataURL = try options.first("metadata").map { try localURL($0, label: "metadata") }
+            ?? VocabularyCLI.defaultMetadataURL(forJSONL: jsonlURL)
+        let result = try await VocabularyPackExporter.export(packAt: packURL, jsonlURL: jsonlURL, metadataURL: metadataURL)
+        output("Exported \(result.entryCount) entries to \(jsonlURL.path)")
+        output("Metadata: \(metadataURL.path)")
+    }
+
+    /// `NAME.metadata.json` beside `NAME.jsonl`.
+    static func defaultMetadataURL(forJSONL jsonlURL: URL) -> URL {
+        let base = jsonlURL.pathExtension.lowercased() == "jsonl" ? jsonlURL.deletingPathExtension() : jsonlURL
+        return base.deletingLastPathComponent().appendingPathComponent(base.lastPathComponent + ".metadata.json")
     }
 
     private func validate(options: ParsedOptions, output: (String) -> Void) async throws {

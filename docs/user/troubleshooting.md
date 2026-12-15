@@ -238,6 +238,11 @@ sync becomes available. Packs already installed on the device
 remain available offline; another device's catalog entry does not download the
 pack until you choose it.
 
+If **Download Packs** cannot load its list or a download fails, the message
+names the cause. Connect to the internet when it says you are offline, free
+the space it reports as needed, and choose **Download** again after a
+checksum failure; the damaged file was discarded and nothing was installed.
+
 ## Empty and loading states
 
 These states are informational:

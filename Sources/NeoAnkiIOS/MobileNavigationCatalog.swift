@@ -68,10 +68,14 @@ enum MobileLibraryTool: CaseIterable {
 }
 
 /// Install affordances on the Vocabulary Packs screen. An empty list shows a
-/// single prominent install action; a populated list moves it to the toolbar.
+/// prominent install action and a Download Packs action; a populated list
+/// moves both to the toolbar.
 struct MobileVocabularyPacksPresentation: Equatable {
     static let emptyInstallTitle = "Install Pack…"
     static let toolbarInstallTitle = "Install Pack"
+    /// Opens the ready-made pack catalog.
+    static let emptyDownloadTitle = "Download Packs…"
+    static let toolbarDownloadTitle = "Download Packs"
 
     let isLoading: Bool
     let hasPacks: Bool

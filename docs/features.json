@@ -442,7 +442,7 @@
       "name": "Reveal and self-grade interaction",
       "article": "user/studying.md",
       "sources": ["Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnkiSharedUI/RubyText.swift", "Sources/NeoAnkiPlatformViews/ContentTextStyle.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
+      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnkiSharedUITests/StudyFooterInsetsTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
       "screenshot": "assets/screenshots/study-answer.png"
     },
     {
@@ -450,7 +450,7 @@
       "name": "Typed-answer interaction",
       "article": "user/studying.md",
       "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/Study/StudyResponseEvaluation.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/StudyAnswerReview.swift", "Sources/NeoAnkiIOS/MobileStudyCompositionView.swift"],
-      "tests": ["Tests/NeoAnkiMobileTests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyAnswerReviewTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"],
+      "tests": ["Tests/NeoAnkiMobileTests/IOSStudyPresentationJourneyTests.swift", "Tests/NeoAnkiMobileTests/IOSTypedResponseFocusJourneyTests.swift", "Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyAnswerReviewTests.swift", "Tests/NeoAnkiFeaturesTests/StudySessionContractTests.swift"],
       "screenshot": "assets/screenshots/study-type.png"
     },
     {
@@ -663,6 +663,13 @@
       "article": "user/import-export.md",
       "sources": ["Sources/NeoAnki2/VocabularyPacksView.swift", "Sources/NeoAnkiFeatures/VocabularyPackLibraryModel.swift", "Sources/NeoAnkiIOS/MobileVocabularyLibraryModel.swift"],
       "tests": ["Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularyPackLibraryModelTests.swift", "Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift"]
+    },
+    {
+      "id": "vocabulary-pack-catalog",
+      "name": "Download ready-made vocabulary packs from the public catalog",
+      "article": "user/import-export.md",
+      "sources": ["Sources/NeoAnkiVocabularyKit/VocabularyPackCatalog.swift", "Sources/NeoAnkiVocabularyKit/VocabularyPackCatalogStaging.swift", "Sources/NeoAnkiFeatures/VocabularyPackCatalogClient.swift", "Sources/NeoAnkiFeatures/VocabularyPackCatalogModel.swift", "Sources/NeoAnkiSharedUI/VocabularyPackCatalogView.swift", "Sources/NeoAnki2/VocabularyPacksView.swift", "Sources/NeoAnkiIOS/ManagementViews.swift", "Sources/NeoAnkiIOS/MobileVocabularyDownloadActivity.swift"],
+      "tests": ["Tests/NeoAnkiVocabularyKitTests/VocabularyPackCatalogTests.swift", "Tests/NeoAnkiFeaturesTests/VocabularyPackCatalogDownloadTests.swift"]
     },
     {
       "id": "vocabulary-pack-sync",

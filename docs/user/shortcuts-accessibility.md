@@ -95,7 +95,7 @@ with the controls in the sidebar.
   selection, is also available from the row context menu, and each item returns
   after another lapse.
 - **Show All Items** clears that filter.
-- **Vocabulary Packs…** lists installed packs and imports local `.neovocab` directories.
+- **Vocabulary Packs…** lists installed packs, imports local `.neovocab` directories, and downloads ready-made packs through **Download Packs…**.
 - **Item Types…** — **Command-Shift-T**
 
 ### Study
@@ -154,7 +154,11 @@ of the card content.
 
 Text fields keep normal typing and editing commands. Study shortcuts are
 available when their action is valid and text entry does not have focus, so
-typing a number into an answer does not grade the card.
+typing a number into an answer does not grade the card. A Type card's answer
+field is focused as the card appears; while it is empty, Space, Right Arrow,
+Command-E, and Escape keep their study actions, and until you type in it,
+Command-Z still undoes the last grade. The field is not focused after reveal,
+so the grade keys work.
 
 ### Study
 

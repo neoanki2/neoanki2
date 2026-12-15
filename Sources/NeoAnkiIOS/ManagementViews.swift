@@ -262,6 +262,7 @@ struct DeckBuilderMobileHost: View {
 struct VocabularyToolsView: View {
     @Bindable var model: VocabularyPackLibraryModel
     @State private var isImporting = false
+    @State private var showsCatalog = false
 
     private var presentation: MobileVocabularyPacksPresentation {
         MobileVocabularyPacksPresentation(isLoading: model.isLoading, installedCount: model.installedPacks.count,
@@ -276,7 +277,7 @@ struct VocabularyToolsView: View {
                 ContentUnavailableView {
                     Label("No Vocabulary Packs", systemImage: "books.vertical")
                 } description: {
-                    Text(model.sync.isEnabled ? "Install a .neovocab package. Packs from your other devices appear here after their upload finishes." : "Install a .neovocab package, or enable iCloud sync in Settings to download packs from your other devices.")
+                    Text(model.sync.isEnabled ? "Download a ready-made pack or install a .neovocab package. Packs from your other devices appear here after their upload finishes." : "Download a ready-made pack or install a .neovocab package. Enable iCloud sync in Settings to download packs from your other devices.")
                     if let error = model.sync.catalogError { Text(error).foregroundStyle(.red) }
                     if model.sync.isRefreshing { ProgressView("Refreshing dictionary catalog…") }
                 } actions: {
@@ -289,6 +290,15 @@ struct VocabularyToolsView: View {
                         .buttonStyle(.borderedProminent)
                         .neoAnkiMobilePrimaryActionTint()
                         .disabled(model.isImporting)
+
+                        if model.catalog.isAvailable {
+                            Button {
+                                showsCatalog = true
+                            } label: {
+                                Text(MobileVocabularyPacksPresentation.emptyDownloadTitle).frame(minHeight: 44)
+                            }
+                            .buttonStyle(.bordered)
+                        }
 
                         if model.sync.isEnabled {
                             Button {
@@ -316,6 +326,11 @@ struct VocabularyToolsView: View {
                             .disabled(model.sync.isRefreshing)
                     }
                 }
+                if model.catalog.isAvailable {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(MobileVocabularyPacksPresentation.toolbarDownloadTitle, systemImage: "arrow.down.circle") { showsCatalog = true }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button(MobileVocabularyPacksPresentation.toolbarInstallTitle, systemImage: "plus") { isImporting = true }
                         .disabled(model.isImporting)
@@ -324,6 +339,7 @@ struct VocabularyToolsView: View {
         }
         .overlay { if model.isImporting { ProgressView("Copying and validating…").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) } }
         .task { await model.load() }
+        .navigationDestination(isPresented: $showsCatalog) { VocabularyPackCatalogView(model: model.catalog) }
         .fileImporter(
             isPresented: $isImporting,
             allowedContentTypes: [.neoVocabularyPack],

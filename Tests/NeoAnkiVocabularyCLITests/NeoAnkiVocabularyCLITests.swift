@@ -142,3 +142,78 @@ import Testing
     #expect(unknown.0 == 1)
     #expect(unknown.1.contains { $0.contains("--format-version must be 1 or 2") })
 }
+
+@Test func cliExportsAPackThatCompilesBackFromItsMetadataAlone() async throws {
+    let root = TestTemporaryDirectory.url
+        .appendingPathComponent("neoanki-vocab-cli-export-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let input = root.appendingPathComponent("entries.jsonl")
+    var data = Data()
+    for index in 0 ..< 12 {
+        let entry = LexicalEntry(
+            id: "entry-\(index)", language: "ja",
+            canonicalForm: .init(id: "lemma", text: .init("語\(index)", language: "ja")),
+            senses: [.init(id: "sense", definitions: [.init(text: .init("word \(index)", language: "en"))])],
+            provenance: Provenance(sourceID: "jmdict", recordID: "\(index)", license: "CC BY-SA 4.0",
+                                   sourceURL: "https://example.invalid/jmdict/\(index)")
+        )
+        data.append(try JSONEncoder().encode(entry))
+        data.append(0x0A)
+    }
+    try data.write(to: input)
+    let original = root.appendingPathComponent("Original.neovocab")
+    let cli = VocabularyCLI()
+    #expect(await cli.run(arguments: [
+        "compile", "--input", input.path, "--output", original.path, "--id", "fixture.ja-en",
+        "--title", "Fixture", "--summary", "Japanese fixture", "--language", "ja", "--host-language", "en",
+        "--capability", "lexicon", "--capability", "corpus", "--source-id", "fixture",
+        "--attribution", "Fixture authors", "--license", "CC BY-SA 4.0", "--source-url", "https://example.invalid",
+    ], output: { _ in }) == 0)
+
+    var output: [String] = []
+    var errors: [String] = []
+    let exported = root.appendingPathComponent("fixture.jsonl")
+    #expect(await cli.run(arguments: ["export", "--pack", original.path, "--output", exported.path],
+                          output: { output.append($0) }, errorOutput: { errors.append($0) }) == 0)
+    #expect(errors.isEmpty)
+    #expect(output.contains { $0.contains("Exported 12 entries") })
+    let metadata = root.appendingPathComponent("fixture.metadata.json")
+    #expect(FileManager.default.fileExists(atPath: metadata.path))
+
+    output.removeAll()
+    let rebuilt = root.appendingPathComponent("Rebuilt.neovocab")
+    #expect(await cli.run(arguments: ["compile", "--input", exported.path, "--metadata", metadata.path,
+                                      "--output", rebuilt.path],
+                          output: { output.append($0) }, errorOutput: { errors.append($0) }) == 0)
+    #expect(errors.isEmpty)
+    #expect(output.contains("Database matches the exported pack."))
+    let originalPack = try await VocabularyPack.open(at: original)
+    let rebuiltPack = try await VocabularyPack.open(at: rebuilt)
+    #expect(rebuiltPack.manifest == originalPack.manifest)
+
+    // An explicit option overrides the metadata.
+    output.removeAll()
+    let retitled = root.appendingPathComponent("Retitled.neovocab")
+    #expect(await cli.run(arguments: ["compile", "--input", exported.path, "--metadata", metadata.path,
+                                      "--output", retitled.path, "--title", "Renamed", "--license", "Other",
+                                      "--format-version", "1"],
+                          output: { output.append($0) }) == 0)
+    #expect(output.contains { $0.hasPrefix("Database differs from the exported pack") })
+    let retitledManifest = try await VocabularyPack.open(at: retitled).manifest
+    #expect(retitledManifest.title == "Renamed")
+    #expect(retitledManifest.formatVersion == 1)
+    #expect(retitledManifest.provenance?.license == "Other")
+    #expect(retitledManifest.provenance?.attribution == "Fixture authors")
+    #expect(retitledManifest.summary == originalPack.manifest.summary)
+    #expect(retitledManifest.hostLanguage == "en")
+
+    // Export never overwrites, and compile still needs its options without metadata.
+    #expect(await cli.run(arguments: ["export", "--pack", original.path, "--output", exported.path],
+                          output: { _ in }, errorOutput: { _ in }) == 1)
+    errors.removeAll()
+    #expect(await cli.run(arguments: ["compile", "--input", exported.path, "--output",
+                                      root.appendingPathComponent("Bare.neovocab").path],
+                          output: { _ in }, errorOutput: { errors.append($0) }) == 1)
+    #expect(errors.contains { $0.contains("--language") })
+}

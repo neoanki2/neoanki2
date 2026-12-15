@@ -9,7 +9,7 @@ permalink: /user/privacy/
 
 # Privacy policy
 
-Effective October 6, 2026. NeoAnki2 is provided by Oleksii Grachov.
+Effective December 16, 2026. NeoAnki2 is provided by Oleksii Grachov.
 
 ## Your study data
 
@@ -44,6 +44,21 @@ Disabling sync stops future synchronization on that device. It does not delete
 copies already stored in iCloud or on your other devices. Manage those copies
 through your Apple account and device settings. Export a backup before deleting
 any app data.
+
+## Ready-made vocabulary packs
+
+**Download Packs** in Vocabulary Packs lists free packs published on GitHub.
+Only when you open it does the app request the pack list from
+`raw.githubusercontent.com`, and only when you choose **Download** or
+**Update** does it request that pack's files from `github.com`, which
+redirects to GitHub's file storage (`objects.githubusercontent.com` or
+`release-assets.githubusercontent.com`). These are ordinary HTTPS requests,
+without cookies, sign-in, or any identifier or library content, processed by
+GitHub under its own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+They reveal your IP address and which packs you download, as any download
+does. Downloaded packs work offline; nothing is uploaded except, with iCloud
+sync on, to your private iCloud like any installed pack. The app checks the
+free storage space first so a download cannot fill the device.
 
 ## Camera, microphone, photos, and notifications
 

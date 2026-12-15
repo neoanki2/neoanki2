@@ -129,6 +129,28 @@ the device. **Remove from Device** keeps uploaded copies and saved cards.
 **Delete from iCloud** removes an uploaded version for all your devices. See
 [Dictionary packs]({{ '/user/sync-reminders-widgets/' | relative_url }}#dictionary-packs).
 
+### Download a ready-made pack
+
+Choose **Download Packs…** in Vocabulary Packs (**Download Packs** in the
+iPhone and iPad toolbar) to list the free packs published in the
+[NeoAnki2 vocabulary-packs](https://github.com/neoanki2/vocabulary-packs)
+project on GitHub. Each pack shows its languages, number of entries, download
+and installed size, version, license, and attribution, and whether it is
+**Installed**, has an **Update available**, or can be downloaded. Choose
+**Download** or **Update**; the progress bar can be cancelled. NeoAnki2 checks
+the free space first, verifies every downloaded file against the pack list's
+checksums, and then validates and installs the pack as it does an imported
+one. An update replaces the installed version only after the new one is
+complete and validated, and saved cards are kept. A failed or cancelled
+download leaves nothing behind; the message says whether you are offline, a
+file failed its checksum, or there is not enough free space.
+
+A downloaded pack works offline like any other, and with iCloud sync on it
+uploads to your private iCloud like an import. The list is fetched only when
+you open Download Packs. On iPhone and iPad, a download continues briefly in
+the background, or until it finishes on iOS and iPadOS 26 or later; if the
+system stops it, choose **Download** again to start over.
+
 Open **Add Word** and choose **Find Examples** to create a contextual pair.
 Choose **Use Custom Item Type…** to select an installed dictionary and a deck,
 then set up that pair once using an existing item type and field mappings.
@@ -137,7 +159,8 @@ item. The sheet stays open for another word. Each dictionary–deck pair keeps
 its own setup on this device. See [Quick vocabulary capture](../authoring-items/#add-a-word-quickly).
 
 Import and lookup work offline. Import reads and copies the selected local
-package; lookup reads only the installed SQLite index and local media.
+package; lookup reads only the installed SQLite index and local media. Only
+Download Packs uses the network.
 
 Custom item type capture remembers mappings for each dictionary–deck pair. The ordinary New Item form contains the selected
 item type's fields. On iPhone and iPad, open **Settings → Vocabulary Packs**

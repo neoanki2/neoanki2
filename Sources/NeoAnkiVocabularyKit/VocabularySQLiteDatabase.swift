@@ -462,6 +462,20 @@ final class VocabularySQLiteDatabase: @unchecked Sendable {
         }
     }
 
+    /// Every entry's JSON, one row at a time: in the order the compiler numbered them (format 2),
+    /// or by ID (format 1, which does not record the order).
+    func forEachEntryJSON(maximumEntryBytes: Int, _ body: (Data) throws -> Void) throws {
+        let order = try requireLayout() == .compact ? "entry" : "id"
+        let statement = try prepare("SELECT payload FROM entries ORDER BY \(order);")
+        defer { sqlite3_finalize(statement) }
+        while true {
+            let code = sqlite3_step(statement)
+            if code == SQLITE_DONE { return }
+            guard code == SQLITE_ROW else { throw sqliteError(code) }
+            try body(try payload(statement: statement, column: 0, maximumBytes: maximumEntryBytes))
+        }
+    }
+
     private func requireLayout() throws -> Layout {
         guard let layout else { throw VocabularyPackError.databaseFailure("Schema is not validated.") }
         return layout

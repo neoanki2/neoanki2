@@ -1,17 +1,18 @@
 ---
 title: Offline vocabulary packs
-description: Normalize local lexical datasets, compile .neovocab packs, validate them, and search without network access.
+description: Normalize local lexical datasets, compile .neovocab packs, validate them, download ready-made packs, and search without network access.
 audience: developer
 parent: Developer Guide
 ---
 
 # Offline vocabulary packs
 
-NeoAnki vocabulary lookup is local-only. The user imports a `.neovocab`
-directory once; the application validates and copies it into library-managed
-storage, then queries its read-only SQLite index. It has no vocabulary download
-client. Source acquisition is an explicit deck-author or developer operation
-performed before import.
+NeoAnki vocabulary lookup is local-only. The user installs a `.neovocab`
+directory once, by importing a local package or by downloading a ready-made
+pack from the [pack catalog](#download-from-the-pack-catalog); the application
+validates and copies it into library-managed storage, then queries its
+read-only SQLite index. Lookup never uses the network. Source acquisition for
+new packs is an explicit deck-author or developer operation.
 
 Authorized local automation clients use the same managed library through the
 [Vocabulary API]({{ '/VOCABULARY_API/' | relative_url }}). The HTTP surface preserves the offline
@@ -108,8 +109,71 @@ format 1 instead, which versions of NeoAnki2 before format 2 can open and whose
 entry JSON plain SQLite can read (the Ukrainian inflection enrichment reads its
 base pack that way). `validate` decodes every entry of a format 2 pack.
 
-`compile`, `validate`, and `search` reject URL-shaped input paths. None performs
-network access. Compilation refuses to overwrite an existing pack.
+`compile`, `export`, `validate`, and `search` reject URL-shaped input paths. None
+performs network access. Compilation and export refuse to overwrite existing
+output.
+
+### Export a pack as text
+
+`export` turns a pack back into the input `compile` reads:
+
+```sh
+swift run neoanki-vocab export \
+  --pack .local/vocab-packs/Example.neovocab \
+  --output .local/vocab-packs/example.jsonl \
+  --metadata .local/vocab-packs/example.metadata.json
+
+swift run neoanki-vocab compile \
+  --input .local/vocab-packs/example.jsonl \
+  --metadata .local/vocab-packs/example.metadata.json \
+  --output .local/vocab-packs/Rebuilt.neovocab
+```
+
+The JSONL has one line for each entry in the compiler's encoding: the
+`LexicalEntry` JSON with sorted keys and unescaped slashes. Lines follow the
+order of the pack's entries, so for a format 2 pack they are in the order the
+pack was compiled from. A format 1 pack does not record that order, so its
+lines are sorted by entry ID. Export decodes every payload and stops if an
+entry holds JSON members this version's entry model doesn't know, so it never
+drops data. The same pack always exports to the same bytes.
+
+`--metadata` defaults to `NAME.metadata.json` beside `NAME.jsonl`. It holds the
+manifest without what compiling computes, written with sorted keys and sorted
+capabilities:
+
+```json
+{
+  "capabilities" : ["lexicon", "pronunciation"],
+  "databaseSHA256" : "…",
+  "entryCount" : 1200,
+  "format" : "neoanki-vocabulary-pack-metadata",
+  "formatVersion" : 1,
+  "hostLanguage" : "en",
+  "id" : "example.lexicon",
+  "languages" : ["en"],
+  "packFormatVersion" : 2,
+  "provenance" : {"license" : "Review source terms", "sourceID" : "example-source", "sourceName" : "Example Source"},
+  "summary" : "…",
+  "targetLanguage" : "en",
+  "title" : "Example Lexicon"
+}
+```
+
+`packFormatVersion` is the pack format to compile. `entryCount` and
+`databaseSHA256` describe the exported pack: compiling ignores them and then
+reports whether the new database matches. With `--metadata`, `compile` needs
+only `--input` and `--output`. Any other option overrides its metadata field:
+`--language` and `--capability` replace the whole list, and each source option
+replaces one provenance field. A target or host language that the metadata
+omits, as in packs compiled before those keys existed, stays omitted unless an
+option supplies it. Media is not exported. For a pack with audio, pass
+`--media-directory Pack.neovocab/media` when compiling.
+
+A format 2 pack compiled from its export has the same `databaseSHA256` and the
+same manifest. The compiler numbers entries in JSONL order and builds its
+tables, preset dictionary, and payloads deterministically, then vacuums the
+file. A format 1 rebuild holds the same entries, but its database bytes differ
+because the entries are inserted in ID order.
 
 ## Install a local pack from the terminal
 
@@ -276,7 +340,72 @@ Lookups check the payloads they read. Installation, iCloud downloads, and
 On Mac, open **Library → Vocabulary Packs…** and choose **Import Pack…**.
 On iPhone and iPad, open **Settings → Vocabulary Packs** and choose
 **Install Pack…**. NeoAnki copies the validated `.neovocab` package into
-its managed library directory.
+its managed library directory. **Download Packs** on both lists the
+[pack catalog](#download-from-the-pack-catalog) instead.
+
+## Download from the pack catalog
+
+The public [`neoanki2/vocabulary-packs`](https://github.com/neoanki2/vocabulary-packs)
+repository publishes ready-made packs. Its catalog is
+`https://raw.githubusercontent.com/neoanki2/vocabulary-packs/main/catalog.json`,
+and its pack files are GitHub release assets, which redirect to GitHub's object
+storage. **Download Packs** fetches the catalog only when it opens and the
+files only when the user chooses **Download** or **Update**.
+
+```json
+{"format": "neoanki-vocabulary-catalog", "formatVersion": 1, "packs": [{
+  "id": "neoanki.dictionary.en-en", "title": "…", "summary": "…",
+  "targetLanguage": "en", "hostLanguage": "en", "languages": ["en"],
+  "capabilities": ["lexicon"], "packFormatVersion": 2,
+  "version": "2026.12.14", "entryCount": 763075,
+  "license": "…", "attribution": "…", "sourceURL": "…",
+  "databaseSHA256": "<manifest.databaseSHA256>",
+  "files": [
+    {"path": "manifest.json", "url": "https://github.com/…/<id>.manifest.json",
+     "size": 1234, "sha256": "…", "compression": "none"},
+    {"path": "lexicon.sqlite", "url": "https://github.com/…/<id>.lexicon.sqlite.gz",
+     "size": 400000000, "sha256": "…", "compression": "gzip",
+     "compressedSize": 120000000, "compressedSHA256": "…"}],
+  "text": {"url": "…jsonl.gz", "size": 1, "sha256": "…", "compression": "gzip"}}]}
+```
+
+`size` and `sha256` describe the installed file and `compressedSize` and
+`compressedSHA256` the downloaded bytes. `path` is relative to the `.neovocab`
+directory. `text` is for people and tools; the app ignores it, as it ignores
+any key it does not know. The catalog is untrusted input:
+
+- A catalog of another `format` or `formatVersion`, larger than 1 MB, or with
+  more than 500 packs is rejected.
+- A pack is skipped, not fatal, when its `packFormatVersion` is one this
+  version cannot read, a file uses a compression other than `none` or `gzip`,
+  or any of the following fails: every `url` is HTTPS with a host and no
+  credentials; every `path` is relative, without empty, `.`, `..`, or
+  backslash components or control characters, and unique ignoring case; the
+  top level holds `manifest.json` and one database whose checksum is the
+  pack's `databaseSHA256`, and everything else is under `media/`; checksums
+  are SHA-256 hex; each file is at most 4 GB and the pack within the pack size
+  limit. The app reports how many packs it skipped.
+- A download first checks free space for twice the installed size plus the
+  largest download. It follows only HTTPS redirects, sends no cookies, cache
+  validators, or credentials, and stops a response as soon as it exceeds the
+  declared size. Each file streams to a hidden working folder in the library
+  root (`.catalog-downloads`); its size and SHA-256 are checked before it is
+  read. A gzip file is decompressed by streaming, stopping once the output
+  exceeds `size`, and the output's size and SHA-256 are checked.
+- The assembled manifest must have the catalog's `id`, `databaseSHA256`,
+  database file, format, and media files. The pack then installs exactly as
+  an import does: full validation of a copy, including every entry payload,
+  and replacement of an installed pack with the same `id`.
+- Any failure or cancellation deletes the working folder; nothing partial is
+  installed. Nothing in a pack is executed.
+
+A pack shows **Installed** when an installed pack has its `id` and
+`databaseSHA256`, and **Update available** when one has its `id` and another
+checksum. A downloaded pack is then an ordinary installed pack: with iCloud
+sync on, it uploads to the user's private iCloud like an import. On iPhone and
+iPad a download continues briefly in the background, and on iOS and iPadOS 26
+or later as a continued processing task, like an iCloud pack download; if the
+system ends it, the download stops and starts over when chosen again.
 
 Use **Add Word → Create Cards → Find Examples** to look up a meaning and
 example sentence. The meaning-recall and Cloze cards use the selected

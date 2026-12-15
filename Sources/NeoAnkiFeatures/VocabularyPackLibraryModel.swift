@@ -21,7 +21,8 @@ public struct VocabularyPackLibraryNotice: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The installed offline vocabulary packs and their iCloud catalog, shared by
+/// The installed offline vocabulary packs, their iCloud catalog, and the public
+/// ready-made pack catalog, shared by
 /// the Mac Vocabulary Packs sheet and the iOS Vocabulary Packs screen. Shells
 /// supply only the platform download activity and the file they picked.
 @MainActor
@@ -46,17 +47,22 @@ public final class VocabularyPackLibraryModel {
 
     public let rootURL: URL
     public let sync: VocabularyPackSyncModel
+    /// Ready-made packs from the public catalog; nil `catalogClient` leaves it unavailable.
+    public let catalog: VocabularyPackCatalogModel
     private let validateImport: ImportValidation
 
     public init(
         rootURL: URL,
         cloudTransport: (any VocabularyPackCloudTransport)? = nil,
+        catalogClient: VocabularyPackCatalogClient? = VocabularyPackCatalogClient(),
         makeDownloadActivity: VocabularyPackSyncModel.DownloadActivityFactory? = nil,
         validateImport: @escaping ImportValidation = VocabularyPackLibraryModel.requiresNeoVocabPackage
     ) {
         self.rootURL = rootURL
         self.validateImport = validateImport
         sync = VocabularyPackSyncModel(rootURL: rootURL, transport: cloudTransport, makeDownloadActivity: makeDownloadActivity)
+        catalog = VocabularyPackCatalogModel(rootURL: rootURL, sync: sync, client: catalogClient,
+                                             makeDownloadActivity: makeDownloadActivity)
     }
 
     public func load() async {
