@@ -28,6 +28,17 @@ public enum ItemTypeStudioAccessibilityID {
     public static let availabilityCombination = "cardSetupEditor.availabilityCombination"
     public static let learningRoute = "cardSetupEditor.learningRoute"
     public static let auditPreview = "cardSetupEditor.audit.preview"
+    public static let selectLists = "cardSetupEditor.cardCreation.selectLists"
+    public static let cardCreationPreview = "cardSetupEditor.cardCreation.preview"
+    public static let stageOrder = "cardSetupEditor.cardCreation.stageOrder"
+    public static let unlockRule = "cardSetupEditor.cardCreation.unlockRule"
+    public static let cleanAttempt = "cardSetupEditor.cardCreation.cleanAttempt"
+    public static let newCardsFromOneItem = "cardSetupEditor.cardCreation.newCardsFromOneItem"
+    public static let newCardsPerDay = "cardSetupEditor.cardCreation.newCardsPerDay"
+    public static let newCardsNote = "cardSetupEditor.cardCreation.newCardsNote"
+    public static func listRole(_ id: UUID) -> String { "cardSetupEditor.cardCreation.role.\(id)" }
+    public static func listSharing(_ id: UUID) -> String { "cardSetupEditor.cardCreation.sharing.\(id)" }
+    public static func showListInPrompt(_ id: UUID) -> String { "cardSetupEditor.cardCreation.showInPrompt.\(id)" }
 
     public static func cardSetup(_ id: UUID) -> String { "itemTypeStudio.cardSetup.\(id)" }
     public static func auditSection(_ section: CardSetupEditorAuditSection) -> String {

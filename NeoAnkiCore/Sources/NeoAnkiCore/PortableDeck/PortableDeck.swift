@@ -186,9 +186,10 @@ public enum PortableDeck {
     public static let fileExtension = "neodeck"
     public static let applicationID: Int32 = 0x4E44454B // "NDEK"
     /// Version 12 added document values and fields, on-demand readings,
-    /// internal item links, and field captions. Exports still write the
-    /// oldest version that can represent the deck.
-    public static let version = 12
+    /// internal item links, and field captions. Version 13 added practice
+    /// progression and introduction allowances to card creation. Exports
+    /// still write the oldest version that can represent the deck.
+    public static let version = 13
     fileprivate static let supportedVersions = 1...version
     /// Media formats the library accepts that version 11 added to the
     /// portable format. Earlier readers reject their MIME types, so a deck
@@ -931,7 +932,13 @@ private final class PortableDeckDatabase {
                         skill: try PortableJSON.decodeSkill(skill),
                         generateWhen: condition,
                         fitStudyArea: formatVersion >= 8 && templateRow.integer(11) == 1,
-                        cardCreation: try (formatVersion >= 9 ? templateRow.text(12) : nil).map { try portableDecode($0) },
+                        cardCreation: try (formatVersion >= 9 ? templateRow.text(12) : nil).map { json in
+                            let creation: CardCreation = try portableDecode(json)
+                            guard formatVersion >= 13 || !creation.requiresPortableVersion13 else {
+                                throw PortableDeckError.invalidPackage("Practice progression requires version 13.")
+                            }
+                            return creation
+                        },
                         responseOverride: try (formatVersion >= 9 ? templateRow.text(13) : nil).map { raw in
                             guard let response = ResponseMode(rawValue: raw) else {
                                 throw PortableDeckError.invalidPackage("Unknown response mode.")
@@ -2086,6 +2093,11 @@ private func schema(formatVersion: Int) -> [String] { [
 ] }
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+extension CardCreation {
+    /// Practice progression and introduction allowances are version 13 members.
+    var requiresPortableVersion13: Bool { progression != nil || introductionLimit != .onePerStudyDay }
+}
 
 private func portableEncode<Value: Encodable>(_ value: Value) throws -> String {
     let encoder = JSONEncoder()

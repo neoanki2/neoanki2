@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "lastReviewedAt": "2026-12-14",
+  "lastReviewedAt": "2026-12-16",
   "media": {
     "article": "user/content-and-media.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/Media/MediaValidation.swift",
@@ -49,7 +49,7 @@
   "portableDeck": {
     "article": "user/import-export.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableDeck.swift",
-    "formatVersion": 12,
+    "formatVersion": 13,
     "maximumFileBytes": 512000000,
     "maximumDecks": 1000,
     "maximumItemTypes": 256,
@@ -97,7 +97,8 @@
     "reviewLogRetention": "survives-item-and-card-deletion",
     "derivedSearchIndex": "device-local-rebuilt-from-items",
     "cardDeckAssignmentRepairPreservesReviewHistory": true,
-    "derivedStudyRelations": "device-local-refreshed-for-changed-items"
+    "derivedStudyRelations": "device-local-refreshed-for-changed-items",
+    "derivedPracticeProgression": "device-local-replayed-from-valid-reviews"
   },
   "compatibility": {
     "article": "user/getting-started.md",

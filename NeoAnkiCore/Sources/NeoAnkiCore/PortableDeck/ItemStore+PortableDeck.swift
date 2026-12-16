@@ -186,8 +186,12 @@ extension ItemStore {
                 || itemType.lists.contains { ContentValue.rows($0.sharedRows ?? []).requiresPortableVersion12 }
                 || itemType.templates.contains { $0.components.contains(where: \.presentation.showsLabel) }
         }
+        let usesVersion13Progression = types.contains { record in
+            record.itemType.templates.contains { $0.cardCreation?.requiresPortableVersion13 == true }
+        }
         return .init(
-            formatVersion: usesVersion12Content ? 12 : usesVersion11Media ? 11 : usesExtendedSpans ? 10 : 9,
+            formatVersion: usesVersion13Progression ? 13
+                : usesVersion12Content ? 12 : usesVersion11Media ? 11 : usesExtendedSpans ? 10 : 9,
             sourceLibraryID: sourceLibraryID,
             rootDeckID: rootDeckID,
             decks: selectedDecks,

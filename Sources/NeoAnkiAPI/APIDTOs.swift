@@ -1226,21 +1226,98 @@ public struct APICardCreation: Codable, Sendable, Equatable {
     public let listIds: [String]
     public let startSuspended: Bool
     public let checkedFieldIds: [String]?
+    /// Omitted when every selected list is a variation.
+    public let progression: APIPracticeProgression?
+    /// Omitted for the default, one new card from one item per study day.
+    public let newCardsFromOneItem: APIItemIntroductionLimit?
 
     init(_ creation: CardCreation) {
         listIds = creation.listIDs.map { $0.uuidString.lowercased() }
         startSuspended = creation.startSuspended
         checkedFieldIds = creation.checkedFieldIDs?.map { $0.uuidString.lowercased() }
+        progression = creation.progression.map(APIPracticeProgression.init)
+        newCardsFromOneItem = creation.newCardsFromOneItem.map(APIItemIntroductionLimit.init)
     }
 
     func domain(parseUUID: (String, String) throws -> UUID, pointer: String) throws -> CardCreation {
-        try CardCreation(
-            listIDs: listIds.enumerated().map { try parseUUID($0.element, pointer + "/listIds/\($0.offset)") },
+        let lists = try listIds.enumerated().map { try parseUUID($0.element, pointer + "/listIds/\($0.offset)") }
+        return try CardCreation(
+            listIDs: lists,
             startSuspended: startSuspended,
             checkedFieldIDs: (checkedFieldIds ?? []).enumerated().map {
                 try parseUUID($0.element, pointer + "/checkedFieldIds/\($0.offset)")
-            }
+            },
+            progression: progression?.domain(listIDs: lists, parseUUID: parseUUID, pointer: pointer + "/progression"),
+            newCardsFromOneItem: newCardsFromOneItem?.domain(pointer: pointer + "/newCardsFromOneItem")
         )
+    }
+}
+
+/// One selected list whose rows are ordered stages that unlock through performance.
+public struct APIPracticeProgression: Codable, Sendable, Equatable {
+    public let listId: String
+    public let sharedProgressListIds: [String]?
+    public let cleanAttempt: String?
+
+    init(_ progression: PracticeProgressionSettings) {
+        listId = progression.listID.uuidString.lowercased()
+        sharedProgressListIds = progression.sharedProgressListIDs.map { $0.uuidString.lowercased() }
+        cleanAttempt = progression.cleanAttempt
+    }
+
+    func domain(listIDs: [UUID], parseUUID: (String, String) throws -> UUID,
+                pointer: String) throws -> PracticeProgressionSettings {
+        let list = try parseUUID(listId, pointer + "/listId")
+        guard listIDs.contains(list) else {
+            throw APIServiceError.validation("Progression needs one of the setup's selected lists.",
+                                             pointer: pointer + "/listId")
+        }
+        var shared: [UUID] = []
+        for (offset, value) in (sharedProgressListIds ?? []).enumerated() {
+            let id = try parseUUID(value, pointer + "/sharedProgressListIds/\(offset)")
+            guard id != list, listIDs.contains(id), !shared.contains(id) else {
+                throw APIServiceError.validation("Only the setup's variation lists can share progress, each once.",
+                                                 pointer: pointer + "/sharedProgressListIds/\(offset)")
+            }
+            shared.append(id)
+        }
+        let clean = cleanAttempt?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return PracticeProgressionSettings(listID: list, sharedProgressListIDs: shared,
+                                           cleanAttempt: clean?.isEmpty == false ? cleanAttempt : nil)
+    }
+}
+
+/// The **New cards from one item** setting of a Card setup.
+public struct APIItemIntroductionLimit: Codable, Sendable, Equatable {
+    public let mode: String
+    public let perStudyDay: Int?
+
+    init(_ limit: ItemIntroductionLimit) {
+        switch limit {
+        case .onePerStudyDay: mode = "onePerStudyDay"; perStudyDay = nil
+        case let .perStudyDay(count): mode = "perStudyDay"; perStudyDay = count
+        case .deckLimitOnly: mode = "deckLimitOnly"; perStudyDay = nil
+        }
+    }
+
+    func domain(pointer: String) throws -> ItemIntroductionLimit {
+        switch mode {
+        case "onePerStudyDay", "deckLimitOnly":
+            guard perStudyDay == nil else {
+                throw APIServiceError.validation("Only perStudyDay mode takes a count.", pointer: pointer + "/perStudyDay")
+            }
+            return mode == "deckLimitOnly" ? .deckLimitOnly : .onePerStudyDay
+        case "perStudyDay":
+            guard let perStudyDay, (1...ItemIntroductionLimit.maximumPerStudyDay).contains(perStudyDay) else {
+                throw APIServiceError.validation(
+                    "New cards from one item needs 1 to \(ItemIntroductionLimit.maximumPerStudyDay) cards per study day.",
+                    pointer: pointer + "/perStudyDay"
+                )
+            }
+            return .perStudyDay(perStudyDay)
+        default:
+            throw APIServiceError.validation("Unknown introduction mode.", pointer: pointer + "/mode")
+        }
     }
 }
 

@@ -58,7 +58,6 @@ struct TemplatesView: View {
     @Binding private var isTemplateEditorPresented: Bool
     var onTemplatesChanged: () async -> Void = {}
 
-    @State private var expandedIncludedGroupIDs: Set<UUID> = []
     @State private var definitionToRepair: QuarantinedItemTypeDefinition?
     @State private var pendingUnlock: PendingItemTypeUnlock?
     @State private var pendingSelectionID: UUID?
@@ -113,11 +112,6 @@ struct TemplatesView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await model.load() }
-        .onChange(of: model.selectedItemTypeID) { _, _ in
-            if let group = model.selectedIncludedGroup {
-                expandedIncludedGroupIDs.insert(group.id)
-            }
-        }
         .onChange(of: model.studioDraft != nil, initial: true) { _, active in
             isTemplateEditorPresented = active
         }
@@ -274,7 +268,7 @@ struct TemplatesView: View {
                     Text(error.message)
                 }
             case .ready:
-                if model.itemTypes.isEmpty && model.needsOrganization.isEmpty {
+                if !model.hasCatalogTypes {
                     SidebarEmptyState(
                         title: "No Item Types",
                         message: "Create an Item Type with fields and a ready-to-use Card setup.",
@@ -285,15 +279,20 @@ struct TemplatesView: View {
                     )
                 } else {
                     List(selection: selection) {
-                        Section(model.destinationDeckID == nil ? "Available Everywhere" : "This Deck") {
-                            ForEach(model.itemTypes) { itemType in
-                                itemTypeRow(itemType, readOnly: false).tag(itemType.id)
+                        if !model.itemTypes.isEmpty {
+                            Section(model.destinationDeckID == nil ? "Available Everywhere" : "This Deck") {
+                                ForEach(model.itemTypes) { itemType in
+                                    itemTypeRow(itemType).tag(itemType.id)
+                                }
                             }
                         }
-                        if !model.needsOrganization.isEmpty, model.destinationDeckID == nil {
+                        IncludedItemTypesSection(model: model) { type in
+                            itemTypeRow(type).tag(type.id)
+                        }
+                        if !model.needsOrganization.isEmpty {
                             DisclosureGroup("Needs Organization") {
                                 ForEach(model.needsOrganization) { type in
-                                    itemTypeRow(type, readOnly: false).tag(type.id)
+                                    itemTypeRow(type).tag(type.id)
                                         .contextMenu {
                                             Button("Make Available Everywhere") { model.selectItemType(id: type.id); Task { do { try await model.makeSelectedTypeAvailableEverywhere() } catch { actionError = error.localizedDescription } } }
                                             Menu("Attach to Deck") {
@@ -313,8 +312,9 @@ struct TemplatesView: View {
         .background(DesignSystem.sidebarBackground)
     }
 
-    private func itemTypeRow(_ itemType: ItemType, readOnly: Bool) -> some View {
-        HStack(spacing: DesignSystem.Spacing.xs) {
+    private func itemTypeRow(_ itemType: ItemType) -> some View {
+        let readOnly = model.isReadOnlyItemType(id: itemType.id)
+        return HStack(spacing: DesignSystem.Spacing.xs) {
             VStack(alignment: .leading, spacing: DesignSystem.Spacing.rowTight) {
                 Text(itemType.name).font(DesignSystem.Typography.uiRowTitle).lineLimit(1)
                 Text("\(cardSetupCount(itemType.templates.count)) · \(fieldCount(itemType.fields.count))")
@@ -332,29 +332,6 @@ struct TemplatesView: View {
         .accessibilityLabel("\(itemType.name), \(cardSetupCount(itemType.templates.count)), \(fieldCount(itemType.fields.count))")
         .accessibilityValue(readOnly ? "Read-only" : "Editable")
         .accessibilityIdentifier(TemplatesNavigatorPolicy.itemTypeRowID(itemType.name, readOnly: readOnly))
-    }
-
-    private func includedGroupButton(_ group: IncludedItemTypeGroup) -> some View {
-        Button {
-            if !expandedIncludedGroupIDs.insert(group.id).inserted {
-                expandedIncludedGroupIDs.remove(group.id)
-            }
-        } label: {
-            HStack(spacing: DesignSystem.Spacing.xs) {
-                Image(systemName: expandedIncludedGroupIDs.contains(group.id) ? "chevron.down" : "chevron.right")
-                    .frame(width: DesignSystem.Spacing.sm)
-                Image(systemName: "folder")
-                Text(group.deckPath).lineLimit(1)
-                Spacer()
-                Text(group.itemTypes.count == 1 ? "1 type" : "\(group.itemTypes.count) types")
-                    .foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(group.deckPath), \(group.itemTypes.count) item types")
-        .accessibilityValue(expandedIncludedGroupIDs.contains(group.id) ? "Expanded" : "Collapsed")
-        .accessibilityIdentifier("includedDeckGroup-\(group.deckPath)")
     }
 
     @ViewBuilder

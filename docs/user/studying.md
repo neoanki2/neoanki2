@@ -80,6 +80,13 @@ regular study would introduce at the next study day's start under the same
 limits. It is hidden while new cards remain available today. Reviews are never
 limited.
 
+A deck with [practice progression](../item-types-and-templates/#unlock-stages-with-progression)
+also shows **Waiting** and **Locked** counts. **Waiting** counts available cards
+held for a later introduction slot, such as keys and hands that have not
+started. **Locked** counts stages that need more practice. The deck's total
+includes both, which is why a Practice Ladder item can contain 252 cards while
+Study shows only a few.
+
 Below the seven-day **Coming up** chart, a backlog line reports how many reviews
 are overdue and how many days the oldest has waited. **View Backlog** opens the
 overdue backlog chart under **Statistics → Workload** for the same scope. When
@@ -241,6 +248,18 @@ At most **one new related card per study day** is introduced. A learned relative
 that is due takes precedence, and reviewing a relative today defers new relatives
 until the next study day. These deferrals are applied before daily deck limits;
 undoing a review restores the corresponding eligibility.
+
+A Card setup with a practice allowance, **Up to N per study day** or **Deck
+limit only** under
+[**New cards from one item**](../item-types-and-templates/#new-cards-from-one-item),
+is the exception. Its cards for one item form their own group, and only new
+cards graded for the first time today count toward the allowance. Reviews earlier in the
+day and due learned cards leave its new cards eligible, so a stage earned
+during a session can join that session. Due reviews still come first, and the
+deck's daily limit still applies. Within the group, first stages that have not
+started enter before unlocked stages, which follow in the order they were
+unlocked. A **Locked** [progression stage](../item-types-and-templates/#unlock-stages-with-progression)
+is never introduced and never holds back another card.
 Home due counts and the study queue use these same eligibility rules, including
 after grading or undoing a review.
 Editing an item updates these relations for that item right away, so a new
@@ -456,6 +475,29 @@ These messages do not choose a rating. Grade based on the quality of your recall
 - **Easy (4):** recall was too easy; allow a longer wait.
 
 Open **More ▸ Grade Help** in the session header for the same guidance.
+
+### Practice progression feedback
+
+For a [progression stage](../item-types-and-templates/#unlock-stages-with-progression),
+grade the performance: **Good** is a clean attempt, as the setup's **Clean
+attempt** describes, and **Easy** is a clean attempt with enough control to try
+the next stage. **Hard** and **Again** restart the count of clean performances.
+After a grade, a short status message says what changed, for example:
+
+- **C major · Right hand · 60 BPM · 1 of 2 clean performances**
+- **C major · Right hand · 63 BPM unlocked. Available this session.**
+- **C major · Right hand · 63 BPM unlocked. Available next study day.** when
+  the item's practice allowance is used, or **Available when the deck has a
+  new-card slot.** when the deck's limit is.
+- **C major · Right hand progression paused. Play 60 BPM cleanly twice in a
+  row to resume.** after **Again** on a stage.
+- **C major · Right hand progression resumed. 66 BPM unlocked.** after the
+  recovery, when a stage was waiting for it.
+
+Again pauses further unlocks in that track, while stages you have already
+earned stay in rotation on their own schedules. Two clean performances in a
+row on the card that got Again resume the track. A stage you qualified for
+during the pause then unlocks and can join the session when there is room.
 
 For a simpler choice, open **Settings → Study** and enable **Use Fail / Pass
 grades**. Study sessions then show only **Fail (1)** and **Pass (2)**. Fail is

@@ -31,7 +31,7 @@ import Testing
 
     @Test func galleryCoversTheDocumentedStarters() {
         #expect(ItemTypeStarter.gallery.map(\.title) == [
-            "Definition", "Worked Example", "Diagram", "Procedure", "Quotation", "Listening",
+            "Definition", "Worked Example", "Diagram", "Procedure", "Quotation", "Listening", "Practice Ladder",
         ])
     }
 

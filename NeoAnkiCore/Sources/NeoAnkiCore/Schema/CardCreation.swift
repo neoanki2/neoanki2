@@ -54,11 +54,121 @@ public struct CardCreation: Codable, Equatable, Sendable {
     public var listIDs: [UUID]
     public var startSuspended: Bool
     public var checkedFieldIDs: [UUID]?
+    /// One selected list whose rows are ordered stages that unlock through
+    /// performance. Every other selected list is a variation, available from
+    /// the start. Nil means every selected list is a variation.
+    public var progression: PracticeProgressionSettings?
+    /// How many new cards this Card Setup can introduce from one item per
+    /// study day. Nil is `.onePerStudyDay`, the shared sibling rule; it is
+    /// stored only when it differs, so existing data is unchanged.
+    public var newCardsFromOneItem: ItemIntroductionLimit?
 
-    public init(listIDs: [UUID] = [], startSuspended: Bool = false, checkedFieldIDs: [UUID] = []) {
+    public init(
+        listIDs: [UUID] = [],
+        startSuspended: Bool = false,
+        checkedFieldIDs: [UUID] = [],
+        progression: PracticeProgressionSettings? = nil,
+        newCardsFromOneItem: ItemIntroductionLimit? = nil
+    ) {
         self.listIDs = listIDs
         self.startSuspended = startSuspended
         self.checkedFieldIDs = checkedFieldIDs.isEmpty ? nil : checkedFieldIDs
+        self.progression = progression
+        self.newCardsFromOneItem = newCardsFromOneItem == .onePerStudyDay ? nil : newCardsFromOneItem
+    }
+
+    /// The effective introduction rule; nil storage means one per study day.
+    public var introductionLimit: ItemIntroductionLimit { newCardsFromOneItem ?? .onePerStudyDay }
+
+    /// Selected lists that are variations (everything except the progression list).
+    public var variationListIDs: [UUID] { listIDs.filter { $0 != progression?.listID } }
+}
+
+/// Ordered practice stages within a Card Setup. See
+/// `docs/proposals/practice-progression.md`.
+public struct PracticeProgressionSettings: Codable, Equatable, Hashable, Sendable {
+    /// The selected list whose authored row order is the forward path.
+    public var listID: UUID
+    /// Variation lists whose rows share one track, so one unlock applies to
+    /// every row. Variation lists not listed here advance separately.
+    public var sharedProgressListIDs: [UUID]
+    /// The author's description of a clean attempt, shown with **Good**.
+    public var cleanAttempt: String?
+
+    public init(listID: UUID, sharedProgressListIDs: [UUID] = [], cleanAttempt: String? = nil) {
+        self.listID = listID
+        self.sharedProgressListIDs = sharedProgressListIDs
+        self.cleanAttempt = cleanAttempt
+    }
+
+    private enum CodingKeys: String, CodingKey { case listID, sharedProgressListIDs, cleanAttempt }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        listID = try values.decode(UUID.self, forKey: .listID)
+        sharedProgressListIDs = try values.decodeIfPresent([UUID].self, forKey: .sharedProgressListIDs) ?? []
+        cleanAttempt = try values.decodeIfPresent(String.self, forKey: .cleanAttempt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(listID, forKey: .listID)
+        if !sharedProgressListIDs.isEmpty { try values.encode(sharedProgressListIDs, forKey: .sharedProgressListIDs) }
+        try values.encodeIfPresent(cleanAttempt, forKey: .cleanAttempt)
+    }
+}
+
+/// The **New cards from one item** setting of a Card Setup.
+///
+/// `.onePerStudyDay` is the shared sibling rule: a new card waits while a
+/// relative was reviewed today, a learned relative is due, or an earlier new
+/// relative is waiting. The other two cases are practice allowances: the
+/// setup's cards for one item form their own introduction group, in which
+/// only first grades during the current study day count.
+public enum ItemIntroductionLimit: Equatable, Hashable, Sendable, Codable {
+    case onePerStudyDay
+    case perStudyDay(Int)
+    case deckLimitOnly
+
+    /// Suggested when an author enables Progression on a one-per-day setup.
+    public static let progressionDefault = ItemIntroductionLimit.perStudyDay(6)
+    public static let maximumPerStudyDay = 999
+
+    /// True for the practice allowances that form a separate introduction group.
+    public var isPracticeAllowance: Bool { self != .onePerStudyDay }
+
+    /// The daily cap of a practice allowance; nil for deck-limit-only, and 1
+    /// for the shared rule.
+    public var dailyCap: Int? {
+        switch self {
+        case .onePerStudyDay: 1
+        case let .perStudyDay(count): count
+        case .deckLimitOnly: nil
+        }
+    }
+
+    // Encoded as a bare value: "one", "deck", or an integer per-day count.
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let count = try? value.decode(Int.self) {
+            self = .perStudyDay(count)
+        } else {
+            switch try value.decode(String.self) {
+            case "one": self = .onePerStudyDay
+            case "deck": self = .deckLimitOnly
+            case let other:
+                throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown introduction limit \(other).")
+            }
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .onePerStudyDay: try value.encode("one")
+        case let .perStudyDay(count): try value.encode(count)
+        case .deckLimitOnly: try value.encode("deck")
+        }
     }
 }
 
@@ -90,9 +200,11 @@ public enum CardCreationChangeReason: Hashable, Sendable {
     case clozeGroupRemoved(Int)
     case occlusionGroupAdded(Int)
     case occlusionGroupRemoved(Int)
-    /// A list row is 1-based in the item's current row order.
-    case listRowAdded(list: String, row: Int)
-    case listRowRemoved(list: String, row: Int)
+    /// A list row is 1-based in the item's current row order, or 0 when it is
+    /// unknown. `label` is the row's display text, such as "60 BPM", when the
+    /// row has a value.
+    case listRowAdded(list: String, row: Int, label: String? = nil)
+    case listRowRemoved(list: String, row: Int, label: String? = nil)
     /// The Card setup's availability condition now holds for this item.
     case conditionMet
     /// The Card setup's availability condition no longer holds.
@@ -226,11 +338,15 @@ public struct CardCreationPreview: Equatable, Sendable {
         let sameSetup = others.filter { $0.templateID == key.templateID }
         for selection in key.rows where !sameSetup.contains(where: { $0.rows.contains(selection) }) {
             let list = type?.lists.first { $0.id == selection.listID }
-            let position = item.flatMap { item in
-                list?.rows(in: item).firstIndex { $0.id == selection.rowID }
-            }.map { $0 + 1 } ?? 0
+            // Shared rows name a row even without an item.
+            let rows = item.flatMap { list?.rows(in: $0) } ?? list?.sharedRows ?? []
+            let index = rows.firstIndex { $0.id == selection.rowID }
+            let position = index.map { $0 + 1 } ?? 0
+            let label = index.flatMap { index in list.flatMap { rowLabel(rows[index], in: $0) } }
             let name = list?.name ?? "List"
-            return adding ? .listRowAdded(list: name, row: position) : .listRowRemoved(list: name, row: position)
+            return adding
+                ? .listRowAdded(list: name, row: position, label: label)
+                : .listRowRemoved(list: name, row: position, label: label)
         }
         if let group = key.clozeGroup, !sameSetup.contains(where: { $0.clozeGroup == group }) {
             return adding ? .clozeGroupAdded(group) : .clozeGroupRemoved(group)
@@ -239,5 +355,13 @@ public struct CardCreationPreview: Equatable, Sendable {
             return adding ? .occlusionGroupAdded(group) : .occlusionGroupRemoved(group)
         }
         return adding ? .conditionMet : .conditionNoLongerMet
+    }
+
+    /// The row's display label, such as "60 BPM"; nil for a row without values.
+    private static func rowLabel(_ row: ItemListRow, in list: ItemList) -> String? {
+        let hasText = row.values.contains {
+            !ItemDisplay.plainText(from: $0.value).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return hasText ? PracticeProgression.rowLabel(row, in: list) : nil
     }
 }

@@ -57,8 +57,8 @@ import Testing
         let added = ItemListRow(values: [.init(fieldID: column.id, value: .text("w4"))])
         let result = preview(item(rows), item([rows[0], rows[2], added]), type: type)
         #expect(result.changes.map(\.reason) == [
-            .listRowAdded(list: "Examples", row: 3),
-            .listRowRemoved(list: "Examples", row: 2),
+            .listRowAdded(list: "Examples", row: 3, label: "w4"),
+            .listRowRemoved(list: "Examples", row: 2, label: "w2"),
         ])
     }
 

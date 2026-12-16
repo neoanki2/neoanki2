@@ -666,6 +666,7 @@ private struct ItemDetailView: View {
     @State private var loaded: (item: Item, itemType: ItemType)?
     @State private var cardMaturityDetails: [CardMaturityDetail] = []
     @State private var maturityIssue: String?
+    @State private var practiceLadder: StudyPracticeLadder?
     @State private var errorMessage: String?
     @State private var isEditing = false
     @State private var confirmsDelete = false
@@ -709,6 +710,20 @@ private struct ItemDetailView: View {
                                 )
                             }
                         }
+                    }
+                    if let practiceLadder {
+                        Section("Progression") {
+                            ForEach(practiceLadder.setups) { setup in
+                                if practiceLadder.setups.count > 1 {
+                                    Text(setup.name).font(.subheadline.weight(.medium))
+                                }
+                                ForEach(setup.tracks) { track in
+                                    StudyPracticeTrackDisclosure(
+                                        track: track, initiallyExpanded: practiceLadder.expandsTracksInitially)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("itemPracticeLadder")
                     }
                 }
                 .navigationTitle(loaded.itemType.name)
@@ -776,6 +791,12 @@ private struct ItemDetailView: View {
             maturityIssue = nil
         } catch {
             maturityIssue = MaturityPresentation.unavailableMessage(for: error)
+        }
+        // Progression is supplementary: a failed read leaves the rest of the item readable.
+        if let itemType = loaded?.itemType {
+            practiceLadder = try? await model.practiceLadder(itemID: itemID, itemType: itemType)
+        } else {
+            practiceLadder = nil
         }
     }
 

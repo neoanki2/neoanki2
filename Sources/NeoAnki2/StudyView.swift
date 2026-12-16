@@ -258,7 +258,13 @@ struct StudyView: View {
         ContentUnavailableView {
             Label(surface.session.completionTitle, systemImage: "checkmark.circle")
         } description: {
-            LearningTimeSaveStatusView()
+            VStack(spacing: DesignSystem.Spacing.sm) {
+                if let feedback = model.session.practiceFeedback {
+                    Text(feedback.message)
+                        .accessibilityIdentifier("studyPracticeFeedback")
+                }
+                LearningTimeSaveStatusView()
+            }
         } actions: {
             VStack(spacing: DesignSystem.Spacing.md) {
                 Button("Done", action: onEndSession)
@@ -329,6 +335,8 @@ struct StudyView: View {
                     studyFooter(for: card)
                 }
             }
+            // Over the stage, so the card, answer field, and grade bar keep their places.
+            .overlay(alignment: .top) { practiceFeedbackBanner }
         }
         .onExitCommand {
             endSession()
@@ -404,7 +412,7 @@ struct StudyView: View {
                 .help("More study actions")
                 .accessibilityIdentifier("studyActionsMenu")
                 .popover(isPresented: $showGradeGuide, arrowEdge: .top) {
-                    GradeGuideView(gradingMode: gradingMode)
+                    GradeGuideView(gradingMode: gradingMode, template: model.currentCard?.template)
                 }
             }
 
@@ -843,7 +851,7 @@ struct StudyView: View {
 
     private var gradeButtons: some View {
         HStack(spacing: DesignSystem.Spacing.sm) {
-            ForEach(gradingMode.choices, id: \.rating) { choice in
+            ForEach(gradingMode.choices(for: model.currentCard?.template), id: \.rating) { choice in
                 Button(choice.titleWithShortcut) {
                     Task { await model.grade(choice.rating) }
                 }
@@ -906,6 +914,12 @@ struct StudyView: View {
         .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Graded as \(gradingMode.title(for: undo.rating)). Undo available")
+    }
+
+    private var practiceFeedbackBanner: some View {
+        StudyPracticeFeedbackBanner(feedback: model.session.practiceFeedback) { id in
+            model.session.dismissPracticeFeedback(id)
+        }
     }
 
     private var undoHelp: String {

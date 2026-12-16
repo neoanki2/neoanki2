@@ -547,6 +547,51 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
     #expect(model.studioDraft?.originalSnapshot == nil)
 }
 
+@Test(arguments: [false, true])
+@MainActor func studioSaveWarnsAboutLinkedDecksOnlyWhenCardsExist(hasCards: Bool) async throws {
+    let root = TestTemporaryDirectory.url.appendingPathComponent("scales-studio-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try ItemStore(databaseURL: root.appendingPathComponent("library.sqlite"))
+    try await store.bootstrap()
+    let repository = SQLiteLibraryRepository(store: store)
+    let piano = try await repository.createDeck(Deck(name: "Piano"))
+    _ = try await repository.createDeck(Deck(name: "Japanese"))
+
+    var draft = ItemTypeStudioDraft.new()
+    draft.name = "Scale"
+    let practice = ItemTypeFieldDraft(name: "Practice", type: .text, isRequired: false)
+    draft.fields.append(practice)
+    draft.cardSetups.append(try CardSetupStarter.typeAnswer.makeCardSetup(fields: draft.fields))
+    for index in draft.cardSetups.indices {
+        draft.cardSetups[index].availability = .fieldPresent(practice.id)
+    }
+    let scale = try draft.candidateItemType()
+    _ = try await repository.createItemType(scale, deckID: nil, availableEverywhere: true)
+    var values = scale.fields.filter(\.isRequired).map { FieldValue(fieldID: $0.id, value: .text("C major")) }
+    if hasCards { values.append(FieldValue(fieldID: practice.id, value: .text("Ready"))) }
+    _ = try await repository.createItem(Item(itemTypeID: scale.id, fields: values, deckID: piano.id))
+    #expect(try await store.cards().count == (hasCards ? 2 : 0))
+
+    let model = ItemTypesFeatureModel(library: repository)
+    await model.load()
+    model.selectItemType(id: scale.id)
+    #expect(model.beginEditingSelectedItemType())
+    model.studioDraft?.name = "Major Scale"
+
+    let rename = try await model.prepareSave()
+    #expect(rename.impact.linkedDeckPaths == (hasCards ? ["Japanese", "Piano"] : []))
+    #expect(rename.impact.requiresConfirmation == hasCards)
+
+    let setupID = try #require(model.studioDraft?.cardSetups.last?.id)
+    #expect(model.studioDraft?.removeCardSetup(id: setupID) == true)
+    let removal = try await model.prepareSave()
+    #expect(removal.impact.requiresConfirmation == hasCards)
+    #expect(removal.impact.generatedCardRetirementCount == (hasCards ? 1 : 0))
+    let saved = try await model.commitSave(removal)
+    #expect(saved.name == "Major Scale")
+    #expect(saved.templates.count == 1)
+}
+
 @Test @MainActor func itemTypesFeaturePersistsFieldReorderingWithoutChangingCardSetups() async throws {
     let fixture = try await makeItemTypeStudioFeatureFixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -1176,6 +1221,14 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
     #expect(!model.itemTypes.contains { $0.id == saved.id })
     #expect(try await repository.authoringItemTypes(for: deck.id).itemTypes.map(\.id) == [saved.id])
     #expect(try await repository.loadItemTypeCatalog().itemTypes.contains { $0.id == saved.id } == false)
+    await model.awaitCatalogRefresh()
+    let deckGroup = try #require(model.includedItemTypeGroups.first { $0.id == deck.id })
+    #expect(deckGroup.itemTypes.map(\.id) == [saved.id])
+    model.discardStudioDraft()
+    model.selectItemType(id: try #require(deckGroup.itemTypes.first).id)
+    #expect(model.beginEditingSelectedItemType())
+    #expect(model.studioDraft?.originalSnapshot == saved)
+    #expect(!model.isSelectedItemTypeReadOnly)
     try await model.makeIndependentCopyForCurrentDeck()
     let copy = try #require(model.selectedItemType)
     #expect(copy.id != saved.id)

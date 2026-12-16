@@ -87,7 +87,7 @@ public struct ItemTypeSchemaChangeImpact: Sendable, Equatable {
     }
 }
 
-/// Included-only definitions grouped beneath the imported root that owns them.
+/// Item type definitions grouped by the deck that includes them.
 public struct IncludedItemTypeGroup: Sendable, Equatable, Identifiable {
     public let rootDeck: Deck
     public let deckPath: String
@@ -172,7 +172,15 @@ public extension ItemType {
                 fitStudyArea: template.fitStudyArea,
                 cardCreation: template.cardCreation.map {
                     CardCreation(listIDs: $0.listIDs.map { listMap[$0] ?? $0 }, startSuspended: $0.startSuspended,
-                                 checkedFieldIDs: ($0.checkedFieldIDs ?? []).map { fieldMap[$0] ?? $0 })
+                                 checkedFieldIDs: ($0.checkedFieldIDs ?? []).map { fieldMap[$0] ?? $0 },
+                                 progression: $0.progression.map { progression in
+                                     PracticeProgressionSettings(
+                                         listID: listMap[progression.listID] ?? progression.listID,
+                                         sharedProgressListIDs: progression.sharedProgressListIDs.map { listMap[$0] ?? $0 },
+                                         cleanAttempt: progression.cleanAttempt
+                                     )
+                                 },
+                                 newCardsFromOneItem: $0.newCardsFromOneItem)
                 },
                 responseOverride: template.responseOverride
             )

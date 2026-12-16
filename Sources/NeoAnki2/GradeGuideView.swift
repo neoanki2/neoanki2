@@ -5,6 +5,8 @@ import SwiftUI
 
 struct GradeGuideView: View {
     let gradingMode: StudyGradingMode
+    /// The current card's setup; a Progression setup grades performances.
+    var template: Template?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignSystem.Spacing.md) {
@@ -17,7 +19,7 @@ struct GradeGuideView: View {
 
             Divider()
 
-            ForEach(gradingMode.choices, id: \.rating) { choice in
+            ForEach(gradingMode.choices(for: template), id: \.rating) { choice in
                 HStack(alignment: .top, spacing: DesignSystem.Spacing.sm) {
                     Text(choice.title)
                         .font(DesignSystem.Typography.uiBody.bold())

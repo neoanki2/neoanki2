@@ -238,7 +238,13 @@ Tags column reads “No tags” when an item has none. The bulk-action result an
 its **Undo** button appear above the item list as ordinary text and a button.
 
 On deck overviews, VoiceOver reads the total and the labeled card counts
-together. The breakdown reflows into a column when space is limited.
+together, including **waiting** and **locked** practice cards. After a practice
+grade, VoiceOver announces the confirmation, such as "C major · Right hand · 63
+BPM unlocked. Available this session." The confirmation appears over the top of
+the card without moving the prompt, answer field, or grade buttons, and it
+closes after a few seconds or when you activate it. Each stage in an item's
+**Progression** section has a text state, so the ladder doesn't depend on
+color. The breakdown reflows into a column when space is limited.
 On **All Decks** on Mac, the **Today by deck** list gives each deck's study time
 and reviewed card count in text. The same values are represented in the two
 pie charts above the list.
@@ -315,7 +321,8 @@ With **Reduce motion** enabled in macOS Accessibility settings, answer and
 navigation reveal transitions occur without animation. Audio, GIF, and video
 marked for autoplay do not autoplay, and GIF animation remains stopped even if
 its template requests autoplay or looping. Manual media controls remain
-available.
+available. The practice confirmation after a grade fades in and out instead of
+sliding.
 
 ## Media descriptions
 

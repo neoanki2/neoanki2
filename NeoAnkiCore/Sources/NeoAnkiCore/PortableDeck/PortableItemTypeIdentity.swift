@@ -45,6 +45,18 @@ public struct CanonicalCardCreation: Codable, Equatable, Sendable {
     public let lists: [Int]
     public let checkedColumns: [Int]
     public let startSuspended: Bool
+    /// Present only when set, so schemas without practice progression keep
+    /// their earlier digests.
+    public var progression: CanonicalPracticeProgression? = nil
+    public var newCardsFromOneItem: ItemIntroductionLimit? = nil
+}
+
+/// Practice progression with list ordinals in place of list UUIDs.
+public struct CanonicalPracticeProgression: Codable, Equatable, Sendable {
+    public let list: Int
+    /// Sorted, because membership rather than order is meaningful.
+    public let sharedProgressLists: [Int]
+    public let cleanAttempt: String?
 }
 
 public struct CanonicalTemplate: Codable, Equatable, Sendable {
@@ -248,7 +260,17 @@ public enum PortableItemTypeIdentity {
                         CanonicalCardCreation(
                             lists: try creation.listIDs.map { try ordinal(for: $0, in: listOrdinals) },
                             checkedColumns: try (creation.checkedFieldIDs ?? []).map { try ordinal(for: $0, in: ordinals) }.sorted(),
-                            startSuspended: creation.startSuspended
+                            startSuspended: creation.startSuspended,
+                            progression: try creation.progression.map { progression in
+                                CanonicalPracticeProgression(
+                                    list: try ordinal(for: progression.listID, in: listOrdinals),
+                                    sharedProgressLists: try progression.sharedProgressListIDs
+                                        .map { try ordinal(for: $0, in: listOrdinals) }.sorted(),
+                                    cleanAttempt: progression.cleanAttempt.map(normalized)
+                                )
+                            },
+                            newCardsFromOneItem: creation.introductionLimit == .onePerStudyDay
+                                ? nil : creation.introductionLimit
                         )
                     },
                     responseOverride: template.responseOverride

@@ -216,7 +216,11 @@ moves to the newly revealed answer without changing that semantic order.
 
 Independent cards use the same ±15% interval variation and related-card spacing
 as Mac. Only one new relative is introduced per study day, including examples
-saved for the same expression as separate Context Example items. Poetry and
+saved for the same expression as separate Context Example items, unless a Card
+setup uses a practice allowance under
+[**New cards from one item**](../item-types-and-templates/#new-cards-from-one-item).
+Practice progression feedback, deck **Waiting** and **Locked** counts, and the
+item's **Progression** section match Mac. Poetry and
 prose keep their schedules: only eligible parts enter a session, in source order.
 Skip and failed recalls return on later passes. See
 [Study queue order](../studying/#study-queue-order).

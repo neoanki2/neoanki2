@@ -111,7 +111,7 @@ struct StudySessionView: View {
                             Button("Read Full Card", systemImage: "doc.text") { showsFullContent = true }
                             Button("Edit Current Item", systemImage: "pencil") { Task { await openEditor() } }
                             Menu("Grade Help", systemImage: "questionmark.circle") {
-                                ForEach(gradingMode.choices, id: \.rating) { choice in
+                                ForEach(gradingMode.choices(for: session.currentCard?.template), id: \.rating) { choice in
                                     Text("\(choice.title) — \(choice.guidance)")
                                 }
                             }
@@ -215,6 +215,11 @@ struct StudySessionView: View {
                 Text(chrome.completionTitle)
                     .font(.title.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
+                if let feedback = session.practiceFeedback {
+                    Text(feedback.message)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("studyPracticeFeedback")
+                }
                 LearningTimeSaveStatusView()
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -319,6 +324,13 @@ struct StudySessionView: View {
                 // indicator (or keyboard) while the panel's material extends
                 // through the strip to the screen edge.
                 .padding(.vertical, 12)
+        }
+        // Over the stage, so the card, typed answer, keyboard, and grade
+        // buttons keep their places.
+        .overlay(alignment: .top) {
+            StudyPracticeFeedbackBanner(feedback: session.practiceFeedback) { id in
+                session.dismissPracticeFeedback(id)
+            }
         }
         .animation(
             (reduceMotionOverride ?? systemReduceMotion) ? nil : .snappy(duration: 0.24),

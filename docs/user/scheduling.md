@@ -59,7 +59,17 @@ dates are preserved until another grade. Again keeps immediate repair.
 Related examples use **one new related card per study day**, across creation
 batches and decks. A due learned relative takes precedence; a review today
 postpones new relatives until rollover. Ordinary cards generated from one item
-share the same rule. Deferred new cards do not use the deck's daily allowance.
+share the same rule by default. Deferred new cards do not use the deck's daily allowance.
+
+A Card setup with a practice allowance, **Up to N per study day** or **Deck
+limit only** under
+[**New cards from one item**](../item-types-and-templates/#new-cards-from-one-item),
+introduces up to that allowance from one item each study day. Only first
+grades count, so reviews and due learned cards don't postpone its new cards.
+The deck's daily limit still applies. Locked
+[progression stages](../item-types-and-templates/#unlock-stages-with-progression)
+are never introduced. Each unlocked stage starts as a new card with its own
+FSRS state, and earlier stages keep their schedules.
 
 Poetry and prose builder cards are exempt from these new spacing rules. Their
 scheduling and eligibility stay unchanged; eligible parts appear in source order

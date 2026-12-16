@@ -1063,6 +1063,28 @@ package enum APIOpenAPI {
             ]),
             "CardCreation": object(["listIds", "startSuspended"], [
                 "listIds": array(uuid), "startSuspended": ["type": "boolean"], "checkedFieldIds": array(uuid),
+                "progression": reference("PracticeProgression"),
+                "newCardsFromOneItem": reference("ItemIntroductionLimit"),
+            ]),
+            "PracticeProgression": object(["listId"], [
+                "listId": uuid.merging([
+                    "description": "One of listIds. Its row order is the forward path of stages that unlock through performance.",
+                ]) { _, new in new },
+                "sharedProgressListIds": [
+                    "type": "array", "items": uuid,
+                    "description": "Variation lists whose rows share one track. Other variation lists advance separately.",
+                ],
+                "cleanAttempt": ["type": "string", "description": "The author's description of a clean attempt."],
+            ]),
+            "ItemIntroductionLimit": object(["mode"], [
+                "mode": [
+                    "type": "string", "enum": ["onePerStudyDay", "perStudyDay", "deckLimitOnly"],
+                    "description": "Omitting newCardsFromOneItem means onePerStudyDay, which is never echoed.",
+                ],
+                "perStudyDay": [
+                    "type": "integer", "minimum": 1, "maximum": ItemIntroductionLimit.maximumPerStudyDay,
+                    "description": "Required for perStudyDay mode only.",
+                ],
             ]),
             "Skill": object(["input", "output", "operation"], [
                 "input": ["type": "string"], "output": ["type": "string"],

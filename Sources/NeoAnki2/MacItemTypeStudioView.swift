@@ -267,7 +267,7 @@ struct MacItemTypeStudioView: View {
                             ))
                     }
                 }
-                Section("Lists") { ItemListsEditor(lists: draft.lists, richTextEditor: RichTextFieldEditor.listCell) }
+                Section("Lists") { ItemListsEditor(draft: draft, richTextEditor: RichTextFieldEditor.listCell) }
             }
             .listStyle(.sidebar)
             .accessibilityIdentifier(ItemTypeStudioAccessibilityID.cardSetupListScroll)

@@ -11,6 +11,7 @@ struct ScopeHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var course: CourseFeatureModel
     @State private var statistics: StatisticsFeatureModel
+    @State private var practiceCounts: (scope: DeckScope, counts: PracticeIntroductionCounts?)?
     @Bindable var itemsModel: ItemBrowserFeatureModel
     let scope: StudyScope
     let onStudy: () -> Void
@@ -159,7 +160,15 @@ struct ScopeHomeView: View {
     @ViewBuilder
     private var cardCounts: some View {
         if let summary = itemsModel.scopeSummary(for: scope.filter) {
-            ScopeCardCountsView(summary: summary)
+            ScopeCardCountsView(summary: summary,
+                                practice: practiceCounts?.scope == scope.filter ? practiceCounts?.counts : nil)
+                // The counts come from the same eligibility as the queue, so
+                // they refresh whenever the scope's summary does.
+                .task(id: PracticeCountsKey(scope: scope.filter, summary: summary)) {
+                    let counts = await itemsModel.practiceIntroductionCounts(in: scope.filter)
+                    guard !Task.isCancelled else { return }
+                    practiceCounts = (scope.filter, counts)
+                }
         }
     }
 
@@ -337,4 +346,9 @@ struct ScopeHomeView: View {
             secondaryActionDisabled: isLibrary && isPreparingSampleDeck
         )
     }
+}
+
+private struct PracticeCountsKey: Equatable {
+    let scope: DeckScope
+    let summary: ScopeSummary
 }

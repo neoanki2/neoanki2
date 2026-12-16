@@ -1882,8 +1882,17 @@ public actor NeoAnkiAPIService {
                     pointer: pointer
                 )
                 if let creation = template["cardCreation"] as? [String: Any] {
-                    try rejectUnknownMembers(creation, allowed: ["listIds", "startSuspended", "checkedFieldIds"],
+                    try rejectUnknownMembers(creation, allowed: ["listIds", "startSuspended", "checkedFieldIds",
+                                                                 "progression", "newCardsFromOneItem"],
                                              pointer: pointer + "/cardCreation")
+                    if let progression = creation["progression"] as? [String: Any] {
+                        try rejectUnknownMembers(progression, allowed: ["listId", "sharedProgressListIds", "cleanAttempt"],
+                                                 pointer: pointer + "/cardCreation/progression")
+                    }
+                    if let limit = creation["newCardsFromOneItem"] as? [String: Any] {
+                        try rejectUnknownMembers(limit, allowed: ["mode", "perStudyDay"],
+                                                 pointer: pointer + "/cardCreation/newCardsFromOneItem")
+                    }
                 }
                 try validateSlots(template["prompt"], pointer: pointer + "/prompt")
                 try validateSlots(template["answer"], pointer: pointer + "/answer")

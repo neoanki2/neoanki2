@@ -1305,59 +1305,8 @@ public struct CardSetupEditorView: View {
         .accessibilityIdentifier(ItemTypeStudioAccessibilityID.answerMethod)
     }
 
-    @ViewBuilder
     private func cardCreationEditor(_ index: Int) -> some View {
-        let binding = setupBinding(index, \.cardCreation)
-        let creation = binding.wrappedValue ?? CardCreation()
-        let setup = draft.cardSetups[index]
-        LabeledContent("Source", value: creation.listIDs.isEmpty ? "Item" : creation.listIDs.count == 1 ? "One card per row" : "One card per combination")
-        Menu("Select Lists") {
-            Button("Item") { var next = creation; next.listIDs = []; next.checkedFieldIDs = nil; binding.wrappedValue = next }
-            ForEach(draft.lists) { list in
-                Toggle(list.name, isOn: Binding(
-                    get: { binding.wrappedValue?.listIDs.contains(list.id) == true },
-                    set: { selected in
-                        var next = binding.wrappedValue ?? CardCreation()
-                        if selected { next.listIDs.append(list.id) }
-                        else {
-                            next.listIDs.removeAll { $0 == list.id }
-                            next.checkedFieldIDs?.removeAll { id in list.columns.contains { $0.id == id } }
-                        }
-                        binding.wrappedValue = next
-                    }
-                ))
-            }
-        }
-        .disabled(draft.lists.isEmpty)
-        if !creation.listIDs.isEmpty {
-            Text(draft.lists.filter { creation.listIDs.contains($0.id) }.map(\.name).joined(separator: ", "))
-                .foregroundStyle(.secondary)
-        }
-        let checkboxes = draft.sourceFields(for: setup).filter { $0.type == .checkbox }
-        if !checkboxes.isEmpty {
-            Menu("Filters") {
-                ForEach(checkboxes) { field in
-                    Toggle(field.name, isOn: Binding(
-                        get: { binding.wrappedValue?.checkedFieldIDs?.contains(field.id) == true },
-                        set: { selected in
-                            var next = binding.wrappedValue ?? CardCreation()
-                            var ids = next.checkedFieldIDs ?? []
-                            if selected { ids.append(field.id) } else { ids.removeAll { $0 == field.id } }
-                            next.checkedFieldIDs = ids.isEmpty ? nil : ids
-                            binding.wrappedValue = next
-                        }
-                    ))
-                }
-            }
-        }
-        Toggle("Start new cards suspended", isOn: Binding(
-            get: { binding.wrappedValue?.startSuspended ?? false },
-            set: { suspended in
-                var next = binding.wrappedValue ?? CardCreation()
-                next.startSuspended = suspended
-                binding.wrappedValue = next
-            }
-        ))
+        CardCreationSettingsEditor(draft: $draft, cardSetupID: cardSetupID, isForm: presentation == .mobile)
     }
 
     private func availabilityEditor(_ index: Int) -> some View {
