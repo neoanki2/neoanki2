@@ -97,7 +97,26 @@ public struct VocabularyCapturePreferences: Codable, Sendable, Equatable {
     public var configurations: [VocabularyDeckConfiguration] = []
     public var lastDeckID: UUID?
     public var lastDictionaryByDeck: [UUID: String] = [:]
+    /// The deck Add Word last put cards in for each learning language, keyed by normalized
+    /// language tag. It survives preferences saved before it existed.
+    public var lastDeckByLanguage: [String: UUID] = [:]
     public init() {}
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        configurations = try container.decodeIfPresent([VocabularyDeckConfiguration].self, forKey: .configurations) ?? []
+        lastDeckID = try container.decodeIfPresent(UUID.self, forKey: .lastDeckID)
+        lastDictionaryByDeck = try container.decodeIfPresent([UUID: String].self, forKey: .lastDictionaryByDeck) ?? [:]
+        lastDeckByLanguage = try container.decodeIfPresent([String: UUID].self, forKey: .lastDeckByLanguage) ?? [:]
+    }
+    public func lastDeck(forLanguage language: String) -> UUID? {
+        lastDeckByLanguage[LanguagePair.normalized(language)]
+    }
+    /// Remember `deckID` for `language`; no deck forgets it.
+    public mutating func rememberDeck(_ deckID: UUID?, forLanguage language: String) {
+        let tag = LanguagePair.normalized(language)
+        guard !tag.isEmpty else { return }
+        lastDeckByLanguage[tag] = deckID
+    }
     public func configuration(dictionaryID: String?, deckID: UUID?) -> VocabularyDeckConfiguration? {
         configurations.first { $0.dictionaryID == dictionaryID && $0.deckID == deckID }
     }
@@ -120,6 +139,10 @@ public struct VocabularyCapturePreferences: Codable, Sendable, Equatable {
 @MainActor public final class FileVocabularyDeckConfigurationStore: VocabularyDeckConfigurationStoring {
     private let rootURL: URL
     public init(rootURL: URL) { self.rootURL = rootURL }
+    /// The store Add Word keeps beside the installed vocabulary packs at `packRoot`.
+    public convenience init(packRoot: URL) {
+        self.init(rootURL: packRoot.appendingPathComponent(".word-capture", isDirectory: true))
+    }
     public func load(libraryID: UUID) throws -> VocabularyCapturePreferences {
         let url = rootURL.appendingPathComponent("\(libraryID).json")
         guard FileManager.default.fileExists(atPath: url.path) else { return .init() }

@@ -83,6 +83,26 @@ import Testing
         #expect(changed(from: "es", to: "", meaningLanguage: "es") == nil)
     }
 
+    // MARK: Destination deck
+
+    @Test func destinationDeckPrefersTheOpenedDeckUntilTheLanguageChanges() {
+        let english = DeckSummary(id: UUID(), name: "English Vocab", parentID: nil, itemCount: 0, dueCount: 0)
+        let japanese = DeckSummary(id: UUID(), name: "Japanese", parentID: nil, itemCount: 0, dueCount: 0)
+        let decks = [english, japanese]
+        func deck(opened: UUID?, remembered: UUID?, changed: Bool = false) -> UUID? {
+            Rules.destinationDeck(openedIn: opened, remembered: remembered, languageChanged: changed, decks: decks)
+        }
+        #expect(deck(opened: nil, remembered: japanese.id) == japanese.id, "The language's last deck is preselected.")
+        #expect(deck(opened: english.id, remembered: japanese.id) == english.id, "The deck Add Word opened in wins.")
+        #expect(deck(opened: english.id, remembered: japanese.id, changed: true) == japanese.id,
+                "Choosing another language moves to its last deck.")
+        #expect(deck(opened: english.id, remembered: nil, changed: true) == english.id,
+                "A language with no deck yet keeps the opened deck.")
+        #expect(deck(opened: nil, remembered: UUID()) == nil, "A deleted deck falls back to no deck.")
+        #expect(deck(opened: english.id, remembered: UUID(), changed: true) == english.id)
+        #expect(deck(opened: nil, remembered: nil) == nil)
+    }
+
     // MARK: The word in its sentence
 
     @Test func withoutASentenceTheWordIsTheSentence() {

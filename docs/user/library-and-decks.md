@@ -81,9 +81,10 @@ updates while badges and other summaries refresh.
 
 On iPhone and iPad, choose **Add Word** inside a deck to capture vocabulary
 directly into it. On Mac, select the deck and choose **File → Add Word…**.
-From **All Decks**, capture restores the last destination and dictionary pair,
-or asks you to choose a destination on first use. Renaming a deck preserves its
-saved dictionary setup because the pairing uses the deck's stable identity.
+From **All Decks**, Add Word picks the deck you last added cards to in the
+word's learning language, or leaves the cards unassigned until you choose one.
+Renaming a deck preserves its saved dictionary setup because the pairing uses
+the deck's stable identity.
 
 Opening **Known Words** shows the vocabulary list for the selected learning
 language. Marking a word as known leaves existing cards and due dates intact.

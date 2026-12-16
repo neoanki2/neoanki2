@@ -362,8 +362,8 @@
       "id": "quick-word-capture",
       "name": "Add vocabulary with remembered dictionary–deck setups",
       "article": "user/authoring-items.md",
-      "sources": ["Sources/NeoAnkiFeatures/WordCaptureModel.swift", "Sources/NeoAnkiFeatures/VocabularyDeckConfiguration.swift", "Sources/NeoAnkiSharedUI/WordCaptureView.swift"],
-      "tests": ["Tests/NeoAnkiFeaturesTests/WordCaptureTests.swift", "Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift"]
+      "sources": ["Sources/NeoAnkiFeatures/WordCaptureModel.swift", "Sources/NeoAnkiFeatures/VocabularyDeckConfiguration.swift", "Sources/NeoAnkiSharedUI/WordCaptureView.swift", "Sources/NeoAnkiFeatures/AddWordDeckMemory.swift"],
+      "tests": ["Tests/NeoAnkiFeaturesTests/WordCaptureTests.swift", "Tests/NeoAnki2Tests/MacVocabularyJourneyTests.swift", "Tests/NeoAnkiMobileTests/IOSVocabularyJourneyTests.swift", "Tests/NeoAnkiFeaturesTests/AddWordDeckMemoryTests.swift"]
     },
     {
       "id": "item-dictionary-lookup",
