@@ -441,8 +441,8 @@
       "id": "study-reveal",
       "name": "Reveal and self-grade interaction",
       "article": "user/studying.md",
-      "sources": ["Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnkiSharedUI/RubyText.swift", "Sources/NeoAnkiPlatformViews/ContentTextStyle.swift"],
-      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnkiSharedUITests/StudyFooterInsetsTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
+      "sources": ["Sources/NeoAnki2/StudyCompositionView.swift", "Sources/NeoAnki2/StudyView.swift", "Sources/NeoAnkiSharedUI/AdaptiveStudyStage.swift", "Sources/NeoAnkiIOS/StudyFooterPadding.swift", "Sources/NeoAnkiSharedUI/RubyText.swift", "Sources/NeoAnkiPlatformViews/ContentTextStyle.swift"],
+      "tests": ["Tests/NeoAnki2Tests/MacStudySchedulingJourneyTests.swift", "Tests/NeoAnkiSharedUITests/StudyCompositionTests.swift", "Tests/NeoAnki2Tests/StudySupportTests.swift", "Tests/NeoAnki2Tests/StudyViewportTests.swift", "Tests/NeoAnkiSharedUITests/StudyFooterInsetsTests.swift", "Tests/NeoAnki2Tests/StudyFooterCenteringTests.swift", "Tests/NeoAnki2Tests/RubyRenderingTests.swift"],
       "screenshot": "assets/screenshots/study-answer.png"
     },
     {
