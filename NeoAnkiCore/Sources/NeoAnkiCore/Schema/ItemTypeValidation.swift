@@ -38,6 +38,22 @@ public enum ItemTypeValidation {
             guard selected.count == listIDs.count, Set(listIDs).count == listIDs.count else {
                 throw DatabaseError.invalidItemType("Card creation needs distinct lists from this item type.")
             }
+            if let progression = template.cardCreation?.progression {
+                guard listIDs.contains(progression.listID) else {
+                    throw DatabaseError.invalidItemType("Progression needs one of the setup's selected lists.")
+                }
+                let variations = Set(listIDs).subtracting([progression.listID])
+                guard Set(progression.sharedProgressListIDs).isSubset(of: variations),
+                      Set(progression.sharedProgressListIDs).count == progression.sharedProgressListIDs.count else {
+                    throw DatabaseError.invalidItemType("Only the setup's variation lists can share progress.")
+                }
+            }
+            if case let .perStudyDay(count)? = template.cardCreation?.newCardsFromOneItem,
+               !(1...ItemIntroductionLimit.maximumPerStudyDay).contains(count) {
+                throw DatabaseError.invalidItemType(
+                    "New cards from one item needs 1 to \(ItemIntroductionLimit.maximumPerStudyDay) cards per study day."
+                )
+            }
             let fieldIDs = Set(itemType.fields.map(\.id) + selected.flatMap { $0.columns.map(\.id) })
             for id in template.cardCreation?.checkedFieldIDs ?? []
                 where !fieldIDs.contains(id) || itemType.sourceField(id)?.type != .checkbox {
