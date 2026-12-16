@@ -696,8 +696,7 @@ struct StudyView: View {
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, DesignSystem.Spacing.studyHorizontal)
-        // Equal top and bottom gaps keep the panel's previous 32-point total.
-        .studyFooterVerticalPadding(DesignSystem.Spacing.md)
+        .padding(.vertical, DesignSystem.Spacing.md)
     }
 
     @ViewBuilder

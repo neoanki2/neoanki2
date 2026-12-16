@@ -229,8 +229,9 @@ Card setups control the content inside the Study Stage, not the surrounding
 session chrome. On Mac, every layout keeps the shared scope/progress header,
 its visible **End Session** control and **More** menu, a fixed response/status region, and the fixed
 primary-action or grading footer, with its controls centered vertically. On
-iPhone and iPad the footer reaches down behind the home indicator and keeps as
-much space above its buttons as below them. The Study Stage reserves those regions and
+iPhone and iPad the footer is compact, like a toolbar: its background reaches
+down behind the home indicator, and its buttons keep a small, even gap above
+them and above the home indicator. The Study Stage reserves those regions and
 its bottom padding before giving the remaining space to the static card
 composition; it does not scroll the template, and scales text only when
 **Fit study area** is enabled. Changing a layout

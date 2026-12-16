@@ -35,8 +35,9 @@ cards and their ordering. Moving an item retains its type and scheduling history
 
 Every active card uses a predefined **Study Stage**. Its flexible card region
 yields space to the response and status region, and the fixed interaction or
-grading footer reserves its full height, with its controls vertically centered
-in the footer panel and clear of the iPhone home indicator. By default,
+grading footer reserves its full height. On iPhone and iPad it is compact, like
+a toolbar: its background reaches behind the home indicator, and its controls
+sit just above it. By default,
 the stage does not scroll or scale. Text that exceeds the available card region scrolls
 inside that region while the footer stays visible; visual media receives a finite
 height proposal so it can aspect-fit. On Mac, the study window is limited to the visible

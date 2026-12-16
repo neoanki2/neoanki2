@@ -5,29 +5,6 @@ import Testing
 import AppKit
 #endif
 
-@Test("Study footer padding is symmetric without a bottom safe area")
-func studyFooterPaddingIsSymmetricWithoutSafeArea() {
-    let insets = StudyFooterInsets(padding: 12, bottomSafeArea: 0)
-    #expect(insets.top == 12 && insets.bottom == 12)
-}
-
-@Test("Study footer controls stay above the home indicator and centered in the panel")
-func studyFooterPaddingBalancesTheHomeIndicator() {
-    for safeArea: CGFloat in [6, 12, 20, 21, 34] {
-        let insets = StudyFooterInsets(padding: 12, bottomSafeArea: safeArea)
-        #expect(insets.bottom >= 0)
-        // Gap above the controls equals the gap below them to the panel's edge.
-        #expect(insets.top == insets.bottom + safeArea)
-        #expect(insets.top >= 12)
-    }
-}
-
-@Test("A keyboard beneath the study footer hides its material, so padding stays symmetric")
-func studyFooterPaddingIgnoresKeyboard() {
-    let insets = StudyFooterInsets(padding: 12, bottomSafeArea: 336, isCoveredByKeyboard: true)
-    #expect(insets.top == 12 && insets.bottom == 12)
-}
-
 #if canImport(AppKit)
 private struct FooterProbe: NSViewRepresentable {
     let name: String
@@ -54,17 +31,20 @@ private func frame(of name: String, in host: NSView) throws -> CGRect {
     return host.convert(view.bounds, from: view)
 }
 
-@Test("Study footer controls are vertically centered in the placed panel, with and without a bottom safe area")
-@MainActor func studyFooterControlsAreCenteredInThePlacedPanel() throws {
+@Test("Study footer is compact: 12 points above its controls and 12 above the bottom safe area")
+@MainActor func studyFooterIsCompactAboveTheBottomSafeArea() throws {
     // Offscreen hosting only. The bottom safe-area padding stands in for the
-    // iPhone home indicator, which the footer's material extends through.
-    for safeArea: CGFloat in [0, 34] {
+    // iPhone home indicator (34), its absence (0), and a software keyboard
+    // (336); the footer's material extends through it to the screen edge.
+    // Regression: padding derived from the measured bottom inset grew the
+    // panel by the keyboard's height and squeezed the prompt out of the stage.
+    for safeArea: CGFloat in [0, 34, 336] {
         let host = NSHostingView(rootView:
             AdaptiveStudyStage(layout: .focus) {
                 FooterProbe(name: "stage", height: nil)
             } footer: {
                 FooterProbe(name: "controls", height: 44)
-                    .studyFooterVerticalPadding(12)
+                    .padding(.vertical, 12)
             }
             .safeAreaPadding(.bottom, safeArea)
         )
@@ -75,14 +55,16 @@ private func frame(of name: String, in host: NSView) throws -> CGRect {
         let controls = try frame(of: "controls", in: host)
         // NSHostingView is flipped: y grows downward to the window's bottom edge.
         #expect(host.isFlipped)
-        let panelTop = stage.maxY
-        let gapAbove = controls.minY - panelTop
-        let gapBelow = host.bounds.height - controls.maxY
+        let safeAreaTop = host.bounds.height - safeArea
+        let gapBelow = safeAreaTop - controls.maxY
         #expect(controls.height == 44)
+        // Controls end exactly 12 points above the safe area, never inside it.
+        #expect(gapBelow == 12, "below \(gapBelow), safe area \(safeArea)")
         // The divider (at most one point) sits between the stage and the panel.
-        #expect(abs(gapAbove - gapBelow) <= 1.5, "above \(gapAbove), below \(gapBelow), safe area \(safeArea)")
-        #expect(gapBelow >= safeArea + 0, "controls must not sit in the bottom safe area")
-        #expect(gapAbove >= 12)
+        let gapAbove = controls.minY - stage.maxY
+        #expect(gapAbove >= 12 && gapAbove <= 13, "above \(gapAbove), safe area \(safeArea)")
+        // The panel's height does not grow with the safe area beneath it.
+        #expect(abs((safeAreaTop - stage.maxY) - (44 + 24)) <= 1, "safe area \(safeArea)")
     }
 }
 #endif
