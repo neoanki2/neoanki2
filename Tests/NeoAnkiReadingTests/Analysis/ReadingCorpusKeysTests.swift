@@ -2,8 +2,8 @@ import Foundation
 @testable import NeoAnkiReading
 import Testing
 
-// The corpus keys the fixture pack builder (Scripts/build-reading-fixture-packs.py) restricts
-// the real dictionaries to, as the Chrome companion's tests/corpus.mjs listed them before its
+// The corpus keys the fixture packs (committed test inputs, built outside this repository)
+// restrict the real dictionaries to, as the Chrome companion's tests/corpus.mjs listed them before its
 // JavaScript analysis moved into the app: each language's word keys with their counts
 // (packs/corpus-words.json), the Japanese spans Reading Mode asks about (packs/japanese-spans.json),
 // the spellings it asks for hyphenated compounds (packs/compound-spellings.json), and the

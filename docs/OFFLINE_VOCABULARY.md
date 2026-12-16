@@ -1,6 +1,6 @@
 ---
 title: Offline vocabulary packs
-description: Normalize local lexical datasets, compile .neovocab packs, validate them, download ready-made packs, and search without network access.
+description: Compile .neovocab packs from LexicalEntry JSONL, validate them, download ready-made packs, and search without network access.
 audience: developer
 parent: Developer Guide
 ---
@@ -74,8 +74,8 @@ Compile normalized JSONL:
 
 ```sh
 swift run neoanki-vocab compile \
-  --input .local/vocab-packs/entries.jsonl \
-  --output .local/vocab-packs/Example.neovocab \
+  --input .local/entries.jsonl \
+  --output .local/Example.neovocab \
   --id example.lexicon \
   --title "Example Lexicon" \
   --language en \
@@ -91,10 +91,10 @@ Validate and search:
 
 ```sh
 swift run neoanki-vocab validate \
-  --pack .local/vocab-packs/Example.neovocab
+  --pack .local/Example.neovocab
 
 swift run neoanki-vocab search \
-  --pack .local/vocab-packs/Example.neovocab \
+  --pack .local/Example.neovocab \
   --query example \
   --language en \
   --exact
@@ -106,8 +106,7 @@ them. `validate` prints both languages and the pack format.
 
 `compile` writes [format 2](#format-2). `--format-version 1` writes the larger
 format 1 instead, which versions of NeoAnki2 before format 2 can open and whose
-entry JSON plain SQLite can read (the Ukrainian inflection enrichment reads its
-base pack that way). `validate` decodes every entry of a format 2 pack.
+entry JSON plain SQLite can read. `validate` decodes every entry of a format 2 pack.
 
 `compile`, `export`, `validate`, and `search` reject URL-shaped input paths. None
 performs network access. Compilation and export refuse to overwrite existing
@@ -119,14 +118,14 @@ output.
 
 ```sh
 swift run neoanki-vocab export \
-  --pack .local/vocab-packs/Example.neovocab \
-  --output .local/vocab-packs/example.jsonl \
-  --metadata .local/vocab-packs/example.metadata.json
+  --pack .local/Example.neovocab \
+  --output .local/example.jsonl \
+  --metadata .local/example.metadata.json
 
 swift run neoanki-vocab compile \
-  --input .local/vocab-packs/example.jsonl \
-  --metadata .local/vocab-packs/example.metadata.json \
-  --output .local/vocab-packs/Rebuilt.neovocab
+  --input .local/example.jsonl \
+  --metadata .local/example.metadata.json \
+  --output .local/Rebuilt.neovocab
 ```
 
 The JSONL has one line for each entry in the compiler's encoding: the
@@ -186,49 +185,9 @@ The command validates and copies the pack into the local Mac library. A pack
 with the same identifier must be managed through the existing Vocabulary Packs
 tools before importing a replacement.
 
-## Kaikki/Wiktextract adapter
+## Ready-made packs
 
-`Tools/VocabularySources/normalize_kaikki.py` reads a local Kaikki JSONL or
-JSONL.GZ file and writes normalized `LexicalEntry` JSONL. The adapter understands
-Kaikki's schema but contains no branches for a particular natural language.
-
-```sh
-python3 Tools/VocabularySources/normalize_kaikki.py \
-  --input /path/to/kaikki-language.jsonl.gz \
-  --output .local/vocab-packs/kaikki-language.jsonl \
-  --language uk \
-  --definition-language en \
-  --tatoeba /path/to/local-language-sentences.tsv.bz2 \
-  --tatoeba-language ukr \
-  --tatoeba-max-examples 3 \
-  --strip-combining-codepoint U+0301
-```
-
-It preserves:
-
-- canonical, inflected, and romanized forms plus grammatical tags;
-- IPA as the generic `ipa` pronunciation scheme;
-- an annotated canonical spelling distinct from the lookup lemma as the generic
-  `orthographic-respelling` scheme;
-- senses and individual gloss definitions;
-- examples, with an explicit Unicode-scalar target only when exactly one valid
-  `bold_text_offsets` range exists; and
-- Kaikki/Wiktextract/Wiktionary source identity, attribution, license text, record
-  identity, and source page URL.
-
-The optional Tatoeba input is also strictly local. The adapter builds a bounded
-in-memory index by generic Unicode letter/number word tokens, deduplicates exact
-sentence content, and adds at most `--tatoeba-max-examples` corpus examples to an
-entry. Each example retains the sentence's exact surface token, Unicode-scalar
-range, Tatoeba sentence ID, attribution, license, and metadata URL. Repeat
-`--strip-combining-codepoint` to remove specified marks from lookup keys only;
-the original sentence and cloze target are never rewritten. Language selection
-is explicit through `--tatoeba-language`; there is no language-specific adapter
-branch. Romanizations intentionally have no BCP-47 language tag, and placeholder
-forms such as `-` are discarded.
-
-Remote audio URLs are intentionally not copied into normalized entries. Audio must
-already be a local pack asset in a NeoAnki-supported format.
+The ready-made packs come from the [vocabulary-packs](https://github.com/neoanki2/vocabulary-packs) repository.
 
 ## Package layout
 
@@ -238,6 +197,9 @@ Example.neovocab/
   lexicon.sqlite
   media/                 # optional, referenced local audio only
 ```
+
+Entries carry no remote audio URLs: audio must be a local pack asset in a
+NeoAnki-supported format.
 
 The manifest records format version, languages, target and host languages,
 capabilities, provenance, entry count, database filename, and SHA-256. Pack opening checks the manifest, digest,
@@ -485,7 +447,6 @@ in the pack list without preventing offline lookup or study.
 
 ```sh
 swift test --filter NeoAnkiVocabularyCLITests
-python3 -m unittest discover -s Tools/VocabularySources/tests -v
 ```
 
 Large generated packs and normalized JSONL belong under `.local/`, which is ignored

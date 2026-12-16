@@ -1,5 +1,5 @@
 {
-  "description": "Shared vectors for VocabularyMatchKey.modernSpellings (NeoAnkiVocabularyKit) and modern_spellings() in Scripts/build-reading-fixture-packs.py: the modern spellings, most certain first, that a Ukrainian match key in an older orthography may stand for. Both must produce exactly these lists; other languages have none.",
+  "description": "Test vectors for VocabularyMatchKey.modernSpellings (NeoAnkiVocabularyKit): the modern spellings, most certain first, that a Ukrainian match key in an older orthography may stand for. It must produce exactly these lists; other languages have none.",
   "vectors": [
     {
       "language": "uk",

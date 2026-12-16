@@ -52,10 +52,10 @@ The goldens are `Tests/NeoAnkiReadingTests/Fixtures/js-golden-{en,ja,uk}.json`, 
 Node's ICU 78.3, the vendored version. The lookup goldens,
 `Tests/NeoAnkiReadingTests/Lookup/Fixtures/js-lookup-*.json`, are frozen the same way.
 
-The corpus keys the fixture pack builder restricts the dictionaries to
-(`packs/corpus-words.json`, `packs/japanese-spans.json`, `packs/compound-spellings.json`) now
-come from the app's analysis: `ReadingCorpusKeysTests.swift` checks the committed files, and
-`Scripts/build-reading-fixture-packs.py` writes them through it.
+The corpus keys the fixture packs are restricted to (`packs/corpus-words.json`,
+`packs/japanese-spans.json`, `packs/compound-spellings.json`) now come from the app's
+analysis: `ReadingCorpusKeysTests.swift` checks the committed files and writes them again on
+request. The packs themselves are committed test inputs, built outside this repository.
 
 `Tests/NeoAnkiReadingTests/Analysis/ReadingParityTests.swift` analyzes the same blocks with
 `ReadingAnalyzer` and compares everything. It also checks that analyzing a page five blocks

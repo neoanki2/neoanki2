@@ -1,5 +1,5 @@
 Licenses of the reading fixture packs in this folder. Sources, URLs and checksums are in
-manifest.json, which build-reading-fixture-packs.py writes with the packs.
+manifest.json, which is written with the packs outside this repository.
 
 oewn-en.jsonl     Open English WordNet 2025, CC BY 4.0 (Open English WordNet Community).
                   Its neoanki.usageCount traits are counts from the OANC written word list

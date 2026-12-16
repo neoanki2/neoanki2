@@ -9,7 +9,7 @@ import Testing
 /// The committed reading corpus and its vocabulary packs: real Open English WordNet, JMdict,
 /// and Kaikki/Wiktionary entries for the words in public-domain English, Japanese, and
 /// Ukrainian texts. See `Extensions/Chrome/tests/corpus/packs/manifest.json` for sources and
-/// licenses, and `Scripts/build-reading-fixture-packs.py` for how they are made.
+/// licenses. The packs are committed test inputs, built outside this repository.
 enum ReadingCorpus {
     static let directory = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

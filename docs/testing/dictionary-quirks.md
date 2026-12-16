@@ -28,8 +28,8 @@ endpoints, `dictionary-forms` and the exact `entries` lookup:
 - **Corpus:** `Extensions/Chrome/tests/corpus/`, public-domain texts of about 43–46 KB per
   language. They cover prose with dialogue, science, poetry, and archaic spelling. Sources
   are listed in `manifest.json`.
-- **Fixture packs:** real extracts of three dictionaries, built by
-  `Scripts/build-reading-fixture-packs.py`:
+- **Fixture packs:** committed real extracts of three dictionaries, built outside this
+  repository:
   - Open English WordNet 2025 (CC BY 4.0);
   - JMdict with Tatoeba examples (CC BY-SA 4.0);
   - Kaikki's extraction of English Wiktionary for Ukrainian (CC BY-SA 4.0 and GFDL).
@@ -166,7 +166,7 @@ already treated these words as known. Their meanings were missing until the fix 
 
    **Fixed (fourth audit):** measured on a full JMdict pack rebuilt with `--bccwj`, whose
    frequency column holds counts from the NINJAL BCCWJ short-unit word frequency list
-   (CC BY-NC-ND 3.0; see `Tools/VocabularySources/README.md`):
+   (CC BY-NC-ND 3.0; see `Extensions/Chrome/tests/corpus/packs/NOTICE.txt`):
    - Kana homophones of verbs follow how often written Japanese uses them. All 8 corpus
      occurrences of つく, ついた, ついたり, ついて, つかない, and つかなく → 付く (44,047 uses),
      not 吐く (1,471), which JMdict marks usually kana when read つく; 藁草履をはいた → 履く
@@ -337,7 +337,7 @@ already treated these words as known. Their meanings were missing until the fix 
    cut at the eight-form cap. Four causes, four fixes:
    - Wiktionary pronoun tables listed the whole paradigm under every pronoun: мене → мене, Мен,
      ви, вона, вони, воно, він, його, and the cap cut я. The Kaikki builder now keeps only the
-     rows of the headword's own person, number, and gender (`normalize_kaikki.py`).
+     rows of the headword's own person, number, and gender (the vocabulary packs' Kaikki adapter).
    - Wiktionary stores many inflected forms as entries of their own whose senses only name the
      lemma: лісі, руками, м'яса ("genitive of м'ясо"). The builder merges them into the lemma's
      entry as forms, and alternative spellings as variants: Wiktionary has вже as an
@@ -370,7 +370,7 @@ already treated these words as known. Their meanings were missing until the fix 
    *JS: Ukrainian forms, meanings, and quirk catalogue tests. Swift:
    `dictionaryFormsKeepTheWordsLanguageAlphabetAndCase`,
    `olderUkrainianSpellingsFallBackToModernOnes`, `readerScenarioLooksUpWordsAsWritten`. Python:
-   `test_normalize_kaikki.py`.*
+   the vocabulary packs' Kaikki adapter tests.*
 
    **Open:** a capitalized form gives way to a lowercase one even when the lowercase word
    matches only through its inflected forms. In a rebuilt full Kaikki pack this hides 114
@@ -425,11 +425,10 @@ already treated these words as known. Their meanings were missing until the fix 
    шуліка, and пірю → пір'я and звірю → звір'я, where звірю is a form of звірити. **Open:** a
    final -рю after a vowel is as often an older spelling of -р'ю (подвірю → подвір'ю) as a
    first-person verb, and the spelling alone does not tell them apart. `NeoAnkiCore/Tests/Fixtures/ukrainian-modern-spellings.json`
-   holds the shared test vectors for the resolver and the fixture builder. Spellings these rules do not cover stay without a form:
+   holds the resolver's test vectors. Spellings these rules do not cover stay without a form:
    сьміятись, житя, голосїннї. *JS: English, Ukrainian, and Japanese tests; Swift:
    `olderUkrainianSpellingsFallBackToModernOnes`, `modernSpellingsAgreeWithTheSharedVectors`,
-   `modernWordsThePackLacksDoNotFallBackToOtherWords`; Python:
-   `Scripts/tests/test_reading_fixture_modern_spellings.py`.*
+   `modernWordsThePackLacksDoNotFallBackToOtherWords`.*
 9. **Fixed:** Intl.Segmenter splits hyphenated words (door-nail, to-morrow, Rabbit-Hole), so
    their parts were judged separately. Reading Mode now asks the pack about each run of two to
    four parts joined by single hyphens (not "--" or dashes), in English also spaced, closed, and
@@ -485,7 +484,7 @@ already treated these words as known. Their meanings were missing until the fix 
       lowercase one exists), 0 after.
     - Letter senses ("the 1st letter of the Roman alphabet") are labelled `letter` by the
       adapter, rank after other entries, and are hidden when another meaning exists.
-    - 143 function words (`Tools/VocabularySources/data/english/function-words.json`, from the
+    - 143 function words (`Tests/NeoAnkiReadingTests/Lookup/Fixtures/function-words.json`, from the
       OANC list): those whose closed-class uses carry at least half of their count while OEWN's
       parts of speech carry less than a fifth. The panel shows a note ("Function word
       (pronoun)."); below 5% coverage (128 words: a, i, it, he, at, in, on, by, but, will, can,
@@ -517,7 +516,7 @@ already treated these words as known. Their meanings were missing until the fix 
     skurry gained one. Most of the rest are function words (2,057 occurrences, now with the
     note), regular inflections the English rules reach, and names.
     *JS: English homograph, rules, and compound tests; unit tests for ranking and the
-    function-word map. Python: `test_normalize_learning_dictionaries.py`.*
+    function-word map. Python: the vocabulary packs' English adapter tests.*
 
 12. **Open:** OEWN has no entry for some common uses, and the OANC count of the part of speech
     it does list puts that entry first: no → the adverb ("referring to the degree"; the
