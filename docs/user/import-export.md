@@ -135,9 +135,12 @@ Choose **Download Packs…** in Vocabulary Packs (**Download Packs** in the
 iPhone and iPad toolbar) to list the free packs published in the
 [NeoAnki2 vocabulary-packs](https://github.com/neoanki2/vocabulary-packs)
 project on GitHub. Each pack shows its languages, number of entries, download
-and installed size, version, license, and attribution, and whether it is
-**Installed**, has an **Update available**, or can be downloaded. Choose
-**Download** or **Update**; the progress bar can be cancelled. NeoAnki2 checks
+and installed size, version, a **Source** link when the pack names its main
+source, and whether it is **Installed**, has an **Update available**, or can be
+downloaded. Licenses differ per pack, and some data is non-commercial or for
+personal use only: each pack's sources and license terms are listed in the
+project's [NOTICE.md](https://github.com/neoanki2/vocabulary-packs/blob/main/NOTICE.md).
+Choose **Download** or **Update**; the progress bar can be cancelled. NeoAnki2 checks
 the free space first, verifies every downloaded file against the pack list's
 checksums, and then validates and installs the pack as it does an imported
 one. An update replaces the installed version only after the new one is
