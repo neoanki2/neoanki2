@@ -387,6 +387,116 @@ The English pack combines CC BY-SA Wiktionary content and the Japanese pack
 CC BY-SA Kanjium, Wiktionary and KFTT data and NC-licensed BCCWJ counts (short
 and long units); keep both for personal use.
 
+## NeoAnki ‹Target›–English dictionaries from Wiktionary, Tatoeba and wordfreq
+
+Packs for learners of a language with English meanings (`neoanki.dictionary.<target>-en`,
+**NeoAnki ‹Target›–English Dictionary**) share one language-neutral pipeline; the Spanish pack
+(`neoanki.dictionary.es-en`) is its first user. A language is a lock file,
+`<language>-sources.lock.json`, which pins every input by role with its URL, exact size and
+SHA-256, and holds the pack's metadata (`pack`: ID, title, summary, provenance, attribution and
+license) and the language's options (`language`, `tatoebaLanguage`, `formOfMerges`).
+
+```sh
+python3 Tools/VocabularySources/download_language_sources.py \
+  --lock Tools/VocabularySources/spanish-sources.lock.json
+python3 Tools/VocabularySources/build_language_pack.py \
+  --lock Tools/VocabularySources/spanish-sources.lock.json --scratch-path .build/agent-vocab-langs
+```
+
+The downloader is the only step that uses the network. It writes under `.local/vocab-sources/`
+(lock paths are relative to it, so the Spanish lock reuses the English pack's Tatoeba sentences),
+resumes partial downloads, keeps 15 GB of disk free, checks every archive to its end, and stops on
+any size or SHA-256 mismatch. Kaikki and Tatoeba republish at fixed URLs, so a new language starts
+with a lock that has URLs only: `--pin` downloads them and records their sizes and digests, which
+are reviewed and committed with the lock. The build verifies every input again, writes
+`.local/vocab-packs/NAME.jsonl`, `NAME.metadata.json` (the `compile --metadata` document) and
+`NAME.stats.json`, compiles `NAME.neovocab` in release mode and validates it.
+`pack_stats.py .local/vocab-packs/NAME.jsonl WORDFREQ` measures coverage before compiling.
+
+`kaikki_language_pack.py` builds the entries (each step is documented there and tested in
+`tests/test_kaikki_language_pack.py`):
+
+- **Entries** from the Kaikki extract through `normalize_kaikki.py`: English glosses, IPA labelled
+  by accent, inflected and variant forms (form-of entries merge into their lemma), Wiktionary usage
+  examples with their English translation and quotations with their reference. Each spelling is
+  one form whose `analysis` traits name its Kaikki tag sets, as in the Ukrainian pack. Examples
+  without an English translation are dropped, and one without Wiktionary's bold span takes the one
+  occurrence of the entry's spelling or form as its cloze target. Form-of senses and obsolete,
+  archaic, dated and rare senses follow the others; nouns whose senses name one gender get a
+  `gender` trait. Spanish sets `formOfMerges` so that past participles and their gender and number
+  forms (*juzgada* → *juzgado* → *juzgar*) merge into the verb, whose conjugation already lists them,
+  and the forms of a kept derivational entry join it (*muchísima* → the superlative *muchísimo*).
+- **Frequency**: wordfreq counts spellings, so an entry's count sums its spelling and forms. A
+  spelling several entries share is split by how often UD Spanish-AnCora (manual lemmas) tags it
+  with each entry's lemma and part of speech, counting first the entry spelled like the word (UD
+  lemmatizes *ella* as *él*, but Wiktionary's *ella* is the entry a lookup shows): *era* is *ser* in
+  326 of AnCora's 340 uses and the noun *era* in 13. Each lowercase spelling's total, in uses per million words, is the
+  `frequency` of its most used entry, so the frequency bands list a word once. Lookups order the
+  entries of one spelling by ID, so IDs number them by use (`kaikki:es:01-…` first: *como* the
+  conjunction before the adverb).
+- **Tatoeba examples**: a sentence with an English translation (all of them, at most 32) links to
+  an entry through a spelling that occurs once in it. Its sense is the one sense whose English gloss
+  the translation names, counting only gloss parts whose content words no other sense of the
+  candidates uses (*cerrar* "to close, to shut" and "to close off": *close* names neither). Measured
+  on Wiktionary's own translated examples of Spanish entries with several senses, this names the
+  example's sense 95.7% of the time when it names one (2,218 of 2,317; any gloss word: 89.6%).
+  Without such evidence, an entry with one sense takes the sentence and an entry with several keeps
+  it in a definition-less `corpus-example` sense after its meanings, as the Ukrainian pack does. A
+  spelling several entries share links only with evidence for an entry with at least 10% of UD's
+  uses ("Merece la pena **ser** considerado", "It's worth considering", names the noun *ser*'s
+  "value, worth", but AnCora's *ser* is the verb 99% of the time), or to the entry with at least
+  90% of them. Prepositions, conjunctions, pronouns,
+  determiners and articles never choose a sense by their English ("by", "for"). Sentences of 4 to
+  12 words come first, at most 5 per sense.
+- **Europarl** sentence pairs reach words Tatoeba never uses (*agrupación*, *gobernación*), like
+  the Japanese pack's KFTT: by the same rules, but only for entries with fewer than 3 examples, at
+  most 3 each, after the Tatoeba and Wiktionary examples.
+
+| Local input | Source | SHA-256 of the verified snapshot |
+| --- | --- | --- |
+| `spanish/kaikki.org-dictionary-Spanish.jsonl.gz` | [Kaikki.org English Wiktionary Spanish extract](https://kaikki.org/dictionary/Spanish/kaikki.org-dictionary-Spanish.jsonl.gz), October 30, 2026 (102,536,460 bytes), CC BY-SA 4.0 and GFDL | `b25cd18584e510c516e4c9afac42a87e5acfd6bc1a13ea96a94057899521a427` |
+| `spanish/spa_sentences_detailed.tsv.bz2` | [Tatoeba Spanish sentence details](https://downloads.tatoeba.org/exports/per_language/spa/spa_sentences_detailed.tsv.bz2), December 12, 2026 (9,554,403 bytes), CC BY 2.0 FR | `9fa3a755d0b5db3d88a215df4f12e3099fa6df954341226b24da788fe0fb9688` |
+| `spanish/spa_sentences_CC0.tsv.bz2` | [Tatoeba Spanish CC0 sentences](https://downloads.tatoeba.org/exports/per_language/spa/spa_sentences_CC0.tsv.bz2) (2,266 bytes) | `e8cecab4e084fa4d9843f66c1dab90c5747057e0bc63a758c406235297b636c7` |
+| `spanish/spa-eng_links.tsv.bz2` | [Tatoeba Spanish–English links](https://downloads.tatoeba.org/exports/per_language/spa/spa-eng_links.tsv.bz2) (1,763,337 bytes), CC BY 2.0 FR | `d4b571a6e991078b8ebac289832264ab8742ce13eef151e783d794927e50bf62` |
+| `english/eng_sentences_detailed.tsv.bz2` | The English pack's Tatoeba English sentences (same export) | `e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3` |
+| `spanish/wordfreq/large_es.msgpack.gz` | [wordfreq `large_es`](https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_es.msgpack.gz) at commit `912caf64` (1,652,691 bytes), CC BY-SA 4.0 | `14f326b4f68d517f9b8b99c1e26ef56a508d2dc8d0ee7a9e6e8732ddab1aa65e` |
+| `spanish/ud/es_ancora-ud-{train,dev,test}.conllu` | [UD Spanish-AnCora](https://github.com/UniversalDependencies/UD_Spanish-AnCora/tree/3ea1f747220979d91787a6d04b85734a42bf22a4) at commit `3ea1f747` (53,373,044 bytes), CC BY 4.0 | train `acb96e0b3d28d8ae0288e0fb0a2d5243bd352c86bcecc0773deef5f40e612f83` (dev and test in the lock) |
+| `spanish/europarl/es-en.tgz` | [Europarl v7 Spanish–English](https://www.statmt.org/europarl/v7/es-en.tgz) (195,067,649 bytes); "not aware of any copyright restrictions" (statmt.org), European Parliament reuse with the source acknowledged | `a545b5be4dc7593aab4db7b07dc9be2a381c31aca5a9a77cf18ff77c4370c473` |
+
+The December 16, 2026 build has 128,527 entries (116,292 headwords, 1,165,774 forms) in a 111 MB
+database. It builds in about 10 minutes, about 8 of them normalization, which peaks at 4.5 GB of
+memory. Next to the Japanese–English pack:
+
+| Measure | Spanish–English | Japanese–English |
+| --- | ---: | ---: |
+| Senses per entry | 1.30 | 1.16 |
+| Entries with examples | 25.3% | 22.0% |
+| Examples per entry with examples | 3.49 | 3.32 |
+| Examples with a translation | 100% | 99.9% |
+| Examples with a cloze target | 99.7% | 99.8% |
+| Entries with pronunciation | 69.6% (IPA) | 100% (kana) |
+| Entries with inflected forms | 80.1% | 3.8% |
+| Entries with a frequency | 46.1% | 62.6% |
+| Top 1K / 5K / 10K / 50K entries with examples | 98.6 / 97.4 / 93.1 / 49.2% | 99.4 / 96.6 / 92.3 / 62.7% |
+| Top 1K / 5K / 10K / 50K entries with pronunciation | 99.8 / 99.2 / 98.3 / 83.5% | 100% |
+
+Its 113,623 examples are 77,214 from Tatoeba, 26,790 from Europarl and 9,619 from Wiktionary, and
+66,246 of its 72,740 nouns carry a gender. What it still lacks:
+
+- Rarer words have fewer examples than in the Japanese pack (49% of the top 50,000 against 63%), and
+  some frequent words have none (*unos*, *peor*, *acerca*, *amiga*), mostly spellings several
+  entries share where no sentence meets the evidence or 90% rules above.
+- Only Wiktionary's IPA is used, so 16.5% of the top 50,000 have no pronunciation; a Spanish
+  spelling-to-IPA converter would fill this.
+- UD cannot split homographs with the same part of speech (*policía* the force and the officer),
+  so those senses get Tatoeba sentences only when the English names them.
+- Wiktionary lists the rare *sida*, *sidos* as participle forms of *ser*.
+
+To add a language, copy the Spanish lock, change `language`, `tatoebaLanguage`, the URLs and
+`pack`, drop `bytes` and `sha256`, run the downloader with `--pin`, and build. Kaikki, Tatoeba,
+wordfreq, UD and Europarl use the same formats for every language; `formOfMerges` is the only
+per-language behaviour, and the pipeline has no language-specific branches.
+
 ## Build an offline pack from the local Kaikki artifact
 
 The repository now includes a language-neutral Kaikki normalizer and the

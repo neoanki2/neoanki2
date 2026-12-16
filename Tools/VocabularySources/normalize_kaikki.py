@@ -98,6 +98,8 @@ DERIVATIONAL_GLOSS_PHRASES = ("possessive of ", "relational of ")
 # "вну́ка f", "ро́бити impf or pf".
 TARGET_LABEL_WORDS = frozenset({"pf", "impf", "or", "f", "m", "n", "pl", "sg", "pers", "inan", "anim"})
 FORM_OF_LABEL_TAGS = frozenset({"form-of", "alt-of"})
+# A quotation's reference kept as its attribution is cut to this length (some name whole editions).
+MAX_REFERENCE_CODEPOINTS = 600
 MAX_TATOEBA_TOKENS_PER_SENTENCE = 512
 MAX_TATOEBA_SENTENCE_CODEPOINTS = 10_000
 
@@ -351,6 +353,15 @@ def traits(tags: Iterable[str], source_name: str | None = None, roman: str | Non
     return result
 
 
+def sound_label(sound: dict[str, Any]) -> str:
+    """ "IPA", or "IPA, " and the sound's accent tags and note ("IPA, Spain", "IPA, Latin America")."""
+    names = [tag.replace("-", " ") for tag in string_tags(sound.get("tags")) + string_tags(sound.get("raw_tags"))]
+    if isinstance(sound.get("note"), str) and sound["note"].strip():
+        names.append(sound["note"].strip())
+    names = list(dict.fromkeys(names))
+    return "IPA, " + ", ".join(names) if names else "IPA"
+
+
 def text_representation(value: str, language: str | None) -> dict[str, Any]:
     return {"text": {"_0": localized(value, language)}}
 
@@ -386,7 +397,18 @@ def normalize_entry(
     attribution: str,
     license_name: str,
     wiktionary_base_url: str,
+    example_translation_language: str | None = None,
+    example_references: bool = False,
+    labelled_pronunciations: bool = False,
 ) -> dict[str, Any] | None:
+    """One Kaikki record as a LexicalEntry, or None for another language or a non-word.
+
+    The keyword options default to the original output. `example_translation_language` keeps a
+    usage example's translation (Kaikki `translation`, formerly `english`) as a translation in that
+    language; `example_references` keeps a quotation's reference ("1605, Miguel de Cervantes, ...")
+    as its provenance attribution; `labelled_pronunciations` labels IPA by its accent tags and note
+    ("IPA, Spain") and keeps the same IPA once per label.
+    """
     if source.get("lang_code") != language:
         return None
     word = source.get("word")
@@ -454,14 +476,17 @@ def normalize_entry(
         if not isinstance(sound, dict):
             continue
         ipa = sound.get("ipa")
-        if not isinstance(ipa, str) or not ipa or ("ipa", ipa) in seen_pronunciations:
+        label = sound_label(sound) if labelled_pronunciations else "IPA"
+        identity = ("ipa", ipa) if label == "IPA" else ("ipa", f"{label}\n{ipa}")
+        if not isinstance(ipa, str) or not ipa or identity in seen_pronunciations:
             continue
-        seen_pronunciations.add(("ipa", ipa))
+        seen_pronunciations.add(identity)
         pronunciations.append(
             {
-                "id": stable_id("pronunciation", {"scheme": "ipa", "value": ipa}),
+                "id": stable_id("pronunciation", {"scheme": "ipa", "value": ipa} if label == "IPA"
+                                else {"scheme": "ipa", "value": ipa, "label": label}),
                 "scheme": "ipa",
-                "label": "IPA",
+                "label": label,
                 "representations": [text_representation(ipa, None)],
                 "formIDs": ["canonical"],
                 "senseIDs": [],
@@ -523,6 +548,13 @@ def normalize_entry(
             target = valid_bold_target(source_example, text)
             if target is not None:
                 example["target"] = target
+            if example_translation_language:
+                translation = source_example.get("translation") or source_example.get("english")
+                if isinstance(translation, str) and translation.strip():
+                    example["translations"] = [localized(translation.strip(), example_translation_language)]
+            reference = source_example.get("ref")
+            if example_references and isinstance(reference, str) and reference.strip():
+                example["provenance"] = {**sense_provenance, "attribution": reference.strip()[:MAX_REFERENCE_CODEPOINTS]}
             examples.append(example)
         labels = []
         for key in ("tags", "raw_tags"):
@@ -624,11 +656,11 @@ def form_of_links(source: dict[str, Any]) -> list[FormOfLink] | None:
     return links
 
 
-def is_derivational(source: dict[str, Any]) -> bool:
+def is_derivational(source: dict[str, Any], derivational_tags: frozenset[str] = DERIVATIONAL_LINK_TAGS) -> bool:
     for sense in list_value(source.get("senses")):
         if not isinstance(sense, dict):
             continue
-        if DERIVATIONAL_LINK_TAGS.intersection(string_tags(sense.get("tags"))):
+        if derivational_tags.intersection(string_tags(sense.get("tags"))):
             return True
         glosses = [gloss.casefold() for gloss in string_tags(sense.get("glosses"))]
         if any(
@@ -651,7 +683,14 @@ def is_archaic_only(source: dict[str, Any]) -> bool:
     return bool(senses) and all(ARCHAIC_SENSE_TAGS.intersection(string_tags(sense.get("tags"))) for sense in senses)
 
 
-def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> FormOfPlan:
+def plan_form_of_merges(
+    source: Iterable[str],
+    *,
+    language: str,
+    derivational_tags: frozenset[str] | None = None,
+    merge_into_derivational: bool = False,
+    **_: Any,
+) -> FormOfPlan:
     """First pass: decide which form-of entries merge into which lemma entries.
 
     An entry merges when every sense is an inflection (`form_of`) or alternative spelling
@@ -664,9 +703,16 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
     archaic (ся, сих of сей), which also gain the spelling: the word stays ambiguous between the
     two. Forms of other archaic lemmas (вустами of вуста) merge as usual.
 
+    Two options adapt the plan to a language. `derivational_tags` replaces DERIVATIONAL_LINK_TAGS:
+    without "participle", a Spanish past participle (juzgado, "past participle of juzgar") and its
+    gender and number forms merge into the verb, whose conjugation already lists them. With
+    `merge_into_derivational`, a kept derivational entry is a lemma that its own forms merge into
+    (muchísima, "feminine singular of muchísimo", joins the superlative muchísimo).
+
     Extra keyword arguments (the options of `normalized_records`) are accepted and ignored, so
     callers can pass one set of options to both passes.
     """
+    derivational_tags = DERIVATIONAL_LINK_TAGS if derivational_tags is None else derivational_tags
     lemmas: dict[str, list[tuple[str, str | None]]] = {}
     lemmas_folded: dict[str, list[tuple[str, str | None]]] = {}
     archaic_ids: set[str] = set()
@@ -693,8 +739,13 @@ def plan_form_of_merges(source: Iterable[str], *, language: str, **_: Any) -> Fo
         pos = raw.get("pos") if isinstance(raw.get("pos"), str) else None
         links = form_of_links(raw)
         if links is not None:
-            if is_derivational(raw):
+            if is_derivational(raw, derivational_tags):
                 plan.derivational += 1
+                if merge_into_derivational:
+                    key = lemma_key(word)
+                    lemmas.setdefault(key, []).append((entry_id, pos))
+                    lemmas_folded.setdefault(key.casefold(), []).append((entry_id, pos))
+                    listed[entry_id] = {key} | {lemma_key(form.value) for form in lexical_source_forms(raw)}
                 continue
             forms = lexical_source_forms(raw)
             spelling = next(
@@ -985,6 +1036,8 @@ def normalized_records_from_path(
     path: pathlib.Path | str,
     *,
     resolve_form_of: bool = True,
+    derivational_tags: frozenset[str] | None = None,
+    merge_into_derivational: bool = False,
     **options: Any,
 ) -> Iterator[dict[str, Any]]:
     """Normalize a .jsonl or .jsonl.gz file, merging form-of entries (two reads of the file).
@@ -995,7 +1048,8 @@ def normalized_records_from_path(
     plan = None
     if resolve_form_of:
         with open_input(path) as source:
-            plan = plan_form_of_merges(source, **options)
+            plan = plan_form_of_merges(source, derivational_tags=derivational_tags,
+                                       merge_into_derivational=merge_into_derivational, **options)
     with open_input(path) as source:
         yield from normalized_records(source, form_of_plan=plan, **options)
 

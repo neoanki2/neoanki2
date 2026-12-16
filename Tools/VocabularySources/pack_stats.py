@@ -1,8 +1,11 @@
 """Read-only statistics for NeoAnki vocabulary packs (format 1 or 2), per docs/OFFLINE_VOCABULARY.md.
 
-Usage: pack_stats.py PACK [WORDFREQ]. With a wordfreq ``large_en.msgpack.gz`` (English packs), it also
-reports coverage among the most frequent words by that fixed list, so packs with and without their
-own frequencies compare alike.
+Usage: pack_stats.py PACK [WORDFREQ]. PACK is a .neovocab directory, or a normalized NAME.jsonl with
+its NAME.metadata.json beside it (before compiling). With a wordfreq ``large_XX.msgpack.gz`` of the
+pack's language, it also reports coverage among the most frequent words by that fixed list, so packs
+with and without their own frequencies compare alike. The ``saturation`` block sums up a pack's data
+density: per-entry ratios, shares of entries with each kind of data, and coverage of its most
+frequent headwords.
 """
 import collections, json, re, sqlite3, sys, zlib
 from pathlib import Path
@@ -139,11 +142,56 @@ def default_has_examples(group, lemmas=()):
     return min(candidates, key=rank)[6]
 
 
+def saturation(c, top):
+    """The data density of a pack in one comparable block: per-entry ratios and shares (percent)."""
+    entries = c["entries"] or 1
+    share = lambda n: round(100 * n / entries, 1)
+    examples = c["examples"] or 1
+    return {
+        "entries": c["entries"],
+        "senses_per_entry": round(c["senses"] / entries, 2),
+        "examples_per_entry": round(c["examples"] / entries, 2),
+        "examples_per_entry_with_examples": round(c["examples"] / (c["entries with examples"] or 1), 2),
+        "entries_with_examples_pct": share(c["entries with examples"]),
+        "examples_with_translation_pct": round(100 * c["examples with translation"] / examples, 1),
+        "examples_with_cloze_target_pct": round(100 * c["examples with cloze target"] / examples, 1),
+        "entries_with_pronunciation_pct": share(c["entries with pronunciation"]),
+        "entries_with_ipa_pct": share(c["entries with IPA"]),
+        "entries_with_inflected_forms_pct": share(c["entries with inflected forms"]),
+        "forms_per_entry": round(c["forms"] / entries, 2),
+        "entries_with_frequency_pct": share(c["entries with frequency"]),
+        "entries_with_part_of_speech_pct": share(c["entries"] - c["entries without part of speech"]),
+        **{f"top{n}_examples_pct": round(100 * row["examples"] / (row["headwords"] or 1), 1) for n, row in top.items()},
+        **{f"top{n}_pronunciation_pct": round(100 * row["pronunciation"] / (row["headwords"] or 1), 1)
+           for n, row in top.items()},
+    }
+
+
+class JSONLSource:
+    """A normalized NAME.jsonl with its NAME.metadata.json, read like a compiled pack."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def execute(self, query):
+        if query == "select payload from entries":
+            return ((line,) for line in self.path.open(encoding="utf-8"))
+        return iter([(None,)])
+
+
 def stats(pack, wordfreq=None):
+    if pack.suffix == ".jsonl":
+        manifest = json.loads(pack.with_suffix(".metadata.json").read_text())
+        con, fmt, decode = JSONLSource(pack), "jsonl", json.loads
+        return _stats(pack, manifest, con, fmt, decode, wordfreq)
     manifest = json.loads((pack / "manifest.json").read_text())
     con = sqlite3.connect(f"file:{pack / manifest['databaseFile']}?mode=ro", uri=True)
     fmt = manifest["formatVersion"]
     decode = Format2(con).decode if fmt == 2 else json.loads
+    return _stats(pack, manifest, con, fmt, decode, wordfreq)
+
+
+def _stats(pack, manifest, con, fmt, decode, wordfreq):
     c = collections.Counter()
     schemes, form_kinds, pos, labels_with_examples = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
     example_sources, definition_sources = collections.Counter(), collections.Counter()
@@ -177,6 +225,8 @@ def stats(pack, wordfreq=None):
         prons = e.get("pronunciations", [])
         if prons:
             c["entries with pronunciation"] += 1; headwords_with_pron.add(key)
+        if any(p["scheme"] == "ipa" for p in prons): c["entries with IPA"] += 1
+        if any(f.get("kind") == "inflected" for f in forms): c["entries with inflected forms"] += 1
         c["pronunciation records"] += len(prons)
         for p in prons:
             schemes[p["scheme"]] += 1
@@ -247,7 +297,7 @@ def stats(pack, wordfreq=None):
     top_cov = {n: (sum(1 for _, k, _ in top[:n] if k in headwords_with_examples), min(n, len(top))) for n in (1000, 5000, 10000)}
     missing_top = [k for _, k, has in top[:5000] if k not in headwords_with_examples][:15]
     lookup_table = "lookup" if fmt == 2 else "entry_forms"
-    lookup_rows = con.execute(f"select count(*) from {lookup_table}").fetchone()[0]
+    lookup_rows = None if fmt == "jsonl" else con.execute(f"select count(*) from {lookup_table}").fetchone()[0]
     # The meaning a Reading Mode lookup shows first (default_has_examples), by English ranking traits.
     shown = {key: default_has_examples(group, by_form.get(key, ())) for key, group in by_head.items()}
     extra = {"phrasal_verbs": dict(phrasal),
@@ -271,7 +321,9 @@ def stats(pack, wordfreq=None):
     extra["examples_without_target_sources"] = dict(untargeted.most_common(12))
     extra["all_example_sources"] = dict(example_sources.most_common())
     if wordfreq:
-        words = [w for w, _ in sorted(wordfreq.items(), key=lambda item: -item[1]) if re.fullmatch(r"[a-z][a-z'-]*", w)]
+        # English words in ASCII, as before; other languages' words are any lowercase letters.
+        word = r"[a-z][a-z'-]*" if manifest.get("targetLanguage") == "en" else r"[^\W\d_][^\W\d_'-]*"
+        words = [w for w, _ in sorted(wordfreq.items(), key=lambda item: -item[1]) if re.fullmatch(word, w) and w == w.lower()]
         for name, table, pool in (("wordfreq_top_coverage", reach, words),
                                   ("wordfreq_top_headword_coverage", own, [w for w in words if w in own])):
             extra[name] = {}
@@ -288,11 +340,12 @@ def stats(pack, wordfreq=None):
                                                                     if not own[w][0]][:30]
         extra["frequent_headwords_without_pronunciation_by_wordfreq"] = [w for w in [w for w in words if w in own][:10000]
                                                                          if not own[w][1]][:30]
+    extra["saturation"] = saturation(c, extra["top_frequency_coverage"])
     return {
         "title": manifest["title"], "id": manifest["id"],
         "pair": f"{manifest.get('targetLanguage')} → {manifest.get('hostLanguage')}",
         "capabilities": sorted(manifest["capabilities"]), "format": fmt,
-        "size_mb": round(sum(f.stat().st_size for f in pack.iterdir()) / 1e6, 1),
+        "size_mb": round((pack.stat().st_size if pack.is_file() else sum(f.stat().st_size for f in pack.iterdir())) / 1e6, 1),
         "headwords": len(headwords), "distinct_forms": len(distinct_forms), "lookup_rows": lookup_rows,
         "headwords_with_examples": len(headwords_with_examples),
         "headwords_with_pronunciation": len(headwords_with_pron),

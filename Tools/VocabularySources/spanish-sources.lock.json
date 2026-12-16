@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "language": "es",
+  "tatoebaLanguage": "spa",
+  "formOfMerges": {
+    "inflectionalTags": [
+      "participle"
+    ],
+    "mergeIntoDerivational": true
+  },
+  "retrievalDate": "2026-12-16",
+  "pack": {
+    "id": "neoanki.dictionary.es-en",
+    "title": "NeoAnki Spanish–English Dictionary",
+    "fileName": "NeoAnki-Spanish-English",
+    "summary": "English meanings, parts of speech and noun genders from English Wiktionary; IPA; inflected and variant forms; Wiktionary usage examples and quotations with English translations; Tatoeba sentences with every English translation, linked to the sense their English names; Europarl sentence pairs for entries with few other examples; wordfreq word frequencies split between homographs by UD Spanish-AnCora.",
+    "capabilities": [
+      "corpus",
+      "frequency",
+      "lexicon",
+      "morphology",
+      "pronunciation"
+    ],
+    "sourceID": "neoanki-spanish",
+    "sourceName": "English Wiktionary (Kaikki.org), Tatoeba, Europarl, wordfreq and UD Spanish-AnCora",
+    "attribution": "Wiktionary contributors via Kaikki.org (wiktextract, Tatu Ylonen); Tatoeba contributors; European Parliament proceedings, Europarl corpus by Philipp Koehn; wordfreq by Robyn Speer (Exquisite Corpus), with data from Wikipedia, OpenSubtitles 2018, NewsCrawl 2014 and GlobalVoices, Google Books Ngrams 2012, OSCAR web text, Twitter and Reddit; Universal Dependencies Spanish-AnCora (CLiC, Universitat de Barcelona)",
+    "license": "English Wiktionary CC BY-SA 4.0 and GFDL; Tatoeba CC BY 2.0 FR (CC0 where marked); Europarl: no known copyright restrictions, European Parliament reuse with source acknowledged; wordfreq data CC BY-SA 4.0; UD Spanish-AnCora CC BY 4.0",
+    "sourceURL": "https://kaikki.org/dictionary/Spanish/"
+  },
+  "files": [
+    {
+      "role": "kaikki",
+      "path": "spanish/kaikki.org-dictionary-Spanish.jsonl.gz",
+      "url": "https://kaikki.org/dictionary/Spanish/kaikki.org-dictionary-Spanish.jsonl.gz",
+      "validation": "gzip",
+      "license": "CC BY-SA 4.0 and GFDL (English Wiktionary via Kaikki.org, wiktextract), extracted 2026-10-30 from the 2026-10-01 dump",
+      "bytes": 102536460,
+      "sha256": "b25cd18584e510c516e4c9afac42a87e5acfd6bc1a13ea96a94057899521a427"
+    },
+    {
+      "role": "tatoeba-details",
+      "path": "spanish/spa_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/spa/spa_sentences_detailed.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR (Tatoeba default; per-sentence owner attribution)",
+      "bytes": 9554403,
+      "sha256": "9fa3a755d0b5db3d88a215df4f12e3099fa6df954341226b24da788fe0fb9688"
+    },
+    {
+      "role": "tatoeba-cc0",
+      "path": "spanish/spa_sentences_CC0.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/spa/spa_sentences_CC0.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC0 1.0 (the sentences listed)",
+      "bytes": 2266,
+      "sha256": "e8cecab4e084fa4d9843f66c1dab90c5747057e0bc63a758c406235297b636c7"
+    },
+    {
+      "role": "tatoeba-links",
+      "path": "spanish/spa-eng_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/spa/spa-eng_links.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR",
+      "bytes": 1763337,
+      "sha256": "d4b571a6e991078b8ebac289832264ab8742ce13eef151e783d794927e50bf62"
+    },
+    {
+      "role": "tatoeba-english",
+      "path": "english/eng_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2",
+      "bytes": 35046045,
+      "sha256": "e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR; shared with the English pack (same 12 December 2026 export)"
+    },
+    {
+      "role": "wordfreq",
+      "path": "spanish/wordfreq/large_es.msgpack.gz",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_es.msgpack.gz",
+      "validation": "gzip",
+      "license": "CC BY-SA 4.0 (wordfreq by Robyn Speer), at commit 912caf64",
+      "bytes": 1652691,
+      "sha256": "14f326b4f68d517f9b8b99c1e26ef56a508d2dc8d0ee7a9e6e8732ddab1aa65e"
+    },
+    {
+      "role": "ud",
+      "path": "spanish/ud/es_ancora-ud-train.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Spanish-AnCora/3ea1f747220979d91787a6d04b85734a42bf22a4/es_ancora-ud-train.conllu",
+      "validation": "text",
+      "license": "CC BY 4.0 (UD Spanish-AnCora, manual lemmas), at commit 3ea1f747",
+      "bytes": 43123656,
+      "sha256": "acb96e0b3d28d8ae0288e0fb0a2d5243bd352c86bcecc0773deef5f40e612f83"
+    },
+    {
+      "role": "ud",
+      "path": "spanish/ud/es_ancora-ud-dev.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Spanish-AnCora/3ea1f747220979d91787a6d04b85734a42bf22a4/es_ancora-ud-dev.conllu",
+      "validation": "text",
+      "license": "CC BY 4.0 (UD Spanish-AnCora), at commit 3ea1f747",
+      "bytes": 5123631,
+      "sha256": "83033c89b18594a8c7d1571a0f259721714fd989974ca51bd9776bc69faba40c"
+    },
+    {
+      "role": "ud",
+      "path": "spanish/ud/es_ancora-ud-test.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Spanish-AnCora/3ea1f747220979d91787a6d04b85734a42bf22a4/es_ancora-ud-test.conllu",
+      "validation": "text",
+      "license": "CC BY 4.0 (UD Spanish-AnCora), at commit 3ea1f747",
+      "bytes": 5125757,
+      "sha256": "4d74d95cfe5a53eacaa7adf3b7ae6ef76a7df9806fd519113e25d74c43ad2b9c"
+    },
+    {
+      "role": "license",
+      "path": "spanish/ud/LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Spanish-AnCora/3ea1f747220979d91787a6d04b85734a42bf22a4/LICENSE.txt",
+      "validation": "text",
+      "license": "UD Spanish-AnCora license statement",
+      "bytes": 189,
+      "sha256": "653702c7fdee69f7d7a439c9ba4c178c26e745479f6e6d2943bed1a9b9c7bf67"
+    },
+    {
+      "role": "parallel",
+      "path": "spanish/europarl/es-en.tgz",
+      "url": "https://www.statmt.org/europarl/v7/es-en.tgz",
+      "validation": "gzip",
+      "members": {
+        "target": "europarl-v7.es-en.es",
+        "english": "europarl-v7.es-en.en"
+      },
+      "sourceID": "europarl",
+      "sourceName": "Europarl v7 (Spanish–English)",
+      "attribution": "European Parliament proceedings; Europarl corpus by Philipp Koehn",
+      "sourceURL": "https://www.statmt.org/europarl/",
+      "license": "Europarl: no known copyright restrictions (statmt.org terms of use); European Parliament reuse with source acknowledged",
+      "bytes": 195067649,
+      "sha256": "a545b5be4dc7593aab4db7b07dc9be2a381c31aca5a9a77cf18ff77c4370c473"
+    }
+  ]
+}
