@@ -688,6 +688,8 @@ public struct VocabularyComposerView: View {
     private let makeCustomCapture: (() -> WordCaptureModel)?
     private let lookup: VocabularyExampleLookup
     private let explicitPackRoot: URL?
+    /// The deck Add Word was opened in, such as the deck being browsed.
+    private let openedDeckID: UUID?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.vocabularyPackRootURL) private var packRoot
 #if !os(macOS)
@@ -705,6 +707,10 @@ public struct VocabularyComposerView: View {
     @State private var word: String
     @State private var language: String
     @State private var deckOptions: [DeckSummary] = []
+    @State private var deckMemory: AddWordDeckMemory?
+    /// Once the learner picks a deck, a language change no longer replaces it.
+    @State private var deckPickedByLearner = false
+    @State private var languageChangedByLearner = false
     @State private var makingCards: Bool
     @State private var exactForm = ""
     /// How the sentence writes the word or phrase, found as the learner types.
@@ -742,6 +748,7 @@ public struct VocabularyComposerView: View {
         let initial = preset ?? .init(term: .init(language: language, expression: ""), meaning: "",
                                       meaningLanguage: "", sentence: "", deckID: deckID)
         _draft = State(initialValue: initial)
+        openedDeckID = initial.deckID
         _word = State(initialValue: initial.term.expression)
         _language = State(initialValue: initial.term.language)
         _makingCards = State(initialValue: startsCreating || preset != nil)
@@ -818,7 +825,10 @@ public struct VocabularyComposerView: View {
                             Text("Cloze").tag(CardsChoice.cloze)
                         }
                         .accessibilityIdentifier("vocabulary-set-cards")
-                        Picker("Deck", selection: $draft.deckID) {
+                        Picker("Deck", selection: Binding(get: { draft.deckID }, set: { id in
+                            draft.deckID = id
+                            deckPickedByLearner = true
+                        })) {
                             Text("Unassigned").tag(UUID?.none)
                             ForEach(deckOptions) { deck in Text(deck.name).tag(Optional(deck.id)) }
                         }
@@ -895,8 +905,12 @@ public struct VocabularyComposerView: View {
             }
             .task(id: makingCards) {
                 guard makingCards else { return }
+                if deckMemory == nil {
+                    deckMemory = await AddWordDeckMemory.load(library: deckManager, packRoot: explicitPackRoot ?? packRoot)
+                }
                 do { deckOptions = try await deckManager.deckSummaries(asOf: .now) }
                 catch { self.error = UserFacingErrorMessages.message(from: error) }
+                applyRememberedDeck()
             }
             .onChange(of: word) { previous, next in
                 saveID = UUID()
@@ -920,6 +934,8 @@ public struct VocabularyComposerView: View {
             .onChange(of: language) { previous, next in
                 saveID = UUID()
                 resetLookup()
+                if !previous.isEmpty { languageChangedByLearner = true }
+                applyRememberedDeck()
                 if let meaningLanguage = VocabularyComposerRules.meaningLanguage(
                     changingLanguageFrom: previous, to: next, meaning: draft.meaning,
                     meaningLanguage: draft.meaningLanguage, pairs: languagePairs, lastUsed: preferredMeaningLanguage) {
@@ -943,6 +959,15 @@ public struct VocabularyComposerView: View {
 #if os(macOS)
         .frame(minWidth: 440, minHeight: 350)
 #endif
+    }
+
+    /// Preselect the deck for the current learning language until the learner picks one.
+    private func applyRememberedDeck() {
+        guard makingCards, !deckPickedByLearner else { return }
+        let deckID = VocabularyComposerRules.destinationDeck(
+            openedIn: openedDeckID, remembered: deckMemory?.deck(forLanguage: language),
+            languageChanged: languageChangedByLearner, decks: deckOptions)
+        if draft.deckID != deckID { draft.deckID = deckID }
     }
 
     private var selectedMeaning: VocabularyExampleLookup.Meaning? {
@@ -1249,6 +1274,7 @@ public struct VocabularyComposerView: View {
                                                                      recognition: addRecognition, cloze: addCloze)
                 }
                 preferredMeaningLanguage = draft.meaningLanguage
+                try? deckMemory?.remember(draft.deckID, forLanguage: language)
             } else {
                 // A reading judgment applies to the word in every meaning.
                 _ = try await vocabulary.setVocabularyJudgment(.known, for: term.withoutSense, changeID: saveID)

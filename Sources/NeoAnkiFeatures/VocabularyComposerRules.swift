@@ -49,6 +49,18 @@ public enum VocabularyComposerRules {
         return nil
     }
 
+    // MARK: Destination deck
+
+    /// The deck Add Word preselects until the learner picks one. The deck it was opened in comes
+    /// first; after the learner changes the learning language, the deck last used for that language
+    /// comes first instead. A remembered deck that no longer exists is ignored, and with neither
+    /// the cards stay unassigned.
+    public static func destinationDeck(openedIn opened: UUID?, remembered: UUID?, languageChanged: Bool,
+                                       decks: [DeckSummary]) -> UUID? {
+        let remembered = remembered.flatMap { id in decks.contains { $0.id == id } ? id : nil }
+        return languageChanged ? remembered ?? opened : opened ?? remembered
+    }
+
     // MARK: The word in its sentence
 
     /// What locating the word in the sentence depends on. The composer locates again whenever it changes.

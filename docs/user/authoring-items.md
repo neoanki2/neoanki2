@@ -194,8 +194,12 @@ new item and delete the old one after checking the result.
 ## Learn a word or phrase in context
 
 Choose **Create → Add Word** on iPhone or iPad, or **File → Add Word…** on
-Mac. Inside a deck, **Add Word** uses that deck as the destination. From **Known
-Words → Add Word**, choose **Create Cards**.
+Mac. Inside a deck, **Add Word** starts with that deck as the destination.
+Otherwise it picks the deck you last added cards to in the word's learning
+language, so English, Ukrainian, and Japanese words can each keep their own deck,
+and switching the learning language switches to that language's deck. Adding to
+another deck makes it that language's new choice; each device remembers it per
+library. From **Known Words → Add Word**, choose **Create Cards**.
 
 1. Enter a word or phrase. Press Return or choose **Find Examples** to search
    installed packs, and pick a dictionary meaning and example if more than one
