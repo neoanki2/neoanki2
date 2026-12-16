@@ -97,7 +97,7 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 **Release condition.** Create a science card from a passage with One-Click and a Spanish card from a sentence with Edit and dictionary fill. Each item keeps its source, through review and sync to a second device. A retry after a lost response, or after the app was unavailable, creates exactly one item. The companion's unit tests and headless Chromium smoke test against the companion fixture, plus deterministic sync simulations, prove each step.
 
-**Status.** Narrowed on 2026-12-12. The Chrome companion now does one thing: Reading Mode, with sentence mining from the word panel (**Mine sentence**), where each mined set keeps the page as its source. The in-page Card Creator, One-Click, its shortcuts, field roles, and pinned defaults were retired from the companion, together with the popup's manual Basic-card form and Settings' **Estimate my level**. Item sources on Mac, iPhone, and iPad and their sync remain. Evidence: the Reading Mode and sentence-mining unit tests in `Extensions/Chrome/tests/` (`worker.test.js`, `page.test.js`, `unit.test.js`, `reader.test.js`), the web-page scenario of the headless smoke test `Extensions/Chrome/tests/integration.mjs`, `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). The companion's next capability is sentence mining from videos (Milestone 2).
+**Status.** Narrowed on 2026-12-12. The Chrome companion now does one thing: Reading Mode, with sentence mining from the word panel (**Mine sentence**), where each mined set keeps the page as its source. The in-page Card Creator, One-Click, its shortcuts, field roles, and pinned defaults were retired from the companion, together with the popup's manual Basic-card form and Settings' **Estimate my level**. Item sources on Mac, iPhone, and iPad and their sync remain. Evidence: the Reading Mode and sentence-mining unit tests in `Extensions/Chrome/tests/` (`worker.test.js`, `page.test.js`, `unit.test.js`, `reader.test.js`), `Tests/NeoAnkiAPITests/APIItemSourceTests.swift` (the source survives review), and `Tests/NeoAnkiFeaturesTests/ItemSourceReviewSyncTests.swift` (a reviewed item keeps its source through sync to a second device and back). The companion's next capability is sentence mining from videos (Milestone 2).
 
 Competing card creators remember the last deck and card type and keep both one-click and manual creation available; NeoAnki2 adopts that interaction.
 
@@ -114,7 +114,7 @@ In Chrome, this is the companion's next capability: sentence mining from videos,
 - Each mined set keeps a timestamp source that item detail opens at the moment.
 
 Evidence:
-- the caption, subtitle-line, and media-upload unit tests in `Extensions/Chrome/tests/worker.test.js` and `page.test.js`, and the YouTube scenario of the headless smoke test `Extensions/Chrome/tests/integration.mjs`;
+- the caption, subtitle-line, and media-upload unit tests in `Extensions/Chrome/tests/worker.test.js` and `page.test.js`;
 - `Tests/NeoAnkiTimedMediaTests`;
 - `Tests/NeoAnkiAPITests/APIVideoMiningTests.swift` and `APIBrowserCaptureTests.swift`;
 - `Tests/NeoAnkiFeaturesTests/VideoMinedSetSyncTests.swift`.

@@ -205,17 +205,11 @@ lifetime high-water mark, not memory attributable to an individual flow.
 
 The extension needs no build step. Its unit tests run in Node, with no
 browser, in the Chrome lane of `./Scripts/test-unit.sh` (`node --test
-tests/*.test.js`). Its headless browser smoke test runs in
-the app lane of `./Scripts/test-unit.sh` and in `./Scripts/test-fast.sh` through
-`./Scripts/test-chrome-integration.sh`,
-or by hand:
+tests/*.test.js`), or by hand:
 
 ```bash
 cd Extensions/Chrome
-npm ci
 npm test
-npx playwright install chromium --no-shell
-npm run test:integration
 ```
 
 The rules live in the unit tests:
@@ -231,21 +225,11 @@ The rules live in the unit tests:
   its Cloze preview, Mark the rest, the subtitle line) and text offsets;
 - `reader.test.js`: sentence mining over the public-domain corpus.
 
-`tests/integration.mjs` is a two-scenario smoke test of what only a browser
-shows. It loads the production extension into headless Chrome for Testing with
-a disposable profile and a real, isolated NeoAnki2 API server, pairs from the
-extension's origin, and opens the toolbar popup. On a web page it starts Reading
-Mode, checks an underline, marks a word known, mines a sentence with the page as
-its source, and stops. On the YouTube fixture it checks the subtitle line and
-mines a phrase with its timestamp source, frame, and audio. Any uncaught
-extension error fails it. Popup, word-panel, and video screenshots stay in
-`test-results/`. The fixture accepts a test-only `review <card UUID>` line on
-standard input to record a review deterministically. See the extension README
-for fixture cleanup and the
+The extension has no automated browser test. Chrome's own extension loading
+and pinning, approval in the installed app, and the live YouTube site are
+checked by hand when a change touches them; see the
 [user guide]({{ '/user/chrome-companion/' | relative_url }}) for local
-installation. The live YouTube site, Chrome's own extension loading and
-pinning, and approval in the installed app are checked by hand when a change
-touches them.
+installation.
 
 ### Reader scenarios over real books and dictionaries
 

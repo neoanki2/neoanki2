@@ -97,7 +97,7 @@ Bound acquisition per track. Attempt the player path for a missing preferred tra
 
 Use the same fixtures on the baseline and on the fix. Add regression cases that demonstrate the baseline behavior before updating the implementation. Use controllable dependencies and explicit readiness signals for caption display, analysis, seeking, and media events. Record subtitle appearance to ranges ready, inspection to pause, lookup to meaning ready, **Mine sentence** to editable form, **Save** to playback released, and **Save** to durable receipt. Capture cold and warm runs, a large library, and the first save with media separately. The latency budgets above are proposed targets. The controlled probes establish sequencing and failure modes.
 
-The current headless Chromium smoke test seeks to a single cue, waits for an underline before clicking, types over the meaning, and verifies eventual save success. Extend it to assert continuous playback, hover, the default meaning, sentence boundaries, failure recovery, and playback resumption while a write is still deliberately pending. Keep Swift assertions for parsing, offsets, exact card text, source, and attachment behavior. If the transcript contract grows, update the typed endpoint registry, contract tests, and generated API reference together. [Current Chromium scenario][browser-test] · [Media and replay assertions][media-test] · [Project verification requirements][project-workflow]
+The headless Chromium smoke test this proposal planned to extend was removed on 2026-12-17 because its hover-pause check was flaky; the extension's rules are covered by its Node unit tests, and browser behavior is checked by hand. Keep Swift assertions for parsing, offsets, exact card text, source, and attachment behavior. If the transcript contract grows, update the typed endpoint registry, contract tests, and generated API reference together. [Media and replay assertions][media-test] · [Project verification requirements][project-workflow]
 
 For the first delivery, prioritize safe playback ownership, subtitle readiness, hover, default meaning selection, and fast text-and-timestamp saves. Ship sentence mapping and aligned media together, since improving the card text alone can leave it paired with the wrong audio and timestamp.
 
@@ -141,6 +141,5 @@ For the first delivery, prioritize safe playback ownership, subtitle readiness, 
 [caption-css]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Extensions/Chrome/reading.css#L53
 [capture-tab]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Extensions/Chrome/reading-worker.js#L229
 [grab-frame]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Extensions/Chrome/video-page.js#L167
-[browser-test]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Extensions/Chrome/tests/integration.mjs#L240
 [media-test]: https://github.com/neoanki2/neoanki2/blob/72f710c2/Tests/NeoAnkiAPITests/APIVideoMiningTests.swift#L75
 [project-workflow]: https://github.com/neoanki2/neoanki2/blob/72f710c2/AGENTS.md
