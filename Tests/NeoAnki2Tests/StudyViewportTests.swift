@@ -364,9 +364,9 @@ private func paintedTextBounds<V: View>(_ view: V) throws -> CGRect {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Your answer")
                     TextField("Type your answer", text: .constant(""))
-                        .textFieldStyle(.roundedBorder)
+                        .typedAnswerFieldStyle(isFocused: false)
                     Text("Press Return to check. You’ll still choose your own grade.")
-                }.frame(maxWidth: 640).padding(.horizontal, 20)
+                }.frame(maxWidth: 640).padding(.horizontal, 20).frame(maxWidth: .infinity)
             }
         } footer: {
             StudyControlProbe(name: "footer", height: 60)
@@ -383,6 +383,15 @@ private func paintedTextBounds<V: View>(_ view: V) throws -> CGRect {
             let bounds = host.convert(view.bounds, from: view)
             #expect(bounds.minY >= -1 && bounds.maxY <= size.height + 1)
             #expect(bounds.height > 16)
+        }
+        // The answer column sits centered under the card, not at the leading edge.
+        let fieldBounds = host.convert(field.bounds, from: field)
+        #expect(abs(fieldBounds.midX - size.width / 2) <= 20)
+        if let directory = ProcessInfo.processInfo.environment["NEOANKI_TYPED_ANSWER_RENDER_DIR"],
+           let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: directory).appendingPathComponent("typed-\(Int(size.width)).png"))
         }
         // Check the original long prompt at its normal semantic study size,
         // with only the space actually left above the response and footer.

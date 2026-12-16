@@ -480,6 +480,9 @@ struct StudyView: View {
                 interactionResponse(for: card)
                     .frame(maxWidth: 640)
                     .padding(.horizontal, DesignSystem.Spacing.studyHorizontal)
+                    // The region layout places this slot at its leading edge;
+                    // the full-width frame centers the column under the card.
+                    .frame(maxWidth: .infinity)
             }
 
             if let message = model.interactionMessage {
@@ -513,7 +516,7 @@ struct StudyView: View {
                         set: { model.updateTypedAnswer($0) }
                     )
                 )
-                .textFieldStyle(.roundedBorder)
+                .typedAnswerFieldStyle(isFocused: typedAnswerFocused)
                 .autocorrectionDisabled(VocabularySet.supportsTypedResponse(card))
                 .focused($typedAnswerFocused)
                 .onSubmit { model.submitTypedAnswer(); typedAnswerFocused = false }
@@ -530,6 +533,8 @@ struct StudyView: View {
                     .font(DesignSystem.Typography.uiHint)
                     .foregroundStyle(.tertiary)
             }
+            // Keeps the hint off the footer divider.
+            .padding(.bottom, DesignSystem.Spacing.sm)
         case .choose:
             // Choices answer from the footer; see `studyFooter`.
             EmptyView()
