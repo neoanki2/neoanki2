@@ -60,7 +60,8 @@ in `reading-model.js` so they can be tested without a browser.
 
 `node tests/reading-speed.mjs` times Reading Mode on a 150,000-character
 Japanese page against a release build of the fixture with the corpus's JMdict
-extract (`swift build -c release --product neoanki-chrome-fixture` first).
+extract (`swift build -c release --product neoanki-chrome-fixture`, `npm ci`,
+and `npx playwright install chromium --no-shell` first).
 
 ## Videos
 
@@ -112,8 +113,6 @@ proof-token captions that arrive only with the player's own request, separate
 recognized-track requests, and the worker's own requests in the timings.
 `tests/video.test.js` drives `video-page.js` with a fake player: sessions,
 holds, Stop, navigation, ads, and every capture wait running out.
-`tests/integration.mjs` routes `https://www.youtube.com/` to a fixture page
-with a player stub, captions, and `tests/fixtures/lecture.webm`.
 
 ## Privacy and access
 
@@ -133,17 +132,14 @@ access can be revoked.
 
 ## Headless development checks
 
-From this directory, with Node.js 22 or newer and the repository's Swift toolchain:
+From this directory, with Node.js 22 or newer:
 
 ```sh
-npm ci
 npm test
-npx playwright install chromium --no-shell
-npm run test:integration
 ```
 
-Only tests need npm packages. `npm test` runs the unit tests in Node, with no
-browser: `unit.test.js` (core.js and the popup), `worker.test.js` (the worker
+It runs the unit tests in Node, with no npm packages and no browser:
+`unit.test.js` (core.js and the popup), `worker.test.js` (the worker
 against a fake `chrome` and a fake app: message routing, per-tab state, page
 script order, deck memory, judgment batches and their keys, captions, and
 media uploads, and background saves), `page.test.js` (the page scripts' rules
@@ -152,24 +148,5 @@ and text offsets), `lookahead.test.js` (subtitle lookahead and the hover pause),
 save order, decks, and status), and `reader.test.js` (mining over the
 public-domain corpus).
 
-`npm run test:integration` is a smoke test of what only a browser shows. It
-builds `neoanki-chrome-fixture`, loads the unmodified extension in headless
-Chrome for Testing, pairs from its real origin, and opens the toolbar popup
-through the browser's Extensions DevTools protocol. Since Playwright does not
-expose that popup as a controllable page, the same production popup document is
-driven in a 320-wide headless tab whose `chrome.tabs.query` answers with the
-page under test. On a web page it starts Reading Mode, checks an underline,
-marks a word known, mines a sentence with the page as its source, and stops; on
-the YouTube fixture it checks the subtitle line, underlines on a cue's first
-frame, and the hover pause, and mines a sentence that runs over two phrases
-with its timestamp source, frame, and audio while playback resumes before the save finishes. It fails on any uncaught extension error.
-The tests use a temporary profile, SQLite library, vocabulary pack, and
-loopback ports. They never open the installed NeoAnki2 app or the user's Chrome
-profile.
-
-The fixture's automatic approval is test-only and requires `--test-fixture` and
-an empty `neoanki-chrome-*` directory. It exits when its parent's stdin closes.
-Tests clean up the fixture and profile even on failure; popup, word-panel, and
-video screenshots remain in the ignored `test-results/` directory. Actual
-Chrome loading, pinning, human approval in the installed NeoAnki2 app, and the
-live YouTube site remain manual acceptance steps.
+Actual Chrome loading and pinning, approval in the installed NeoAnki2 app, and
+the live YouTube site are checked by hand when a change touches them.
