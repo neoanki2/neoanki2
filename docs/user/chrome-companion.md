@@ -302,7 +302,8 @@ update NeoAnki2, then start Reading Mode or open **Settings** again.
 
 If access was revoked, the popup says so and offers **Open Settings**; connect
 again there. If NeoAnki2 is unreachable, keep it running, enable Local API,
-and check that both port settings agree.
+and check that both port settings agree and that no other program on this Mac
+is already listening on that port; only one program can use a port at a time.
 
 ## Permissions and data
 
