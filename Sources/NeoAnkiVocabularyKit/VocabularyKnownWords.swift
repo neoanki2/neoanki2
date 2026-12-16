@@ -33,7 +33,7 @@ public enum VocabularyMatchKey {
     /// Letters an apostrophe follows before я, ю, є, ї.
     static let apostropheConsonants: Set<Character> = ["б", "п", "в", "м", "ф", "р"]
     /// The loanword suffixes whose и older spellings wrote for і: -ика (економика), -ичн-, -икац-,
-    /// -ифік-, -иці-, -изац-. `modern_spellings` in Scripts/build-reading-fixture-packs.py matches it.
+    /// -ифік-, -иці-, -изац-.
     nonisolated(unsafe) static let loanwordSuffix = try! Regex("^и(к(а|и|у|ою|ам|ами|ах|і)$|чн|кац|фік|ці[яює]|зац)")
 
     /// Modern spellings an older Ukrainian text may stand for, as match keys, most certain first.

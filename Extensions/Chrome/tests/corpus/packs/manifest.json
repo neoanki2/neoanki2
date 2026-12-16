@@ -44,11 +44,11 @@
           "sha256": "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
         },
         {
-          "url": "Tools/VocabularySources/data/english/usage-counts.json.gz",
+          "url": "external vocabulary sources: data/english/usage-counts.json.gz",
           "sha256": "60740361fa072dcda8bbe808f8682b87914d396bccb19153b198a0ef4c7b1e8f"
         },
         {
-          "url": "Tools/VocabularySources/data/english/archaic-variants.json.gz",
+          "url": "external vocabulary sources: data/english/archaic-variants.json.gz",
           "sha256": "c6612fc2d5d1dba958236748304b8861c632ea8d067508f0e8b5d9f40410d3f8"
         }
       ],
@@ -84,7 +84,7 @@
       "frequency": {
         "source": "BCCWJ short-unit word frequency list 1.0 (BCCWJ_frequencylist_suw_ver1_0), National Institute for Japanese Language and Linguistics (NINJAL), https://doi.org/10.15084/00003218; JMdict priority tags (ke_pri, re_pri) of the same JMdict file for entries the list lacks",
         "license": "The fr values of jmdict-ja.jsonl are derived from the BCCWJ frequency list, CC BY-NC-ND 3.0 (NINJAL repository record 3234; free for research and educational use, not for commercial use); the priority fallback is CC BY-SA 4.0 (EDRDG)",
-        "scoring": "corpus_frequency() and jmdict_entries() in Tools/VocabularySources/normalize_learning_dictionaries.py: the BCCWJ count, in the entry's parts of speech (affix uses left out unless the entry is only an affix), of each kanji spelling with the readings JMdict pairs with it, credited to that spelling and reading (the q of each form); a kana group of a kanji entry counts its readings with the entry's kanji; an entry usually written in kana or without kanji counts its kana as lemmas, leaving out kana verbs and adjectives for kanji entries; an entry BCCWJ lists under no reading, ranked by JMdict above the most frequent matched entry with its reading and part of speech, takes that entry's count (帰る, filed under 返る); any other unmatched entry takes the median count of the matched entries with its jmdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per second-tier tag, 49 - NN for nfNN)"
+        "scoring": "corpus_frequency() and jmdict_entries() in the vocabulary sources' normalize_learning_dictionaries.py: the BCCWJ count, in the entry's parts of speech (affix uses left out unless the entry is only an affix), of each kanji spelling with the readings JMdict pairs with it, credited to that spelling and reading (the q of each form); a kana group of a kanji entry counts its readings with the entry's kanji; an entry usually written in kana or without kanji counts its kana as lemmas, leaving out kana verbs and adjectives for kanji entries; an entry BCCWJ lists under no reading, ranked by JMdict above the most frequent matched entry with its reading and part of speech, takes that entry's count (帰る, filed under 返る); any other unmatched entry takes the median count of the matched entries with its jmdict_priority() score (8 per news1/ichi1/spec1/gai1 tag, 4 per second-tier tag, 49 - NN for nfNN)"
       },
       "entries": 6812,
       "bytes": 2924422,

@@ -1,7 +1,7 @@
 // The public-domain reading corpus and its fixture vocabulary packs, for the reader scenario
 // tests. Texts come from Scripts/fetch-reading-corpus.py; packs (real dictionary entries
-// restricted to the corpus) from Scripts/build-reading-fixture-packs.py, which takes the corpus
-// keys from the app's Reading analysis (Tests/NeoAnkiReadingTests/Analysis/ReadingCorpusKeysTests.swift).
+// restricted to the corpus) are committed test inputs built outside this repository, from the
+// corpus keys of the app's Reading analysis (Tests/NeoAnkiReadingTests/Analysis/ReadingCorpusKeysTests.swift).
 import { readFileSync } from 'node:fs';
 
 const here = new URL('./corpus/', import.meta.url);

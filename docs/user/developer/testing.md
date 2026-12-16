@@ -288,9 +288,11 @@ network:
 
 ```bash
 python3 Scripts/fetch-reading-corpus.py                 # texts and manifest
-python3 Scripts/build-reading-fixture-packs.py          # packs; corpus keys from the app's analysis
 NEOANKI_RECORD_READING_FORMS=1 swift test --filter readerScenarioRecorded
 ```
+
+The fixture packs are committed test inputs, built outside this repository with the adapters
+behind the [vocabulary-packs](https://github.com/neoanki2/vocabulary-packs) packs.
 
 The Swift Reading Mode lookup (`Sources/NeoAnkiReading/Lookup`) is checked against what the
 companion's JavaScript lookup answered over the same packs. The goldens are

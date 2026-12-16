@@ -135,7 +135,7 @@ private struct Corpus {
 // MARK: Function words
 
 @Test func functionWordsMatchTheCommittedListAndGetNoAutomaticMeaningBelowTheThreshold() async throws {
-    let url = LookupCorpus.repository.appendingPathComponent("Tools/VocabularySources/data/english/function-words.json")
+    let url = LookupCorpus.repository.appendingPathComponent("Tests/NeoAnkiReadingTests/Lookup/Fixtures/function-words.json")
     struct Data: Decodable {
         struct Thresholds: Decodable { let noMeaningCoverageMax: Double }
         struct Word: Decodable { let `class`: String; let oewnCoverage: Double }
