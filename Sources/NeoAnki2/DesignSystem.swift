@@ -20,6 +20,15 @@ enum DesignSystem {
     /// Rich-text `.highlight` spans on the study stage — system find-highlight, adapts to Light/Dark/Increased Contrast.
     static var contentHighlightBackground: Color { Color(nsColor: .findHighlightColor) }
 
+    // MARK: - Typed answer
+
+    /// The study answer field: the system text background with a hairline
+    /// separator border, so it reads as an input in Light, Dark, and
+    /// Increased Contrast without the compact form-control chrome.
+    static var typedAnswerBackground: Color { Color(nsColor: .textBackgroundColor) }
+    static var typedAnswerBorder: Color { Color(nsColor: .separatorColor) }
+    static let typedAnswerCornerRadius: CGFloat = 8
+
     // MARK: - Layout
 
     static let readingColumnMaxWidth: CGFloat = 600
@@ -75,6 +84,9 @@ enum DesignSystem {
         /// every deck name does not need headline weight to compete for it.
         static let sidebarRowTitle = Font.body
         static let sidebarRowMeta = Font.caption
+
+        /// Typed study answers: larger than form text, quieter than the card.
+        static let typedAnswer = Font.title3
 
         static let uiSecondary = Font.callout
         static let uiCaption = Font.subheadline
@@ -144,6 +156,24 @@ extension View {
 
     func neoAnkiFormTypography() -> some View {
         font(DesignSystem.Typography.uiBody)
+    }
+
+    /// A roomy, card-scale answer field rather than the compact form control:
+    /// a typed answer is read alongside large card text. Apply to a
+    /// `TextField`; the border takes the accent while the field has focus.
+    func typedAnswerFieldStyle(isFocused: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DesignSystem.typedAnswerCornerRadius, style: .continuous)
+        return textFieldStyle(.plain)
+            .font(DesignSystem.Typography.typedAnswer)
+            .padding(.horizontal, DesignSystem.Spacing.sm)
+            .padding(.vertical, DesignSystem.Spacing.xs)
+            .background(DesignSystem.typedAnswerBackground, in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    isFocused ? DesignSystem.accent : DesignSystem.typedAnswerBorder,
+                    lineWidth: isFocused ? 2 : 1
+                )
+            }
     }
 }
 
