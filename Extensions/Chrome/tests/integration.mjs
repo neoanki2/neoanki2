@@ -9,7 +9,6 @@ import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,26 +27,25 @@ const bin = execFileSync('swift', ['build', ...buildFlags, '--show-bin-path'], {
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'neoanki-chrome-'));
 const root = path.join(temporary, 'neoanki-chrome-api');
 await mkdir(root);
-const portProbe = net.createServer();
-portProbe.listen(0, '127.0.0.1');
-await once(portProbe, 'listening');
-const port = portProbe.address().port;
-await new Promise(resolve => portProbe.close(resolve));
-const base = `http://127.0.0.1:${port}`;
+// The fixture binds a free port itself (port 0) and reports it, so a parallel test run cannot take
+// the port between choosing and binding it.
+let port, base;
 let fixture, context, sourceServer;
 const failures = [];
 try {
-  fixture = spawn(path.join(bin, 'neoanki-chrome-fixture'), ['--test-fixture', String(port), root], { stdio: ['pipe', 'pipe', 'pipe'] });
+  fixture = spawn(path.join(bin, 'neoanki-chrome-fixture'), ['--test-fixture', '0', root], { stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '', errors = '';
   fixture.stderr.on('data', bytes => { errors += bytes.toString(); });
-  await new Promise((resolve, reject) => {
+  port = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Fixture did not become ready. ${errors}`)), 30000);
-    fixture.once('exit', code => { clearTimeout(timer); reject(new Error(`Fixture exited (${code}). ${errors}`)); });
+    fixture.once('exit', (code, signal) => { clearTimeout(timer); reject(new Error(`Fixture exited (${signal ?? code}). ${errors}`)); });
     fixture.stdout.on('data', bytes => {
       output += bytes.toString();
-      if (output.includes('CHROME_FIXTURE_READY')) { clearTimeout(timer); resolve(); }
+      const ready = /CHROME_FIXTURE_READY port=(\d+)/.exec(output);
+      if (ready) { clearTimeout(timer); resolve(Number(ready[1])); }
     });
   });
+  base = `http://127.0.0.1:${port}`;
   sourceServer = http.createServer((request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end('<!doctype html><html lang="en"><title>Vocabulary reading</title><p id="word">serendipity</p>'
@@ -370,7 +368,8 @@ try {
   throw error;
 } finally {
   if (context) await context.close();
-  if (fixture && fixture.exitCode === null) {
+  // A fixture that died from a signal has a null exitCode too, and its exit event is already past.
+  if (fixture && fixture.exitCode === null && fixture.signalCode === null) {
     fixture.stdin.end();
     const deadline = setTimeout(() => fixture.kill('SIGTERM'), 3000);
     await once(fixture, 'exit'); clearTimeout(deadline);
