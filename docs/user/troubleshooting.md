@@ -206,6 +206,10 @@ and icon appear when macOS uses light appearance.
   normal access, then relaunch.
 - **Created by a newer version:** do not force it open with an older build.
   Return to the newer compatible build or restore a backup made by this build.
+- **Created by a pre-release build from before August 2026:** this version
+  can't upgrade libraries from development builds that predate the first public
+  release, and it leaves the library unchanged. Export its decks with the build
+  that created it, or contact support.
 - **Couldn't read this library / database may be damaged:** quit the app,
   preserve the current folder as evidence, and restore a known-good complete
   backup. Do not run ad hoc SQLite repair commands on your only copy.

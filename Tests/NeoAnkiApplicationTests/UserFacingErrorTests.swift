@@ -29,6 +29,15 @@ import Testing
     )
 }
 
+@Test func userFacingErrorExplainsPreReleaseLibrary() {
+    let message = UserFacingErrorMessages.message(from: DatabaseError.librarySchemaTooOld(20))
+    #expect(
+        message
+            == "This library was created by a NeoAnki2 pre-release build from before August 2026 and can't be upgraded by this version. Export its decks with that build, or contact support."
+    )
+    #expect(message != UserFacingErrorMessages.message(from: DatabaseError.unsupportedSchemaVersion(999)))
+}
+
 @Test func userFacingErrorExplainsUnreadableSchema() {
     #expect(
         UserFacingErrorMessages.message(from: DatabaseError.schemaVersionReadFailed)

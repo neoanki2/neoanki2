@@ -1,5 +1,3 @@
-import CryptoKit
-import Darwin
 import Foundation
 import OSLog
 import SQLite3
@@ -29,6 +27,8 @@ public enum DatabaseError: Error, Sendable, Equatable, LocalizedError {
     case encodingFailed
     case decodingFailed
     case unsupportedSchemaVersion(Int)
+    /// The library predates `Schema.minimumUpgradableVersion`.
+    case librarySchemaTooOld(Int)
     case schemaVersionReadFailed
     case templateDefinitionMigrationRequired
 
@@ -82,6 +82,8 @@ public enum DatabaseError: Error, Sendable, Equatable, LocalizedError {
             return "Could not decode stored data."
         case let .unsupportedSchemaVersion(version):
             return "Database schema version \(version) is newer than this app supports."
+        case let .librarySchemaTooOld(version):
+            return "Database schema version \(version) is from a pre-release build and is older than the oldest upgradable schema (\(Schema.minimumUpgradableVersion))."
         case .schemaVersionReadFailed:
             return "Could not read the database schema version."
         case .templateDefinitionMigrationRequired:
@@ -200,9 +202,9 @@ actor SQLiteDatabase {
     /// Practice projection work counters for regression tests.
     var practiceFullRebuildCount = 0
     var lastPracticeRefreshItemCount = 0
-    /// Set once migration guarantees `item_search_index` exists. Legacy
-    /// upgrade steps rebuild the browse projection before the index table is
-    /// created; those writes skip the index, which version 40 backfills.
+    /// Set once migration guarantees `item_search_index` exists. Upgrade
+    /// steps that write items before the index table is created skip the
+    /// index, which version 40 backfills.
     var itemSearchIndexReady = false
     private var availabilityReader = false
 
@@ -800,6 +802,12 @@ actor SQLiteDatabase {
             throw DatabaseError.unsupportedSchemaVersion(current)
         }
 
+        // Only a pre-release development library can be this old; it is
+        // rejected before any write so it stays exactly as it was.
+        guard current == 0 || current >= Schema.minimumUpgradableVersion else {
+            throw DatabaseError.librarySchemaTooOld(current)
+        }
+
         if current == 0 {
             try inTransaction {
                 for sql in Schema.createStatements {
@@ -829,17 +837,6 @@ actor SQLiteDatabase {
         }
 
         try inTransaction {
-            if current < 2 {
-                for sql in Schema.migrationV2Statements {
-                    try execute(sql)
-                }
-                try backfillCardDueDates()
-            }
-
-            if current < 3 {
-                try migrateNotesToItemsSchemaIfNeeded()
-            }
-
             // Every later step that reads items selects the source column, so
             // it exists before any of them run (schema 42).
             if current < 42, try tableExists("items"), try !columnExists("source", in: "items") {
@@ -854,145 +851,13 @@ actor SQLiteDatabase {
                 try execute("ALTER TABLE cards ADD COLUMN row_selections BLOB;")
             }
 
-            if current < 4 {
-                for sql in Schema.migrationV4Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 5 {
-                for sql in Schema.migrationV5Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 6 {
-                try migrateReviewHistorySchemaIfNeeded()
-            }
-
-            if current < 7 {
-                try migrateMediaReferenceSchemaIfNeeded()
-            }
-
-            if current < 8 {
-                for sql in Schema.migrationV8Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 9 {
-                for sql in Schema.migrationV9Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 10 {
-                for sql in Schema.migrationV10Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 11 {
-                try migrateReviewSequenceSchemaIfNeeded()
-            }
-
-            if current < 12 {
-                for sql in Schema.migrationV12Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 13 {
-                for sql in Schema.migrationV13Statements {
-                    try execute(sql)
-                }
-                _ = try getOrCreateLibraryID()
-            }
-
-            if current < 14, try tableExists("cards") {
-                for sql in Schema.migrationV14Statements {
-                    try execute(sql)
-                }
-                try backfillCardScheduleColumns()
-            }
-
-            if current < 15 {
-                for sql in Schema.migrationV15Statements {
-                    try execute(sql)
-                }
-                if try tableExists("cards"), !(try columnExists("deck_id", in: "cards")) {
-                    try execute("ALTER TABLE cards ADD COLUMN deck_id TEXT;")
-                }
-                if try tableExists("cards"),
-                   try columnExists("deck_id", in: "cards"),
-                   try columnExists("due_at", in: "cards") {
-                    try execute(
-                        """
-                        CREATE INDEX IF NOT EXISTS idx_cards_deck_due
-                        ON cards(deck_id, due_at, id);
-                        """
-                    )
-                }
-            }
-
-            if current < 16, try tableExists("items") {
-                for sql in Schema.migrationV16Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 17, try tableExists("items") {
-                let supportsCardProjection = try cardsSupportScheduleAggregates()
-                for sql in Schema.migrationV17Statements where supportsCardProjection
-                    || !sql.contains("item_browse_cards_") {
-                    try execute(sql)
-                }
-                try backfillBrowseProjection()
-            }
-
-            if current < 18, try tableExists("item_types") {
-                for sql in Schema.migrationV18Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 19, try tableExists("new_card_introductions") {
-                for sql in Schema.migrationV19Statements {
-                    try execute(sql)
-                }
-            }
-
-            if current < 20 {
-                if try tableExists("cards"),
-                   try columnExists("due_at", in: "cards"),
-                   try columnExists("phase", in: "cards"),
-                   try columnExists("is_suspended", in: "cards") {
-                    try execute(Schema.migrationV20Statements[0])
-                }
-                if try tableExists("decks"),
-                   try columnExists("new_cards_per_day", in: "decks") {
-                    try execute(Schema.migrationV20Statements[1])
-                }
-            }
-
-            if current < 21 {
-                for sql in Schema.migrationV21StateStatements {
-                    try execute(sql)
-                }
-                try backfillResourceRevisions()
-                for table in [
-                    "decks",
-                    "item_types",
-                    "items",
-                    "cards",
-                    "review_logs",
-                    "review_reverts",
-                    "media_assets",
-                ] where try tableExists(table) {
-                    for sql in Schema.apiChangeTrackingStatements(forExistingTable: table) {
-                        try execute(sql)
-                    }
-                }
+            // Deck reads select this column, and schema 29 reads decks while
+            // restoring review introductions (schema 36).
+            if current < 36, try tableExists("decks"), try !columnExists("include_in_all_decks_study", in: "decks") {
+                try execute("""
+                    ALTER TABLE decks ADD COLUMN include_in_all_decks_study INTEGER
+                    NOT NULL DEFAULT 1 CHECK(include_in_all_decks_study IN (0, 1));
+                    """)
             }
 
             if current < 22 {
@@ -1117,12 +982,6 @@ actor SQLiteDatabase {
             }
 
             if current < 36, try tableExists("decks") {
-                if try !columnExists("include_in_all_decks_study", in: "decks") {
-                    try execute("""
-                        ALTER TABLE decks ADD COLUMN include_in_all_decks_study INTEGER
-                        NOT NULL DEFAULT 1 CHECK(include_in_all_decks_study IN (0, 1));
-                        """)
-                }
                 try execute(Schema.allDecksStudyExclusionIndex)
             }
 
@@ -1386,33 +1245,6 @@ actor SQLiteDatabase {
             else { return false }
         }
         return true
-    }
-
-    /// Existing resources begin at revision one without manufacturing change
-    /// history that predates the local API. Tables absent from deliberately
-    /// minimal migration fixtures are skipped.
-    private func backfillResourceRevisions() throws {
-        let tracked: [(table: String, resourceType: String, idColumn: String)] = [
-            ("decks", "deck", "id"),
-            ("item_types", "itemType", "id"),
-            ("items", "item", "id"),
-            ("cards", "card", "id"),
-            ("review_logs", "review", "id"),
-            ("review_reverts", "reviewRevert", "id"),
-            ("media_assets", "media", "hash"),
-        ]
-        let now = Date.now.timeIntervalSince1970
-        for entry in tracked where try tableExists(entry.table) {
-            try execute(
-                """
-                INSERT OR IGNORE INTO resource_revisions (
-                    resource_type, resource_id, revision, updated_at, is_deleted
-                )
-                SELECT ?, \(entry.idColumn), 1, ?, 0 FROM \(entry.table);
-                """,
-                bindings: [.text(entry.resourceType), .double(now)]
-            )
-        }
     }
 
     private func backfillExtendedSyncResourceRevisions() throws {
@@ -7312,134 +7144,6 @@ actor SQLiteDatabase {
         hash.count == 64 && hash.allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
-    /// Renames legacy `note_types` / `notes` tables from early builds to `item_types` / `items`.
-    private func migrateNotesToItemsSchemaIfNeeded() throws {
-        guard try tableExists("note_types"), !(try tableExists("item_types")) else { return }
-
-        try execute("ALTER TABLE note_types RENAME TO item_types;")
-        try execute("ALTER TABLE notes RENAME TO items;")
-        try execute("ALTER TABLE items RENAME COLUMN note_type_id TO item_type_id;")
-        try execute("ALTER TABLE cards RENAME COLUMN note_id TO item_id;")
-        try execute("DROP INDEX IF EXISTS idx_notes_note_type_id;")
-        try execute("CREATE INDEX IF NOT EXISTS idx_items_item_type_id ON items(item_type_id);")
-        try execute("DROP INDEX IF EXISTS idx_cards_note_id;")
-        try execute("CREATE INDEX IF NOT EXISTS idx_cards_item_id ON cards(item_id);")
-    }
-
-    private func backfillMediaReferenceCounts() throws {
-        try execute("UPDATE media_assets SET ref_count = 0;")
-        guard try tableExists("items") else { return }
-        for persisted in try fetchItems() {
-            var descriptors: [String: MediaAssetDescriptor] = [:]
-            for ref in persisted.item.fields.flatMap(\.value.mediaReferences) {
-                guard isValidMediaHash(ref.assetHash),
-                      MediaValidation.allowedExtensions(for: ref.kind)
-                          .contains(ref.fileExtension.lowercased())
-                else {
-                    continue
-                }
-                descriptors[ref.assetHash] = MediaAssetDescriptor(
-                    hash: ref.assetHash,
-                    kind: ref.kind,
-                    byteSize: 0,
-                    fileExtension: ref.fileExtension.lowercased()
-                )
-            }
-            try applyMediaReferenceDeltas(
-                from: [:],
-                to: mediaReferenceCounts(in: persisted.item),
-                descriptors: descriptors,
-                now: persisted.createdAt
-            )
-        }
-    }
-
-    private func migrateReviewHistorySchemaIfNeeded() throws {
-        guard try tableExists("review_logs") else {
-            try execute(
-                """
-                CREATE TABLE review_logs (
-                    id TEXT PRIMARY KEY NOT NULL,
-                    card_id TEXT NOT NULL,
-                    reviewed_at REAL NOT NULL,
-                    log BLOB NOT NULL,
-                    memory_before BLOB NOT NULL
-                );
-                """
-            )
-            try execute("CREATE INDEX idx_review_logs_card_id ON review_logs(card_id);")
-            try execute(
-                """
-                CREATE TABLE review_reverts (
-                    id TEXT PRIMARY KEY NOT NULL,
-                    review_log_id TEXT NOT NULL UNIQUE REFERENCES review_logs(id),
-                    reverted_at REAL NOT NULL
-                );
-                """
-            )
-            try execute("CREATE INDEX idx_review_reverts_log_id ON review_reverts(review_log_id);")
-            return
-        }
-
-        for sql in Schema.migrationV6Statements {
-            try execute(sql)
-        }
-    }
-
-    private func migrateReviewSequenceSchemaIfNeeded() throws {
-        guard try tableExists("review_logs") else {
-            try execute(
-                """
-                CREATE TABLE review_logs (
-                    id TEXT PRIMARY KEY NOT NULL,
-                    card_id TEXT NOT NULL,
-                    reviewed_at REAL NOT NULL,
-                    log BLOB NOT NULL,
-                    memory_before BLOB NOT NULL,
-                    sequence INTEGER NOT NULL UNIQUE
-                );
-                """
-            )
-            try execute("CREATE INDEX idx_review_logs_card_id ON review_logs(card_id);")
-            return
-        }
-        let columns = try query("PRAGMA table_info(review_logs);")
-        if !columns.contains(where: { $0["name"] as? String == "sequence" }) {
-            for sql in Schema.migrationV11Statements {
-                try execute(sql)
-            }
-        }
-    }
-
-    private func migrateMediaReferenceSchemaIfNeeded() throws {
-        guard try tableExists("media_assets") else {
-            try execute(
-                """
-                CREATE TABLE media_assets (
-                    hash TEXT PRIMARY KEY NOT NULL,
-                    kind TEXT NOT NULL,
-                    byte_size INTEGER NOT NULL,
-                    file_extension TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    ref_count INTEGER NOT NULL DEFAULT 0 CHECK(ref_count >= 0)
-                );
-                """
-            )
-            try migrateLegacyMediaReferences()
-            try backfillMediaReferenceCounts()
-            return
-        }
-
-        let columns = try query("PRAGMA table_info(media_assets);")
-        if !columns.contains(where: { $0["name"] as? String == "ref_count" }) {
-            for sql in Schema.migrationV7Statements {
-                try execute(sql)
-            }
-        }
-        try migrateLegacyMediaReferences()
-        try backfillMediaReferenceCounts()
-    }
-
     func tableExists(_ name: String) throws -> Bool {
         let rows = try query(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1;",
@@ -7456,227 +7160,6 @@ actor SQLiteDatabase {
             bindings: [.text(table), .text(column)]
         )
         return !rows.isEmpty
-    }
-
-    private func backfillCardDueDates() throws {
-        let rows = try query(
-            """
-            SELECT id, memory
-            FROM cards
-            WHERE due_at = 0;
-            """
-        )
-        for row in rows {
-            guard
-                let idText = row["id"] as? String,
-                let cardID = UUID(uuidString: idText),
-                let memoryData = payload(row, "memory")
-            else { continue }
-
-            let memory = try decode(MemoryState.self, from: memoryData)
-            try execute(
-                "UPDATE cards SET due_at = ? WHERE id = ?;",
-                bindings: [
-                    .double(memory.due.timeIntervalSince1970),
-                    .text(cardID.uuidString),
-                ]
-            )
-        }
-    }
-
-    /// Every pre-v14 card carries the column defaults, so each row is rewritten
-    /// from its own encoded memory rather than filtered on a sentinel value.
-    private func backfillCardScheduleColumns() throws {
-        guard try columnExists("memory", in: "cards") else { return }
-        let rows = try query("SELECT id, memory FROM cards;")
-        for row in rows {
-            guard
-                let idText = row["id"] as? String,
-                let cardID = UUID(uuidString: idText),
-                let memoryData = payload(row, "memory")
-            else { continue }
-
-            // A card whose memory cannot be decoded is already unschedulable.
-            // Leaving it on the column defaults beats failing the whole upgrade.
-            guard let memory = try? decode(MemoryState.self, from: memoryData) else { continue }
-            try execute(
-                "UPDATE cards SET phase = ?, lapses = ? WHERE id = ?;",
-                bindings: [
-                    .text(memory.phase.rawValue),
-                    .int(Int64(memory.lapses)),
-                    .text(cardID.uuidString),
-                ]
-            )
-        }
-    }
-
-    /// Legacy URL decoding exists only inside the upgrade transaction. Runtime
-    /// decoding continues to reject URL-backed MediaRef values.
-    private func migrateLegacyMediaReferences() throws {
-        guard try tableExists("items") else { return }
-        let rows = try query("SELECT id, fields FROM items;")
-        for row in rows {
-            guard let id = row["id"] as? String,
-                  let data = payload(row, "fields"),
-                  let object = try? JSONSerialization.jsonObject(with: data)
-            else { continue }
-            let (converted, changed) = try convertLegacyMediaObject(object)
-            guard changed else { continue }
-            let encoded = try JSONSerialization.data(
-                withJSONObject: converted,
-                options: [.sortedKeys]
-            )
-            try execute(
-                "UPDATE items SET fields = ? WHERE id = ?;",
-                bindings: [.blob(encoded), .text(id)]
-            )
-        }
-    }
-
-    private func convertLegacyMediaObject(_ object: Any) throws -> (Any, Bool) {
-        if var dictionary = object as? [String: Any] {
-            if let urlText = dictionary["url"] as? String,
-               let kindText = dictionary["kind"] as? String,
-               let kind = MediaKind(rawValue: kindText)
-            {
-                return (try convertedLegacyMedia(dictionary, urlText: urlText, kind: kind), true)
-            }
-            var changed = false
-            for (key, value) in dictionary {
-                let (converted, childChanged) = try convertLegacyMediaObject(value)
-                dictionary[key] = converted
-                changed = changed || childChanged
-            }
-            return (dictionary, changed)
-        }
-        if let array = object as? [Any] {
-            var changed = false
-            let converted = try array.map { value -> Any in
-                let (newValue, childChanged) = try convertLegacyMediaObject(value)
-                changed = changed || childChanged
-                return newValue
-            }
-            return (converted, changed)
-        }
-        return (object, false)
-    }
-
-    private func convertedLegacyMedia(
-        _ legacy: [String: Any],
-        urlText: String,
-        kind: MediaKind
-    ) throws -> [String: Any] {
-        let idText = (legacy["id"] as? String).flatMap(UUID.init(uuidString:))?.uuidString
-            ?? UUID().uuidString
-        var replacement: [String: Any] = [
-            "id": idText,
-            "kind": kind.rawValue,
-        ]
-        if let duration = legacy["durationMs"] as? NSNumber {
-            replacement["durationMs"] = duration
-        }
-
-        if let converted = try securelyConvertLegacyFile(urlText: urlText, kind: kind) {
-            replacement["assetHash"] = converted.hash
-            replacement["fileExtension"] = converted.fileExtension
-            if let altText = legacy["altText"] as? String {
-                replacement["altText"] = altText
-            }
-        } else {
-            let missingSeed = Data("missing-legacy-media:\(idText)".utf8)
-            replacement["assetHash"] = Self.sha256Hex(missingSeed)
-            replacement["fileExtension"] = MediaValidation.defaultExtension(for: kind)
-            replacement["altText"] =
-                "Media unavailable after a secure upgrade. Re-import this file to restore it."
-        }
-        return replacement
-    }
-
-    private func securelyConvertLegacyFile(
-        urlText: String,
-        kind: MediaKind
-    ) throws -> MediaAssetDescriptor? {
-        guard let sourceURL = URL(string: urlText), sourceURL.isFileURL else { return nil }
-        let trustedDirectory = databaseURL.deletingLastPathComponent()
-            .appendingPathComponent("media", isDirectory: true)
-            .standardizedFileURL
-            .resolvingSymlinksInPath()
-        let source = sourceURL.standardizedFileURL.resolvingSymlinksInPath()
-        guard source.deletingLastPathComponent() == trustedDirectory else {
-            return nil
-        }
-        let data = try readLegacyMedia(
-            named: source.lastPathComponent,
-            in: trustedDirectory,
-            kind: kind,
-            maximumBytes: MediaValidation.maxBytes(for: kind)
-        )
-        let claimedExtension = source.pathExtension.lowercased().isEmpty
-            ? MediaValidation.defaultExtension(for: kind)
-            : source.pathExtension.lowercased()
-        guard let fileExtension = try? MediaValidation.validatedExtension(
-            data: data,
-            kind: kind,
-            fileExtension: claimedExtension
-        ) else {
-            return nil
-        }
-
-        let hash = Self.sha256Hex(data)
-        let destination = trustedDirectory.appendingPathComponent("\(hash).\(fileExtension)")
-        guard destination.deletingLastPathComponent() == trustedDirectory else { return nil }
-        if !FileManager.default.fileExists(atPath: destination.path) {
-            try data.write(to: destination, options: .atomic)
-        }
-        let descriptor = MediaAssetDescriptor(
-            hash: hash,
-            kind: kind,
-            byteSize: data.count,
-            fileExtension: fileExtension
-        )
-        try registerMediaAsset(descriptor, createdAt: .now)
-        return descriptor
-    }
-
-    private func readLegacyMedia(
-        named filename: String,
-        in directory: URL,
-        kind: MediaKind,
-        maximumBytes: Int
-    ) throws -> Data {
-        let directoryFD = directory.path.withCString {
-            Darwin.open($0, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        }
-        guard directoryFD >= 0 else { throw MediaError.readFailed }
-        defer { Darwin.close(directoryFD) }
-        let fileFD = filename.withCString {
-            Darwin.openat(directoryFD, $0, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        }
-        guard fileFD >= 0 else { throw MediaError.readFailed }
-        var status = stat()
-        guard fstat(fileFD, &status) == 0,
-              (status.st_mode & S_IFMT) == S_IFREG,
-              status.st_size >= 0,
-              status.st_size <= maximumBytes
-        else {
-            Darwin.close(fileFD)
-            throw MediaError.invalidPath
-        }
-        let handle = FileHandle(fileDescriptor: fileFD, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var data = Data()
-        while data.count <= maximumBytes {
-            let remaining = maximumBytes - data.count + 1
-            guard let chunk = try handle.read(upToCount: min(64 * 1024, remaining)),
-                  !chunk.isEmpty
-            else { return data }
-            data.append(chunk)
-        }
-        throw MediaError.fileTooLarge(kind, maxBytes: maximumBytes)
-    }
-
-    private static func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func isValidSHA256Digest(_ value: String) -> Bool {
@@ -8193,34 +7676,6 @@ actor SQLiteDatabase {
         return 1 + (try deckDepth(id: parentID, within: ids))
     }
 
-    private func backfillBrowseProjection() throws {
-        try execute("DELETE FROM item_browse_rows;")
-        if try tableExists("item_search_index") { try execute("DELETE FROM item_search_index;") }
-        let itemTypes = try fetchItemTypesWithCorruption().itemTypes
-        let itemTypesByID = Dictionary(uniqueKeysWithValues: itemTypes.map { ($0.id, $0) })
-        // Libraries old enough to predate the card scheduling columns still get
-        // browsable rows. The aggregates stay at their defaults until the cards
-        // themselves are rewritten, which beats failing the whole upgrade.
-        let includeCardAggregates = try cardsSupportScheduleAggregates()
-        for entry in try fetchItems() {
-            guard let itemType = itemTypesByID[entry.item.itemTypeID] else { continue }
-            try upsertBrowseProjection(
-                entry.item,
-                itemType: itemType,
-                createdAt: entry.createdAt,
-                includeCardAggregates: includeCardAggregates
-            )
-        }
-    }
-
-    private func cardsSupportScheduleAggregates() throws -> Bool {
-        guard try tableExists("cards") else { return false }
-        for column in ["item_id", "due_at", "phase", "lapses", "is_suspended"] {
-            guard try columnExists(column, in: "cards") else { return false }
-        }
-        return true
-    }
-
     private func refreshBrowseProjection(itemTypeID: UUID) throws {
         guard let itemType = try fetchValidatedItemType(id: itemTypeID) else {
             try execute(
@@ -8242,18 +7697,9 @@ actor SQLiteDatabase {
     private func upsertBrowseProjection(
         _ item: Item,
         itemType: ItemType,
-        createdAt: Date,
-        includeCardAggregates: Bool = true
+        createdAt: Date
     ) throws {
         try upsertItemSearchIndex(item, itemType: itemType)
-        guard includeCardAggregates else {
-            try upsertBrowseProjectionWithoutCards(
-                item,
-                itemType: itemType,
-                createdAt: createdAt
-            )
-            return
-        }
         try execute(
             """
             INSERT INTO item_browse_rows (
@@ -8300,40 +7746,6 @@ actor SQLiteDatabase {
                 .text(item.id.uuidString),
                 .text(item.id.uuidString),
                 .text(item.id.uuidString),
-            ]
-        )
-    }
-
-    /// Writes the display half of a projected row for libraries whose `cards`
-    /// table has not reached the scheduling columns yet.
-    private func upsertBrowseProjectionWithoutCards(
-        _ item: Item,
-        itemType: ItemType,
-        createdAt: Date
-    ) throws {
-        try execute(
-            """
-            INSERT INTO item_browse_rows (
-                item_id, item_type_id, item_type_name, title, subtitle,
-                deck_id, created_at, card_count, due_at, phase, lapses
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, 0)
-            ON CONFLICT(item_id) DO UPDATE SET
-                item_type_id = excluded.item_type_id,
-                item_type_name = excluded.item_type_name,
-                title = excluded.title,
-                subtitle = excluded.subtitle,
-                deck_id = excluded.deck_id,
-                created_at = excluded.created_at;
-            """,
-            bindings: [
-                .text(item.id.uuidString),
-                .text(itemType.id.uuidString),
-                .text(itemType.name),
-                .text(ItemDisplay.title(for: item, in: itemType)),
-                .text(ItemDisplay.subtitle(for: item, in: itemType)),
-                item.deckID.map { .text($0.uuidString) } ?? .null,
-                .double(createdAt.timeIntervalSince1970),
             ]
         )
     }

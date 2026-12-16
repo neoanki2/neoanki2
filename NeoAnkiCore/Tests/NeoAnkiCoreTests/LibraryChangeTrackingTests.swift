@@ -200,44 +200,37 @@ private func nextCommittedCursor(_ stream: AsyncStream<Int64>) async throws -> I
     #expect(retained.map(\.cursor) == Array(combined.suffix(3)).map(\.cursor))
 }
 
-@Test func versionTwentyMigrationBackfillsWithoutInventingEvents() async throws {
+@Test func schemaTwentyOneMigrationBackfillsSyncRevisionsWithoutInventingEvents() async throws {
     let url = changeTrackingDatabaseURL()
+    let libraryID = UUID()
     let deck = Deck(name: "Existing")
+    try createSchemaVersion21Library(at: url, libraryID: libraryID)
     try executeChangeTrackingSQL(
-        """
-        CREATE TABLE schema_version (version INTEGER NOT NULL);
-        INSERT INTO schema_version VALUES (20);
-        CREATE TABLE app_metadata (
-            key TEXT PRIMARY KEY NOT NULL,
-            value TEXT NOT NULL
-        );
-        CREATE TABLE decks (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            parent_id TEXT REFERENCES decks(id),
-            new_cards_per_day INTEGER CHECK(new_cards_per_day >= 0)
-        );
-        INSERT INTO decks (id, name) VALUES ('\(deck.id.uuidString)', 'Existing');
-        """,
+        "INSERT INTO decks (id, name) VALUES ('\(deck.id.uuidString)', 'Existing');",
         at: url
     )
     let database = try SQLiteDatabase(path: url)
+    let cursorBefore = try await database.currentChangeCursor()
 
     try await database.migrate()
 
-    #expect(try await database.currentChangeCursor() == 0)
-    let revision = try #require(
+    #expect(try await database.currentChangeCursor() == cursorBefore)
+    let library = try #require(
         try await database.fetchResourceRevision(
-            resourceType: "deck",
-            resourceID: deck.id.uuidString
+            resourceType: "library",
+            resourceID: libraryID.uuidString
         )
     )
-    #expect(revision.revision == 1)
-    #expect(!revision.isDeleted)
+    #expect(library.revision == 1)
+    #expect(!library.isDeleted)
+    #expect(try await database.fetchResourceRevision(
+        resourceType: "deck",
+        resourceID: deck.id.uuidString
+    )?.revision == 1)
     var updated = deck
     updated.name = "Updated"
     try await database.updateDeck(updated)
-    let changes = try await database.fetchLibraryChanges(after: 0, limit: 10)
+    let changes = try await database.fetchLibraryChanges(after: cursorBefore, limit: 10)
     #expect(changes.map(\.eventType) == ["deck.updated"])
     #expect(changes.first?.revision == 2)
 }

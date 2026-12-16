@@ -116,6 +116,8 @@ public enum UserFacingErrorMessages {
             "Some library data couldn't be read. Restore a backup or contact support."
         case .unsupportedSchemaVersion:
             "This library was created by a newer version of NeoAnki2."
+        case .librarySchemaTooOld:
+            "This library was created by a NeoAnki2 pre-release build from before August 2026 and can't be upgraded by this version. Export its decks with that build, or contact support."
         case .schemaVersionReadFailed:
             "NeoAnki2 couldn't read this library. Its database may be damaged."
         case .templateDefinitionMigrationRequired:
