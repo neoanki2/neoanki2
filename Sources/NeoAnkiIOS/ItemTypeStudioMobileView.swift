@@ -89,15 +89,19 @@ struct ItemTypeStudioCatalogMobileView: View {
             if !model.itemTypes.isEmpty {
                 Section(model.destinationDeckID == nil ? "Available Everywhere" : "This Deck") {
                     ForEach(model.itemTypes) { itemType in
-                        itemTypeButton(itemType, owner: nil)
+                        itemTypeButton(itemType)
                     }
                 }
             }
 
-            if !model.needsOrganization.isEmpty, model.destinationDeckID == nil {
+            IncludedItemTypesSection(model: model) { type in
+                itemTypeButton(type)
+            }
+
+            if !model.needsOrganization.isEmpty {
                 DisclosureGroup("Needs Organization") {
                     ForEach(model.needsOrganization) { type in
-                        itemTypeButton(type, owner: nil)
+                        itemTypeButton(type)
                             .contextMenu {
                                 Button("Make Available Everywhere") { model.selectItemType(id: type.id); Task { do { try await model.makeSelectedTypeAvailableEverywhere() } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
                                 Menu("Attach to Deck") {
@@ -131,8 +135,7 @@ struct ItemTypeStudioCatalogMobileView: View {
                 }
             }
 
-            if model.itemTypes.isEmpty && model.needsOrganization.isEmpty
-                && model.corruptedDefinitions.isEmpty {
+            if !model.hasCatalogTypes && model.corruptedDefinitions.isEmpty {
                 ContentUnavailableView(
                     "No Item Types",
                     systemImage: "rectangle.stack.badge.plus",
@@ -143,11 +146,9 @@ struct ItemTypeStudioCatalogMobileView: View {
         .refreshable { await model.load() }
     }
 
-    private func itemTypeButton(
-        _ itemType: ItemType,
-        owner: IncludedItemTypeGroup?
-    ) -> some View {
-        Button {
+    private func itemTypeButton(_ itemType: ItemType) -> some View {
+        let readOnly = model.isReadOnlyItemType(id: itemType.id)
+        return Button {
             model.selectItemType(id: itemType.id)
             guard model.beginEditingSelectedItemType() else { return }
             presentsStudio = true
@@ -162,7 +163,7 @@ struct ItemTypeStudioCatalogMobileView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if owner != nil {
+                    if readOnly {
                         Label("Read-only", systemImage: "lock")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -179,9 +180,7 @@ struct ItemTypeStudioCatalogMobileView: View {
         }
         .buttonStyle(.plain)
         .neoAnkiTouchTarget()
-        .accessibilityLabel(owner == nil
-            ? itemType.name
-            : "\(itemType.name), read-only")
+        .accessibilityLabel(readOnly ? "\(itemType.name), read-only" : itemType.name)
         .accessibilityHint("Opens fields and Card setups")
         .accessibilityIdentifier("item-types.row.\(itemType.id.uuidString)")
     }

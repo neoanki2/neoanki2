@@ -189,6 +189,9 @@ public final class ItemTypesFeatureModel {
     public var creationDeckID: UUID?
     public var createsSharedType = true
     public private(set) var needsOrganization: [ItemType] = []
+    public var hasCatalogTypes: Bool {
+        !itemTypes.isEmpty || !includedItemTypeGroups.isEmpty || !needsOrganization.isEmpty
+    }
     public var refreshWarning: String? {
         let warnings = [catalogRefreshWarning, ownerRefreshWarning].compactMap { $0 }
         return warnings.isEmpty ? nil : warnings.joined(separator: "\n")
@@ -321,12 +324,19 @@ public final class ItemTypesFeatureModel {
             guard let updated = updatedFields[previous.id], updated != previous else { return nil }
             return ItemTypeStudioFieldUpdate(previous: previous, updated: updated)
         }
-        let candidateSetupIDs = Set(candidate.templates.map(\.id))
-        let removedCardSetups: [ItemTypeStudioCardSetupRemoval] = original.templates.compactMap { template in
-            guard candidateSetupIDs.contains(template.id) == false else { return nil }
-            return ItemTypeStudioCardSetupRemoval(id: template.id, name: template.name)
+        let removedCardSetups: [ItemTypeStudioCardSetupRemoval]
+        let linkedPaths: [String]
+        if authorization.hasExistingCards, candidate != original {
+            let candidateSetupIDs = Set(candidate.templates.map(\.id))
+            removedCardSetups = original.templates.compactMap { template in
+                guard !candidateSetupIDs.contains(template.id) else { return nil }
+                return ItemTypeStudioCardSetupRemoval(id: template.id, name: template.name)
+            }
+            linkedPaths = try await library.itemTypeEditingImpact(id: original.id).deckPaths
+        } else {
+            removedCardSetups = []
+            linkedPaths = []
         }
-        let linkedPaths = candidate == original ? [] : try await library.itemTypeEditingImpact(id: original.id).deckPaths
         return ItemTypeStudioSavePreparation(
             candidate: candidate,
             originalSnapshot: original,
@@ -530,7 +540,7 @@ public final class ItemTypesFeatureModel {
             ?? includedItemTypeGroups.lazy.flatMap(\.itemTypes).first { $0.id == id }
     }
 
-    private func isReadOnlyItemType(id: UUID) -> Bool {
+    public func isReadOnlyItemType(id: UUID) -> Bool {
         readOnlyIDs.contains(id)
     }
 
@@ -599,7 +609,7 @@ public final class ItemTypesFeatureModel {
         else { refreshedTypes = catalog.itemTypes }
         guard generation == catalogReadGeneration else { return }
         if let refreshedDecks { decks = refreshedDecks }
-        needsOrganization = catalog.needsOrganization
+        needsOrganization = destinationDeckID == nil ? catalog.needsOrganization : []
         readOnlyIDs = catalog.readOnlyIDs
         itemTypes = refreshedTypes
         includedItemTypeGroups = destinationDeckID == nil ? catalog.includedWithDecks : []
@@ -615,6 +625,7 @@ public final class ItemTypesFeatureModel {
         } else {
             selectedItemTypeID = itemTypes.first?.id
                 ?? needsOrganization.first?.id
+                ?? includedItemTypeGroups.first?.itemTypes.first?.id
         }
     }
 }

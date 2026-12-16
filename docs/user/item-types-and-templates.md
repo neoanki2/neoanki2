@@ -392,10 +392,11 @@ field is its title, and the vocabulary type generates the word-and-sentence
 cards you review. Playing every recording in order is a setting of the course,
 not of these item types; see [Practice audio](../courses/#practice-audio).
 
-Custom item types belong to decks. Open a deck's settings and choose **Manage
-Item Types** to create a type, attach an existing definition, choose a default,
-or remove an attachment. Subdecks inherit their parent's choices until you turn
-off **Use parent’s types**. An empty custom set uses the types available everywhere.
+Custom item types belong to decks. Find them by deck path under **Included with
+Decks** in Item Types. Open a deck's settings and choose **Manage Item Types** to
+create a type, attach an existing definition, choose a default, or remove an
+attachment. Subdecks inherit their parent's choices until you turn off
+**Use parent’s types**. An empty custom set uses the types available everywhere.
 
 The Add Item picker shows this deck's types. **Use another type…** opens common
 types and explicit reuse from another deck. Reuse links the same definition;
@@ -414,10 +415,10 @@ progress**; lesson items never add to card counts. Which items are lessons is
 stored in the course, not recognized from item type names or tags.
 
 Existing libraries are organized automatically using imported ownership and item
-usage. Types used in several decks retain one linked identity. Unused types and
-types used only by unassigned items appear under **Needs Organization**, where you
-can attach them to a deck or make them available everywhere. No items, generated
-card identities, scheduling, or review history are changed by this organization.
+usage. Types used in several decks retain one linked identity. **Needs
+Organization** lists types whose scope is still undecided. You can attach them
+to a deck or make them available everywhere. Items keep their generated card
+identities, schedules, and review history.
 
 Generated poem and prose decks attach their item types to the new deck. When an
 equivalent definition is reused, its existing availability choices and the
@@ -429,9 +430,9 @@ editable. Moving an item preserves its type without automatically adding that
 type to the destination picker. Deck deletion retains definitions used elsewhere;
 orphaned definitions appear under Needs Organization.
 
-Linked definitions display their deck usage. Saving edits that affect multiple
-attached decks lists those decks and offers an independent copy. Existing
-field-change and generated-card safeguards still apply.
+When a type has existing cards and is linked to multiple decks, saving lists
+those decks and offers an independent copy. Changes to stored field values and
+card creation can also require confirmation.
 
 Scope and editing protection sync independently from the definition. Update all
 devices to this version before changing type organization; older clients do not

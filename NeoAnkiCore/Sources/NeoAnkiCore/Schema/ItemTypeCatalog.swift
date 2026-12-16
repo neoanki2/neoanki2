@@ -87,7 +87,7 @@ public struct ItemTypeSchemaChangeImpact: Sendable, Equatable {
     }
 }
 
-/// Included-only definitions grouped beneath the imported root that owns them.
+/// Item type definitions grouped by the deck that includes them.
 public struct IncludedItemTypeGroup: Sendable, Equatable, Identifiable {
     public let rootDeck: Deck
     public let deckPath: String

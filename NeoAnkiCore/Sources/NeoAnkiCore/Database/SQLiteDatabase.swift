@@ -2195,7 +2195,8 @@ actor SQLiteDatabase {
                 ),
                 expectedSchemaImpactState: schema.state,
                 schemaChangeImpact: schema.impact,
-                cardCreationPreview: retirementPlan.preview
+                cardCreationPreview: retirementPlan.preview,
+                hasExistingCards: retirementPlan.hasExistingCards
             )
         }
     }
@@ -7160,6 +7161,7 @@ actor SQLiteDatabase {
     private struct GeneratedCardRetirementPlan {
         let cardIDs: Set<UUID>
         let preview: CardCreationPreview?
+        let hasExistingCards: Bool
     }
 
     private func generatedCardRetirementPlan(
@@ -7174,11 +7176,13 @@ actor SQLiteDatabase {
         var retired: Set<UUID> = []
         let hasCreationSettings = (previous.templates + updated.templates).contains { $0.cardCreation != nil }
         var preview = CardCreationPreview()
+        var hasExistingCards = false
         for item in items {
             let adjusted = adjustedListContent(item, from: previous, to: updated)
             let generated = CardGenerator.cards(for: adjusted, type: updated)
             let desired = Set(generated.map(CardGenerationKey.init))
             let existing = try fetchCards(for: item.id)
+            hasExistingCards = hasExistingCards || !existing.isEmpty
             if hasCreationSettings {
                 preview = preview + CardCreationPreview(
                     existing: existing.filter { previousTemplateIDs.contains($0.templateID) || updatedTemplates[$0.templateID] != nil },
@@ -7200,7 +7204,9 @@ actor SQLiteDatabase {
                 }
             }
         }
-        return GeneratedCardRetirementPlan(cardIDs: retired, preview: hasCreationSettings ? preview : nil)
+        return GeneratedCardRetirementPlan(
+            cardIDs: retired, preview: hasCreationSettings ? preview : nil, hasExistingCards: hasExistingCards
+        )
     }
 
     private func itemTypeSchemaImpactState(

@@ -12,6 +12,7 @@ public struct ItemTypeUpdateAuthorization: Sendable, Equatable {
     public let expectedSchemaImpactState: ItemTypeSchemaImpactState
     public let schemaChangeImpact: ItemTypeSchemaChangeImpact
     public let cardCreationPreview: CardCreationPreview?
+    public let hasExistingCards: Bool
 
     public var expectedStudyResponseDeletionCount: Int {
         expectedStudyResponseDeletionIDs.count
@@ -27,7 +28,8 @@ public struct ItemTypeUpdateAuthorization: Sendable, Equatable {
         expectedStudyResponseDeletionIDs: Set<UUID>,
         expectedSchemaImpactState: ItemTypeSchemaImpactState = .none,
         schemaChangeImpact: ItemTypeSchemaChangeImpact = .none,
-        cardCreationPreview: CardCreationPreview? = nil
+        cardCreationPreview: CardCreationPreview? = nil,
+        hasExistingCards: Bool = true
     ) {
         self.expectedOriginal = expectedOriginal
         self.expectedGeneratedCardRetirementIDs = expectedGeneratedCardRetirementIDs
@@ -35,6 +37,7 @@ public struct ItemTypeUpdateAuthorization: Sendable, Equatable {
         self.expectedSchemaImpactState = expectedSchemaImpactState
         self.schemaChangeImpact = schemaChangeImpact
         self.cardCreationPreview = cardCreationPreview
+        self.hasExistingCards = hasExistingCards
     }
 }
 

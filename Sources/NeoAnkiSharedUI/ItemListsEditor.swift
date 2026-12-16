@@ -12,45 +12,45 @@ public struct ItemListsEditor: View {
     }
 
     public var body: some View {
-        ForEach($lists) { $list in
+        ForEach(lists) { list in
+            let listBinding = ItemListEditingBindings.element(list, in: $lists)
             DisclosureGroup(list.name.isEmpty ? "Untitled list" : list.name) {
-                TextField("List name", text: $list.name)
+                TextField("List name", text: listBinding.name)
                 Toggle("Share rows across items", isOn: Binding(
-                    get: { list.sharedRows != nil },
-                    set: { shared in list.sharedRows = shared ? [] : nil }
+                    get: { listBinding.wrappedValue.sharedRows != nil },
+                    set: { shared in listBinding.wrappedValue.sharedRows = shared ? [] : nil }
                 ))
-                ForEach($list.columns) { $column in
+                ForEach(list.columns) { column in
+                    let columnBinding = ItemListEditingBindings.element(column, in: listBinding.columns)
                     VStack(alignment: .leading) {
-                        TextField("Column name", text: $column.name)
-                        Picker("Column type", selection: $column.type) {
+                        TextField("Column name", text: columnBinding.name)
+                        Picker("Column type", selection: columnBinding.type) {
                             Text("Text").tag(FieldType.text)
                             Text("Rich Text").tag(FieldType.richText)
                             Text("Number").tag(FieldType.number)
                             Text("Checkbox").tag(FieldType.checkbox)
                             Text("Cloze").tag(FieldType.cloze)
                         }
-                        Toggle("Required", isOn: $column.isRequired)
+                        Toggle("Required", isOn: columnBinding.isRequired)
                         Button("Remove Column", role: .destructive) {
-                            let id = column.id
-                            list.columns.removeAll { $0.id == id }
-                            for index in list.sharedRows?.indices ?? 0..<0 {
-                                list.sharedRows?[index].values.removeAll { $0.fieldID == id }
+                            var current = listBinding.wrappedValue
+                            current.columns.removeAll { $0.id == column.id }
+                            for index in current.sharedRows?.indices ?? 0..<0 {
+                                current.sharedRows?[index].values.removeAll { $0.fieldID == column.id }
                             }
+                            listBinding.wrappedValue = current
                         }
                     }
                 }
                 Button("Add Column", systemImage: "plus") {
-                    list.columns.append(FieldDef(name: "", type: .text))
+                    listBinding.wrappedValue.columns.append(FieldDef(name: "", type: .text))
                 }
                 if list.sharedRows != nil {
-                    ItemListRowsEditor(list: list, rows: Binding(
-                        get: { list.sharedRows ?? [] },
-                        set: { list.sharedRows = $0 }
-                    ), richTextEditor: richTextEditor)
+                    ItemListRowsEditor(list: listBinding, rows: ItemListEditingBindings.sharedRows(in: listBinding),
+                                       richTextEditor: richTextEditor)
                 }
                 Button("Remove List", role: .destructive) {
-                    let id = list.id
-                    lists.removeAll { $0.id == id }
+                    lists.removeAll { $0.id == list.id }
                 }
             }
         }
@@ -61,37 +61,82 @@ public struct ItemListsEditor: View {
 }
 
 public struct ItemListRowsEditor: View {
-    let list: ItemList
-    @Binding var rows: [ItemListRow]
-    let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
+    @Binding private var list: ItemList
+    @Binding private var rows: [ItemListRow]
+    private let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
 
     public init(list: ItemList, rows: Binding<[ItemListRow]>,
                 richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
-        self.list = list
+        self.init(list: .constant(list), rows: rows, richTextEditor: richTextEditor)
+    }
+
+    fileprivate init(list: Binding<ItemList>, rows: Binding<[ItemListRow]>,
+                     richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
+        _list = list
         _rows = rows
         self.richTextEditor = richTextEditor
     }
 
     public var body: some View {
-        ForEach($rows) { $row in
+        ForEach(rows) { row in
             let title = row.values.lazy.map(\.value.plainText).first { !$0.isEmpty }
+            let rowBinding = ItemListEditingBindings.element(row, in: $rows)
             DisclosureGroup(title ?? "Row \((rows.firstIndex { $0.id == row.id } ?? 0) + 1)") {
                 ForEach(list.columns) { column in
-                    ListCellEditor(column: column, value: Binding(
-                        get: { row.values.first { $0.fieldID == column.id }?.value ?? .empty },
-                        set: { value in
-                            row.values.removeAll { $0.fieldID == column.id }
-                            if !value.isEmpty { row.values.append(FieldValue(fieldID: column.id, value: value)) }
-                        }
-                    ), richTextEditor: richTextEditor)
+                    ListCellEditor(column: column,
+                                   value: ItemListEditingBindings.cell(column, in: rowBinding, list: $list),
+                                   richTextEditor: richTextEditor)
                 }
                 Button("Remove Row", role: .destructive) {
-                    let id = row.id
-                    rows.removeAll { $0.id == id }
+                    rows.removeAll { $0.id == row.id }
                 }
             }
         }
         Button("Add Row", systemImage: "plus") { rows.append(ItemListRow()) }
+    }
+}
+
+enum ItemListEditingBindings {
+    /// AppKit can finish editing after SwiftUI removes a field. Resolve its
+    /// element on every access so a delayed write follows the ID or is ignored.
+    static func element<Element: Identifiable & Sendable>(
+        _ element: Element, in collection: Binding<[Element]>
+    ) -> Binding<Element> where Element.ID: Sendable {
+        let id = element.id
+        return Binding(
+            get: { collection.wrappedValue.first { $0.id == id } ?? element },
+            set: { value in
+                var current = collection.wrappedValue
+                guard let index = current.firstIndex(where: { $0.id == id }) else { return }
+                current[index] = value
+                collection.wrappedValue = current
+            }
+        )
+    }
+
+    static func sharedRows(in list: Binding<ItemList>) -> Binding<[ItemListRow]> {
+        Binding(
+            get: { list.wrappedValue.sharedRows ?? [] },
+            set: { rows in
+                guard list.wrappedValue.sharedRows != nil else { return }
+                list.wrappedValue.sharedRows = rows
+            }
+        )
+    }
+
+    static func cell(_ column: FieldDef, in row: Binding<ItemListRow>, list: Binding<ItemList>) -> Binding<ContentValue> {
+        Binding(
+            get: { row.wrappedValue.values.first { $0.fieldID == column.id }?.value ?? .empty },
+            set: { value in
+                guard list.wrappedValue.columns.contains(where: {
+                    $0.id == column.id && $0.type == column.type
+                }) else { return }
+                var current = row.wrappedValue
+                current.values.removeAll { $0.fieldID == column.id }
+                if !value.isEmpty { current.values.append(FieldValue(fieldID: column.id, value: value)) }
+                row.wrappedValue = current
+            }
+        )
     }
 }
 

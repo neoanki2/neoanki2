@@ -66,6 +66,8 @@ documentation, and releases.
 - [CloudKit offline-first sync ADR]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }})
 - [Application library boundary ADR]({{ '/adr/0003-application-library-boundary/' | relative_url }})
 - [Persistent spoken-response proposal]({{ '/proposals/persistent-spoken-responses/' | relative_url }})
+- [Practice progression proposal]({{ '/proposals/practice-progression/' | relative_url }})
+- [Practice progression UX proposal]({{ '/proposals/practice-progression-ux/' | relative_url }})
 - [Personal vocabulary and immersion research]({{ '/proposals/personal-vocabulary-and-immersion/' | relative_url }})
 - [YouTube sentence mining investigation and mitigation plan]({{ '/proposals/youtube-sentence-mining-investigation/' | relative_url }})
 - [Legacy documentation-maintenance guide]({{ '/user/maintaining-documentation/' | relative_url }})

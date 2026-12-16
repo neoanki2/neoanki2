@@ -3,6 +3,40 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import SwiftUI
 
+/// Deck groups used by the global Item Types catalog on Mac and iOS.
+public struct IncludedItemTypesSection<Row: View>: View {
+    private let model: ItemTypesFeatureModel
+    private let row: (ItemType) -> Row
+    @State private var expandedDeckIDs: Set<UUID> = []
+
+    public init(model: ItemTypesFeatureModel, @ViewBuilder row: @escaping (ItemType) -> Row) {
+        self.model = model
+        self.row = row
+    }
+
+    public var body: some View {
+        if !model.includedItemTypeGroups.isEmpty {
+            Section("Included with Decks") {
+                ForEach(model.includedItemTypeGroups) { group in
+                    DisclosureGroup(group.deckPath, isExpanded: Binding(
+                        get: { expandedDeckIDs.contains(group.id) },
+                        set: { expanded in
+                            if expanded { expandedDeckIDs.insert(group.id) }
+                            else { expandedDeckIDs.remove(group.id) }
+                        }
+                    )) {
+                        ForEach(group.itemTypes, content: row)
+                    }
+                    .accessibilityIdentifier("includedDeckGroup-\(group.deckPath)")
+                }
+            }
+            .onChange(of: model.selectedIncludedGroup?.id, initial: true) { _, deckID in
+                if let deckID { expandedDeckIDs.insert(deckID) }
+            }
+        }
+    }
+}
+
 /// Explicit discovery is the only authoring surface that crosses deck boundaries.
 public struct ItemTypeChooserView: View {
     @Environment(\.dismiss) private var dismiss
