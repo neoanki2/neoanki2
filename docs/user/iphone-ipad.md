@@ -261,7 +261,8 @@ Studio save. Selecting a setup pushes its fillable static layout. Layout,
 Answer method, Availability, and Learning route use the same shared editor as
 macOS. Study uses the same predefined, non-scrolling stage and fixed footer.
 Its content, response, status, and action regions reserve their space in order,
-so controls and text remain inside the screen.
+so controls and text remain inside the screen. The footer's buttons sit
+vertically centered in its bar, which reaches down behind the home indicator.
 Deck-provided item types start read-only. Unlock the original for editing when
 changes should affect its existing items and decks, or duplicate it for an
 independent editable type.
