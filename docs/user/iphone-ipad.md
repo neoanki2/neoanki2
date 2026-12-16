@@ -140,8 +140,11 @@ Reveal, Type Answer, Choose, Arrange, Record, Audio Submission, and Cloze.
 On a Type Answer card or typed exercise, the answer field is focused and the
 keyboard comes up as the card appears, so you can start typing. This happens
 again when the card comes back for another try and when a sheet over it, such
-as the editor or **Read Full Card**, closes. Leave the field blank and tap
-**Check Answer** to see the answer and grade your recall.
+as the editor or **Read Full Card**, closes. While the keyboard is up, the
+question stays on screen above the field, and **Check Answer** sits just above
+the keyboard in the same compact bar that holds **Show Answer** and the grade
+buttons. Leave the field blank and tap **Check Answer** to see the answer and
+grade your recall.
 
 On a Choose card or choice exercise, tap an option to check it. The options sit
 at the bottom of the screen, where the grade buttons appear next. Short options,
