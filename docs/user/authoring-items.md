@@ -45,6 +45,9 @@ Moving an item also moves its generated cards on other devices once the item
 change arrives. Later scheduling updates preserve that deck assignment and the
 cards' review history.
 
+Upgrading NeoAnki2 keeps every item, card, and review in your library. Each
+version upgrades libraries from any public release since August 2026 in place.
+
 Saving an item also refreshes the sibling and ordered-work links that spread
 related cards apart in study. NeoAnki2 derives those links on each device and
 refreshes only the items you changed, so a save stays quick in a large library.

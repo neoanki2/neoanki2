@@ -282,6 +282,18 @@
         "Test targets also link a shared test-support module that gives each test run its own temporary directory; it is never part of the app.",
         "Unit tests, not UI automation, verify both apps; the apps ship no test hooks."
       ]
+    },
+    {
+      "article": "user/authoring-items.md",
+      "contains": [
+        "upgrades libraries from any public release since August 2026 in place"
+      ]
+    },
+    {
+      "article": "user/troubleshooting.md",
+      "contains": [
+        "can't upgrade libraries from development builds that predate the first public"
+      ]
     }
   ]
 }
