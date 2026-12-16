@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "language": "de",
+  "tatoebaLanguage": "deu",
+  "formOfMerges": {
+    "inflectionalTags": [
+      "participle"
+    ],
+    "mergeIntoDerivational": true
+  },
+  "udContractions": true,
+  "capitalizedWords": true,
+  "retrievalDate": "2026-12-16",
+  "pack": {
+    "id": "neoanki.dictionary.de-en",
+    "title": "NeoAnki German–English Dictionary",
+    "fileName": "NeoAnki-German-English",
+    "summary": "English meanings, parts of speech and noun genders from English Wiktionary; IPA from English and German Wiktionary; inflected and variant forms; Wiktionary usage examples and quotations with English translations; Tatoeba sentences with every English translation, linked to the sense their English names; Europarl sentence pairs for entries with few other examples; wordfreq word frequencies split between homographs by UD German-GSD.",
+    "capabilities": [
+      "corpus",
+      "frequency",
+      "lexicon",
+      "morphology",
+      "pronunciation"
+    ],
+    "sourceID": "neoanki-german",
+    "sourceName": "English and German Wiktionary (Kaikki.org), Tatoeba, Europarl, wordfreq and UD German-GSD",
+    "attribution": "Wiktionary contributors via Kaikki.org (wiktextract, Tatu Ylonen), English and German editions; Tatoeba contributors; European Parliament proceedings, Europarl corpus by Philipp Koehn; wordfreq by Robyn Speer (Exquisite Corpus), with data from Wikipedia, OpenSubtitles 2018, NewsCrawl 2014 and GlobalVoices, Google Books Ngrams 2012, OSCAR web text, Twitter and Reddit; Universal Dependencies German-GSD (Google; Slav Petrov, Wolfgang Seeker, Ryan McDonald, Joakim Nivre, Daniel Zeman and contributors)",
+    "license": "English and German Wiktionary CC BY-SA 4.0 and GFDL; Tatoeba CC BY 2.0 FR (CC0 where marked); Europarl: no known copyright restrictions, European Parliament reuse with source acknowledged; wordfreq data CC BY-SA 4.0; UD German-GSD CC BY-SA 4.0",
+    "sourceURL": "https://kaikki.org/dictionary/German/"
+  },
+  "files": [
+    {
+      "role": "kaikki",
+      "path": "german/kaikki.org-dictionary-German.jsonl.gz",
+      "url": "https://kaikki.org/dictionary/German/kaikki.org-dictionary-German.jsonl.gz",
+      "validation": "gzip",
+      "license": "CC BY-SA 4.0 and GFDL (English Wiktionary via Kaikki.org, wiktextract), extracted 2026-10-30 from the 2026-10-01 dump",
+      "bytes": 99294210,
+      "sha256": "e16ea346863a1d0bc9e0533f83015b3847ec8b0a065ad2620b76a19bb005b520"
+    },
+    {
+      "role": "tatoeba-details",
+      "path": "german/deu_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/deu/deu_sentences_detailed.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR (Tatoeba default; per-sentence owner attribution)",
+      "bytes": 17799663,
+      "sha256": "cf02aef03ce5421c1cc5733788492f7879388d9725851605ed47013b91cc9c46"
+    },
+    {
+      "role": "tatoeba-cc0",
+      "path": "german/deu_sentences_CC0.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/deu/deu_sentences_CC0.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC0 1.0 (the sentences listed)",
+      "bytes": 1852,
+      "sha256": "df8c16713e5715a0e1343bc1195004463e7facee08863d3cd709cbf123a74587"
+    },
+    {
+      "role": "tatoeba-links",
+      "path": "german/deu-eng_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/deu/deu-eng_links.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR",
+      "bytes": 3559750,
+      "sha256": "01a52fbcd09ac06232e436231c774670db393bc6892bb4dc72691a2ed25aa81b"
+    },
+    {
+      "role": "tatoeba-english",
+      "path": "english/eng_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2",
+      "bytes": 35046045,
+      "sha256": "e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR; shared with the English pack (same 12 December 2026 export)"
+    },
+    {
+      "role": "pronunciation",
+      "path": "german/kaikki.org-dictionary-Deutsch-dewiktionary.jsonl.gz",
+      "url": "https://kaikki.org/dewiktionary/Deutsch/kaikki.org-dictionary-Deutsch.jsonl.gz",
+      "validation": "gzip",
+      "sourceID": "kaikki-dewiktionary",
+      "sourceName": "German Wiktionary via Kaikki.org",
+      "attribution": "German Wiktionary (Wiktionary, das freie Wörterbuch) contributors; extracted by Kaikki.org (wiktextract)",
+      "sourceURL": "https://de.wiktionary.org/wiki/",
+      "license": "CC BY-SA 4.0 and GFDL (German Wiktionary via Kaikki.org, wiktextract), extracted 2026-12-13 from the 2026-12-01 dump",
+      "bytes": 315780261,
+      "sha256": "23ca691beaf5cf74dcef7578bdd98a6a377ec8b38bf5b5305073d481a8ad9c15"
+    },
+    {
+      "role": "wordfreq",
+      "path": "german/wordfreq/large_de.msgpack.gz",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_de.msgpack.gz",
+      "validation": "gzip",
+      "license": "CC BY-SA 4.0 (wordfreq by Robyn Speer), at commit 912caf64",
+      "bytes": 3622737,
+      "sha256": "8ef04d3f4a28fb48d800d25fa80a96d90a5f80c8496c9a453f99f887c6ad3c12"
+    },
+    {
+      "role": "ud",
+      "path": "german/ud/de_gsd-ud-train.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-train.conllu",
+      "validation": "text",
+      "license": "CC BY-SA 4.0 (UD German-GSD), at commit f223fbc3",
+      "bytes": 19637803,
+      "sha256": "6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf"
+    },
+    {
+      "role": "ud",
+      "path": "german/ud/de_gsd-ud-dev.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-dev.conllu",
+      "validation": "text",
+      "license": "CC BY-SA 4.0 (UD German-GSD), at commit f223fbc3",
+      "bytes": 904919,
+      "sha256": "01e8e674973592747ffe9a8c77fcf9d2f5936a8484e731ad4f76254318a8952c"
+    },
+    {
+      "role": "ud",
+      "path": "german/ud/de_gsd-ud-test.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-test.conllu",
+      "validation": "text",
+      "license": "CC BY-SA 4.0 (UD German-GSD), at commit f223fbc3",
+      "bytes": 1206749,
+      "sha256": "595070aa50b706a91dc66f17c296f7a9a25cbc75269f177c27680fb1c21528ab"
+    },
+    {
+      "role": "license",
+      "path": "german/ud/LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/LICENSE.txt",
+      "validation": "text",
+      "license": "UD German-GSD license statement",
+      "bytes": 202,
+      "sha256": "899b1804a12ebc090b96339614eede1b64b686721b650a71430b55b5235f7f79"
+    },
+    {
+      "role": "parallel",
+      "path": "german/europarl/de-en.tgz",
+      "url": "https://www.statmt.org/europarl/v7/de-en.tgz",
+      "validation": "gzip",
+      "members": {
+        "target": "europarl-v7.de-en.de",
+        "english": "europarl-v7.de-en.en"
+      },
+      "sourceID": "europarl",
+      "sourceName": "Europarl v7 (German–English)",
+      "attribution": "European Parliament proceedings; Europarl corpus by Philipp Koehn",
+      "sourceURL": "https://www.statmt.org/europarl/",
+      "license": "Europarl: no known copyright restrictions (statmt.org terms of use); European Parliament reuse with source acknowledged",
+      "bytes": 197785698,
+      "sha256": "001422cc6911fe7fa7fd37b321a2d40670ea0b562e2de3d17e229a90efa52f8a"
+    }
+  ]
+}
