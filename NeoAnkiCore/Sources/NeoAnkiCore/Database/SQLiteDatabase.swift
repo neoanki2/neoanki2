@@ -199,6 +199,11 @@ actor SQLiteDatabase {
     // Set only after migration: legacy fixture databases may not yet contain
     // the tables consumed by the derived projection.
     private var studyRelationsReady = false
+    /// Set once migration guarantees the practice projection (schema 44).
+    var studyPracticeReady = false
+    /// Practice projection work counters for regression tests.
+    var practiceFullRebuildCount = 0
+    var lastPracticeRefreshItemCount = 0
     /// Set once migration guarantees `item_search_index` exists. Legacy
     /// upgrade steps rebuild the browse projection before the index table is
     /// created; those writes skip the index, which version 40 backfills.
@@ -211,6 +216,7 @@ actor SQLiteDatabase {
         let version = try schemaVersion()
         guard version == Schema.version else { throw DatabaseError.unsupportedSchemaVersion(version) }
         studyRelationsReady = true
+        studyPracticeReady = true
         availabilityReader = true
         // Keep the OS descriptor compatible with the primary connection's
         // locking while enforcing read-only SQL. On Apple's SQLite, mixing an
@@ -227,13 +233,22 @@ actor SQLiteDatabase {
     /// and the ordered works (poems, prose) they belong to, instead of decoding
     /// the whole library after every save.
     func refreshStudyRelationsIfNeeded() throws {
+        // The practice projection (schema 44) shares this refresh: it reads
+        // the item families, and content edits dirty both.
+        let practiceState = studyPracticeReady ? """
+            ,
+            (SELECT dirty FROM study_practice_state WHERE singleton = 1) AS practice_dirty,
+            EXISTS(SELECT 1 FROM study_practice_dirty_items) AS practice_changed
+            """ : ""
         guard studyRelationsReady,
               let state = try query("""
                 SELECT (SELECT dirty FROM study_relation_state WHERE singleton = 1) AS dirty,
-                       EXISTS(SELECT 1 FROM study_relation_dirty_items) AS changed;
+                       EXISTS(SELECT 1 FROM study_relation_dirty_items) AS changed\(practiceState);
                 """).first else { return }
         let fullRebuild = state["dirty"] as? Int64 == 1
-        guard fullRebuild || state["changed"] as? Int64 == 1 else { return }
+        let relationsChanged = fullRebuild || state["changed"] as? Int64 == 1
+        let practiceRebuild = state["practice_dirty"] as? Int64 == 1
+        guard relationsChanged || practiceRebuild || state["practice_changed"] as? Int64 == 1 else { return }
         // Foreground readers must never upgrade a shared read lock to a write
         // lock while the application's writer is committing an edit or sync.
         if availabilityReader { throw DueProjectionNeedsRefresh() }
@@ -242,8 +257,19 @@ actor SQLiteDatabase {
         try executeTransactionControl("SAVEPOINT refresh_study_relations;")
         do {
             let types = Dictionary(uniqueKeysWithValues: try fetchAllItemTypes().map { ($0.id, $0) })
-            if try fullRebuild || !refreshChangedStudyRelations(types: types) {
-                try rebuildAllStudyRelations(types: types)
+            // Items whose practice state may have changed; nil rebuilds all.
+            var practiceItems: Set<UUID>? = practiceRebuild || fullRebuild ? nil : []
+            if relationsChanged {
+                if !fullRebuild, practiceItems != nil, studyPracticeReady {
+                    practiceItems = try changedStudyRelationItemIDs()
+                }
+                if try fullRebuild || !refreshChangedStudyRelations(types: types) {
+                    try rebuildAllStudyRelations(types: types)
+                    practiceItems = nil
+                }
+            }
+            if studyPracticeReady {
+                try refreshPracticeCards(types: types, changedItems: practiceItems)
             }
             try execute("DELETE FROM study_relation_dirty_items;")
             try execute("UPDATE study_relation_state SET dirty = 0 WHERE singleton = 1 AND dirty = 1;")
@@ -276,6 +302,17 @@ actor SQLiteDatabase {
         let relations = Self.studyRelations(for: records, types: types)
         try execute("DELETE FROM study_item_relations;")
         try insertStudyRelations(relations)
+    }
+
+    /// Items recorded by the content triggers; nil when the set is large
+    /// enough for a full rebuild.
+    private func changedStudyRelationItemIDs() throws -> Set<UUID>? {
+        let rows = try query("""
+            SELECT DISTINCT item_id FROM study_relation_dirty_items
+            LIMIT \(Self.incrementalStudyRelationLimit + 1);
+            """)
+        guard rows.count <= Self.incrementalStudyRelationLimit else { return nil }
+        return Set(rows.compactMap { ($0["item_id"] as? String).flatMap(UUID.init(uuidString:)) })
     }
 
     /// Refreshes the changed items and every ordered work they left or joined.
@@ -321,7 +358,7 @@ actor SQLiteDatabase {
         let itemTypeID: UUID
     }
 
-    private static func isOrderedWorkType(_ type: ItemType) -> Bool {
+    static func isOrderedWorkType(_ type: ItemType) -> Bool {
         type.name.caseInsensitiveCompare("Poem Line") == .orderedSame
             || type.name.caseInsensitiveCompare("Prose Unit") == .orderedSame
     }
@@ -531,7 +568,7 @@ actor SQLiteDatabase {
                           bindings: candidates.bindings + [.text(cardID.uuidString)]).isEmpty
     }
 
-    private func studyDayRollover() throws -> Int {
+    func studyDayRollover() throws -> Int {
         let stored = Int(try metadataValue(forKey: ItemStore.studyDayRolloverMetadataKeyForSync) ?? "")
         return stored.flatMap { StudyDay.validRolloverMinutes.contains($0) ? $0 : nil }
             ?? StudyDay.defaultRolloverMinutes
@@ -543,7 +580,7 @@ actor SQLiteDatabase {
 
     /// Obsolete cards can retain historical evidence after a type repair;
     /// they must not win introduction admission over a currently usable card.
-    private func usableStudyCardSQL(_ alias: String = "cards") -> String {
+    func usableStudyCardSQL(_ alias: String = "cards") -> String {
         """
         EXISTS (SELECT 1 FROM items AS study_item
                 JOIN study_valid_templates AS usable ON usable.item_type_id = study_item.item_type_id
@@ -553,13 +590,17 @@ actor SQLiteDatabase {
 
     /// All dynamic SQL values below are finite epoch seconds generated by the
     /// clock, not user text. Scope identifiers remain bound by scopeClause.
-    private func newFamilyEligibilitySQL(scope: CardScope, asOf now: Date, compact: Bool = false) throws -> String {
+    func newFamilyEligibilitySQL(scope: CardScope, asOf now: Date, compact: Bool = false) throws -> String {
         try refreshStudyRelationsIfNeeded()
         let rollover = try studyDayRollover()
         let start = StudyDay.start(for: now, rolloverMinutes: rollover).timeIntervalSince1970
         let end = StudyDay.nextRollover(after: now, rolloverMinutes: rollover).timeIntervalSince1970
         let instant = now.timeIntervalSince1970
         guard start.isFinite, end.isFinite, instant.isFinite else { throw DatabaseError.queryFailed("Invalid study clock.") }
+        // Practice cards leave the shared family (see `practiceEligibilitySQL`).
+        // Without any, the SQL below is exactly the shared rule.
+        let practice = try hasPracticeCards()
+        let notPractice: (String) -> String = { practice ? Self.practiceRelativeExclusion($0) : "" }
         // The representative is selected inside the requested scope. Family
         // exposure and due learned relatives are checked across the library.
         // Keep each correlated lookup family-first. An ordinary JOIN lets
@@ -593,14 +634,14 @@ actor SQLiteDatabase {
             let relativeDue = scope == .allDecksStudy
                 ? "(\(relatedScope)) AND (relative_card.phase != 'new' OR \(ranking("relative_card")))"
                 : "relative_card.phase != 'new' OR ((\(relatedScope)) AND \(ranking("relative_card")))"
-            return """
+            let family = """
             NOT EXISTS (
                 SELECT 1 FROM study_item_relations AS relation
                 CROSS JOIN study_item_relations AS relative INDEXED BY idx_study_family
                     ON relative.family_key = relation.family_key
                 CROSS JOIN cards AS relative_card INDEXED BY idx_cards_item_id
                     ON relative_card.item_id = relative.item_id
-                WHERE relation.item_id = cards.item_id AND relation.work_key IS NULL
+                WHERE relation.item_id = cards.item_id AND relation.work_key IS NULL\(notPractice("relative_card"))
                   AND (
                     EXISTS (
                         SELECT 1 FROM review_logs AS logs
@@ -617,9 +658,10 @@ actor SQLiteDatabase {
                   )
             )
             """
+            return practice ? Self.practiceEligibilitySQL(family: family, start: start, end: end, instant: instant) : family
         }
         let learnedScope = scope == .allDecksStudy ? "AND \(scopeClause(scope, column: "learned.deck_id").sql)" : ""
-        return """
+        let family = """
         NOT EXISTS (
             SELECT 1 FROM study_item_relations AS relation
             WHERE relation.item_id = cards.item_id AND relation.work_key IS NULL
@@ -630,7 +672,7 @@ actor SQLiteDatabase {
                     WHERE relative.family_key = relation.family_key
                       AND \(usableStudyCardSQL("learned"))
                       AND learned.is_suspended = 0 AND learned.phase != 'new' AND learned.due_at <= \(instant)
-                      \(learnedScope)
+                      \(learnedScope)\(notPractice("learned"))
                 )
                 OR EXISTS (
                     SELECT 1 FROM study_item_relations AS relative
@@ -639,7 +681,7 @@ actor SQLiteDatabase {
                     WHERE relative.family_key = relation.family_key
                       AND logs.reviewed_at >= \(start) AND logs.reviewed_at < \(end)
                       AND (reviewed.scheduling_history_origin IS NULL OR logs.reviewed_at >= reviewed.scheduling_history_origin)
-                      AND NOT EXISTS (SELECT 1 FROM review_reverts WHERE review_log_id = logs.id)
+                      AND NOT EXISTS (SELECT 1 FROM review_reverts WHERE review_log_id = logs.id)\(notPractice("reviewed"))
                 )
                 OR EXISTS (
                     SELECT 1 FROM study_item_relations AS relative
@@ -648,11 +690,12 @@ actor SQLiteDatabase {
                       AND \(usableStudyCardSQL("candidate"))
                       AND candidate.is_suspended = 0 AND candidate.phase = 'new' AND candidate.due_at <= \(instant)
                       AND (\(candidateScope))
-                      AND \(ranking("candidate"))
+                      AND \(ranking("candidate"))\(notPractice("candidate"))
                 )
               )
         )
         """
+        return practice ? Self.practiceEligibilitySQL(family: family, start: start, end: end, instant: instant) : family
     }
 
     func cacheToken() throws -> DatabaseCacheToken {
@@ -775,6 +818,7 @@ actor SQLiteDatabase {
             }
             changeTrackingReady = true
             studyRelationsReady = true
+            studyPracticeReady = true
             itemSearchIndexReady = true
             return
         }
@@ -783,6 +827,7 @@ actor SQLiteDatabase {
             _ = try getOrCreateLibraryID()
             changeTrackingReady = try tableExists("api_transaction_context")
             studyRelationsReady = try tableExists("study_relation_state")
+            studyPracticeReady = try tableExists("study_practice_state")
             itemSearchIndexReady = try tableExists("item_search_index")
             return
         }
@@ -1126,6 +1171,13 @@ actor SQLiteDatabase {
                 for sql in Schema.courseStatements { try execute(sql) }
                 try migrateLegacyCoursesV43()
             }
+            if current < 44, try tableExists("cards"), try tableExists("review_logs"),
+               try tableExists("review_reverts"), try tableExists("study_relation_state") {
+                // The state row starts dirty, so the first read builds the
+                // projection. Existing setups have no progression, so that
+                // build finds nothing to replay.
+                for sql in Schema.studyPracticeStatements { try execute(sql) }
+            }
 
             try execute(
                 "UPDATE schema_version SET version = ?;",
@@ -1134,6 +1186,7 @@ actor SQLiteDatabase {
         }
         changeTrackingReady = true
         studyRelationsReady = try tableExists("study_relation_state")
+        studyPracticeReady = try tableExists("study_practice_state")
         itemSearchIndexReady = try tableExists("item_search_index")
     }
 
@@ -5839,6 +5892,7 @@ actor SQLiteDatabase {
             let statement = try studyQueueStatement(scope: scope, asOf: now, studyDay: studyDay, isNew: isNew, limit: groupLimit)
             return try query(statement.sql, bindings: statement.bindings)
         }
+        try orderPracticeIntroductions(in: &cards)
         if orderWorks {
             let relations = try studyRelations(itemIDs: Set(cards.map(\.itemID)))
             StudyQueueOrdering.orderWorks(in: &cards, relations: relations)
@@ -7646,7 +7700,7 @@ actor SQLiteDatabase {
         try backfillMediaReferenceCounts()
     }
 
-    private func tableExists(_ name: String) throws -> Bool {
+    func tableExists(_ name: String) throws -> Bool {
         let rows = try query(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1;",
             bindings: [.text(name)]
@@ -9140,7 +9194,7 @@ actor SQLiteDatabase {
         }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try decoder.decode(type, from: data)
         } catch {

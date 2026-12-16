@@ -48,6 +48,11 @@ cards' review history.
 Saving an item also refreshes the sibling and ordered-work links that spread
 related cards apart in study. NeoAnki2 derives those links on each device and
 refreshes only the items you changed, so a save stays quick in a large library.
+Which [progression stages](../item-types-and-templates/#unlock-stages-with-progression)
+are unlocked is also derived on each device, by replaying the item's reviews
+that haven't been undone. Nothing extra is stored, so undo and sync can't leave
+a stage unlocked without the reviews that earned it, and a stage with its own
+reviews always stays unlocked.
 
 ## Known Words and vocabulary card sets
 
@@ -378,6 +383,14 @@ Below the preview, NeoAnki2 shows the generated card count, item type, and
 each card's maturity status. These statuses describe long-term recall and do
 not reveal a card's answer before study.
 
+If a Card setup uses [Progression](../item-types-and-templates/#unlock-stages-with-progression),
+a **Progression** section lists each track, such as **C major · Right hand**,
+with its current stage first. Expand a track to see every stage with a text
+state: **In rotation · next review** *date*, **Unlocked · available now**,
+**Unlocked · waiting for a slot**, **Locked · qualify at 63 BPM**, **Locked ·
+pending recovery at 60 BPM**, or **Locked**. Items with more than two tracks
+start collapsed.
+
 Use the Deck menu here to move the item immediately. Deck assignment is not
 part of the edit sheet.
 
@@ -427,13 +440,16 @@ why. Edits that only add cards show the same short notice. For example:
 
 - **Cloze: new cloze Group 3 — starts as a new card.**
 - **Cloze: cloze Group 2 removed — its schedule is deleted; recorded reviews are kept.**
-- **Card: new Examples row 4 — starts as a new card.**
+- **Card: new Examples row Le chat dort — starts as a new card.**
+- **Play: 84 BPM · 36 cards — new Tempo row; they start as new cards.**
 - **Definition to Term: its creation condition is now met — starts as a new card.**
 
 Edits that keep every card, such as fixing a typo in an answer, show nothing
 here and keep each card's schedule. Item types with list-based card creation
 also preview the generated cards, and still ask you to confirm before retiring
-any card.
+any card. A list row is named by its first value; a number is followed by its
+column name, such as **84 BPM**. Several cards from the same row are grouped
+with a count.
 
 Save shows progress while storing the change and prevents a second submission.
 A successful save can finish before counts, badges, reminders, or widgets

@@ -5,10 +5,24 @@ import SwiftUI
 public struct ItemListsEditor: View {
     @Binding private var lists: [ItemList]
     private let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
+    private let removeList: ((UUID) -> Void)?
 
     public init(lists: Binding<[ItemList]>, richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
         _lists = lists
         self.richTextEditor = richTextEditor
+        removeList = nil
+    }
+
+    /// Edits a Studio draft's lists. Removing a list also removes it from every
+    /// Card Setup's **Create cards from**, including its role and filters.
+    public init(draft: Binding<ItemTypeStudioDraft>, richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
+        _lists = draft.lists
+        self.richTextEditor = richTextEditor
+        removeList = { id in
+            var current = draft.wrappedValue
+            current.removeList(id: id)
+            draft.wrappedValue = current
+        }
     }
 
     public var body: some View {
@@ -50,7 +64,7 @@ public struct ItemListsEditor: View {
                                        richTextEditor: richTextEditor)
                 }
                 Button("Remove List", role: .destructive) {
-                    lists.removeAll { $0.id == list.id }
+                    if let removeList { removeList(list.id) } else { lists.removeAll { $0.id == list.id } }
                 }
             }
         }
@@ -64,6 +78,8 @@ public struct ItemListRowsEditor: View {
     @Binding private var list: ItemList
     @Binding private var rows: [ItemListRow]
     private let richTextEditor: (FieldDef, Binding<[Span]>) -> AnyView
+    @State private var isPasting = false
+    @State private var pasteText = ""
 
     public init(list: ItemList, rows: Binding<[ItemListRow]>,
                 richTextEditor: @escaping (FieldDef, Binding<[Span]>) -> AnyView) {
@@ -79,20 +95,197 @@ public struct ItemListRowsEditor: View {
 
     public var body: some View {
         ForEach(rows) { row in
-            let title = row.values.lazy.map(\.value.plainText).first { !$0.isEmpty }
             let rowBinding = ItemListEditingBindings.element(row, in: $rows)
-            DisclosureGroup(title ?? "Row \((rows.firstIndex { $0.id == row.id } ?? 0) + 1)") {
-                ForEach(list.columns) { column in
-                    ListCellEditor(column: column,
-                                   value: ItemListEditingBindings.cell(column, in: rowBinding, list: $list),
-                                   richTextEditor: richTextEditor)
-                }
-                Button("Remove Row", role: .destructive) {
-                    rows.removeAll { $0.id == row.id }
+            Group {
+                if ItemListRowPaste.editsInline(list.columns) {
+                    inlineRow(row, binding: rowBinding)
+                } else {
+                    let title = row.values.lazy.map(\.value.plainText).first { !$0.isEmpty }
+                    DisclosureGroup(title ?? "Row \((rows.firstIndex { $0.id == row.id } ?? 0) + 1)") {
+                        ForEach(list.columns) { column in
+                            ListCellEditor(column: column,
+                                           value: ItemListEditingBindings.cell(column, in: rowBinding, list: $list),
+                                           richTextEditor: richTextEditor)
+                        }
+                        Button("Remove Row", role: .destructive) {
+                            rows.removeAll { $0.id == row.id }
+                        }
+                    }
                 }
             }
+            .contextMenu {
+                Button("Move Up") { move(row.id, by: -1) }.disabled(rows.first?.id == row.id)
+                Button("Move Down") { move(row.id, by: 1) }.disabled(rows.last?.id == row.id)
+                Button("Remove Row", role: .destructive) { rows.removeAll { $0.id == row.id } }
+            }
         }
-        Button("Add Row", systemImage: "plus") { rows.append(ItemListRow()) }
+        .onMove { rows.move(fromOffsets: $0, toOffset: $1) }
+        HStack {
+            Button("Add Row", systemImage: "plus") { rows.append(ItemListRow()) }
+            if ItemListRowPaste.supportsPaste(list.columns) {
+                Button("Paste Rows", systemImage: "doc.on.clipboard") { isPasting.toggle() }
+                    .accessibilityHint("Add one row per line")
+            }
+        }
+        .buttonStyle(.borderless)
+        if isPasting { pasteEditor }
+    }
+
+    private func inlineRow(_ row: ItemListRow, binding rowBinding: Binding<ItemListRow>) -> some View {
+        HStack(spacing: 8) {
+            ForEach(list.columns) { column in
+                ListCellEditor(column: column,
+                               value: ItemListEditingBindings.cell(column, in: rowBinding, list: $list),
+                               richTextEditor: richTextEditor)
+            }
+            Button("Remove Row", systemImage: "minus.circle", role: .destructive) {
+                rows.removeAll { $0.id == row.id }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Remove row \((rows.firstIndex { $0.id == row.id } ?? 0) + 1)")
+        }
+    }
+
+    @ViewBuilder
+    private var pasteEditor: some View {
+        let lines = ItemListRowPaste.parse(pasteText, columns: list.columns)
+        let valid = lines.compactMap(\.row)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(list.columns.count > 1
+                 ? "Paste one row per line. Separate columns with a tab or comma."
+                 : "Paste one value per line.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $pasteText)
+                .font(.body.monospaced())
+                .frame(minHeight: 88, maxHeight: 180)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                .accessibilityLabel("Rows to paste")
+                .accessibilityIdentifier("itemListPasteText")
+            ForEach(lines) { line in
+                if let problem = line.problem {
+                    Label("\(line.text) — \(problem)", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                } else if let row = line.row {
+                    Label(PracticeProgression.rowLabel(row, in: list), systemImage: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Button(valid.count == 1 ? "Add 1 Row" : "Add \(valid.count) Rows") {
+                    rows.append(contentsOf: valid)
+                    // Invalid lines stay for correction.
+                    pasteText = lines.filter { $0.problem != nil }.map(\.text).joined(separator: "\n")
+                    if pasteText.isEmpty { isPasting = false }
+                }
+                .disabled(valid.isEmpty)
+                .accessibilityIdentifier("itemListPasteCommit")
+                Button("Cancel") { pasteText = ""; isPasting = false }
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private func move(_ id: UUID, by offset: Int) {
+        guard let index = rows.firstIndex(where: { $0.id == id }), rows.indices.contains(index + offset) else { return }
+        rows.swapAt(index, index + offset)
+    }
+}
+
+/// Parses pasted rows, one per line, before they are added, so an author can
+/// see every invalid value next to its line.
+enum ItemListRowPaste {
+    struct Line: Identifiable, Equatable {
+        let id: Int
+        let text: String
+        /// The row to add; nil when the line has a problem.
+        let row: ItemListRow?
+        let problem: String?
+    }
+
+    /// Text, number, and checkbox columns are edited in a single row line.
+    static func editsInline(_ columns: [FieldDef]) -> Bool {
+        !columns.isEmpty && columns.count <= 3 && columns.allSatisfy { inlineTypes.contains($0.type) }
+    }
+
+    static func supportsPaste(_ columns: [FieldDef]) -> Bool {
+        !columns.isEmpty && columns.allSatisfy { pasteTypes.contains($0.type) }
+    }
+
+    private static let inlineTypes: Set<FieldType> = [.text, .number, .checkbox]
+    private static let pasteTypes: Set<FieldType> = [.text, .richText, .number, .checkbox]
+
+    static func parse(_ text: String, columns: [FieldDef], locale: Locale = .current) -> [Line] {
+        text.components(separatedBy: .newlines).enumerated().compactMap { index, raw in
+            // Keep tabs: a leading tab is an empty first column.
+            let line = raw.trimmingCharacters(in: CharacterSet(charactersIn: " "))
+            guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            let cells = split(line, columns: columns.count)
+            guard cells.count <= columns.count else {
+                return Line(id: index, text: line, row: nil,
+                            problem: "\(cells.count) values for \(columns.count) column\(columns.count == 1 ? "" : "s")")
+            }
+            var values: [FieldValue] = []
+            for (offset, column) in columns.enumerated() {
+                let cell = offset < cells.count ? cells[offset] : ""
+                if cell.isEmpty {
+                    if column.isRequired {
+                        return Line(id: index, text: line, row: nil, problem: "\(columnName(column)) is required")
+                    }
+                    continue
+                }
+                switch value(cell, for: column, locale: locale) {
+                case let .success(value): values.append(FieldValue(fieldID: column.id, value: value))
+                case let .failure(problem): return Line(id: index, text: line, row: nil, problem: problem.message)
+                }
+            }
+            return Line(id: index, text: line, row: ItemListRow(values: values), problem: nil)
+        }
+    }
+
+    private struct Problem: Error { let message: String }
+
+    private static func split(_ line: String, columns: Int) -> [String] {
+        let separator: Character? = line.contains("\t") ? "\t" : columns > 1 && line.contains(",") ? "," : nil
+        guard let separator else { return [line] }
+        return line.split(separator: separator, omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func value(_ cell: String, for column: FieldDef, locale: Locale) -> Result<ContentValue, Problem> {
+        switch column.type {
+        case .number:
+            // "60 BPM" in a BPM column is the number 60.
+            var text = cell
+            let unit = column.name.trimmingCharacters(in: .whitespaces)
+            if !unit.isEmpty, text.lowercased().hasSuffix(" " + unit.lowercased()) {
+                text = String(text.dropLast(unit.count)).trimmingCharacters(in: .whitespaces)
+            }
+            let formatter = NumberFormatter()
+            formatter.locale = locale
+            formatter.numberStyle = .decimal
+            if let number = Double(text) ?? formatter.number(from: text)?.doubleValue {
+                return .success(.number(number))
+            }
+            return .failure(Problem(message: "“\(cell)” is not a number"))
+        case .checkbox:
+            switch cell.lowercased() {
+            case "yes", "y", "true", "1", "x", "✓": return .success(.checkbox(true))
+            case "no", "n", "false", "0", "-": return .success(.checkbox(false))
+            default: return .failure(Problem(message: "Use yes or no for \(columnName(column))"))
+            }
+        case .richText:
+            return .success(.rich([Span(cell)]))
+        default:
+            return .success(.text(cell, lang: nil))
+        }
+    }
+
+    private static func columnName(_ column: FieldDef) -> String {
+        column.name.isEmpty ? "This column" : column.name
     }
 }
 

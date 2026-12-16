@@ -2,7 +2,7 @@
 title: API schemas
 description: Generated request and response schemas for the NeoAnki local API.
 audience: api
-contract_digest: sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1
+contract_digest: sha256:87d03ac2d67e008356839170275254f88c211f1f3e7fd38101838700ed1ba6ce
 parent: Local API reference
 permalink: /api/schemas/
 ---
@@ -105,6 +105,8 @@ Type: **object**.
 
 - `checkedFieldIds` — array of string; optional
 - `listIds` — array of string; required
+- `newCardsFromOneItem` — ItemIntroductionLimit; optional
+- `progression` — PracticeProgression; optional
 - `startSuspended` — boolean; required
 
 ## CardRowSelection {#schema-cardrowselection}
@@ -654,6 +656,15 @@ Type: **object**.
 - `data` — array of Item; required
 - `page` — PageInfo; required
 
+## ItemIntroductionLimit {#schema-itemintroductionlimit}
+
+Type: **object**.
+
+### Properties
+
+- `mode` — string; required
+- `perStudyDay` — integer; optional
+
 ## ItemSource {#schema-itemsource}
 
 Type: **object**.
@@ -976,6 +987,16 @@ Type: **object**.
 ### Properties
 
 - `isSuspended` — boolean; required
+
+## PracticeProgression {#schema-practiceprogression}
+
+Type: **object**.
+
+### Properties
+
+- `cleanAttempt` — string; optional
+- `listId` — string; required
+- `sharedProgressListIds` — array of string; optional
 
 ## Presentation {#schema-presentation}
 
@@ -1849,6 +1870,6 @@ Type: **object**.
 - `lemma` — string or null; optional
 - `sense` — string or null; optional
 
-Contract digest: `sha256:11f8aac1ecfe6fb92f122168476b92a6a7b03d8c9ea551954984952c3aa464c1`.
+Contract digest: `sha256:87d03ac2d67e008356839170275254f88c211f1f3e7fd38101838700ed1ba6ce`.
 
 _Generated from the runtime schema catalog; do not edit by hand._

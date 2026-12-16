@@ -35,6 +35,9 @@ public struct StudyGradeUndo: Codable, Equatable, Sendable {
     /// reset made elsewhere since.
     public let memoryAfter: MemoryState?
     public let attempt: StudyGradeAttempt?
+    /// Practice stages this grade unlocked and the session admitted. Undo
+    /// removes them again, since the unlock is derived from this review.
+    public internal(set) var admittedCardIDs: [UUID]? = nil
 }
 
 /// The sole native queue/repair/undo authority. This value has no observation,
@@ -72,6 +75,27 @@ public struct StudySessionState: Sendable {
 
     public mutating func appendDueCards(_ cards: [DueCard]) {
         queue.append(contentsOf: cards)
+    }
+
+    /// Admits unlocked practice cards at the next new-card opportunity:
+    /// before the first new card still waiting, so due reviews keep their
+    /// priority, or at the end of the current pass, before any repair round.
+    /// Each card is still checked against the scheduler when it reaches the
+    /// head of the queue. The newest grade owns the admission for Undo.
+    public mutating func admitUnlockedCards(_ cards: [DueCard]) {
+        var waiting = Set(queue.dropFirst(index).map(\.id))
+        waiting.formUnion(repairs.map(\.id))
+        var fresh: [DueCard] = []
+        for card in cards where waiting.insert(card.id).inserted && !reviewedCardIDs.contains(card.id) {
+            fresh.append(card)
+        }
+        guard !fresh.isEmpty else { return }
+        let position = queue.indices.dropFirst(index).first { queue[$0].card.memory.phase == .new } ?? queue.count
+        queue.insert(contentsOf: fresh, at: position)
+        if !undoStack.isEmpty {
+            undoStack[undoStack.count - 1].admittedCardIDs = (undoStack[undoStack.count - 1].admittedCardIDs ?? [])
+                + fresh.map(\.id)
+        }
     }
 
     public mutating func recordGrade(_ submission: ReviewSubmission, for card: DueCard, rating: ReviewRating,
@@ -115,6 +139,14 @@ public struct StudySessionState: Sendable {
             $0 > undo.previousIndex && queue[$0].id == undo.reviewedCardID
         }) {
             queue.remove(at: queued)
+        }
+        // Reverting the grade relocks the stages it unlocked. Later grades of
+        // those cards were undone first, so they are still waiting.
+        for id in undo.admittedCardIDs ?? [] {
+            if let queued = queue.indices.last(where: { $0 > undo.previousIndex && queue[$0].id == id }) {
+                queue.remove(at: queued)
+            }
+            repairs.removeAll { $0.id == id }
         }
         index = undo.previousIndex
         reviewedCount = undo.previousReviewedCount

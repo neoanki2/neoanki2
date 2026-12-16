@@ -1,7 +1,7 @@
 import Foundation
 
 enum Schema {
-    static let version = 43
+    static let version = 44
 
     static let allDecksStudyExclusionIndex = """
         CREATE INDEX IF NOT EXISTS idx_decks_excluded_from_all_study
@@ -90,6 +90,86 @@ enum Schema {
         END;
         """
     } + studyRelationChangedItemStatements
+
+    /// Version 44: practice progression state per card, derived locally by
+    /// replaying each item's valid reviews (`PracticeProgression.evaluate`) and
+    /// never synchronized. Rows exist only for cards of Card Setups with a
+    /// progression list or a practice allowance, so an ordinary library keeps
+    /// an empty table and its existing eligibility SQL.
+    ///
+    /// - `practice_group`: 1 when the setup uses a practice allowance and the
+    ///   item forms its own family; such cards leave the shared sibling rule.
+    /// - `daily_allowance`: the per-item cap; NULL means the deck limit only.
+    /// - `introduction_rank`: order among the setup's unlocked cards for one
+    ///   item; NULL while locked.
+    /// - `first_reviewed_at`: the card's earliest valid review, so first grades
+    ///   during a study day are an indexed range count.
+    ///
+    /// Grades, undo, sync-applied reviews, card changes, and content edits
+    /// record the affected item in `study_practice_dirty_items`; the next read
+    /// refreshes just those items (`refreshStudyRelationsIfNeeded`). Review
+    /// triggers fire only for cards that already have a row, so a grade in an
+    /// ordinary library records nothing.
+    static let studyPracticeStatements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS study_practice_cards (
+            card_id TEXT PRIMARY KEY NOT NULL,
+            item_id TEXT NOT NULL,
+            template_id TEXT NOT NULL,
+            practice_group INTEGER NOT NULL,
+            daily_allowance INTEGER,
+            locked INTEGER NOT NULL,
+            introduction_rank INTEGER,
+            first_reviewed_at REAL
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_study_practice_rank ON study_practice_cards(item_id, template_id, introduction_rank);",
+        "CREATE INDEX IF NOT EXISTS idx_study_practice_first ON study_practice_cards(item_id, template_id, first_reviewed_at);",
+        "CREATE TABLE IF NOT EXISTS study_practice_dirty_items (item_id TEXT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS study_practice_state (singleton INTEGER PRIMARY KEY, dirty INTEGER NOT NULL);",
+        "INSERT OR IGNORE INTO study_practice_state VALUES (1, 1);",
+        """
+        CREATE TRIGGER IF NOT EXISTS study_practice_card_insert AFTER INSERT ON cards
+        BEGIN
+            INSERT INTO study_practice_dirty_items VALUES (NEW.item_id);
+        END;
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS study_practice_card_update
+        AFTER UPDATE OF item_id, template_id, row_selections, scheduling_history_origin ON cards
+        BEGIN
+            INSERT INTO study_practice_dirty_items VALUES (NEW.item_id);
+            INSERT INTO study_practice_dirty_items SELECT OLD.item_id WHERE OLD.item_id IS NOT NEW.item_id;
+        END;
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS study_practice_card_delete AFTER DELETE ON cards
+        BEGIN
+            INSERT INTO study_practice_dirty_items VALUES (OLD.item_id);
+        END;
+        """,
+    ] + ["INSERT", "UPDATE", "DELETE"].flatMap { operation in
+        let rows = operation == "UPDATE" ? ["OLD", "NEW"] : [operation == "INSERT" ? "NEW" : "OLD"]
+        let logs = rows.map { row in
+            """
+            INSERT INTO study_practice_dirty_items
+            SELECT practice.item_id FROM study_practice_cards AS practice WHERE practice.card_id = \(row).card_id;
+            """
+        }
+        let reverts = rows.map { row in
+            """
+            INSERT INTO study_practice_dirty_items
+            SELECT practice.item_id FROM review_logs
+            JOIN study_practice_cards AS practice ON practice.card_id = review_logs.card_id
+            WHERE review_logs.id = \(row).review_log_id;
+            """
+        }
+        let suffix = operation.lowercased()
+        return [
+            "CREATE TRIGGER IF NOT EXISTS study_practice_review_log_\(suffix) AFTER \(operation) ON review_logs BEGIN \(logs.joined(separator: " ")) END;",
+            "CREATE TRIGGER IF NOT EXISTS study_practice_review_revert_\(suffix) AFTER \(operation) ON review_reverts BEGIN \(reverts.joined(separator: " ")) END;",
+        ]
+    }
 
     /// Version 41: item content changes are recorded per item, with the deck
     /// and type before and after, so a save refreshes only what it touched.
@@ -443,7 +523,7 @@ enum Schema {
         ON deck_item_type_policy_entries(deck_id)
         WHERE is_default = 1;
         """,
-    ] + studyRelationStatements + schedulerPersistenceStatements + browseProjectionStatements
+    ] + studyRelationStatements + studyPracticeStatements + schedulerPersistenceStatements + browseProjectionStatements
         + itemSearchIndexStatements + apiStateStatements + apiChangeTrackingStatements + courseStatements
 
     /// Courses layered on decks (schema 43). `deck_courses` and

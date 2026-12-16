@@ -686,6 +686,7 @@ private struct ScopeDetailView: View {
     @Bindable var model: MobileAppModel
     let scope: DeckScope
     @State private var summary: ScopeSummary?
+    @State private var practiceCounts: PracticeIntroductionCounts?
     @State private var course: CourseFeatureModel
     @State private var errorMessage: String?
     @State private var showsDeckSettings = false
@@ -737,7 +738,7 @@ private struct ScopeDetailView: View {
                 }
 
                 Section {
-                    ScopeCardCountsView(summary: summary)
+                    ScopeCardCountsView(summary: summary, practice: practiceCounts)
                 }
                 if let progress = course.progress {
                     Section { CourseProgressView(progress: progress) }
@@ -800,6 +801,7 @@ private struct ScopeDetailView: View {
             try Task.checkCancellation()
             summary = loadedSummary
             errorMessage = nil
+            practiceCounts = await model.practiceIntroductionCounts(in: scope)
             await course.load(scope: scope)
         } catch {
             if !Task.isCancelled { errorMessage = MobileAppModel.message(for: error) }

@@ -1,14 +1,16 @@
 ---
 title: Practice progression
-description: Proposed design for variation and progression lists, motor maturity, practice introduction allowances, and recovery in NeoAnki2.
+description: Design record for variation and progression lists, motor maturity, practice introduction allowances, and recovery in NeoAnki2.
 audience: developer
 ---
 
 # NeoAnki2 practice progression
 
-**Status** · Design draft reflecting the agreed introduction, maturity, and lapse
-rules, the split between variation and progression lists, and configurable
-sibling introduction for practice
+**Status** · Implemented. This page remains the design record for the
+introduction, maturity, and lapse rules, the split between variation and
+progression lists, and configurable sibling introduction for practice. See
+[Unlock stages with Progression]({{ '/user/item-types-and-templates/' | relative_url }}#unlock-stages-with-progression)
+for the user guide.
 
 ## The experience
 

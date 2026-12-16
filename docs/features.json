@@ -540,8 +540,16 @@
         "Tests/NeoAnkiFeaturesTests/ItemTypeAuthoringWorkflowTests.swift",
         "Tests/NeoAnki2Tests/TemplatesItemTypesJourneyTests.swift",
         "Tests/NeoAnkiSharedUITests/ItemListEditingBindingTests.swift",
+        "Tests/NeoAnkiSharedUITests/ItemListRowPasteTests.swift",
         "Tests/NeoAnkiFeaturesTests/ItemTypeStudioShellRulesTests.swift", "Tests/NeoAnkiMobileTests/MobileRedesignFixtureTests.swift", "Tests/NeoAnkiApplicationTests/ItemTypeStudioDraftTests.swift", "Tests/NeoAnkiFeaturesTests/ItemTypesFeatureModelTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/ItemTypeAtomicUpdateTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/GeneratedDeckTests.swift", "Tests/NeoAnkiMobileTests/IOSItemTypeStudioJourneyTests.swift"],
       "screenshot": "assets/screenshots/item-types.png"
+    },
+    {
+      "id": "practice-progression",
+      "name": "Unlock practice stages through performance with per-item introduction allowances",
+      "article": "user/item-types-and-templates.md",
+      "sources": ["NeoAnkiCore/Sources/NeoAnkiCore/Study/PracticeProgression.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Schema/CardCreation.swift", "NeoAnkiCore/Sources/NeoAnkiCore/PortableDeck/PortableItemTypeIdentity.swift", "Sources/NeoAnkiAPI/APIDTOs.swift", "Sources/NeoAnkiApplication/StudyPracticeProgression.swift", "Sources/NeoAnkiFeatures/StudyPracticeFeedback.swift", "Sources/NeoAnkiFeatures/StudyPracticeCounts.swift", "Sources/NeoAnkiFeatures/StudyPracticeLadder.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase+PracticeProgression.swift", "Sources/NeoAnkiApplication/ItemTypeAuthoringProgression.swift", "Sources/NeoAnkiSharedUI/CardSetupEditorCardCreation.swift", "Sources/NeoAnkiSharedUI/StudyPracticeFeedbackBanner.swift", "Sources/NeoAnkiSharedUI/StudyPracticeLadderView.swift"],
+      "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/PracticeProgressionTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PortablePracticeProgressionTests.swift", "Tests/NeoAnkiAPITests/APIPracticeProgressionTests.swift", "Tests/NeoAnkiApplicationTests/StudyPracticeAdmissionTests.swift", "Tests/NeoAnkiApplicationTests/PracticeProgressionAuthoringTests.swift", "Tests/NeoAnkiFeaturesTests/StudyPracticeProgressionFeatureTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/PracticeSchedulingTests.swift", "Tests/NeoAnkiMobileTests/IOSStudyPracticeBannerLayoutTests.swift"]
     },
     {
       "id": "templates",

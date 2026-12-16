@@ -532,6 +532,16 @@ public final class LibraryFeatureModel {
         try? await (library as? any LibraryCourseStudying)?.courseProgress(in: scope)
     }
 
+    /// Waiting and locked practice cards for scope home; nil when unavailable.
+    public func practiceIntroductionCounts(in scope: DeckScope, asOf now: Date = .now) async -> PracticeIntroductionCounts? {
+        try? await (library as? any LibraryPracticeProgressionReading)?.practiceIntroductionCounts(scope: scope, asOf: now)
+    }
+
+    /// The item's practice ladder; nil when it has no progression.
+    public func practiceLadder(itemID: UUID, itemType: ItemType, asOf now: Date = .now) async throws -> StudyPracticeLadder? {
+        try await StudyPracticeLadderLoader.load(itemID: itemID, itemType: itemType, library: library, now: now)
+    }
+
     public func beginStudy(scope: DeckScope, title: String) async {
         guard !isStartingStudy else { return }
         isStartingStudy = true

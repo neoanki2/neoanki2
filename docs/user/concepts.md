@@ -69,6 +69,13 @@ One retrieval probe generated from an item and a Card setup. A card carries its
 own memory state, so sibling cards from the same item can become due at
 different times.
 
+**Progression**\\
+A Card setup list whose rows are ordered stages, such as tempos. Every row of
+a **Variation** list is available from the start; a later progression stage
+stays **Locked** until an **Easy** grade or two clean performances in a row on
+the stage before it. See
+[Unlock stages with Progression](../item-types-and-templates/#unlock-stages-with-progression).
+
 **Interaction**  
 How a card asks you to respond: reveal, type, choose, record, audio submission,
 cloze, or arrange. Record is a temporary compare-and-grade exercise; Audio

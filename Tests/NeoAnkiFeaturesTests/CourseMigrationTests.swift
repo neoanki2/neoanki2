@@ -157,7 +157,7 @@ private func schedulingSnapshot(at url: URL) throws -> [String: [[String]]] {
 
     // Scheduling, history and introductions are untouched.
     #expect(try schedulingSnapshot(at: fixture.url) == before)
-    #expect(try rows("SELECT version FROM schema_version;", at: fixture.url) == [["43"]])
+    #expect(try rows("SELECT version FROM schema_version;", at: fixture.url) == [["44"]])
 
     // Progress moved from tags to rows stamped with the item's modification time.
     let read = fixture.lessons.filter(\.isRead)

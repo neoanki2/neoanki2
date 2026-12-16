@@ -83,6 +83,9 @@ public final class StudyFeatureModel: Identifiable {
     public private(set) var arrangedItems: [String] = []
     public private(set) var selectedArrangementIndex: Int?
     public private(set) var interactionMessage: String?
+    /// What the newest grade changed in its practice track, shown briefly
+    /// without blocking the next card. Undo of that grade retires it.
+    public private(set) var practiceFeedback: StudyPracticeFeedback?
 
     /// Retain the learner's actual response when the input controls disappear.
     public var reviewResponse: String? {
@@ -116,6 +119,7 @@ public final class StudyFeatureModel: Identifiable {
     private var extraCardLimit: Int?
     public var isExtraStudy: Bool { extraCardLimit != nil }
     private let itemSnapshotReader: (any LibraryStudyItemSnapshotReading)?
+    private let practiceProgression: (any LibraryPracticeProgressionReading)?
     /// Repeats only need the newly persisted scheduling state while waiting for
     /// the current pass to finish. Item/type/template content stays canonical
     /// in `queue`, avoiding a second hydrated copy of every failed card.
@@ -142,12 +146,14 @@ public final class StudyFeatureModel: Identifiable {
         title: String,
         mediaStore: MediaStore? = nil,
         itemSnapshotReader: (any LibraryStudyItemSnapshotReading)? = nil,
+        practiceProgression: (any LibraryPracticeProgressionReading)? = nil,
         onMutation: (@MainActor @Sendable () async -> Void)? = nil,
         errorMapper: any UserFacingErrorMapping = DefaultUserFacingErrorMapper(),
         clock: @escaping @Sendable () -> Date = { .now }
     ) {
         self.library = library
         self.itemSnapshotReader = itemSnapshotReader ?? (library as? any LibraryStudyItemSnapshotReading)
+        self.practiceProgression = practiceProgression ?? (library as? any LibraryPracticeProgressionReading)
         self.sessionScope = scope
         self.title = title
         self.mediaStore = mediaStore
@@ -692,6 +698,7 @@ public final class StudyFeatureModel: Identifiable {
         defer { isGrading = false }
 
         let now = clock()
+        let practiceBefore = await practiceState(before: card)
 
         do {
             let activeEnd = learningTime.sessionMilliseconds
@@ -716,6 +723,10 @@ public final class StudyFeatureModel: Identifiable {
             }
             coursePath.updateIntroductions(for: card, change: 1)
             sessionState.recordGrade(submission, for: card, rating: rating, attempt: attempt)
+            practiceFeedback = nil
+            if let practiceBefore {
+                await reportPracticeProgress(before: practiceBefore, card: card, reviewLogID: submission.reviewLogID)
+            }
             isUndoBannerDismissed = false
             isAnswerRevealed = false
             await advanceSession()
@@ -751,6 +762,7 @@ public final class StudyFeatureModel: Identifiable {
                 return
             }
             sessionState.undoGrade(undo)
+            practiceFeedback = nil
             if let card = sessionState.currentCard { coursePath.updateIntroductions(for: card, change: -1) }
             dueCheckError = nil
             isFinished = false
@@ -783,6 +795,61 @@ public final class StudyFeatureModel: Identifiable {
 
     public func dismissGradeUndo() {
         isUndoBannerDismissed = true
+    }
+
+    /// Hides the practice confirmation; `id` guards against hiding a newer one.
+    public func dismissPracticeFeedback(_ id: UUID? = nil) {
+        guard id == nil || practiceFeedback?.id == id else { return }
+        practiceFeedback = nil
+    }
+
+    // MARK: - Practice progression
+
+    /// The track state before a grade, read only for setups with a
+    /// Progression list. A failed read only costs the confirmation.
+    private func practiceState(before card: DueCard) async -> PracticeSetupState? {
+        guard card.template.cardCreation?.progression != nil, let practiceProgression else { return nil }
+        return try? await practiceProgression.practiceSetupState(forCardID: card.id)
+    }
+
+    /// Compares the graded card's track before and after its review, admits
+    /// a stage the review unlocked when the scheduler has room for it now,
+    /// and words the confirmation.
+    private func reportPracticeProgress(before: PracticeSetupState, card: DueCard, reviewLogID: UUID) async {
+        guard let practiceProgression,
+              let oldTrack = before.track(containing: card.id),
+              let after = try? await practiceProgression.practiceSetupState(forCardID: card.id),
+              let newTrack = after.track(containing: card.id) else { return }
+        let changes = PracticeProgressionChange.changes(from: oldTrack, to: newTrack, gradedCardID: card.id)
+        guard !changes.isEmpty else { return }
+        let unlocked = changes.flatMap { change -> [Int] in
+            switch change {
+            case let .unlocked(stage): [stage]
+            case let .resumed(stages): stages
+            default: []
+            }
+        }
+        var admission: PracticeAdmissionReason?
+        let unlockedCards = newTrack.stages.filter { unlocked.contains($0.index) }.flatMap(\.cardIDs)
+        if !unlockedCards.isEmpty,
+           let reasons = try? await practiceProgression.practiceAdmission(
+               cardIDs: unlockedCards, scope: sessionScope, asOf: clock()) {
+            // The message speaks for the newest stage; its first card in variation order.
+            admission = unlocked.max().flatMap { newest in newTrack.stages.first { $0.index == newest } }?
+                .cardIDs.first.flatMap { reasons[$0] }
+            let admitted = unlockedCards.filter { reasons[$0] == .availableNow }
+            if !admitted.isEmpty, !isExtraStudy {
+                let live = await liveCards(for: admitted.map { .init(cardID: $0, itemID: card.item.id) })
+                sessionState.admitUnlockedCards(admitted.compactMap { live[$0] }.filter { $0.card.memory.phase == .new })
+            }
+        }
+        let progressionName = card.template.cardCreation?.progression.flatMap { progression in
+            card.itemType.lists.first { $0.id == progression.listID }?.name
+        } ?? ""
+        practiceFeedback = StudyPracticeFeedback.message(
+            for: changes, track: newTrack, progressionName: progressionName, admission: admission,
+            limit: card.template.cardCreation?.introductionLimit ?? .onePerStudyDay
+        ).map { StudyPracticeFeedback(reviewLogID: reviewLogID, message: $0) }
     }
 
     /// "I was right": accept a response the automatic check marked wrong.
@@ -1115,6 +1182,7 @@ public final class StudyFeatureModel: Identifiable {
         didFailToLoad = false
         self.extraCardLimit = extraCardLimit
         isUndoBannerDismissed = false
+        practiceFeedback = nil
         restoreResult = nil
         sessionStartedAt = startedAt
         hasSavedSnapshot = false

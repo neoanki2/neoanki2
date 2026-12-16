@@ -50,8 +50,10 @@ one due card. After saving a definition, library refreshes update those counts
 to reflect the cards that are currently eligible for study. Saved changes to
 Card setups also invalidate previously loaded due counts; returning to the app
 checks the current generated cards before confirming an empty queue.
-New cards generated from the same item share one introduction per study day;
-learned cards retain their individual due dates. See [Study queue
+New cards generated from the same item share one introduction per study day,
+unless a Card setup uses a practice allowance under
+[**New cards from one item**](#new-cards-from-one-item). Learned cards retain
+their individual due dates. See [Study queue
 order](../studying/#study-queue-order) for related-card deferrals.
 
 Saved item-type definitions use the same [iCloud sync](../sync-reminders-widgets/)
@@ -113,6 +115,7 @@ The **Starters** group offers complete, domain-neutral recipes:
 | **Procedure** | Procedure, Steps (one per line), Notes | Put the Steps in Order: arrange the lines |
 | **Quotation** | Quote (Cloze), Author, Source | Complete the Quote: one card per blank group |
 | **Listening** | Audio, Transcript, Meaning | Listen and Recall: hear the audio, then reveal the transcript |
+| **Practice Ladder** | Exercise, Practice Notes; lists Key, Hand, and Tempo | Play: every key and hand from the start, with faster tempos unlocked as you play cleanly |
 
 A starter opens an unsaved draft; nothing is added to your library until you
 choose **Save**. The saved type is an independent, fully editable copy: it is
@@ -366,7 +369,9 @@ safety gates, it can use personalized parameters without exposing controls or
 changing existing due dates merely because the cohort was created.
 
 Generated siblings still keep independent memory states and review histories,
-but ordinary items introduce at most one new sibling per study day. All generated
+but ordinary items introduce at most one new sibling per study day. A Card setup
+with a practice allowance introduces up to its own allowance instead; see
+[New cards from one item](#new-cards-from-one-item). All generated
 cards remain saved even when only one is eligible today. Learned relatives are
 spaced within the session when alternatives exist. Recognized poem and prose
 builder cards retain their scheduling and use source order among eligible parts.
@@ -480,12 +485,19 @@ control fully into view before activating it, especially with large text.
 In Item Type Studio, open **Lists** and choose **Add List**. Name the list,
 choose its column types, and decide whether the rows are shared across the item
 type. Add shared rows in Studio. Add item-specific rows in **Add Item** or
-**Edit Item**.
+**Edit Item**. Rows with up to three text, number, or checkbox columns edit
+inline. To add many rows at once, choose **Paste Rows** and paste one row per
+line, with a tab or comma between columns. The preview marks lines that can't
+be added, such as a number column with text, and **Add Rows** adds only the
+valid lines. Removing a list also removes it from every Card setup.
 
 In Card Setup, use **Create cards from** to select one or more lists. With no
 lists selected, the setup creates cards from the item. One list creates a card
 per row. Several lists combine one row from each list. Map item fields and
-columns from selected lists into the prompt or answer. Use **Filters** to
+columns from selected lists into the prompt or answer. If none of a selected
+list's columns is on the card yet, choose **Show** *column* **in the prompt**.
+The **Preview** line counts the cards a setup creates, such as **252 cards · 36
+tracks · 36 available · 216 locked**, with sample rows. Use **Filters** to
 require checked columns, and use **Availability** to require other mapped
 content. The card changes preview shows what will be kept, added, or retired.
 **Start new cards suspended** applies to cards created after the setting changes.
@@ -504,7 +516,84 @@ the item, not its item type, so editing an item type never changes tags.
    under **Create cards from**. Map **Scale** as the prompt, the selected
    columns as supporting content, and **Practice notes** as the answer.
 4. Create one item for each major key. Each item produces 135 combinations,
-   for 1,620 cards across 12 keys. Start new cards suspended if you want to
-   introduce only a few tempos at a time.
+   for 1,620 cards across 12 keys. To introduce faster tempos only as you earn
+   them, mark **Tempos** as **Progression**; see
+   [Unlock stages with Progression](#unlock-stages-with-progression).
 5. Play what the prompt asks for, use **Show Answer** to check your practice
    notes, and grade the attempt. Each combination has its own FSRS schedule.
+
+### Unlock stages with Progression
+
+Each list under **Create cards from** has a role. **Variation**, the default,
+makes every row available from the start. **Progression** makes one selected
+list's rows ordered stages that unlock through performance, in row order. A
+Card setup can have one Progression list.
+
+Each combination of variation rows forms a track, such as **C major · Right
+hand**. Every track starts at its first eligible stage; later stages are
+**Locked** until earned. Each variation list either **Advances separately**,
+the default, so each of its rows has its own track, or **Shares progress**, so
+one unlock applies to every row of that list. If Hand shares progress, the
+tracks are the keys, and unlocking C major at 63 BPM unlocks it for every hand.
+
+The setup shows the rule as **Unlock next stage: Easy or two clean
+performances in a row**:
+
+- **Easy** on a stage unlocks the next stage right away.
+- **Good** is a clean performance. Two in a row unlock the next stage, whether
+  they come on the same day or weeks apart. **Hard** or **Again** restarts the
+  count.
+- **Clean attempt** is your short description of a clean performance, such as
+  correct notes at a steady pulse. Study shows it with **Good**.
+
+Unlocked stages stay in rotation on their own schedules. **Again** on a stage
+pauses further unlocks above it in that track. Two clean performances in a row
+on the card that got Again resume the track. A lapse in one track never affects
+another. Changing a list's role uses the card changes preview: cards, their
+identities, and review history stay the same, and only availability changes.
+
+An item's **Progression** section shows each track's ladder with a text state
+for every stage, such as **In rotation**, **Unlocked**, or **Locked**, and
+which stage to qualify at next.
+
+### New cards from one item
+
+**New cards from one item** sets how many new cards a Card setup introduces
+from one item per study day:
+
+| Option | Behavior |
+| --- | --- |
+| **One per study day** | The default. The setup follows the shared rule for cards from one item. |
+| **Up to N per study day** | A practice allowance of up to N new cards from one item per study day. Set N with **Cards per study day**, from 1 to 999. |
+| **Deck limit only** | A practice allowance without an item cap. Only the deck's daily limit applies. |
+
+With a practice allowance, the setup's cards for one item form their own
+group. Reviews earlier in the day and due learned cards don't hold back its new
+cards, and its reviews don't hold back other Card setups of the same item. Only
+cards graded for the first time today count toward the allowance; undoing that
+grade restores the slot. The deck's daily new-card limit still applies. When
+more cards are waiting than the allowance admits, first stages that have not
+started enter first, in list order, followed by unlocked stages in the order
+they were unlocked. Locked stages are never introduced and never hold back
+another card.
+
+Enabling **Progression** on a **One per study day** setup switches it to
+**Up to 6 per study day**. You can change the number or pick another option.
+With **One per study day**, an earned stage still unlocks but enters on a later
+study day. Context Example, vocabulary, and course cards keep their shared
+rule, and Poem Line and Prose Unit works keep source order. A device running an
+earlier version of NeoAnki2 applies **One per study day**, so it can introduce
+fewer practice cards but never more. Saving the item type on such a device
+removes these settings, so update every device before relying on them.
+Portable decks that use progression or a
+practice allowance export as portable deck version 13.
+
+### Start from the Practice Ladder
+
+The **Practice Ladder** starter sets this up. Its fields are **Exercise** and
+**Practice Notes**. Its lists are **Key** with the 12 major keys, **Hand** with
+**Right hand**, **Left hand**, and **Hands together**, and **Tempo** with 60,
+63, 66, 69, 72, 76, and 80 BPM. Key and Hand are variations that advance
+separately, Tempo is the Progression, and the setup uses **Up to 6 per study
+day**. One item yields 252 cards in 36 tracks: 36 first stages available and
+216 locked.

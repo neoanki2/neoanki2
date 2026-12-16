@@ -1,10 +1,15 @@
 ---
 title: Practice progression UX
-description: Proposed authoring and study flows for ordered practice stages in NeoAnki2.
+description: Design record for the authoring and study flows of ordered practice stages in NeoAnki2.
 audience: developer
 ---
 
 # Practice progression UX
+
+**Status** · Implemented. This page remains the design record for the
+authoring and study flows; see
+[Unlock stages with Progression]({{ '/user/item-types-and-templates/' | relative_url }}#unlock-stages-with-progression)
+for the user guide.
 
 This proposal shows how to author a progression, understand which cards can enter Study, and see what a grade changed. [Practice progression design]({{ '/proposals/practice-progression/' | relative_url }})
 

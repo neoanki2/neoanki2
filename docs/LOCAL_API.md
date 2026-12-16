@@ -389,6 +389,23 @@ component order is semantic. Templates expose `layout` plus semantic
 readers and writes. Field, template, and component references use UUIDs. Validation MUST apply
 the same invariants as the native editor.
 
+A template's optional `cardCreation` selects `listIds`, `checkedFieldIds`, and
+`startSuspended`. Two optional members configure practice progression:
+
+- `progression`: `listId`, one of `listIds`, whose row order is the path of
+  stages that unlock through performance; optional `sharedProgressListIds`,
+  other selected lists whose rows share one track; and optional
+  `cleanAttempt` text.
+- `newCardsFromOneItem`: `{"mode":"perStudyDay","perStudyDay":6}`,
+  `{"mode":"deckLimitOnly"}`, or `{"mode":"onePerStudyDay"}`. `perStudyDay` is
+  1–999 and only valid with that mode.
+
+Omitting either member keeps the default behavior. Responses omit
+`progression` when unset and omit `newCardsFromOneItem` for `onePerStudyDay`,
+so existing definitions are represented exactly as before. Invalid members
+return `422` with a pointer such as
+`/templates/0/cardCreation/progression/listId`.
+
 When a replacement removes or changes a field or template used by persisted
 items or cards, the server returns HTTP 409 with
 `impact_confirmation_required`, a complete impact summary, and a short-lived
@@ -576,7 +593,13 @@ and does not fabricate a review log.
 A session scope is all decks, unassigned items, or one deck with an explicit
 `includeDescendants` flag. The server owns queue order, daily-new limits,
 study-day rollover, and eligibility. Independent-card families allow one new
-introduction per study day, with due learned relatives taking precedence.
+introduction per study day, with due learned relatives taking precedence. A
+template whose `cardCreation.newCardsFromOneItem` is a practice allowance
+instead forms its own group per item and template: only first grades during
+the current study day count toward `perStudyDay` (no item cap for
+`deckLimitOnly`), and the deck's daily-new limit still applies. A locked
+progression stage is never reserved and never defers another card; a grade
+that unlocks a stage can make it reservable in the same session.
 Related reviews prefer five intervening cards. Poetry/prose builder cards retain
 existing eligibility and scheduling; included parts use source order inside their
 existing queue slots, including across New/Review phases. Skip and repair use

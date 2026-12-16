@@ -200,9 +200,11 @@ public enum CardCreationChangeReason: Hashable, Sendable {
     case clozeGroupRemoved(Int)
     case occlusionGroupAdded(Int)
     case occlusionGroupRemoved(Int)
-    /// A list row is 1-based in the item's current row order.
-    case listRowAdded(list: String, row: Int)
-    case listRowRemoved(list: String, row: Int)
+    /// A list row is 1-based in the item's current row order, or 0 when it is
+    /// unknown. `label` is the row's display text, such as "60 BPM", when the
+    /// row has a value.
+    case listRowAdded(list: String, row: Int, label: String? = nil)
+    case listRowRemoved(list: String, row: Int, label: String? = nil)
     /// The Card setup's availability condition now holds for this item.
     case conditionMet
     /// The Card setup's availability condition no longer holds.
@@ -336,11 +338,15 @@ public struct CardCreationPreview: Equatable, Sendable {
         let sameSetup = others.filter { $0.templateID == key.templateID }
         for selection in key.rows where !sameSetup.contains(where: { $0.rows.contains(selection) }) {
             let list = type?.lists.first { $0.id == selection.listID }
-            let position = item.flatMap { item in
-                list?.rows(in: item).firstIndex { $0.id == selection.rowID }
-            }.map { $0 + 1 } ?? 0
+            // Shared rows name a row even without an item.
+            let rows = item.flatMap { list?.rows(in: $0) } ?? list?.sharedRows ?? []
+            let index = rows.firstIndex { $0.id == selection.rowID }
+            let position = index.map { $0 + 1 } ?? 0
+            let label = index.flatMap { index in list.flatMap { rowLabel(rows[index], in: $0) } }
             let name = list?.name ?? "List"
-            return adding ? .listRowAdded(list: name, row: position) : .listRowRemoved(list: name, row: position)
+            return adding
+                ? .listRowAdded(list: name, row: position, label: label)
+                : .listRowRemoved(list: name, row: position, label: label)
         }
         if let group = key.clozeGroup, !sameSetup.contains(where: { $0.clozeGroup == group }) {
             return adding ? .clozeGroupAdded(group) : .clozeGroupRemoved(group)
@@ -349,5 +355,13 @@ public struct CardCreationPreview: Equatable, Sendable {
             return adding ? .occlusionGroupAdded(group) : .occlusionGroupRemoved(group)
         }
         return adding ? .conditionMet : .conditionNoLongerMet
+    }
+
+    /// The row's display label, such as "60 BPM"; nil for a row without values.
+    private static func rowLabel(_ row: ItemListRow, in list: ItemList) -> String? {
+        let hasText = row.values.contains {
+            !ItemDisplay.plainText(from: $0.value).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return hasText ? PracticeProgression.rowLabel(row, in: list) : nil
     }
 }

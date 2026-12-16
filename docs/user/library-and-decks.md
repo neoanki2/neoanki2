@@ -175,7 +175,11 @@ siblings of one item, or context examples of the same language and expression,
 share one introduction per study day. A due learned relative takes precedence.
 Deferred relatives do not consume the deck's allowance or change maturity;
 their next opportunity is shown at study-day rollover. Poetry and prose builder
-cards retain their existing eligibility.
+cards retain their existing eligibility. A Card setup with a
+[practice allowance](../item-types-and-templates/#new-cards-from-one-item)
+introduces up to its own number of new cards from one item instead, and locked
+[progression stages](../item-types-and-templates/#unlock-stages-with-progression)
+never count as available.
 
 Daily limits are local study preferences. They are not included in portable deck
 files. See [Scheduling](../scheduling/) for first-grade accounting,
@@ -309,7 +313,11 @@ The scope home never shows an item's answer. Open **Statistics → Memory** for
 historical progress and a more detailed breakdown.
 
 The overview's **New** count covers active cards waiting for their first
-review, including cards whose progress you reset. **Learning** covers active
+review, including cards whose progress you reset. Locked progression stages are
+not part of **New**. When a scope has practice cards, the counts add **N
+waiting** for available cards held for a later introduction slot by their
+item's allowance, and **N locked** for stages that need more practice. Both
+appear only when they aren't zero. **Learning** covers active
 cards you have started that have yet to reach **Mature**, the same status
 called **Maintaining** in Statistics. Maturity describes demonstrated
 long-term recall. A card qualifies after two Good or Easy recalls that

@@ -20,12 +20,13 @@ public enum ItemTypeStarter: String, CaseIterable, Identifiable, Sendable {
     case quotation
     case listening
     case imageOcclusion
+    case practiceLadder
 
     public var id: String { rawValue }
 
     /// Starters shown under the gallery's second group.
     public static let gallery: [ItemTypeStarter] = [
-        .definition, .workedExample, .diagram, .procedure, .quotation, .listening,
+        .definition, .workedExample, .diagram, .procedure, .quotation, .listening, .practiceLadder,
     ]
 
     /// The stable recipe identifier. It is versioned so a future recipe change
@@ -42,6 +43,7 @@ public enum ItemTypeStarter: String, CaseIterable, Identifiable, Sendable {
         case .quotation: "Quotation"
         case .listening: "Listening"
         case .imageOcclusion: "Image Occlusion"
+        case .practiceLadder: "Practice Ladder"
         }
     }
 
@@ -55,6 +57,7 @@ public enum ItemTypeStarter: String, CaseIterable, Identifiable, Sendable {
         case .quotation: "Blank out words of a quote, with its author and source."
         case .listening: "Hear a recording, then recall its transcript and meaning."
         case .imageOcclusion: "Hide regions of an image and recall each one."
+        case .practiceLadder: "Every key and hand from the start; faster tempos unlock as you play cleanly."
         }
     }
 
@@ -68,6 +71,7 @@ public enum ItemTypeStarter: String, CaseIterable, Identifiable, Sendable {
         case .quotation: "quote.opening"
         case .listening: "ear"
         case .imageOcclusion: "rectangle.dashed"
+        case .practiceLadder: "metronome"
         }
     }
 
@@ -148,7 +152,54 @@ public enum ItemTypeStarter: String, CaseIterable, Identifiable, Sendable {
                 .init(source: .field(meaning.id), region: .supporting, purpose: .supporting, reveal: .hiddenUntilAnswer),
             ])
             return .init(id: id, name: title, fields: fields, setups: [listen])
+        case .practiceLadder:
+            return Self.practiceLadder(id: id, title: title)
         }
+    }
+
+    /// Lists for the Practice Ladder starter, in authored order.
+    public static let practiceLadderKeys = ["C", "G", "D", "A", "E", "B", "F♯", "D♭", "A♭", "E♭", "B♭", "F"]
+        .map { "\($0) major" }
+    public static let practiceLadderHands = ["Right hand", "Left hand", "Hands together"]
+    public static let practiceLadderTempos: [Double] = [60, 63, 66, 69, 72, 76, 80]
+    public static let practiceLadderCleanAttempt = "Correct notes, even rhythm, steady pulse at the shown tempo"
+
+    /// Every key and hand is available from the start. Tempo is the
+    /// progression, so one item ("Major scale") prepares 12 × 3 × 7 = 252
+    /// cards in 36 tracks with no further setup.
+    private static func practiceLadder(id: UUID, title: String) -> ItemTypeStudioDraft {
+        let exercise = ItemTypeFieldDraft(name: "Exercise", type: .text, isRequired: true)
+        let notes = ItemTypeFieldDraft(name: "Practice Notes", type: .richText, isRequired: false)
+        let fields = [exercise, notes]
+        func list(_ name: String, column: FieldDef, values: [ContentValue]) -> ItemList {
+            ItemList(name: name, columns: [column], sharedRows: values.map {
+                ItemListRow(values: [FieldValue(fieldID: column.id, value: $0)])
+            })
+        }
+        let keyColumn = FieldDef(name: "Key", type: .text, isRequired: true)
+        let handColumn = FieldDef(name: "Hand", type: .text, isRequired: true)
+        let bpmColumn = FieldDef(name: "BPM", type: .number, isRequired: true)
+        let key = list("Key", column: keyColumn, values: practiceLadderKeys.map { .text($0, lang: nil) })
+        let hand = list("Hand", column: handColumn, values: practiceLadderHands.map { .text($0, lang: nil) })
+        let tempo = list("Tempo", column: bpmColumn, values: practiceLadderTempos.map(ContentValue.number))
+        let components: [CardSetupComponentDraft] = [
+            .init(source: .field(exercise.id), region: .label, purpose: .supporting),
+            .init(source: .field(keyColumn.id), region: .primary, purpose: .question),
+            .init(source: .field(handColumn.id), region: .primary, purpose: .question),
+            .init(source: .field(bpmColumn.id), region: .primary, purpose: .question),
+            .init(source: .field(notes.id), region: .secondary, purpose: .expectedAnswer, reveal: .hiddenUntilAnswer),
+        ]
+        var play = Self.setup("Play", .reveal, fields + [keyColumn, handColumn, bpmColumn].map(ItemTypeFieldDraft.init),
+                              components)
+        play.chooseLayout(.focus)
+        play.cardCreation = CardCreation(
+            listIDs: [key.id, hand.id, tempo.id],
+            progression: PracticeProgressionSettings(listID: tempo.id, cleanAttempt: practiceLadderCleanAttempt),
+            newCardsFromOneItem: .progressionDefault
+        )
+        var draft = ItemTypeStudioDraft(id: id, name: title, fields: fields, setups: [play])
+        draft.lists = [key, hand, tempo]
+        return draft
     }
 
     private static func setup(

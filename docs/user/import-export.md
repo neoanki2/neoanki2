@@ -388,6 +388,11 @@ items, and field captions on cards. A deck that uses any of them exports as
 version 12 and needs a NeoAnki2 build that reads version 12. When you import
 it, a link to another item in the same file points to that item's new copy. A
 link to an item outside the file keeps its text but stops being a link.
+
+Version 13 carries a Card setup's [practice progression](../item-types-and-templates/#unlock-stages-with-progression)
+and its **New cards from one item** allowance. A deck that uses either exports
+as version 13 and needs a NeoAnki2 build that reads version 13. Importing it
+regenerates fresh cards, so every track starts again at its first stage.
 A portable deck carries a course's lesson items but not the
 [course](../courses/) itself or your reading progress; a
 [library backup](../troubleshooting/#back-up-and-restore-your-library)

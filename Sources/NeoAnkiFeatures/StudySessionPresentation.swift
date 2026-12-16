@@ -158,7 +158,7 @@ public struct StudySessionPresentation {
             Self.footer(
                 response: $0.response, isExercise: $0.standaloneStudyExercise != nil, revealed: revealed,
                 isCompletingSubmission: session.isCompletingSubmission, recording: recording,
-                gradingMode: gradingMode, choices: choices
+                gradingMode: gradingMode, choices: choices, template: $0.template
             )
         }
         typedResponseFocus = card.flatMap { card in
@@ -200,7 +200,8 @@ public struct StudySessionPresentation {
         isCompletingSubmission: Bool,
         recording: Recording,
         gradingMode: StudyGradingMode,
-        choices: [String] = []
+        choices: [String] = [],
+        template: Template? = nil
     ) -> Footer {
         if response == .audioSubmission {
             if isCompletingSubmission { return .audioSubmission(.saving) }
@@ -210,7 +211,7 @@ public struct StudySessionPresentation {
             default: return .audioSubmission(recording.hasSubmissionDraft ? .save : .start)
             }
         }
-        if revealed { return .grades(gradingMode.choices) }
+        if revealed { return .grades(gradingMode.choices(for: template)) }
         if !choices.isEmpty { return .choices(choices, StudyChoiceArrangement(labels: choices)) }
         if response == .record {
             switch recording.state {

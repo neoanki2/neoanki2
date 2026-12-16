@@ -86,6 +86,36 @@ public enum StudyGradingMode: Equatable, Sendable {
         }
     }
 
+    /// The choices for one card. A Card Setup with a Progression list grades
+    /// a performance, not a recall, so its hints describe how the attempt went;
+    /// Good uses the author's description of a clean attempt when there is one.
+    public func choices(for template: Template?) -> [StudyGradeChoice] {
+        guard let progression = template?.cardCreation?.progression else { return choices }
+        return choices.map { choice in
+            StudyGradeChoice(title: choice.title, rating: choice.rating, shortcutLabel: choice.shortcutLabel,
+                             guidance: Self.practiceGuidance(for: choice.rating, progression: progression,
+                                                             passFail: self == .passFail))
+        }
+    }
+
+    public static let defaultCleanAttempt = "Clean at the shown target"
+
+    public static func practiceGuidance(
+        for rating: ReviewRating, progression: PracticeProgressionSettings, passFail: Bool = false
+    ) -> String {
+        let hint: String
+        switch rating {
+        case .again: hint = "Broke down"
+        case .hard: hint = "Played with mistakes"
+        case .good:
+            let authored = progression.cleanAttempt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            hint = authored.isEmpty ? defaultCleanAttempt : authored
+        case .easy: hint = "Clean with control to try the next step"
+        }
+        guard passFail else { return hint }
+        return rating == .again ? "\(hint) — schedules as Again" : "\(hint) — schedules as Good"
+    }
+
     public func title(for rating: ReviewRating) -> String {
         choices.first(where: { $0.rating == rating })?.title ?? Self.standardTitle(for: rating)
     }

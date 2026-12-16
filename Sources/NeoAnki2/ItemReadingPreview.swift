@@ -83,6 +83,7 @@ struct ItemDetailView: View {
     @State private var itemType: ItemType?
     @State private var cardMaturityDetails: [CardMaturityDetail] = []
     @State private var maturityIssue: String?
+    @State private var practiceLadder: StudyPracticeLadder?
     @State private var selectedDeckID: UUID?
     @State private var isLoading = true
     @State private var isDeleting = false
@@ -164,6 +165,10 @@ struct ItemDetailView: View {
                                 }
                             }
                             .accessibilityIdentifier("itemCardMaturity")
+                        }
+
+                        if let practiceLadder {
+                            StudyPracticeLadderView(ladder: practiceLadder)
                         }
                     }
                     .readingColumnLayout()
@@ -274,9 +279,12 @@ struct ItemDetailView: View {
                     cardMaturityDetails = try await model.cardMaturityDetails(itemID: summary.id)
                     maturityIssue = nil
                 } catch { maturityIssue = MaturityPresentation.unavailableMessage(for: error) }
+                // Progression is supplementary: a failed read leaves the rest of the item readable.
+                practiceLadder = try? await model.practiceLadder(itemID: summary.id, itemType: loaded.itemType)
                 selectedDeckID = loaded.item.deckID
             } else {
                 cardMaturityDetails = []
+                practiceLadder = nil
                 errorMessage = "This item could not be found."
             }
         } catch {

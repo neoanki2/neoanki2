@@ -48,7 +48,7 @@ Readers MUST inspect `application_id` and `user_version` before reading
 application data. A reader MUST reject a file with a different
 `application_id`. A version-6 reader MUST reject `user_version > 6`; it MUST
 NOT guess at a newer schema. A reader MAY support older versions through an
-explicit compatibility path. The schema below describes the version 6 baseline. NeoAnki reads versions 1 through 12. It writes the oldest version that can represent the exported deck: version 9, version 10 when rich text uses furigana or language tags, version 11 when the deck contains a media format that version 11 added, or version 12 when it contains a document field or value, an on-demand reading, an internal item link, or a field caption.
+explicit compatibility path. The schema below describes the version 6 baseline. NeoAnki reads versions 1 through 13. It writes the oldest version that can represent the exported deck: version 9, version 10 when rich text uses furigana or language tags, version 11 when the deck contains a media format that version 11 added, version 12 when it contains a document field or value, an on-demand reading, an internal item link, or a field caption, or version 13 when a Card Setup uses practice progression or a practice introduction allowance.
 
 The schema uses only portable SQLite storage classes and features available in
 SQLite 3.24 or later. UUIDs and timestamps are text, JSON is UTF-8 text, and
@@ -810,3 +810,30 @@ item-type shared rows are part of the schema digest and are kept unchanged.
 false.
 
 Readers MUST reject these features in a file whose version is below 12.
+
+## Version 13 practice progression
+
+Version 13 keeps the version 12 tables and adds two optional members to
+`templates.card_creation_json`. A version-13 writer is used only when a
+template sets one of them, so other decks stay readable by earlier releases.
+
+- `progression` is an object with `listID`, one of the template's `listIDs`
+  whose authored row order is the forward path of stages; optional
+  `sharedProgressListIDs`, distinct selected lists other than `listID` whose
+  rows share one track; and optional `cleanAttempt` text. Empty
+  `sharedProgressListIDs` is omitted.
+- `newCardsFromOneItem` is `"deck"` for **Deck limit only** or an integer from 1
+  to 999 for **Up to N per study day**. **One per study day** is the default and
+  is omitted.
+
+List IDs in these members refer to the same `item_types.lists_json`
+identifiers as `listIDs`. On import, a type that is created rather than reused
+receives fresh list identifiers, and both members are rewritten with the
+selected lists. Package schema digests include these members by list ordinal
+only when present: `progression` as `list`, sorted `sharedProgressLists`, and
+`cleanAttempt`, and `newCardsFromOneItem` in the encoding above. A schema
+without them keeps its version-12 digest. The package carries no unlock state
+or review evidence; imported cards are fresh, so every track starts at its
+first stage.
+
+Readers MUST reject these members in a file whose version is below 13.

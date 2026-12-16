@@ -48,7 +48,9 @@ usable offline and each device keeps its own service preferences.
 
 Grading and review undo save locally before updating app-icon badges, reminders,
 and widgets in the background. These services read due counts and the next study
-time without rebuilding maturity progress from the review history. A slow device
+time without rebuilding maturity progress from the review history. Locked
+progression stages and practice cards waiting for an introduction slot are not
+due, so they never raise the badge, a reminder, or the widget count. A slow device
 service does not keep **Saving review…** visible or prevent the next grade.
 Leaving study refreshes the full Home summary with the latest saved results.
 
@@ -217,6 +219,13 @@ items with Document fields.
 Incoming media is stored before its accompanying items are committed. If an
 image arrives in a later sync batch, it is associated with the items already
 referencing it and retained during cleanup.
+
+Progression and **New cards from one item** settings sync with their item type.
+Each device works out which stages are unlocked from the synced reviews, so
+devices agree once they have the same reviews. A device running an earlier
+version applies **One per study day** and removes these settings if it saves
+the item type, so update every device first. See
+[Unlock stages with Progression](../item-types-and-templates/#unlock-stages-with-progression).
 
 An item's source syncs with the item. Removing a source on one device removes
 it on your other devices after the next sync. Removing a source does not
