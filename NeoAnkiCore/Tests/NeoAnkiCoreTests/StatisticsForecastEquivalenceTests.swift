@@ -125,22 +125,6 @@ private func rows(_ forecast: StatisticsForecast) -> [String] {
     }
 }
 
-@Test func deckWorkloadProjectionMatchesTheOriginalSimulator() throws {
-    let (snapshot, decks) = forecastFixture(cards: 400)
-    let preview = try DeckWorkloadProjection.project(
-        snapshot: snapshot, decks: decks, deckID: decks[1].id, newCardsPerDay: 2, rollover: 240,
-        calendar: forecastCalendar())
-    let edited = decks.map { deck -> Deck in
-        var copy = deck
-        if deck.id == decks[1].id { copy.newCardsPerDay = 2 }
-        return copy
-    }
-    let reference = try ReferenceStatisticsSimulator.simulate(
-        snapshot: snapshot, decks: edited, request: .init(), rollover: 240, calendar: forecastCalendar())
-    let firstWeek = reference.points.prefix(7).map(\.median).reduce(0, +) / 7
-    #expect(preview.weeks.first?.reviews == firstWeek)
-}
-
 @Test func cancellingAForecastStopsItsParallelRuns() async throws {
     let (snapshot, decks) = forecastFixture(cards: 3_000)
     let task = Task.detached {

@@ -400,8 +400,7 @@ includes both.
 
 Imported cards start as new, so the destination deck's home counts them as new
 cards rather than overdue reviews. Daily new-card limits are local and are not
-part of the file; set one in Deck Settings, where **Projected Workload**
-previews the pace before you save.
+part of the file; set one in Deck Settings.
 
 Template display preferences, including the opt-in **Fit study area** setting,
 are preserved with each item type. Older portable files that omit this setting retain the default.

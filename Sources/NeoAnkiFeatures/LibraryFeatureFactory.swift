@@ -57,9 +57,6 @@ public struct LibraryFeatureFactory {
         if let section { model.section = section }
         return model
     }
-    public func makeDeckWorkloadPreview(deckID: UUID) -> DeckWorkloadPreviewModel {
-        .init(statistics: library as? any LibraryStatistics, deckID: deckID)
-    }
     public func makeStatisticsWorkspace() -> StatisticsWorkspace {
         .init(library: library)
     }

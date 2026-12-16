@@ -164,7 +164,6 @@ same machine load. "Refresh after study" is from separate full runs.
 | Statistics section derivations (All Time) | mac+ios | `StatisticsView section bodies: series filters, review splits, years` | 0.38 / 0.56 | 0.36 / 0.38 | 50 | ok |
 | Statistics body export document (All Time) | mac+ios | `StatisticsView.body → StatisticsCSV(snapshot.csv)` | 3.6 / 4.0 | 3.6 / 3.7 | 50 | ok |
 | Forecast simulation | mac+ios | `StatisticsFeatureModel.simulate()` | 2249 / 2250 | 679 / 689 | 1000 | at-risk-iphone |
-| Workload preview (deck limit edit) | mac+ios | `DeckWorkloadPreviewModel.update(limit:) + settle` | 1684 / 1738 | 168 / 176 | 200 | at-risk-iphone |
 | Open item type studio | mac+ios | `ItemTypesFeatureModel.load + select + beginEditing` | 2.9 / 3.1 | 2.8 / 2.9 | 200 | ok |
 | Save item type (unchanged) | mac+ios | `ItemTypesFeatureModel.prepareSave + commitSave` | 52.8 / 1954 | 47.0 / 862 | 200 | over |
 | Type chooser for deck | mac+ios | `LibraryFeatureFactory.authoring.choices(for:)` | 3.7 / 18.0 | 2.6 / 46.6 | 200 | ok |

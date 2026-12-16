@@ -134,7 +134,6 @@ struct IOSNavigationAuthoringJourneyTests {
         #expect(SyncConsentCopy.decline == "Not Now")
         // The deck overview and its settings load for the new deck.
         #expect(try await library.model.scopeSummary(for: .deck(deck.id)).cardCount == 0)
-        #expect(library.model.features.makeDeckWorkloadPreview(deckID: deck.id) != nil)
     }
 
     @Test func scopedBrowseSelectionAttentionAndSavedRecordingPersistence() async throws {

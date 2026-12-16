@@ -798,14 +798,6 @@ private struct RealLibraryInteractionBenchmark {
                             iterations: max(3, bench.iterations / 4)) { _ in
             await report.simulate()
         }
-        if let deck = deckScopes.first, case let .deck(id, _) = deck {
-            let preview = factory.makeDeckWorkloadPreview(deckID: id)
-            await bench.measure("Workload preview (deck limit edit)", path: "DeckWorkloadPreviewModel.update(limit:) + settle",
-                                kind: .navigation) { index in
-                preview.update(limit: 5 + index % 20)
-                await preview.settle()
-            }
-        }
     }
 
     // MARK: Item types

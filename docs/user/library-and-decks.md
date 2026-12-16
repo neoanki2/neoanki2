@@ -157,11 +157,6 @@ that requires an instrument or other equipment.
 2. Choose **Deck Settings…**.
 3. Turn on **Limit new cards per day**, choose the allowance, and save.
 
-While you adjust the allowance, **Projected Workload** previews the next four
-weeks of reviews and minutes per day, and **Suggest a Limit** finds a pace that
-fits a daily time budget. See
-[Preview the workload before saving](../scheduling/#preview-the-workload-before-saving).
-
 The setting is one shared allowance for the deck and all of its subdecks. A new
 card graded anywhere in that subtree consumes one of the parent's slots. A
 subdeck can add a stricter limit of its own; cards there must fit both limits.
