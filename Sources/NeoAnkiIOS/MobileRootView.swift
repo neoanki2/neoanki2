@@ -855,7 +855,6 @@ private struct DeckSettingsMobileView: View {
     @State private var typeStudio: ItemTypesFeatureModel?
     @State private var deletionImpact: DeckDeletionImpact?
     @State private var resetImpact: DeckResetImpact?
-    @State private var workload: DeckWorkloadPreviewModel?
 
     var body: some View {
         NavigationStack {
@@ -885,12 +884,6 @@ private struct DeckSettingsMobileView: View {
                 Section("Daily New Cards") {
                     Toggle("Limit new cards", isOn: $limitEnabled)
                     Stepper("\(newCardLimit) per day", value: $newCardLimit, in: 0...999).disabled(!limitEnabled)
-                }
-                if let workload {
-                    DeckWorkloadPreviewSection(model: workload, limit: limitEnabled ? newCardLimit : nil) { suggested in
-                        limitEnabled = true
-                        newCardLimit = min(suggested, 999)
-                    }
                 }
                 Section("Progress") {
                     Button("Reset Progress", role: .destructive) { Task { resetImpact = try? await model.deckResetImpact(id: deckID) } }
@@ -926,7 +919,6 @@ private struct DeckSettingsMobileView: View {
         limitEnabled = deck.newCardsPerDay != nil
         newCardLimit = deck.newCardsPerDay ?? 20
         includeInAllDecksStudy = deck.includeInAllDecksStudy
-        if workload == nil { workload = model.features.makeDeckWorkloadPreview(deckID: deckID) }
     }
 
     private func save() async {

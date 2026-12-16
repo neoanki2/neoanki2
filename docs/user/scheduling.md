@@ -144,23 +144,6 @@ deck** charts in [Statistics](../statistics/).
 Recording or removing an item's source creates no cards, so it never uses
 a deck's daily new-card allowance.
 
-### Preview the workload before saving
-
-**Deck Settings** on Mac, iPhone, and iPad includes **Projected Workload**. As
-you change the new-card limit, it simulates the deck and its subdecks for the
-next four weeks and shows median reviews per day and minutes per day, each with
-the typical range (10th–90th percentile). The simulation runs in the background.
-It starts as soon as Deck Settings opens and updates shortly after you stop
-adjusting the limit, while the previous preview stays visible. Minutes need timed
-reviews from this deck; without them the preview shows reviews only.
-
-Choose a **Daily time budget**, then **Suggest a Limit** to find the largest
-new-card pace whose busiest projected week fits that time. **Use** applies the
-suggestion to the editor; nothing changes until you choose **Save**. When
-scheduled reviews alone already exceed the budget, the suggestion says so
-instead of recommending a limit. Reviews are never limited, and the preview uses
-the same model as [Statistics workload scenarios](../statistics/#workload-scenarios).
-
 Generated poem and prose decks are children of the selected root without their
 own default cap. Their new cards share the parent's allowance as soon as the
 save completes. Creating a deck does not consume that allowance; first grading

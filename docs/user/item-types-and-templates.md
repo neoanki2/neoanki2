@@ -399,8 +399,8 @@ cards you review. Playing every recording in order is a setting of the course,
 not of these item types; see [Practice audio](../courses/#practice-audio).
 
 Custom item types belong to decks. Find them by deck path under **Included with
-Decks** in Item Types. Open a deck's settings and choose **Manage Item Types** to
-create a type, attach an existing definition, choose a default, or remove an
+Decks** in Item Types. Open the deck's **Deck Settings** and, under **Item
+Types**, choose **Manage Item Types** to create a type, attach an existing definition, choose a default, or remove an
 attachment. Subdecks inherit their parent's choices until you turn off
 **Use parent’s types**. An empty custom set uses the types available everywhere.
 

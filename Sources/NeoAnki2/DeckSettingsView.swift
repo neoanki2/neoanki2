@@ -23,7 +23,6 @@ struct DeckSettingsView: View {
     @State private var isResetting = false
     @State private var showResetConfirmation = false
     @State private var resetCardCount: Int?
-    @State private var workload: DeckWorkloadPreviewModel?
 
     init(
         decksModel: DeckListFeatureModel,
@@ -38,7 +37,6 @@ struct DeckSettingsView: View {
         _isLimited = State(initialValue: deck.newCardsPerDay != nil)
         _newCardsPerDay = State(initialValue: deck.newCardsPerDay ?? 20)
         _includeInAllDecksStudy = State(initialValue: deck.includeInAllDecksStudy)
-        _workload = State(initialValue: decksModel.features?.makeDeckWorkloadPreview(deckID: deck.id))
     }
 
     var body: some View {
@@ -99,13 +97,6 @@ struct DeckSettingsView: View {
                             ? "Shared by this deck and all its subdecks. A limit of 0 pauses new cards; reviews and learning cards are never limited."
                             : "This deck does not add a limit for its subtree."
                     )
-                }
-
-                if let workload {
-                    DeckWorkloadPreviewSection(model: workload, limit: pendingLimit) { suggested in
-                        isLimited = true
-                        newCardsPerDay = suggested
-                    }
                 }
 
                 Section {

@@ -79,7 +79,8 @@ limits admit. Once today's limits have used up the new-card allowance and more
 new cards remain, the home adds **Up to N new cards tomorrow.**, the number
 regular study would introduce at the next study day's start under the same
 limits. It is hidden while new cards remain available today. Reviews are never
-limited.
+limited. To change the pace, set the allowance in the deck's **Deck Settings**;
+see [Set a daily new-card limit](../library-and-decks/#set-a-daily-new-card-limit).
 
 A deck with [practice progression](../item-types-and-templates/#unlock-stages-with-progression)
 also shows **Waiting** and **Locked** counts. **Waiting** counts available cards
