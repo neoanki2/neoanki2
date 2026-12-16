@@ -133,7 +133,7 @@ private struct TemplatesJourney {
 
     var selection: UUID? = try journey.draft.cardSetups.first?.id
     #expect(CardSetupCollectionPolicy.alternativeStarters(for: try journey.draft.fields).contains(.reverse))
-    #expect(CardSetupCollectionPolicy.starterTitle(.reverse) == "Reverse")
+    #expect(CardSetupStarter.reverse.editorDisplayName == "Reverse")
     try journey.edit { selection = CardSetupCollectionPolicy.add(.reverse, to: &$0) }
 
     let setups = try journey.draft.cardSetups

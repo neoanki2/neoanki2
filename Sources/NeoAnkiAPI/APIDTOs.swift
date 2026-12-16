@@ -346,10 +346,6 @@ public struct APIReviewResult: Codable, Sendable, Equatable {
     public let changeCursor: Int64
 }
 
-struct RevertReviewInput: Decodable {
-    let confirm: Bool
-}
-
 public struct APIContentValue: Codable, Sendable, Equatable {
     public let type: String
     public let text: String?

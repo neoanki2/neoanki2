@@ -99,7 +99,6 @@ public struct StatisticsView: View {
             visibleReviews = 100
             Task { await model.refresh(force: false) }
         }
-        .onDisappear { if model.isForecasting { model.cancelForecast() } }
         .sheet(item: $selectedCardGroup) { group in StatisticsCardInspector(group: group) }
         .sheet(item: $selectedReview) { review in reviewDetail(review) }
     }
@@ -261,7 +260,7 @@ public struct StatisticsView: View {
                 onSelect: { selectInterval($0) })
             StatisticsTimeChart(title: "Upcoming scheduled cards", points: Array(s.due.prefix(30)))
             Text(
-                "Upcoming cards show current due dates, including backlog in today's bucket. Simulated repeat workload is under Workload."
+                "Upcoming cards show current due dates, including backlog in today's bucket. Backlog age and today's time estimate are under Workload."
             ).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -358,51 +357,7 @@ public struct StatisticsView: View {
                     "Estimated time for today's scheduled cards: \(((s.due.filter {Calendar.current.isDate($0.date,inSameDayAs:s.asOf)}.reduce(0) {$0+$1.value})*duration/60000).formatted(.number.precision(.fractionLength(1)))) minutes, using your median graded-attempt duration. Repeated attempts can add work."
                 ).font(.subheadline)
             }
-            Divider()
-            Text("What-if scenario").font(.title3.weight(.semibold))
-            Picker("Horizon", selection: $model.forecastRequest.days) {
-                Text("30 days").tag(30)
-                Text("90 days").tag(90)
-            }.pickerStyle(.segmented)
-            Toggle("Choose new-card pace", isOn: Binding(
-                get: { model.forecastRequest.newCardsPerDay != nil },
-                set: { model.forecastRequest.newCardsPerDay = $0 ? 10 : nil }))
-            if model.forecastRequest.newCardsPerDay != nil {
-                Stepper(
-                    "New cards per day: \(model.forecastRequest.newCardsPerDay ?? 10)",
-                    value: Binding(
-                        get: { model.forecastRequest.newCardsPerDay ?? 10 },
-                        set: { model.forecastRequest.newCardsPerDay = $0 }), in: 0...1000)
-            }
-            Toggle("Choose desired retention", isOn: Binding(
-                get: { model.forecastRequest.desiredRetention != nil },
-                set: { model.forecastRequest.desiredRetention = $0 ? 0.9 : nil }))
-            if model.forecastRequest.desiredRetention != nil {
-                Slider(
-                    value: Binding(
-                        get: { model.forecastRequest.desiredRetention ?? 0.9 },
-                        set: { model.forecastRequest.desiredRetention = $0 }), in: 0.7...0.99, step: 0.01
-                ) { Text("Desired retention") }
-                Text(
-                    "Desired retention: \((model.forecastRequest.desiredRetention ?? 0.9).formatted(.percent))"
-                )
-            }
-            HStack {
-                Button("Run Scenario", systemImage: "play") { Task { await model.simulate() } }.buttonStyle(
-                    .borderedProminent
-                ).disabled(model.isForecasting)
-                if model.isForecasting {
-                    ProgressView()
-                    Button("Cancel") { model.cancelForecast() }
-                }
-            }
-            Text("Read-only model. Your cards, due dates and settings are never changed.").font(.caption)
-                .foregroundStyle(.secondary)
-            if let error = model.forecastError { Text(error).foregroundStyle(.secondary) }
-            if let forecast = model.forecast {
-                StatisticsForecastChart(forecast: forecast, baseline: model.baselineForecast)
-            }
-        }.onChange(of: model.forecastRequest) { _, _ in model.cancelForecast() }
+        }
     }
     private func sessionList(_ s: StatisticsSnapshot) -> some View {
         DisclosureGroup("Sessions (\(s.sessions.count))") {

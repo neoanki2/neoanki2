@@ -318,26 +318,6 @@ private final class LoadingChanges: @unchecked Sendable {
         #expect(factory.makeStatistics() !== factory.makeStatistics(), "Standalone factory clients retain independent model ownership")
     }
 
-    @Test func completedScenariosAndSettingsSurviveWarmNavigationButExpireAtRollover() async throws {
-        let (root, library, capability) = try await fixture()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let workspace = StatisticsWorkspace(library: library, statistics: capability)
-        let model = workspace.report()
-        await model.refresh(now: now, calendar: calendar, force: false)
-        model.forecastRequest.newCardsPerDay = 7
-        model.forecastRequest.desiredRetention = 0.85
-        await model.simulate()
-        #expect(model.forecast != nil)
-        await workspace.home().refresh(now: now, calendar: calendar, force: false)
-        await workspace.report().refresh(now: now.addingTimeInterval(1), calendar: calendar, force: false)
-        #expect(model.forecast != nil)
-        #expect(workspace.report().forecastRequest.newCardsPerDay == 7)
-        #expect(workspace.report().forecastRequest.desiredRetention == 0.85)
-        let rollover = StudyDay.nextRollover(after: now, rolloverMinutes: model.rollover, calendar: calendar)
-        await model.refresh(now: rollover, calendar: calendar, force: false)
-        #expect(model.forecast == nil)
-    }
-
     /// iOS opens Statistics as a fresh report; it must reuse the evidence Home
     /// already loaded rather than reading every card and review again.
     @Test func freshReportsShareEvidenceWithHomeButStartAtDefaults() async throws {

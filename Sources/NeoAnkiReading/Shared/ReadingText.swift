@@ -124,8 +124,7 @@ extension String {
         return String(decoding: units[lower ..< upper], as: UTF16.self)
     }
 
-    /// `startsWith` / `endsWith` / `includes` compared by UTF-16 code units, as JavaScript does.
-    func jsHasPrefix(_ prefix: String) -> Bool { utf16.starts(with: prefix.utf16) }
+    /// `endsWith` / `includes` compared by UTF-16 code units, as JavaScript does.
     func jsHasSuffix(_ suffix: String) -> Bool { utf16.reversed().starts(with: suffix.utf16.reversed()) }
 
     func jsContains(_ other: String) -> Bool { jsIndex(of: other, from: 0) != nil }

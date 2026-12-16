@@ -80,8 +80,12 @@ struct RichDocumentEditorModelTests {
         #expect(model.document.blocks == [.heading([.span(Span("Title"))], level: 1)])
         model.undo()
         #expect(model.document.blocks == [.heading([.span(Span("Title"))], level: 2)])
-        model.setHeadingNumber(4, at: heading)
-        #expect(model.document.blocks == [.heading([.span(Span("Title"))], level: 2, number: 4)])
+    }
+
+    @Test func existingHeadingNumberSurvivesLevelChanges() {
+        let model = RichDocumentEditorModel(document: RichDocument(blocks: [.heading([.span(Span("Title"))], level: 2, number: 4)]))
+        model.setHeadingLevel(1, at: DocumentBlockAddress(index: 0))
+        #expect(model.document.blocks == [.heading([.span(Span("Title"))], level: 1, number: 4)])
     }
 
     @Test func listStyleStartAndItems() {
@@ -99,12 +103,11 @@ struct RichDocumentEditorModelTests {
         #expect(items.count == 3)
         #expect(items[0] == [paragraph("one")])
 
-        model.moveListItem(at: list, item: 0, by: 1)
         model.removeListItem(at: list, item: 2)
         model.removeListItem(at: list, item: 1)
         model.removeListItem(at: list, item: 0)
         guard case let .list(_, _, remaining) = model.document.blocks[0] else { Issue.record("not a list"); return }
-        #expect(remaining == [[.paragraph([])]])
+        #expect(remaining == [[paragraph("one")]], "A list keeps its last item.")
         #expect(model.validationIssue == nil)
     }
 
@@ -244,7 +247,6 @@ struct RichDocumentEditorModelTests {
         model.convert(address, to: .heading)
         #expect(model.document.blocks == [.heading([.span(Span("Intro"))], level: 2)])
         model.convert(address, to: .paragraph)
-        model.setAlignment(.center, at: address)
-        #expect(model.document.blocks == [.paragraph([.span(Span("Intro"))], alignment: .center)])
+        #expect(model.document.blocks == [paragraph("Intro")])
     }
 }

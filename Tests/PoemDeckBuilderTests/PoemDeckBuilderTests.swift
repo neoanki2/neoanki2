@@ -7,9 +7,8 @@ import Testing
 
 @Test func poemBuilderNormalizesLineEndingsAndPreservesStanzas() {
     let poem = PoemDeckGenerator.parse(" first\r\n\r\nsecond\rthird\n   \nfourth ")
-    let lines = PoemDeckGenerator.usableLines(in: "first\r\n\r\nsecond\rthird\n   \nfourth")
 
-    #expect(lines == ["first", "second", "third", "fourth"])
+    #expect(poem.lines.map(\.text) == ["first", "second", "third", "fourth"])
     #expect(poem.stanzas == [["first"], ["second", "third"], ["fourth"]])
     #expect(poem.lines.map(\.startsStanza) == [false, true, false, true])
 }

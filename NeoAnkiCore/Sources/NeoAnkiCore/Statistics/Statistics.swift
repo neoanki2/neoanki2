@@ -227,18 +227,8 @@ public struct StatisticsCard: Sendable {
     public let interaction: String
     public let maintaining: Bool
     public let parameters: FSRSScheduler.Parameters
-    public let newCardsPerDay: Int?
-    public var forecastParameters: FSRSScheduler.Parameters? = nil
-    public var forecastMemory: MemoryState? = nil
-    public var orderedWork = false
-}
-public struct StatisticsIntroduction: Sendable {
-    public let cardID: UUID
-    public let deckID: UUID?
-    public let studyDay: String
 }
 public struct StatisticsSource: Sendable {
-    public var introductions: [StatisticsIntroduction] = []
     public var events: [StatisticsEvent]
     public var segments: [LearningTimeSegment]
     public var cards: [StatisticsCard]
@@ -341,7 +331,6 @@ public struct StatisticsDeckActivity: Sendable, Equatable, Identifiable {
     public let activeMilliseconds: Int64
 }
 public struct StatisticsSnapshot: Sendable {
-    public let todayIntroductions: [StatisticsIntroduction]
     public let range: DateInterval
     public let asOf: Date
     public let reviews: [StatisticsReview]
@@ -468,18 +457,5 @@ public enum StatisticsExport {
     public static func bins(_ bins: [StatisticsBin], title: String, header: Bool = true) -> String {
         (header ? "date,series,value,samples" : "")
             + bins.map { "\n,\(escape(title+": "+$0.label)),\($0.value),\($0.count)" }.joined()
-    }
-    public static func forecast(_ forecast: StatisticsForecast, prefix: String = "") -> String {
-        let rows = forecast.points.flatMap { point in
-            [
-                ("Median reviews", point.median), ("10th percentile", point.lower),
-                ("90th percentile", point.upper), ("Backlog", point.backlog),
-                ("Estimated remembered", point.remembered),
-            ].map { StatisticsPoint(date: point.date, series: prefix + $0.0, value: $0.1) }
-                + (point.minutes.map {
-                    [StatisticsPoint(date: point.date, series: prefix + "Estimated minutes", value: $0)]
-                } ?? [])
-        }
-        return points(rows)
     }
 }

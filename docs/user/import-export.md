@@ -80,8 +80,7 @@ Editing a generated poem previews opening cards to add, change, or retire.
 Adding an opening card preserves existing learned cards and their study history.
 If an edit makes the title match the first line, the preview explicitly shows
 that the opening card and its progress will be retired. The editor continues to
-require the same number of source lines. To upgrade existing decks in bulk, see
-[Repair local poem decks](../cli/#repair-local-poem-decks).
+require the same number of source lines.
 
 The builder validates the complete deck, including its size limits, before
 saving anything, then saves it in one step. It writes no temporary files.

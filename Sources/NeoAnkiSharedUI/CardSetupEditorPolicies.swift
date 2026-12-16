@@ -269,10 +269,6 @@ public enum CardSetupCollectionPolicy {
         CardSetupStarter.allCases.filter { $0 != .basic && $0.isApplicable(to: fields) }
     }
 
-    public static func starterTitle(_ starter: CardSetupStarter) -> String {
-        starter.editorDisplayName
-    }
-
     /// Appends a setup made from the starter and returns it for selection.
     @discardableResult
     public static func add(

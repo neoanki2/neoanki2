@@ -22,7 +22,7 @@ upgrade when applicable. It does not run broad UI
 journeys, physical acceptance, screenshot capture, or browser review ceremonies.
 This replaces the separate Homebrew/iOS/Mac Store release processes. The old
 `release-fast.sh`, `release-ios.sh`, `release-macos-app-store.sh`,
-`ship-release.sh`, and candidate build/publish entry points are retired. The
+`ship-release.sh`, and candidate build/publish entry points were removed. The
 independent GitHub Release workflow and candidate publisher were removed so they
 cannot allocate conflicting versions. The manual Store diagnostics workflow was
 removed with the UI tests.

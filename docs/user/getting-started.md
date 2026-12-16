@@ -112,9 +112,8 @@ Source builds, toolchain checks, headless commands, shared-library cautions, and
 platform builds are maintained in the
 [Developer Guide](../developer/setup/). They are not required to install or use
 the official Mac release.
-The source checkout also provides `neoanki-poem-repair` for inspecting and
-repairing existing generated poem decks through the local API; see the
-[command-line tools guide](../cli/#repair-local-poem-decks).
+The source checkout also provides maintenance tools such as
+`neoanki-template-migrator`; see the [command-line tools guide](../cli/).
 
 ## Update
 

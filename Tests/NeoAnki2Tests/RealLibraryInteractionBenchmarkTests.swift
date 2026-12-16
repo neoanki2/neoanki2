@@ -794,10 +794,6 @@ private struct RealLibraryInteractionBenchmark {
                 _ = StatisticsViewDerivations.exportDocumentWork(snapshot)
             }
         }
-        await bench.measure("Forecast simulation", path: "StatisticsFeatureModel.simulate()", kind: .heavy, target: 1_000,
-                            iterations: max(3, bench.iterations / 4)) { _ in
-            await report.simulate()
-        }
     }
 
     // MARK: Item types

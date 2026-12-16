@@ -294,7 +294,7 @@ to study right now?
 - **Statistics** opens the scoped reports. Card counts and Maintaining progress
   appear under Memory, and review/time history appears under Activity.
 - When a daily limit defers new cards, the next-study message reports when more
-  become available. Workload scenarios explain the effect of introduction limits.
+  become available.
 - If cards in the scope have lapsed at least eight times, a one-line note says
   how many and offers **Review Affected Items**. This opens Browse filtered to the items
   that generated those cards. Select one or more rows and choose

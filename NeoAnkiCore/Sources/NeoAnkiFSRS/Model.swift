@@ -142,15 +142,6 @@ public enum ParameterClipper {
         guard values.count == Parameters.count, values.allSatisfy(\.isFinite) else { return false }
         return clip(values) == values
     }
-
-    /// Initial stability must preserve the rating ordering required by FSRS.
-    /// Clipping alone cannot make a pathological learned shape safe to promote.
-    public static func hasMonotonicInitialStability(_ values: [Float]) -> Bool {
-        guard values.count == Parameters.count, values.prefix(4).allSatisfy(\.isFinite) else {
-            return false
-        }
-        return zip(values.prefix(4), values.dropFirst().prefix(3)).allSatisfy(<=)
-    }
 }
 
 /// Scalar native Swift port of the FSRS-6 state transition in the pinned
@@ -209,23 +200,6 @@ public struct FSRS: Sendable {
         }
         guard state.stability.isFinite, state.difficulty.isFinite else { throw FSRSError.invalidInput }
         return state
-    }
-
-    public func historicalMemoryStates(
-        item: Item,
-        startingAt start: MemoryState? = nil
-    ) throws -> [MemoryState] {
-        guard item.reviews.allSatisfy({ $0.deltaT.isFinite && $0.deltaT >= 0 }) else {
-            throw FSRSError.invalidInput
-        }
-        var result: [MemoryState] = start.map { [$0] } ?? []
-        var state = start ?? MemoryState(stability: 0, difficulty: 0)
-        for (index, review) in item.reviews.enumerated() {
-            state = step(deltaT: review.deltaT, rating: review.rating, state: state, nth: index)
-            guard state.stability.isFinite, state.difficulty.isFinite else { throw FSRSError.invalidInput }
-            result.append(state)
-        }
-        return result
     }
 
     private func powerForgettingCurve(t: Float, stability: Float) -> Float {

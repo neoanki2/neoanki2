@@ -76,15 +76,6 @@ struct ReferenceModelTests {
         #expect(zip(smoothed, smoothed.dropFirst()).allSatisfy { $0 <= $1 })
     }
 
-    @Test func pathologicalLegacyInitialStabilityShapeIsNotPromotionSafe() {
-        var pathological = Parameters.defaults
-        pathological.replaceSubrange(0..<4, with: [
-            0.001, 37.308839839, 9.70342603, 41.456168391,
-        ])
-        #expect(ParameterClipper.isValid(pathological))
-        #expect(!ParameterClipper.hasMonotonicInitialStability(pathological))
-    }
-
     @Test func evaluationReturnsFiniteMetrics() throws {
         let histories = (0..<12).flatMap { card in
             DatasetBuilder.examples(cardID: "\(card)", history: [

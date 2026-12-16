@@ -5,8 +5,8 @@ import Foundation
 /// Decoding every card, folding every review into maturity, and reading every
 /// item took seconds on a large library, and any grade forced the whole read
 /// again. The projection is patched from the trigger-maintained `api_changes`
-/// journal instead: a grade re-reads one card, its review history, and its
-/// introduction rows. Anything the journal cannot vouch for (a missing or
+/// journal instead: a grade re-reads one card and its review history.
+/// Anything the journal cannot vouch for (a missing or
 /// rewritten anchor row, gaps, item-type or library changes, very large
 /// batches) rebuilds the projection from scratch, which is the previous read.
 struct StatisticsLibraryProjection {
@@ -17,17 +17,9 @@ struct StatisticsLibraryProjection {
 
     /// Inputs shared by every `StatisticsCard`. A change rebuilds them all.
     struct EntryInputs: Equatable {
-        var deckLimits: [UUID: Int]
         var templates: [UUID: String]
         var preset: SchedulerPreset?
         var weights: [UUID: [Double]]
-        var cohortParameters: [UUID: UUID?]
-        var global: UUID?
-    }
-
-    struct IntroductionFingerprint: Equatable {
-        let count: Int64
-        let maximumRowID: Int64
     }
 
     struct AssignmentFingerprint: Equatable {
@@ -38,21 +30,14 @@ struct StatisticsLibraryProjection {
 
     var anchor: Anchor?
     var cards: [UUID: Card] = [:]
-    /// Active (unreverted, post-origin) review logs of existing cards, in
-    /// review order, stamped with their append sequence.
-    var logs: [UUID: [ReviewLog]] = [:]
     var maintaining: Set<UUID> = []
     var itemDecks: [UUID: UUID] = [:]
     var itemTypeIDs: [UUID: UUID] = [:]
     var liveItems: Set<UUID> = []
-    var orderedItems: Set<UUID> = []
     var deletedItems: Set<UUID> = []
     var itemTypes: [ItemType] = []
     var assignments: [UUID: SchedulerCardHistory] = [:]
     var assignmentFingerprint: AssignmentFingerprint?
-    var introductions: [StatisticsIntroduction] = []
-    var introductionKeys: Set<String> = []
-    var introductionFingerprint: IntroductionFingerprint?
     var parameterSetIDs: Set<UUID> = []
     var weights: [UUID: [Double]] = [:]
     var entryInputs: EntryInputs?
@@ -133,20 +118,17 @@ extension SQLiteDatabase {
         var projection = StatisticsLibraryProjection()
         for card in try fetchAllCards() { projection.cards[card.id] = card }
         statisticsCache.readStatistics.decodedCards += projection.cards.count
-        projection.logs = try readStatisticsActiveLogs(cardIDs: nil)
-        for card in projection.cards.values where statisticsMaintaining(card, logs: projection.logs[card.id]) {
+        let logs = try readStatisticsActiveLogs(cardIDs: nil)
+        for card in projection.cards.values where statisticsMaintaining(card, logs: logs[card.id]) {
             projection.maintaining.insert(card.id)
         }
         for row in try query("SELECT id,deck_id,item_type_id FROM items;") {
             applyStatisticsItemRow(row, to: &projection)
         }
         projection.itemTypes = try fetchAllItemTypes()
-        projection.orderedItems = try statisticsOrderedItems(itemIDs: Set(projection.cards.values.map(\.itemID)))
         projection.deletedItems = try statisticsDeletedItems()
         projection.assignmentFingerprint = try statisticsAssignmentFingerprint()
         projection.assignments = try fetchSchedulerCardHistories()
-        projection.introductionFingerprint = try statisticsIntroductionFingerprint()
-        try appendStatisticsIntroductions(to: &projection, afterRowID: nil)
         return projection
     }
 
@@ -162,7 +144,6 @@ extension SQLiteDatabase {
         var changedItems: Set<UUID> = []
         var reviewIDs: [String] = []
         var revertIDs: [String] = []
-        var removals = false
         if previous != current {
             // A replaced or pruned journal no longer contains the old anchor
             // with its transaction, or has gaps after it.
@@ -185,24 +166,17 @@ extension SQLiteDatabase {
                     case .card:
                         guard let id = UUID(uuidString: change.resourceID) else { return false }
                         affectedCards.insert(id)
-                        if change.isTombstone { removals = true }
                     case .item:
                         guard let id = UUID(uuidString: change.resourceID) else { return false }
                         changedItems.insert(id)
                     case .review:
                         reviewIDs.append(change.resourceID)
-                        if change.isTombstone { removals = true }
                     case .reviewRevert:
                         revertIDs.append(change.resourceID)
-                        removals = true
-                    case .deck:
-                        // Deck deletions cascade to introductions; the
-                        // introduction fingerprint below catches that.
-                        if change.isTombstone { removals = true }
-                    case .media, .studyResponse, .itemTypeMembership, .portableTypeMapping, .schedulingSettings,
+                    case .deck, .media, .studyResponse, .itemTypeMembership, .portableTypeMapping, .schedulingSettings,
                          .course, .lessonProgress:
-                        // Scheduling settings, decks and limits are re-read on
-                        // every refresh; the others do not feed statistics.
+                        // Scheduling settings and decks are re-read on every
+                        // refresh; the others do not feed statistics.
                         break
                     case .library, .itemType, nil:
                         return false
@@ -288,7 +262,6 @@ extension SQLiteDatabase {
             let logs = try readStatisticsActiveLogs(cardIDs: affectedCards)
             for id in affectedCards {
                 projection.cards[id] = fetched[id]
-                projection.logs[id] = fetched[id] == nil ? nil : logs[id]
                 if let card = fetched[id], statisticsMaintaining(card, logs: logs[id]) {
                     projection.maintaining.insert(id)
                 } else {
@@ -311,34 +284,7 @@ extension SQLiteDatabase {
                     applyStatisticsItemRow(row, to: &projection)
                 }
             }
-            // Ordered-work membership can move between neighbours of an
-            // edited item, so re-read the derived relation for every card.
-            let ordered = try statisticsOrderedItems(itemIDs: Set(projection.cards.values.map(\.itemID)))
-            let moved = ordered.symmetricDifference(projection.orderedItems)
-            if !moved.isEmpty {
-                for card in projection.cards.values where moved.contains(card.itemID) {
-                    projection.pendingEntryCards.insert(card.id)
-                }
-            }
-            projection.orderedItems = ordered
             projection.deletedItems = try statisticsDeletedItems()
-        }
-        let introductions = try statisticsIntroductionFingerprint()
-        if introductions != projection.introductionFingerprint {
-            if !removals, let old = projection.introductionFingerprint, introductions.maximumRowID > old.maximumRowID,
-                let appended = try query(
-                    "SELECT COUNT(*) AS count FROM new_card_introductions WHERE rowid > ?;",
-                    bindings: [.int(old.maximumRowID)]
-                ).first?["count"] as? Int64, appended == introductions.count - old.count
-            {
-                // Every earlier row is still present; only rows were added.
-                try appendStatisticsIntroductions(to: &projection, afterRowID: old.maximumRowID)
-            } else {
-                projection.introductions = []
-                projection.introductionKeys = []
-                try appendStatisticsIntroductions(to: &projection, afterRowID: nil)
-            }
-            projection.introductionFingerprint = introductions
         }
         return true
     }
@@ -346,10 +292,6 @@ extension SQLiteDatabase {
     // MARK: Statistics cards
 
     private func refreshStatisticsEntries(_ projection: inout StatisticsLibraryProjection, rebuildingAll: Bool) throws {
-        let decks = try fetchAllDecks()
-        let deckLimits = Dictionary(uniqueKeysWithValues: decks.compactMap { deck in
-            deck.newCardsPerDay.map { (deck.id, $0) }
-        })
         let templates = projection.itemTypes.flatMap(\.templates)
         let templateLookup = Dictionary(
             templates.map { ($0.id, $0.interaction.rawValue) }, uniquingKeysWith: { a, _ in a })
@@ -363,11 +305,8 @@ extension SQLiteDatabase {
                 try fetchFSRSParameterSets().map { ($0.id, $0.weights) }, uniquingKeysWith: { a, _ in a })
             projection.parameterSetIDs = ids
         }
-        let cohorts = Dictionary(uniqueKeysWithValues: try fetchSchedulerCohorts().map { ($0.id, $0) })
         let inputs = StatisticsLibraryProjection.EntryInputs(
-            deckLimits: deckLimits, templates: templateLookup, preset: preset, weights: projection.weights,
-            cohortParameters: cohorts.mapValues(\.activeParameterSetID),
-            global: cohorts[SchedulerPersistenceConstants.globalCohortID]?.activeParameterSetID)
+            templates: templateLookup, preset: preset, weights: projection.weights)
         let changed = projection.pendingEntryCards
         projection.pendingEntryCards = []
         if !rebuildingAll, inputs == projection.entryInputs {
@@ -398,21 +337,12 @@ extension SQLiteDatabase {
             card.memoryParameterSetID.flatMap { inputs.weights[$0] } ?? preset?
             .activeParameterSetID.flatMap { inputs.weights[$0] }
             ?? FSRSScheduler.Parameters.defaultWeights
-        let activeID =
-            projection.assignments[card.id].flatMap { inputs.cohortParameters[$0.cohortID] ?? nil } ?? inputs.global
-            ?? preset?.activeParameterSetID
-        let futureWeights = activeID.flatMap { inputs.weights[$0] } ?? FSRSScheduler.Parameters.defaultWeights
         return StatisticsCard(
             card: card, itemTypeID: type, interaction: inputs.templates[card.templateID] ?? "Unknown",
             maintaining: projection.maintaining.contains(card.id),
             parameters: .init(
                 weights: weights, requestRetention: preset?.desiredRetention ?? 0.9,
-                maximumInterval: preset?.maximumIntervalDays ?? 36500),
-            newCardsPerDay: card.deckID.flatMap { inputs.deckLimits[$0] },
-            forecastParameters: .init(
-                weights: futureWeights, requestRetention: preset?.desiredRetention ?? 0.9,
-                maximumInterval: preset?.maximumIntervalDays ?? 36500),
-            orderedWork: projection.orderedItems.contains(card.itemID))
+                maximumInterval: preset?.maximumIntervalDays ?? 36500))
     }
 
     // MARK: Reads
@@ -466,10 +396,6 @@ extension SQLiteDatabase {
         projection.itemDecks[id] = (row["deck_id"] as? String).flatMap(UUID.init(uuidString:))
     }
 
-    private func statisticsOrderedItems(itemIDs: Set<UUID>) throws -> Set<UUID> {
-        Set(try studyRelations(itemIDs: itemIDs).compactMap { $0.value.work == nil ? nil : $0.key })
-    }
-
     private func statisticsDeletedItems() throws -> Set<UUID> {
         Set(
             try query(
@@ -497,33 +423,6 @@ extension SQLiteDatabase {
             cardID: card, cohortID: cohort, itemTypeIDAtAssignment: type, templateIDAtAssignment: template,
             historyOrigin: (row["history_origin"] as? Double).map(Date.init(timeIntervalSince1970:)),
             updatedAt: Date(timeIntervalSince1970: updatedAt))
-    }
-
-    private func statisticsIntroductionFingerprint() throws -> StatisticsLibraryProjection.IntroductionFingerprint {
-        let row = try query(
-            "SELECT COUNT(*) AS count, COALESCE(MAX(rowid), 0) AS maximum FROM new_card_introductions;"
-        ).first
-        return .init(count: row?["count"] as? Int64 ?? 0, maximumRowID: row?["maximum"] as? Int64 ?? 0)
-    }
-
-    /// Distinct (card, deck, study day) introductions, as the full query
-    /// returned them, appended in row order.
-    private func appendStatisticsIntroductions(
-        to projection: inout StatisticsLibraryProjection, afterRowID: Int64?
-    ) throws {
-        let filter = afterRowID == nil ? "" : " WHERE new_card_introductions.rowid > ?"
-        let rows = try query(
-            "SELECT review_logs.card_id, new_card_introductions.deck_id, new_card_introductions.study_day FROM new_card_introductions JOIN review_logs ON review_logs.id=new_card_introductions.review_log_id\(filter) ORDER BY new_card_introductions.rowid;",
-            bindings: afterRowID.map { [.int($0)] } ?? [])
-        for row in rows {
-            guard let card = (row["card_id"] as? String).flatMap(UUID.init(uuidString:)),
-                let day = row["study_day"] as? String
-            else { continue }
-            let deck = (row["deck_id"] as? String).flatMap(UUID.init(uuidString:))
-            let key = card.uuidString + "|" + (deck?.uuidString ?? "") + "|" + day
-            guard projection.introductionKeys.insert(key).inserted else { continue }
-            projection.introductions.append(.init(cardID: card, deckID: deck, studyDay: day))
-        }
     }
 
     private static func statisticsChunks(_ values: some Collection<String>) -> [[String]] {

@@ -28,12 +28,6 @@ extension ItemStore {
         }
     }
 
-    func runAutomaticSchedulingMaintenance(now: Date = .now) async {
-        automaticMaintenanceTask?.cancel()
-        automaticMaintenanceTask = nil
-        await performAutomaticSchedulingMaintenance(now: now)
-    }
-
     private func performAutomaticSchedulingMaintenance(now: Date = .now) async {
         guard !automaticMaintenanceIsRunning, !automaticMaintenanceSuspended else { return }
         automaticMaintenanceIsRunning = true

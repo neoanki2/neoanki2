@@ -169,7 +169,7 @@ struct IOSVocabularyJourneyTests {
 
     private func setUp(_ capture: WordCaptureModel, type: ItemType,
                        adjust: (inout [VocabularyFieldBinding]) -> Void = { _ in }) throws {
-        var bindings = VocabularyFieldBinding.setupDefaults(for: type, current: capture.configuration)
+        var bindings = VocabularyDeckConfiguration.suggestedBindings(for: type, existing: capture.configuration)
         adjust(&bindings)
         let configuration = VocabularyDeckConfiguration(dictionaryID: try #require(capture.dictionaryID),
                                                         deckID: try #require(capture.deckID),

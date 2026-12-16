@@ -3,6 +3,18 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import SwiftUI
 
+private struct VocabularyPackRootKey: EnvironmentKey {
+    static let defaultValue: URL? = nil
+}
+
+extension EnvironmentValues {
+    /// Root directory of the installed vocabulary packs, injected by each platform shell.
+    public var vocabularyPackRootURL: URL? {
+        get { self[VocabularyPackRootKey.self] }
+        set { self[VocabularyPackRootKey.self] = newValue }
+    }
+}
+
 /// Uses the editor's live field content without changing or saving that item.
 public struct VocabularyAuthoringEntry: View {
     @Environment(\.vocabularyPackRootURL) private var rootURL
@@ -38,7 +50,7 @@ public struct VocabularyAuthoringEntry: View {
                 let draft = VocabularySetDraft(term: .init(language: language, expression: seedExpression),
                                                meaning: "", meaningLanguage: "", sentence: "", deckID: deckID)
                 VocabularyComposerView(vocabulary: vocabulary, decks: features.vocabularyDecks, preset: draft,
-                                       packRoot: rootURL, restoreEditorDraft: true, onSaved: onSaved)
+                                       packRoot: rootURL, onSaved: onSaved)
             }
         }
     }

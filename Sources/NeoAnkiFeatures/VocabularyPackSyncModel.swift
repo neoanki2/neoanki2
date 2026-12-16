@@ -158,11 +158,6 @@ public final class VocabularyPackSyncModel {
         }
     }
 
-    public func localPacksChanged() async {
-        await reloadLocal()
-        await refresh()
-    }
-
     /// Installs a validated copy of a local package. `replacingExisting` replaces an installed
     /// pack with the same ID, as a catalog update does. Either way the pack then uploads to
     /// iCloud like an import, when sync is on.

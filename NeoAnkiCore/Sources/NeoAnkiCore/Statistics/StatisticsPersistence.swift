@@ -281,21 +281,14 @@ extension SQLiteDatabase {
         return "\(token.localRevision):\(token.dataVersion)"
     }
 
-    func statisticsSnapshot(readOnly: Bool) throws -> (StatisticsSource, [ReviewLog]) {
+    func statisticsSnapshot(readOnly: Bool) throws -> StatisticsSource {
         if !readOnly { try prepareStatisticsSnapshot() }
         return try inReadTransaction(refreshRelations: false) {
             // A writer may have committed between preparing evidence and
             // opening the snapshot. Never omit unpublished evidence.
             if readOnly, try statisticsEvidencePending() { throw DueProjectionNeedsRefresh() }
             try refreshStudyRelationsIfNeeded()
-            let library = try refreshStatisticsLibraryProjection()
-            let source = try readStatisticsSource(library)
-            let replay = source.cards.filter {
-                $0.card.memory.reps > 0 && $0.parameters.weights != $0.forecastParameters?.weights
-            }
-            // Parameter replay needs only the affected cards' active histories,
-            // already decoded by the projection in review order.
-            return (source, replay.flatMap { library.logs[$0.card.id] ?? [] })
+            return try readStatisticsSource(try refreshStatisticsLibraryProjection())
         }
     }
 
@@ -329,7 +322,7 @@ extension SQLiteDatabase {
         let itemTypes = library.itemTypes
         let templates = itemTypes.flatMap(\.templates)
         return StatisticsSource(
-            introductions: library.introductions, events: statisticsCache.events,
+            events: statisticsCache.events,
             segments: statisticsCache.segments, cards: library.entries, decks: decks, itemDecks: library.itemDecks,
             liveItems: library.liveItems, deletedItems: library.deletedItems, aliases: try learningTimeItemAliases(),
             trackingStartedAt: (try query("SELECT value FROM statistics_metadata WHERE key='started';")
@@ -348,29 +341,9 @@ extension ItemStore {
             try Task.checkCancellation()
             await Task.yield()
         }
-        var (source, replayLogs) = try await loadStatisticsSnapshot()
-        if !replayLogs.isEmpty || source.cards.contains(where: {
-            $0.card.memory.reps > 0 && $0.parameters.weights != $0.forecastParameters?.weights
-        }) {
-            let logs = Dictionary(grouping: replayLogs, by: \.cardID)
-            source.cards = source.cards.map { entry in
-                var result = entry
-                if entry.card.memory.reps > 0, let parameters = entry.forecastParameters,
-                    entry.parameters.weights != parameters.weights
-                {
-                    var memory =
-                        replayMemory(
-                            card: entry.card, logs: logs[entry.card.id, default: []], parameters: parameters)
-                        ?? .new(due: entry.card.memory.due)
-                    memory.due = entry.card.memory.due
-                    result.forecastMemory = memory
-                }
-                return result
-            }
-        }
-        return source
+        return try await loadStatisticsSnapshot()
     }
-    private func loadStatisticsSnapshot() async throws -> (StatisticsSource, [ReviewLog]) {
+    private func loadStatisticsSnapshot() async throws -> StatisticsSource {
         if statisticsReaderTask == nil {
             let url = databaseURL
             statisticsReaderTask = Task {

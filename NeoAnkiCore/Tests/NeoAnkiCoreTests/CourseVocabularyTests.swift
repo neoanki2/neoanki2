@@ -58,7 +58,7 @@ import Testing
     item.fields.append(.init(fieldID: list.id, value: .rows([row])))
     var migrated = original
     migrated.rowSelections = [.init(listID: list.id, rowID: row.id)]
-    #expect(VocabularySet.isCourseRecognition(DueCard(card: migrated, item: item, itemType: type, template: template)))
+    #expect(VocabularySet.courseRecognitionTemplate(in: type)?.id == template.id)
     let initial = try #require(VocabularySet.prompt(for: migrated, item: item, type: type))
     row.values.append(.init(fieldID: VocabularySet.importedRecognitionPrompt.id, value: .text(initial)))
     let listIndex = try #require(item.fields.firstIndex { $0.fieldID == list.id })
@@ -77,13 +77,22 @@ import Testing
 
     let receipt = try await store.submitReviewWithReceipt(cardID: original.id, rating: .easy, now: now)
     #expect(try await store.reviewLog(id: receipt.reviewLogID).vocabularyPrompt == initial)
-    let beforeRuby = item
     row.values[0].value = .rich([
         Span("ねこ", ruby: RubyAnnotation(reading: "ねこ"), language: "ja"),
         Span("が昼寝する。", language: "ja"),
     ])
     item.fields[listIndex].value = .rows([row])
-    let annotated = try VocabularySet.preservingCoursePrompt(from: beforeRuby, in: item, cards: [migrated], type: type)
+    // Earlier releases stored this anchor when ruby changed a course prompt's
+    // fingerprint. Existing libraries keep it, so seed that stored format.
+    let annotatedPrompt = try #require(VocabularySet.prompt(for: migrated, item: item, type: type))
+    #expect(annotatedPrompt != initial)
+    let anchor = try JSONSerialization.data(withJSONObject: [
+        "migrated": annotatedPrompt, "noFingerprintFallback": initial, "original": initial,
+    ], options: .sortedKeys)
+    let anchorIndex = try #require(row.values.firstIndex { $0.fieldID == VocabularySet.importedRecognitionPrompt.id })
+    row.values[anchorIndex].value = .text(String(decoding: anchor, as: UTF8.self))
+    item.fields[listIndex].value = .rows([row])
+    let annotated = item
     #expect(VocabularySet.prompt(for: migrated, item: annotated, type: type) == initial)
     let beforeStatus = try await store.vocabularyStatuses(language: "ja")
     _ = try await store.updateItem(annotated, now: now)
@@ -184,7 +193,7 @@ import Testing
     let words = try await store.createDeck(Deck(name: "Words"))
     let stray = try await addWord("いぬ", to: words.id, index: 0)
     try await database.migrateLegacyCoursesV43()
-    #expect(try await store.courseRecords().isEmpty)
+    #expect(try await store.database.fetchCourseRecords().isEmpty)
 
     // A recognized lesson forms a course from the vocabulary in its own deck only.
     let title = FieldDef(name: "Lesson", type: .text, isRequired: true)
@@ -203,12 +212,12 @@ import Testing
     let practiced = try await addWord("ねこ", to: course.id, index: 1)
     try await database.migrateLegacyCoursesV43()
 
-    let records = try await store.courseRecords()
+    let records = try await store.database.fetchCourseRecords()
     #expect(records.map(\.deckID) == [course.id])
     #expect(records.first?.definition.lessons == [CourseLesson(itemID: lesson.id, practiceItemIDs: [practiced])])
     #expect(records.first?.definition.practiceAudio == .sequential)
     #expect(try await store.courseDefinition(deckID: words.id) == nil)
-    #expect(try await store.courseMembership(itemID: stray) == nil)
+    #expect(try await store.database.fetchCourseMembership(itemID: stray) == nil)
     let sequential = try await store.studyCourseLessons(in: .allDecks)
         .filter { $0.practiceAudio == .sequential }.flatMap(\.practiceItemIDs)
     #expect(sequential == [practiced])

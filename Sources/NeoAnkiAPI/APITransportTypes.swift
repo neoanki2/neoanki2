@@ -143,8 +143,6 @@ enum APIJSON {
     }
 }
 
-struct EmptyResponse: Encodable, Sendable {}
-
 public struct APIPageInfo: Codable, Sendable, Equatable {
     public let nextCursor: String?
     public let limit: Int

@@ -584,9 +584,8 @@ public enum StatisticsEngine {
             }
         }
         let isHomeActivity = query.period == .today && query.scope == .allDecks && !query.studyTimeAttribution
-        let todayKey = StudyDay.key(for: now, rolloverMinutes: source.rollover, calendar: calendar)
         return StatisticsSnapshot(
-            todayIntroductions: source.introductions.filter { $0.studyDay == todayKey }, range: range, asOf: now, reviews: selected.reversed(), attentionReviews: Array(attention),
+            range: range, asOf: now, reviews: selected.reversed(), attentionReviews: Array(attention),
             reviewCount: selected.count,
             distinctCards: reviewedCardGroups.count,
             distinctItems: Set(selected.compactMap(\.itemID)).count,

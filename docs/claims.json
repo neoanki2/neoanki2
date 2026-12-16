@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "lastReviewedAt": "2026-12-16",
+  "lastReviewedAt": "2026-12-17",
   "media": {
     "article": "user/content-and-media.md",
     "source": "NeoAnkiCore/Sources/NeoAnkiCore/Media/MediaValidation.swift",
@@ -160,7 +160,6 @@
         "~/Library/Application Support/neoanki2/",
         "New Mac releases require Developer ID signing, Apple notarization, and production",
         "The Home summary is prepared while the app window opens",
-        "neoanki-poem-repair",
         "The Poem Deck and Prose Deck builders are included in the same app targets",
         "(Apple system frameworks only) do not raise those minimums.",
         "small Foundation-only module the iOS widget shares with the app"
@@ -235,7 +234,7 @@
         "one cell for every day in the selected year",
         "Hovering keeps following charts in place",
         "Explicit undo removes the review contribution",
-        "Scenarios never change actual cards, due dates, or settings"
+        "Due dates do not model repeated reviews or forgetting"
       ]
     },
     {

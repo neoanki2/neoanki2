@@ -31,12 +31,9 @@ private func canonical(_ source: StatisticsSource) -> [String] {
     for entry in source.cards {
         rows.append([
             "card", entry.card.id.uuidString, "\(entry.card)", entry.itemTypeID.uuidString, entry.interaction,
-            "\(entry.maintaining)", "\(entry.parameters)", "\(entry.newCardsPerDay.map(String.init) ?? "-")",
-            "\(entry.forecastParameters.map { "\($0)" } ?? "-")", "\(entry.forecastMemory.map { "\($0)" } ?? "-")",
-            "\(entry.orderedWork)",
+            "\(entry.maintaining)", "\(entry.parameters)",
         ].joined(separator: "|"))
     }
-    rows += source.introductions.map { "intro|\($0.cardID)|\($0.deckID?.uuidString ?? "-")|\($0.studyDay)" }.sorted()
     rows += source.events.map { "event|\($0.id)|\($0.kind)|\($0.cardID)" }
     rows += source.segments.map { "segment|\($0.id)" }
     rows += source.decks.map { "deck|\($0.id)|\($0.name)|\($0.newCardsPerDay.map(String.init) ?? "-")" }.sorted()
@@ -81,7 +78,7 @@ private func readerStatistics(_ store: ItemStore) async throws -> StatisticsProj
     let initial = try await readerStatistics(store)
     #expect(initial.fullRebuilds == 1)
 
-    // Grades across days, including lapses: memory, maturity, introductions.
+    // Grades across days, including lapses: memory and maturity.
     let cards = try await store.database.fetchAllCards()
     var lastReview: UUID?
     for day in 0..<6 {
@@ -119,7 +116,7 @@ private func readerStatistics(_ store: ItemStore) async throws -> StatisticsProj
     _ = try await store.createItem(basicItem("Added", deck: second.id), now: clock)
     try await expectMatch("create")
 
-    // Deck limits feed every card's entry.
+    // Deck edits are re-read on every refresh.
     var limited = try await store.deck(id: first.id)
     limited.newCardsPerDay = 3
     _ = try await store.updateDeck(limited)

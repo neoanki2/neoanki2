@@ -8,13 +8,8 @@ public final class StatisticsFeatureModel {
     public var query: StatisticsQuery
     public var section: StatisticsSection = .overview
     public private(set) var snapshot: StatisticsSnapshot?
-    public private(set) var baselineForecast: StatisticsForecast?
-    public private(set) var forecast: StatisticsForecast?
-    public var forecastRequest = StatisticsForecastRequest()
     public private(set) var isLoading = true
-    public private(set) var isForecasting = false
     public private(set) var error: String?
-    public private(set) var forecastError: String?
     public private(set) var rollover = StudyDay.defaultRolloverMinutes
     private let reads: StatisticsSourceCache
     private struct RefreshStamp: Equatable {
@@ -28,13 +23,10 @@ public final class StatisticsFeatureModel {
         let force: Bool
     }
     private var refreshRevision: RefreshStamp?
-    private var sourceRevision: String?
     private var previousQuery: StatisticsQuery?
     private var projectingQuery: StatisticsQuery?
     private var refreshPending: RefreshRequest?
     private var generation = 0
-    private var forecastTask: Task<(StatisticsForecast, StatisticsForecast?), Error>?
-    private var forecastGeneration = 0
     public convenience init(
         library: any LibraryRepository, scope: DeckScope = .allDecks, sessionID: UUID? = nil,
         statistics: (any LibraryStatistics)? = nil
@@ -115,9 +107,6 @@ public final class StatisticsFeatureModel {
             }
             let completedStamp = RefreshStamp(revision: loaded.revision,
                 day: StudyDay.key(for: now, rolloverMinutes: source.rollover, calendar: calendar), calendar: calendar)
-            if sourceRevision != loaded.revision || loaded.revision.isEmpty || previousQuery != requested
-                || refreshRevision != completedStamp { cancelForecast() }
-            sourceRevision = loaded.revision
             previousQuery = requested
             snapshot = result
             rollover = source.rollover
@@ -137,50 +126,5 @@ public final class StatisticsFeatureModel {
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
             await refresh(force: false)
         }
-    }
-    public func simulate() async {
-        guard let snapshot else { return }
-        cancelForecast()
-        isForecasting = true
-        forecastGeneration += 1
-        let token = forecastGeneration
-        let request = forecastRequest
-        let rollover = rollover
-        let task = Task.detached(priority: .userInitiated) {
-            let result = try StatisticsSimulator.simulate(
-                snapshot: snapshot, decks: snapshot.decks, request: request, rollover: rollover)
-            var baseline: StatisticsForecast?
-            if request.newCardsPerDay != nil || request.desiredRetention != nil {
-                var original = StatisticsForecastRequest()
-                original.days = request.days
-                original.seed = request.seed
-                baseline = try StatisticsSimulator.simulate(
-                    snapshot: snapshot, decks: snapshot.decks, request: original, rollover: rollover)
-            }
-            return (result, baseline)
-        }
-        forecastTask = task
-        do {
-            let result = try await task.value
-            if token == forecastGeneration {
-                forecast = result.0
-                baselineForecast = result.1
-                forecastError = nil
-            }
-        } catch is CancellationError {} catch {
-            if token == forecastGeneration { forecastError = UserFacingErrorMessages.message(from: error) }
-        }
-        if token == forecastGeneration {
-            isForecasting = false
-            forecastTask = nil
-        }
-    }
-    public func cancelForecast() {
-        forecastGeneration += 1
-        forecastTask?.cancel()
-        forecastTask = nil
-        isForecasting = false
-        forecast = nil
-        baselineForecast = nil
     }
 }

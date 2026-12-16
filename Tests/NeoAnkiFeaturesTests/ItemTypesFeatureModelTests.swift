@@ -1141,10 +1141,8 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
         _ = try await model.prepareSave()
     }
 
-    let impact = try await model.editingImpactForSelectedIncludedItemType()
+    let impact = try await model.editingImpactForIncludedItemType(id: included.id)
     #expect(impact == .init(itemCount: 0, deckCount: 0, unassignedItemCount: 0, deckPaths: ["Included"]))
-    let exactImpact = try await model.editingImpactForIncludedItemType(id: included.id)
-    #expect(exactImpact == impact)
     let duplicate = try await model.duplicateSelectedIncludedItemType(name: "Editable Study")
     #expect(duplicate.id != included.id)
     #expect(model.selectedItemTypeID == duplicate.id)

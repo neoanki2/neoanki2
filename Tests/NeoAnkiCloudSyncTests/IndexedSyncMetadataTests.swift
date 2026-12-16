@@ -123,8 +123,15 @@ private func legacyFixture(in directory: URL, baselineCount: Int, prioritized: S
         didCreateInitialBackup: true, didCompleteInitialMerge: true)
     metadata.inboundNeedingConfirmation = Set(staged.prefix(17).map(\.syncKey))
     metadata.prioritizedCardKeys = prioritized
-    try SyncMetadataStore.writeLegacyPropertyList(metadata, in: directory)
+    try writeLegacySyncMetadata(metadata, in: directory)
     return metadata
+}
+
+/// Writes `metadata` exactly as releases through 1.0.708 stored it.
+func writeLegacySyncMetadata(_ metadata: SyncMetadata, in directory: URL) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try PropertyListEncoder().encode(metadata)
+        .write(to: directory.appendingPathComponent("cloud-sync-metadata.plist"), options: .atomic)
 }
 
 private func temporaryDirectory() -> URL {
@@ -234,7 +241,7 @@ struct IndexedSyncMetadataMigrationTests {
         // An older release ran in between and rewrote the file smaller.
         let replacement = SyncMetadata(deviceID: "older", outboundCursor: 7,
             serverBaseline: ["card:only": record("card", "only", order: 1)])
-        try SyncMetadataStore.writeLegacyPropertyList(replacement, in: directory)
+        try writeLegacySyncMetadata(replacement, in: directory)
         let restarted = SyncMetadataStore(directory: directory)
         #expect(try await StoreContents(restarted) == StoreContents(replacement, baseline: replacement.serverBaseline!))
     }
@@ -262,7 +269,7 @@ struct IndexedSyncMetadataMigrationTests {
         try await Task.sleep(for: .milliseconds(20))
         let older = SyncMetadata(deviceID: "older", outboundCursor: 99,
             serverBaseline: ["card:after": record("card", "after", order: 1)])
-        try SyncMetadataStore.writeLegacyPropertyList(older, in: directory)
+        try writeLegacySyncMetadata(older, in: directory)
         let upgraded = SyncMetadataStore(directory: directory)
         let contents = try await StoreContents(upgraded)
         #expect(contents == StoreContents(older, baseline: older.serverBaseline!))

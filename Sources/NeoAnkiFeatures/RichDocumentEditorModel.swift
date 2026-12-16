@@ -275,24 +275,12 @@ public final class RichDocumentEditorModel {
         setInlines(DocumentInlineEditing.replacingSpans(in: current, with: spans), at: address, slot: slot)
     }
 
-    public func setAlignment(_ alignment: DocumentAlignment, at address: DocumentBlockAddress) {
-        update(address) { block in
-            if case let .paragraph(inlines, _) = block { block = .paragraph(inlines, alignment: alignment) }
-        }
-    }
-
     // MARK: Headings
 
     public func setHeadingLevel(_ level: Int, at address: DocumentBlockAddress) {
         let level = min(max(level, RichDocumentValidation.headingLevels.lowerBound), RichDocumentValidation.headingLevels.upperBound)
         update(address) { block in
             if case let .heading(inlines, _, number) = block { block = .heading(inlines, level: level, number: number) }
-        }
-    }
-
-    public func setHeadingNumber(_ number: Int?, at address: DocumentBlockAddress) {
-        update(address) { block in
-            if case let .heading(inlines, level, _) = block { block = .heading(inlines, level: level, number: number) }
         }
     }
 
@@ -327,15 +315,6 @@ public final class RichDocumentEditorModel {
             guard case .list(let style, let start, var items) = block, items.count > 1, items.indices.contains(item)
             else { return }
             items.remove(at: item)
-            block = .list(style: style, start: start, items: items)
-        }
-    }
-
-    public func moveListItem(at address: DocumentBlockAddress, item: Int, by offset: Int) {
-        update(address) { block in
-            guard case .list(let style, let start, var items) = block,
-                  items.indices.contains(item), items.indices.contains(item + offset) else { return }
-            items.swapAt(item, item + offset)
             block = .list(style: style, start: start, items: items)
         }
     }

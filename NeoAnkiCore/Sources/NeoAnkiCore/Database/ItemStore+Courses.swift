@@ -18,26 +18,13 @@ public extension ItemStore {
         try await database.removeCourse(deckID: deckID)
     }
 
-    func courseRecords() async throws -> [CourseRecord] {
-        try await database.fetchCourseRecords()
-    }
-
     /// The deck's lessons in course order with reading progress.
     func courseLessons(deckID: UUID) async throws -> [CourseLessonStatus] {
         try await database.fetchCourseLessons(deckID: deckID)
     }
 
-    /// Nil when the item belongs to no course.
-    func courseMembership(itemID: UUID) async throws -> CourseMembership? {
-        try await database.fetchCourseMembership(itemID: itemID)
-    }
-
     func setCourseLessonRead(_ itemID: UUID, isRead: Bool, asOf now: Date = .now) async throws {
         try await database.setCourseLessonRead(itemID, isRead: isRead, at: now)
-    }
-
-    func courseLessonProgress(itemID: UUID) async throws -> CourseLessonProgress? {
-        try await database.fetchLessonProgress(itemID: itemID)
     }
 
     /// The built-in Lesson type, created on first use.

@@ -166,7 +166,7 @@ private func item(
     )
 
     await #expect(throws: MediaError.sandboxViolation) {
-        try await context.media.removeOrphan(hostile)
+        _ = try await context.media.collectOrphan(hostile)
     }
     #expect(FileManager.default.fileExists(atPath: sentinel.path))
 }

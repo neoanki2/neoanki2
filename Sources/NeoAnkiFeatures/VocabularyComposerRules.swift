@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
@@ -184,74 +183,5 @@ public enum VocabularyComposerRules {
                              sentence: String, sourcedSentence: String?) -> WordChangeReset {
         guard sourcedWord != next, !previous.isEmpty else { return .none }
         return .init(clearsForm: true, clearsSourcedSentence: sentence == sourcedSentence)
-    }
-
-    // MARK: Drafts from the original context authoring flow
-
-    /// The file name of an unfinished draft from the original context authoring flow, or nil when
-    /// the composer opened with a word of its own. A blank composer reads the general draft; one
-    /// opened from an editor draft reads the draft saved for that word and deck.
-    public static func legacyDraftFileName(word: String, editorDraft: VocabularySetDraft?) -> String? {
-        guard word.isEmpty || word == editorDraft?.term.expression else { return nil }
-        guard let seed = editorDraft, !word.isEmpty else { return "draft.json" }
-        let key = "\(seed.term.expression)||\(seed.deckID?.uuidString ?? "")"
-        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        return "draft-\(digest).json"
-    }
-
-    /// An unfinished draft as the original context authoring flow saved it.
-    public struct LegacyContextDraft: Decodable, Sendable {
-        public let target: ContextTarget
-        public let sourceSentence: String
-        public let deckID: UUID?
-        public let examples: [ContextExample]
-        public let groupID: UUID
-    }
-
-    /// What the composer fills in from a legacy draft.
-    public struct LegacyDraftRestoration: Equatable, Sendable {
-        /// A selected example, applied as a sentence with a source.
-        public struct Example: Equatable, Sendable {
-            public let sentence: String
-            public let form: String?
-            public let source: String
-        }
-
-        public let word: String
-        public let language: String
-        /// The draft's deck, when it is still one of the composer's decks.
-        public let deckID: UUID?
-        /// The selected example; without one, `sentence` is restored as typed.
-        public let example: Example?
-        public let sentence: String
-        public let meaning: String
-        /// Set to the learning language when a meaning is restored; nil keeps the current one.
-        public let meaningLanguage: String?
-    }
-
-    /// The draft's word, deck, meaning, and its first selected example that needs no meaning check,
-    /// or nil for a draft without a word.
-    public static func restoration(of saved: LegacyContextDraft, deckIDs: Set<UUID>) -> LegacyDraftRestoration? {
-        let word = saved.target.expression, language = saved.target.language
-        guard !word.isEmpty else { return nil }
-        let deckID = saved.deckID.flatMap { deckIDs.contains($0) ? $0 : nil }
-        let example: LegacyDraftRestoration.Example?
-        let sentence: String
-        let meaning: String
-        if let selected = saved.examples.first(where: { $0.isSelected && !$0.needsMeaningCheck }) {
-            let form = VocabularySentenceForms.locate(word, in: selected.sentence, language: language,
-                                                      forms: saved.target.forms)?.sentenceForm
-            let source = [selected.provenance.sourceName, selected.provenance.attribution, selected.provenance.sourceURL]
-                .compactMap { $0 }.joined(separator: " · ")
-            example = .init(sentence: selected.sentence, form: form, source: source)
-            sentence = selected.sentence
-            meaning = selected.meaning ?? saved.target.meaning
-        } else {
-            example = nil
-            sentence = saved.sourceSentence
-            meaning = saved.target.meaning
-        }
-        return .init(word: word, language: language, deckID: deckID, example: example, sentence: sentence,
-                     meaning: meaning, meaningLanguage: meaning.isEmpty ? nil : language)
     }
 }

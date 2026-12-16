@@ -354,10 +354,12 @@ public struct FSRSPromotionPolicy: Sendable {
         guard context.lastCompletedAt != nil else {
             return isInitiallyEligible ? .initial : nil
         }
-        if context.newTargetCount >= 100 { return .dataBurst }
+        if context.newTargetCount >= FSRSOptimizationSchedule.defaultMinimumNewReviewLogs {
+            return .dataBurst
+        }
         if context.newTargetCount > 0,
            let lastCompletedAt = context.lastCompletedAt,
-           now.timeIntervalSince(lastCompletedAt) >= 30 * 86_400 {
+           now.timeIntervalSince(lastCompletedAt) >= FSRSOptimizationSchedule.defaultStaleInterval {
             return .maximumStale
         }
         return nil

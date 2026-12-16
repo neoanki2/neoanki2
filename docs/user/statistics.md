@@ -43,8 +43,8 @@ reads the full history in the background and can be left at any time.
 - **Memory:** current card progress, recall, Maintaining history, introduction
   cohorts, stability/difficulty/recall/interval/lapse distributions, calibration,
   and cards worth inspecting.
-- **Workload:** actual scheduled due dates and backlog, estimated minutes,
-  and read-only scenarios.
+- **Workload:** actual scheduled due dates and backlog, overdue backlog age,
+  and estimated minutes for today.
 
 The **Activity by deck** charts in **Overview** follow the **Period** picker.
 They show study time and distinct cards reviewed. Subdeck activity rolls up
@@ -130,22 +130,12 @@ is limited to the evidence saved by those app versions. The definitions in this
 guide explain those limits; the Statistics screen has no separate explanatory
 footer.
 
-## Workload scenarios
+## Workload
 
-Scheduled cards show **current due dates**, with backlog in today's bucket.
-The scope home's **View Backlog** link opens this section for the same scope,
-where **Overdue backlog age** groups overdue cards by how late they are.
-This differs from a simulated forecast, which includes repeated reviews and
-forgetting. Estimated minutes use your median usable attempt duration.
-
-Run a 30- or 90-day scenario with configured settings, zero/custom new-card pace,
-or a chosen desired retention. Changed scenarios are compared with current
-settings. Existing due dates stay fixed; changed retention applies after the
-next simulated review. Deck and parent limits, today's consumed introductions,
-and finite unseen-card inventory still apply.
-
-Scenarios assume all due work is completed each day. Successful grades use
-sufficient applicable history; otherwise remembered responses assume Good.
-Acquisition and immediate repair also assume Good. Bands show the 10th–90th
-percentile of model outcomes, not guarantees about your future performance.
-Scenarios never change actual cards, due dates, or settings, and can be canceled.
+Scheduled cards show **current due dates** for the next year, with backlog in
+today's bucket. The scope home's **View Backlog** link opens this section for
+the same scope, where **Overdue backlog age** groups overdue cards by how late
+they are. Due dates do not model repeated reviews or forgetting, so future
+workload can be higher than they show. The estimated minutes for today's
+scheduled cards use your median usable attempt duration; repeated attempts can
+add work.

@@ -417,11 +417,6 @@ public final class ItemTypesFeatureModel {
         return saved
     }
 
-    public func editingImpactForSelectedIncludedItemType() async throws -> ItemTypeEditingImpact {
-        guard let selectedItemTypeID else { throw ItemTypesFeatureError.noSelection }
-        return try await editingImpactForIncludedItemType(id: selectedItemTypeID)
-    }
-
     /// Prepares the exact deck-provided definition named by the initiating UI
     /// action, independent of later navigator selection changes.
     public func editingImpactForIncludedItemType(id: UUID) async throws -> ItemTypeEditingImpact {
@@ -430,12 +425,6 @@ public final class ItemTypesFeatureModel {
             throw ItemTypesFeatureError.includedItemTypeRequired
         }
         return try await library.itemTypeEditingImpact(id: id)
-    }
-
-    @discardableResult
-    public func unlockSelectedItemType() async throws -> ItemType {
-        guard let selectedItemTypeID else { throw ItemTypesFeatureError.noSelection }
-        return try await unlockItemType(id: selectedItemTypeID)
     }
 
     /// Unlocks the exact definition authorized by a shell confirmation. The

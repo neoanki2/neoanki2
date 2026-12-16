@@ -56,10 +56,8 @@ public final class LearningTimeTracker {
 
     private var recordedMilliseconds: Int64 = 0
     public var sessionMilliseconds: Int64 { recordedMilliseconds + Int64((accumulatedSeconds * 1000).rounded()) }
-    public private(set) var isManuallyPaused = false
     public private(set) var isIdle = false
     public private(set) var persistenceError: String?
-    public var isPaused: Bool { isManuallyPaused || isIdle }
 
     private let library: (any LibraryLearningTime)?
     private let clock: LearningTimeClock
@@ -140,9 +138,6 @@ public final class LearningTimeTracker {
     public func setMediaActive(_ value: Bool) {
         transition { mediaActive = value; lastInteraction = clock.instant(); isIdle = false }
     }
-    public func togglePause() {
-        transition { isManuallyPaused.toggle(); lastInteraction = clock.instant(); isIdle = false }
-    }
     public func interaction() {
         settle()
         if isIdle { emit(); segmentStart = clock.date() }
@@ -161,7 +156,7 @@ public final class LearningTimeTracker {
         setVisible(false); emit(); await flush()
     }
 
-    private var eligible: Bool { visible && active && !busy && !editing && !isManuallyPaused && itemID != nil && cardID != nil }
+    private var eligible: Bool { visible && active && !busy && !editing && itemID != nil && cardID != nil }
     private func settle() {
         let now = clock.instant()
         defer { lastInstant = now }

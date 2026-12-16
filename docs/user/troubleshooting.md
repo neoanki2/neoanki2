@@ -37,7 +37,7 @@ Check the scope, period, session, and advanced filters. Statistics retains the
 last successful report when a refresh fails; choose **Retry** after resolving the
 reported issue. Coverage notes identify unavailable legacy classifications,
 ambiguous old reverts, and measurements that started with updated apps. An
-estimated probability or scenario is different from an observed review count.
+estimated probability is different from an observed review count.
 
 ## Learning time is missing or still saving
 

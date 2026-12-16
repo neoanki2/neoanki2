@@ -1099,25 +1099,6 @@ public actor ItemStore {
         }
     }
 
-    private func fetchCardStates(
-        for scope: DeckScope,
-        persisted: [PersistedItem]
-    ) async throws -> [UUID: ItemCardState] {
-        switch scope {
-        case .allDecks:
-            return try await database.fetchItemCardStates()
-        case .unassigned:
-            return try await database.fetchItemCardStatesUnassigned()
-        case let .deck(deckID, includeDescendants):
-            if includeDescendants {
-                let tree = try await deckTreeSummaries()
-                let deckIDs = DeckTree.descendantIDs(of: deckID, in: tree)
-                return try await database.fetchItemCardStates(deckIDs: deckIDs)
-            }
-            return try await database.fetchItemCardStates(deckIDs: [deckID])
-        }
-    }
-
     /// Drops projected rows whose item type no longer decodes or validates.
     /// Only the quarantined types are read, so an intact library skips this.
     private func browsableRows(
@@ -1298,49 +1279,7 @@ public actor ItemStore {
         fsrsParameters
     }
 
-    /// Fits and persists scheduler weights for this store's profile.
-    ///
-    /// Only active, decodable review logs participate. The minimum-data gate
-    /// is based on repeated-review outcomes rather than raw log rows.
-    @discardableResult
-    func optimizeScheduling(
-        minimumObservations: Int = 100,
-        now: Date = .now
-    ) async throws -> FSRSOptimizationResult {
-        if let result = try await runAutomaticFSRSOptimization(
-            minimumObservations: minimumObservations,
-            now: now,
-            enforceCadence: false
-        ) {
-            return result
-        }
-        let observations = max(0, try await database.countActiveReviewLogs() - 1)
-        throw FSRSOptimizationError.insufficientData(
-            required: max(FSRSOptimizer.defaultMinimumObservations, minimumObservations),
-            available: observations
-        )
-    }
-
-    /// Continues tuning after sufficient new evidence or the maintenance
-    /// interval, and reports nothing when history is unchanged or ineligible.
-    ///
-    /// This is the automatic path: study ends, this runs, and the learner is
-    /// never asked to decide when their scheduler should be tuned. A session
-    /// that adds no positive-elapsed outcome costs no fit.
-    @discardableResult
-    func optimizeSchedulingIfNeeded(
-        schedule: FSRSOptimizationSchedule = FSRSOptimizationSchedule(),
-        minimumObservations: Int = FSRSOptimizer.defaultMinimumObservations,
-        now: Date = .now
-    ) async throws -> FSRSOptimizationResult? {
-        _ = schedule // Source-compatible; versioned cadence is policy-owned.
-        return try await runAutomaticFSRSOptimization(
-            minimumObservations: minimumObservations,
-            now: now
-        )
-    }
-
-    /// What the most recent automatic or explicit fit saw, if any.
+    /// What the most recent automatic fit saw, if any.
     public func lastOptimizationAttempt() async throws -> FSRSOptimizationSchedule.Attempt? {
         guard
             let stored = try await database.metadataValue(forKey: optimizationAttemptMetadataKey),

@@ -241,15 +241,6 @@ private final class ObservationChangeProbe: @unchecked Sendable {
     #expect(draft == "Longer source")
 }
 
-@Test @MainActor func dynamicFieldSessionsAreIndependentAndRetireWithTheirRecords() {
-    let sessions = PlainTextEditorSessions()
-    let author = sessions.session(for: "author")
-    #expect(sessions.session(for: "author") === author)
-    #expect(sessions.session(for: "title") !== author)
-    sessions.retain(identifiers: ["title"])
-    #expect(sessions.session(for: "author") !== author)
-}
-
 @Test @MainActor func actualUndoDispatchNeverFallsThroughAnEmptyTextHistory() {
     let text = PlainTextView(frame: .zero, textContainer: nil)
     text.allowsUndo = true

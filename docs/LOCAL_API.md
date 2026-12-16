@@ -1049,7 +1049,7 @@ the stream URL are forbidden. Revocation and server shutdown close streams.
 
 The following are intentionally deferred and do not gate version 1:
 
-- **POST-001:** aggregate review, retention, workload, and forecast statistics;
+- **POST-001:** aggregate review, retention, and workload statistics;
 - **POST-002:** safe settings reads and updates, including study-day rollover;
 - **POST-003:** UI navigation such as showing an item or starting study;
 - **POST-004:** historical review import with separate elevated authorization;

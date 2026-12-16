@@ -4,10 +4,6 @@ import Foundation
 import OSLog
 import SQLite3
 
-private struct SchedulerWeightEnvelope: Decodable {
-    let weights: [Double]
-}
-
 public enum DatabaseError: Error, Sendable, Equatable, LocalizedError {
     case openFailed(String)
     case executeFailed(String)
@@ -1953,42 +1949,6 @@ actor SQLiteDatabase {
         )
     }
 
-    func portableItemTypeMappings(originLibraryID: UUID, originTypeID: UUID) throws
-        -> [(digest: String, localTypeID: UUID)]
-    {
-        try query(
-            """
-            SELECT schema_digest, local_type_id FROM portable_item_type_mappings
-            WHERE origin_library_id = ? AND origin_type_id = ? ORDER BY rowid;
-            """,
-            bindings: [.text(originLibraryID.uuidString), .text(originTypeID.uuidString)]
-        ).compactMap { row in
-            guard let digest = row["schema_digest"] as? String,
-                  let local = (row["local_type_id"] as? String).flatMap(UUID.init(uuidString:))
-            else { return nil }
-            return (digest, local)
-        }
-    }
-
-    func portableItemTypeOrigin(localTypeID: UUID) throws
-        -> (libraryID: UUID, typeID: UUID, digest: String)?
-    {
-        let rows = try query(
-            """
-            SELECT origin_library_id, origin_type_id, schema_digest
-            FROM portable_item_type_mappings WHERE local_type_id = ?
-            ORDER BY rowid LIMIT 1;
-            """,
-            bindings: [.text(localTypeID.uuidString)]
-        )
-        guard let row = rows.first,
-              let library = (row["origin_library_id"] as? String).flatMap(UUID.init(uuidString:)),
-              let type = (row["origin_type_id"] as? String).flatMap(UUID.init(uuidString:)),
-              let digest = row["schema_digest"] as? String
-        else { return nil }
-        return (library, type, digest)
-    }
-
     func allPortableItemTypeMappings() throws -> [PortableDeckTypeMapping] {
         try query(
             """
@@ -2112,13 +2072,6 @@ actor SQLiteDatabase {
                 .blob(data),
             ]
         )
-    }
-
-    func insertLibraryItemType(_ itemType: ItemType) throws {
-        try inTransaction {
-            try insertItemType(itemType)
-            try markItemTypeAsLibrary(itemType.id)
-        }
     }
 
     func markItemTypeAsLibrary(_ id: UUID) throws {
@@ -2626,20 +2579,6 @@ actor SQLiteDatabase {
         try execute(
             "DELETE FROM decks WHERE id = ?;",
             bindings: [.text(id.uuidString)]
-        )
-    }
-
-    func reparentChildDecks(from parentID: UUID, to newParentID: UUID?) throws {
-        try execute(
-            """
-            UPDATE decks
-            SET parent_id = ?
-            WHERE parent_id = ?;
-            """,
-            bindings: [
-                newParentID.map { .text($0.uuidString) } ?? .null,
-                .text(parentID.uuidString),
-            ]
         )
     }
 
@@ -3476,34 +3415,6 @@ actor SQLiteDatabase {
         }
     }
 
-    private func deleteReviewHistory(cardIDs: [UUID]) throws {
-        guard !cardIDs.isEmpty else { return }
-        let placeholders = Array(repeating: "?", count: cardIDs.count).joined(separator: ", ")
-        let bindings = cardIDs.map { Binding.text($0.uuidString) }
-        try execute(
-            """
-            DELETE FROM new_card_introductions
-            WHERE review_log_id IN (
-                SELECT id FROM review_logs WHERE card_id IN (\(placeholders))
-            );
-            """,
-            bindings: bindings
-        )
-        try execute(
-            """
-            DELETE FROM review_reverts
-            WHERE review_log_id IN (
-                SELECT id FROM review_logs WHERE card_id IN (\(placeholders))
-            );
-            """,
-            bindings: bindings
-        )
-        try execute(
-            "DELETE FROM review_logs WHERE card_id IN (\(placeholders));",
-            bindings: bindings
-        )
-    }
-
     func insertItem(_ item: Item, createdAt: Date, updatedAt: Date) throws {
         let fields = try encode(item.fields)
         let tags = try encode(item.tags)
@@ -3718,65 +3629,6 @@ actor SQLiteDatabase {
         return (rows.first?["next_due_at"] as? Double).map {
             Date(timeIntervalSince1970: $0)
         }
-    }
-
-    /// Card counts and rolled-up scheduling state for every item, read in one
-    /// scan. Browsing a few thousand items otherwise costs a query per row.
-    func fetchItemCardStates() throws -> [UUID: ItemCardState] {
-        foldItemCardStates(
-            try query(
-                """
-                SELECT cards.item_id, cards.phase, cards.due_at, cards.lapses,
-                       cards.is_suspended,
-                       COALESCE(card_attention_acknowledgements.acknowledged_lapses, -1)
-                           AS acknowledged_lapses
-                FROM cards
-                LEFT JOIN card_attention_acknowledgements
-                  ON card_attention_acknowledgements.card_id = cards.id
-                ORDER BY item_id ASC, due_at ASC;
-                """
-            )
-        )
-    }
-
-    func fetchItemCardStates(deckIDs: Set<UUID>) throws -> [UUID: ItemCardState] {
-        guard !deckIDs.isEmpty else { return [:] }
-        let sortedIDs = deckIDs.sorted { $0.uuidString < $1.uuidString }
-        let placeholders = Array(repeating: "?", count: sortedIDs.count).joined(separator: ", ")
-        return foldItemCardStates(
-            try query(
-                """
-                SELECT cards.item_id, cards.phase, cards.due_at, cards.lapses,
-                       cards.is_suspended,
-                       COALESCE(card_attention_acknowledgements.acknowledged_lapses, -1)
-                           AS acknowledged_lapses
-                FROM cards
-                LEFT JOIN card_attention_acknowledgements
-                  ON card_attention_acknowledgements.card_id = cards.id
-                WHERE cards.deck_id IN (\(placeholders))
-                ORDER BY item_id ASC, due_at ASC;
-                """,
-                bindings: sortedIDs.map { .text($0.uuidString) }
-            )
-        )
-    }
-
-    func fetchItemCardStatesUnassigned() throws -> [UUID: ItemCardState] {
-        foldItemCardStates(
-            try query(
-                """
-                SELECT cards.item_id, cards.phase, cards.due_at, cards.lapses,
-                       cards.is_suspended,
-                       COALESCE(card_attention_acknowledgements.acknowledged_lapses, -1)
-                           AS acknowledged_lapses
-                FROM cards
-                LEFT JOIN card_attention_acknowledgements
-                  ON card_attention_acknowledgements.card_id = cards.id
-                WHERE cards.deck_id IS NULL
-                ORDER BY item_id ASC, due_at ASC;
-                """
-            )
-        )
     }
 
     func fetchItemCardStates(itemIDs: [UUID]) throws -> [UUID: ItemCardState] {
@@ -4960,62 +4812,6 @@ actor SQLiteDatabase {
               let sequence = row["sequence"] as? Int64
         else { return nil }
         return try decode(ReviewLog.self, from: data).withSequence(sequence)
-    }
-
-    func fetchSchedulerParameters(profileID: String) throws -> FSRSScheduler.Parameters? {
-        let rows = try query(
-            """
-            SELECT parameters
-            FROM scheduler_params
-            WHERE profile_id = ?
-            LIMIT 1;
-            """,
-            bindings: [.text(profileID)]
-        )
-        guard let row = rows.first, let data = payload(row, "parameters") else { return nil }
-        guard let parameters = try? decoder.decode(FSRSScheduler.Parameters.self, from: data) else {
-            return nil
-        }
-        if let envelope = try? decoder.decode(SchedulerWeightEnvelope.self, from: data),
-           envelope.weights.count == 19 {
-            // Make the 19→21 migration durable while preserving the row's
-            // optimization timestamp, sample count, and loss metadata.
-            try execute(
-                "UPDATE scheduler_params SET parameters = ? WHERE profile_id = ?;",
-                bindings: [.blob(try encode(parameters)), .text(profileID)]
-            )
-        }
-        return parameters
-    }
-
-    func saveSchedulerParameters(
-        _ parameters: FSRSScheduler.Parameters,
-        profileID: String,
-        optimizedAt: Date,
-        sampleCount: Int,
-        logLoss: Double
-    ) throws {
-        let data = try encode(parameters)
-        try execute(
-            """
-            INSERT INTO scheduler_params (
-                profile_id, parameters, optimized_at, sample_count, log_loss
-            )
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(profile_id) DO UPDATE SET
-                parameters = excluded.parameters,
-                optimized_at = excluded.optimized_at,
-                sample_count = excluded.sample_count,
-                log_loss = excluded.log_loss;
-            """,
-            bindings: [
-                .text(profileID),
-                .blob(data),
-                .double(optimizedAt.timeIntervalSince1970),
-                .int(Int64(sampleCount)),
-                .double(logLoss),
-            ]
-        )
     }
 
     // MARK: - Versioned scheduler persistence
@@ -6304,25 +6100,6 @@ actor SQLiteDatabase {
         return Int(count)
     }
 
-    /// Counts every log an automatic fit would draw on, across all cards. This
-    /// is the whole cost of deciding whether to fit at all.
-    func countActiveReviewLogs() throws -> Int {
-        let rows = try query(
-            """
-            SELECT COUNT(*) AS count
-            FROM review_logs
-            JOIN cards ON cards.id = review_logs.card_id
-            LEFT JOIN review_reverts
-                ON review_reverts.review_log_id = review_logs.id
-            WHERE review_reverts.id IS NULL
-              AND (cards.scheduling_history_origin IS NULL
-                   OR review_logs.reviewed_at >= cards.scheduling_history_origin);
-            """
-        )
-        guard let count = rows.first?["count"] as? Int64 else { return 0 }
-        return Int(count)
-    }
-
     func fetchItem(id: UUID) throws -> PersistedItem? {
         let rows = try query(
             """
@@ -6367,15 +6144,6 @@ actor SQLiteDatabase {
         }
 
         return persisted
-    }
-
-    func countCards(for itemID: UUID) throws -> Int {
-        let rows = try query(
-            "SELECT COUNT(*) AS count FROM cards WHERE item_id = ?;",
-            bindings: [.text(itemID.uuidString)]
-        )
-        guard let count = rows.first?["count"] as? Int64 else { return 0 }
-        return Int(count)
     }
 
     func fetchItems() throws -> [PersistedItem] {
@@ -6646,19 +6414,6 @@ actor SQLiteDatabase {
             bindings: [.text(itemID.uuidString)]
         )
         return try rows.map { try decodeCard(from: $0) }
-    }
-
-    func deleteCards(itemID: UUID, templateID: UUID) throws {
-        try execute(
-            """
-            DELETE FROM cards
-            WHERE item_id = ? AND template_id = ?;
-            """,
-            bindings: [
-                .text(itemID.uuidString),
-                .text(templateID.uuidString),
-            ]
-        )
     }
 
     func deleteCard(id: UUID) throws {
@@ -7189,21 +6944,6 @@ actor SQLiteDatabase {
         try execute(
             "DELETE FROM media_assets WHERE hash = ? AND ref_count = 0;",
             bindings: [.text(hash)]
-        )
-    }
-
-    func updateCardSkill(_ cardID: UUID, skill: Skill) throws {
-        let skillData = try encode(skill)
-        try execute(
-            """
-            UPDATE cards
-            SET skill = ?
-            WHERE id = ?;
-            """,
-            bindings: [
-                .blob(skillData),
-                .text(cardID.uuidString),
-            ]
         )
     }
 

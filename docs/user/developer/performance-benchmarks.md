@@ -71,11 +71,9 @@ These are release builds on an Apple silicon Mac, measured against a library
 with 27,022 cards, 17,131 items, 37 decks, and 20,735 reviews. "Before" is the
 `origin/main` base of `perf/interaction-benchmarks`.
 
-The Statistics, forecast, and workload rows were measured again for
-`perf/round2-statistics`. Their "Before" is the end of
-`perf/interaction-benchmarks`, and their "After" is that branch. Other agents
-were benchmarking on the same Mac at the time, so the parallel forecast in
-particular varied between about 410 and 680 ms.
+The Statistics rows were measured again for `perf/round2-statistics`. Their
+"Before" is the end of `perf/interaction-benchmarks`, and their "After" is that
+branch.
 
 Cells marked "not comparable" come from the first harness version, which
 exhausted the study queue, measured freshly constructed models, or used the
@@ -163,7 +161,6 @@ same machine load. "Refresh after study" is from separate full runs.
 | Statistics after a grade | mac+ios | `StatisticsFeatureModel.refresh after one review commit` | 3776 / 3978 | 265 / 276 | 200 | over |
 | Statistics section derivations (All Time) | mac+ios | `StatisticsView section bodies: series filters, review splits, years` | 0.38 / 0.56 | 0.36 / 0.38 | 50 | ok |
 | Statistics body export document (All Time) | mac+ios | `StatisticsView.body → StatisticsCSV(snapshot.csv)` | 3.6 / 4.0 | 3.6 / 3.7 | 50 | ok |
-| Forecast simulation | mac+ios | `StatisticsFeatureModel.simulate()` | 2249 / 2250 | 679 / 689 | 1000 | at-risk-iphone |
 | Open item type studio | mac+ios | `ItemTypesFeatureModel.load + select + beginEditing` | 2.9 / 3.1 | 2.8 / 2.9 | 200 | ok |
 | Save item type (unchanged) | mac+ios | `ItemTypesFeatureModel.prepareSave + commitSave` | 52.8 / 1954 | 47.0 / 862 | 200 | over |
 | Type chooser for deck | mac+ios | `LibraryFeatureFactory.authoring.choices(for:)` | 3.7 / 18.0 | 2.6 / 46.6 | 200 | ok |
@@ -313,17 +310,6 @@ projection, and load inflated it the most. The rows that set first paint are
   20,000-row batches, in their original order, and the event read can be
   cancelled between batches. Guard:
   `parallelPayloadDecodingMatchesASequentialDecodeInOrder`.
-- **Forecast and workload simulation.** The 32 seeded runs are independent,
-  so they now run in parallel. Each run checks for cancellation. Schedulers,
-  day boundaries, deck-limit chains, interval-variation keys, and each card's
-  starting retrievability are prepared once per forecast instead of once per
-  run and day. The results are bit-identical. Deck Settings now starts its
-  first workload projection at once and debounces later edits by 100 ms
-  instead of 350 ms. Guards:
-  `NeoAnkiCore/Tests/NeoAnkiCoreTests/StatisticsForecastEquivalenceTests.swift`
-  checks the forecast and the deck projection against a copy of the
-  sequential simulator, and checks that cancellation stops the runs. Also
-  `workloadPreviewStartsAtOnceAndDebouncesOnlyLaterEdits`.
 - **Grade, skip, and change grade onto a new card.** Before showing a new card,
   Study asks whether it is still admitted today. That ran the whole eligibility
   query, ranking about 12,000 new cards against limits and sibling rules, in
@@ -361,9 +347,6 @@ projection, and load inflated it the most. The rows that set first paint are
   for the disk, then the parallel JSON decode. It runs off the main actor, and
   the event read can be cancelled between batches. A compact evidence format,
   or a persisted decoded cache, would be needed to go further.
-- **Forecast simulation, about 680 ms.** This is within the 1 s heavy-operation
-  bound on the Mac and at risk on the iPhone. It runs detached with progress
-  and can be cancelled.
 - **Counts settling after an edit, create, or bulk change, about 250–600 ms.**
   The edited row appears within 3 ms (`Save item edit, row updated`), and the
   write itself is a small part of the total. The rest is reading, off the main
