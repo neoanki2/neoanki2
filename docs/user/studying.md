@@ -345,6 +345,10 @@ over it closes. Typed exercises focus their first gap or their rewrite field the
 same way. Once the answer is revealed, nothing is focused, so the grade keys
 grade the card.
 
+On Mac, the answer field sits centered under the card in a slightly larger
+font than the surrounding controls, so a typed word reads at a glance; its
+border takes your accent color while it has focus.
+
 Leave the field blank and choose **Check Answer** to see the answer and grade
 your recall. On Mac, you can also choose **More → Reveal & Self-Grade**.
 If the answer side has no checkable text, the app reveals it for self-grading.

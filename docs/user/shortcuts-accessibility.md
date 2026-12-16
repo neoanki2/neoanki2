@@ -160,7 +160,9 @@ typing a number into an answer does not grade the card. A Type card's answer
 field is focused as the card appears; while it is empty, Space, Right Arrow,
 Command-E, and Escape keep their study actions, and until you type in it,
 Command-Z still undoes the last grade. The field is not focused after reveal,
-so the grade keys work.
+so the grade keys work. On Mac, that field shows focus with an accent-colored
+border instead of the system focus ring; its background and resting border use
+semantic system colors, so they follow Light, Dark, and Increased Contrast.
 
 ### Study
 
