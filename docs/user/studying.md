@@ -37,7 +37,8 @@ Every active card uses a predefined **Study Stage**. Its flexible card region
 yields space to the response and status region, and the fixed interaction or
 grading footer reserves its full height. On iPhone and iPad it is compact, like
 a toolbar: its background reaches behind the home indicator, and its controls
-sit just above it. By default,
+sit vertically centered in it, with as much space above them as below. With
+the keyboard up, the footer rests on the keyboard with a small, even gap. By default,
 the stage does not scroll or scale. Text that exceeds the available card region scrolls
 inside that region while the footer stays visible; visual media receives a finite
 height proposal so it can aspect-fit. On Mac, the study window is limited to the visible

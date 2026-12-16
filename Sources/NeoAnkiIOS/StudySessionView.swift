@@ -319,11 +319,11 @@ struct StudySessionView: View {
             studyActions
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { footerWidth = $0 }
                 .padding(.horizontal, 16)
-                // Compact, like a toolbar: the padding sits inside the safe
-                // area, so the controls stay 12 points above the home
-                // indicator (or keyboard) while the panel's material extends
-                // through the strip to the screen edge.
-                .padding(.vertical, 12)
+                // Compact, like a toolbar: 12 points above and below inside
+                // the safe area. The panel's material extends through the
+                // home-indicator strip, so the controls move down by half of
+                // it to sit centered; with a keyboard up the padding is even.
+                .studyFooterVerticalPadding(12)
         }
         // Over the stage, so the card, typed answer, keyboard, and grade
         // buttons keep their places.

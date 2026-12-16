@@ -149,9 +149,10 @@ public struct AdaptiveStudyStage<Stage: View, Footer: View>: View {
                     Divider()
                     footer
                         .fixedSize(horizontal: false, vertical: true)
-                        // The footer's padding stays inside the safe area; its
+                        // The footer's panel ends at the safe area; its
                         // material ignores safe-area edges by default, so it
                         // fills the home-indicator strip to the screen edge.
+                        // See `StudyFooterInsets` for centering in that panel.
                         .background(.regularMaterial)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("studyFooter")
@@ -160,6 +161,36 @@ public struct AdaptiveStudyStage<Stage: View, Footer: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(layout.displayName) study layout")
+    }
+}
+
+/// Vertical padding that centers a study footer's controls in its visible panel
+/// without making the panel taller.
+///
+/// The footer's material reaches through the bottom safe area to the screen
+/// edge, so on an iPhone the home-indicator strip is part of the visible panel.
+/// Equal padding inside the safe area leaves the controls high. Shifting them
+/// down by half of the visible strip makes the gap above equal the gap to the
+/// screen edge while the panel keeps its compact height. A keyboard covers the
+/// strip, so then there is nothing to balance and the padding stays even.
+public struct StudyFooterInsets: Equatable, Sendable {
+    public let top: CGFloat
+    /// Negative when the controls extend into the visible strip.
+    public let bottom: CGFloat
+
+    public init(padding: CGFloat, visibleStrip: CGFloat) {
+        let shift = max(0, visibleStrip) / 2
+        top = padding + shift
+        bottom = padding - shift
+    }
+
+    /// The height of the strip the footer's material shows below its safe-area
+    /// edge. That is the window's bottom safe area when the footer rests on it.
+    /// Anything taller beneath the footer (a docked keyboard or its shortcut
+    /// bar) covers the strip, so nothing is visible to balance.
+    public static func visibleStrip(distanceToWindowBottom distance: CGFloat, windowBottomSafeArea: CGFloat) -> CGFloat {
+        guard distance > 0.5, distance <= windowBottomSafeArea + 0.5 else { return 0 }
+        return distance
     }
 }
 
