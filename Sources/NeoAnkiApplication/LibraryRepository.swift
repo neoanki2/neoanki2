@@ -534,12 +534,6 @@ public extension LibraryCoordinatedItemEditing {
     }
 }
 
-/// Debug fixture operations used to seed deterministic UI scenarios without
-/// giving the executable direct access to the persistence actor.
-public protocol LibraryScenarioSeeding: LibraryRepository {
-    func corruptItemTypeDefinitionForTesting(id: UUID) async throws
-}
-
 // MARK: - Convenience defaults
 
 public extension LibraryBrowsing {
@@ -1134,12 +1128,6 @@ public actor SQLiteLibraryRepository:
         let verification = try SQLiteLibraryRepository(databaseURL: destination)
         try await verification.bootstrap()
         _ = try await verification.libraryID()
-    }
-}
-
-extension SQLiteLibraryRepository: LibraryScenarioSeeding {
-    public func corruptItemTypeDefinitionForTesting(id: UUID) async throws {
-        try await store.testingCorruptItemTypeDefinition(id: id)
     }
 }
 

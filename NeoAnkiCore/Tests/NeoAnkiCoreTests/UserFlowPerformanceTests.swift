@@ -345,7 +345,11 @@ func perfFSRSOptimizeFromReviewHistory() async throws {
             "review_count": "\(reviewCount)",
         ]
     ) {
-        let result = try await store.optimizeScheduling()
+        let result = try #require(try await store.runAutomaticFSRSOptimization(
+            minimumObservations: FSRSOptimizer.defaultMinimumObservations,
+            now: .now,
+            enforceCadence: false
+        ))
         #expect(result.observationCount > 0)
         return [
             "observation_count": "\(result.observationCount)",

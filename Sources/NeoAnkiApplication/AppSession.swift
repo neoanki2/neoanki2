@@ -135,25 +135,10 @@ public enum AppDeepLink: Sendable, Equatable {
 public final class AppSession {
     public var route: AppRoute
     public var presentation: AppPresentation?
-    public private(set) var startupState: StartupState
-    public private(set) var dueCount: Int
-    public private(set) var syncStatus: SyncStatus
-    public private(set) var syncIssues: [SyncIssue]
 
-    public init(
-        route: AppRoute = .scopeHome,
-        presentation: AppPresentation? = nil,
-        startupState: StartupState = .loading,
-        dueCount: Int = 0,
-        syncStatus: SyncStatus = .offline,
-        syncIssues: [SyncIssue] = []
-    ) {
+    public init(route: AppRoute = .scopeHome, presentation: AppPresentation? = nil) {
         self.route = route
         self.presentation = presentation
-        self.startupState = startupState
-        self.dueCount = dueCount
-        self.syncStatus = syncStatus
-        self.syncIssues = syncIssues
     }
 
     public func show(_ presentation: AppPresentation) {
@@ -164,23 +149,4 @@ public final class AppSession {
         guard expected == nil || presentation == expected else { return }
         presentation = nil
     }
-
-    public func updateStartupState(_ state: StartupState) {
-        startupState = state
-    }
-
-    public func updateDueCount(_ count: Int) {
-        dueCount = max(0, count)
-    }
-
-    public func updateSync(status: SyncStatus, issues: [SyncIssue]? = nil) {
-        syncStatus = status
-        if let issues { syncIssues = issues }
-    }
-}
-
-public enum StartupState: Sendable, Equatable {
-    case loading
-    case ready
-    case failed(UserFacingError)
 }

@@ -155,11 +155,6 @@ public struct VocabularyContentChoice: Identifiable, Sendable, Equatable {
             authoringTypes = choices.itemTypes
         } catch { errorMessage = UserFacingErrorMessages.message(from: error) }
     }
-    public func attachAuthoringType(_ type: ItemType) async throws {
-        guard let deckID else { return }
-        try await library.attachItemType(id: type.id, to: deckID)
-        try await reloadCatalog()
-    }
 
     public func selectDictionary(_ id: String?) {
         guard !isSaving, id != dictionaryID else { return }

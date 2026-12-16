@@ -16,23 +16,6 @@ public final class PlainTextEditorSession {
     #endif
 }
 
-/// Stable sessions for dynamically generated fields; creating a session does
-/// not publish view state while SwiftUI is evaluating the form.
-@MainActor
-public final class PlainTextEditorSessions {
-    private var sessions: [AnyHashable: PlainTextEditorSession] = [:]
-    public init() {}
-    public func session(for id: AnyHashable) -> PlainTextEditorSession {
-        if let session = sessions[id] { return session }
-        let session = PlainTextEditorSession()
-        sessions[id] = session
-        return session
-    }
-    public func retain(identifiers: Set<AnyHashable>) {
-        sessions = sessions.filter { identifiers.contains($0.key) }
-    }
-}
-
 public struct PlainTextEditor: View {
     @Binding private var text: String
     private let session: PlainTextEditorSession

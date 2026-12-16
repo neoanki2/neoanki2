@@ -40,7 +40,9 @@ public struct FSRSOptimizationResult: Equatable, Sendable {
     }
 }
 
-public struct FSRSOptimizationSchedule: Sendable, Equatable {
+/// Documented automatic-refit cadence. `FSRSPromotionPolicy.refitTrigger`
+/// applies these thresholds; `Attempt` reports the most recent automatic fit.
+public enum FSRSOptimizationSchedule {
     public static let defaultMinimumReviewLogs = FSRSOptimizer.defaultMinimumObservations
     public static let defaultMinimumNewReviewLogs = 100
     public static let defaultGrowthFraction = 0.0
@@ -53,32 +55,6 @@ public struct FSRSOptimizationSchedule: Sendable, Equatable {
             self.reviewLogCount = reviewLogCount
             self.attemptedAt = attemptedAt
         }
-    }
-
-    public let minimumReviewLogs: Int
-    public let minimumNewReviewLogs: Int
-    public let growthFraction: Double
-    public let staleInterval: TimeInterval
-
-    public init(
-        minimumReviewLogs: Int = Self.defaultMinimumReviewLogs,
-        minimumNewReviewLogs: Int = Self.defaultMinimumNewReviewLogs,
-        growthFraction: Double = Self.defaultGrowthFraction,
-        staleInterval: TimeInterval = Self.defaultStaleInterval
-    ) {
-        self.minimumReviewLogs = max(1, minimumReviewLogs)
-        self.minimumNewReviewLogs = max(1, minimumNewReviewLogs)
-        self.growthFraction = max(0, growthFraction)
-        self.staleInterval = max(0, staleInterval)
-    }
-
-    public func needsOptimization(reviewLogCount: Int, lastAttempt: Attempt?, now: Date) -> Bool {
-        guard reviewLogCount >= minimumReviewLogs else { return false }
-        guard let lastAttempt else { return true }
-        let newCount = reviewLogCount - lastAttempt.reviewLogCount
-        guard newCount > 0 else { return false }
-        return newCount >= minimumNewReviewLogs
-            || now.timeIntervalSince(lastAttempt.attemptedAt) >= staleInterval
     }
 }
 

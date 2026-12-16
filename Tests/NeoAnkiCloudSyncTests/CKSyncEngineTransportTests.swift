@@ -15,10 +15,10 @@ struct CKSyncEngineTransportTests {
             ["ck": ["cid": container, "fet": ["sid": id,
                 "zid": ["zon": CKSyncEngineTransport.zoneName, "zoid": CKCurrentUserDefaultName]]]]
         }
-        #expect(CKSyncEngineTransport.isLibraryNotification(payload(subscription.subscriptionID)))
-        #expect(!CKSyncEngineTransport.isLibraryNotification(payload("unrelated-dictionary-subscription")))
-        #expect(!CKSyncEngineTransport.isLibraryNotification(payload(subscription.subscriptionID, container: "iCloud.other.app")))
-        #expect(!CKSyncEngineTransport.isLibraryNotification([:]))
+        #expect(CKSyncEngineTransport.notificationScope(payload(subscription.subscriptionID)) == .library)
+        #expect(CKSyncEngineTransport.notificationScope(payload("unrelated-dictionary-subscription")) == nil)
+        #expect(CKSyncEngineTransport.notificationScope(payload(subscription.subscriptionID, container: "iCloud.other.app")) == nil)
+        #expect(CKSyncEngineTransport.notificationScope([:]) == nil)
     }
 
     @Test func libraryResourceFieldNamesMatchTheDeployedSchema() {

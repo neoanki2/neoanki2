@@ -60,7 +60,7 @@ func importContextualDeck(
     #expect(model.normalItemTypes.isEmpty)
     #expect(!model.policyItemTypes.contains { $0.name == "Basic" })
     #expect(!model.normalItemTypes.contains { $0.name == "Special Type" })
-    #expect(model.isRecommendedItemType(try #require(model.itemType?.id)))
+    #expect(model.effectiveItemTypePolicy?.defaultItemTypeID == (try #require(model.itemType?.id)))
 }
 
 @Test @MainActor func itemsModelLeavesAmbiguousDeckPolicyUnselected() async throws {

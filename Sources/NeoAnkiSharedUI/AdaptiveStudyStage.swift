@@ -63,23 +63,6 @@ public enum StudyStageGeometry {
             0
         }
     }
-
-    public static func usesVerticalSplit(for layout: CardLayoutID, width: CGFloat) -> Bool {
-        switch CardWireframeDescriptor.descriptor(for: layout).geometry {
-        case let .mediaAside(compactWidth, _, _), let .split(compactWidth):
-            width < compactWidth
-        case .focus, .mediaHero, .actionStage:
-            true
-        }
-    }
-
-    public static func accessibilityRegions(
-        for layout: CardLayoutID,
-        answerRevealed: Bool
-    ) -> [ComponentRegion] {
-        _ = answerRevealed
-        return CardWireframeDescriptor.descriptor(for: layout).regionOrder
-    }
 }
 
 /// The fixed vertical regions inside every active study template. The card

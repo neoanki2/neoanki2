@@ -340,7 +340,7 @@ struct ContentView: View {
                 }
             } else {
                 NavigationStack {
-                    SyncIssuesView(issues: appSession.syncIssues, copyText: MacPasteboard.copyText)
+                    SyncIssuesView(issues: [], copyText: MacPasteboard.copyText)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { appSession.dismissPresentation(ifMatching: .syncIssues) }

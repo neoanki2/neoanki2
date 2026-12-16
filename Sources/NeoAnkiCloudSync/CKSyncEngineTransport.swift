@@ -161,10 +161,6 @@ public actor CKSyncEngineTransport: IncrementalLibraryTransport, StagedZoneTrans
         return subscription
     }
 
-    public static func isLibraryNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
-        notificationScope(userInfo) != nil
-    }
-
     public static func notificationScope(_ userInfo: [AnyHashable: Any]) -> SyncRemoteScope? {
         guard let notification = CKNotification(fromRemoteNotificationDictionary: userInfo),
               notification.notificationType == .recordZone,

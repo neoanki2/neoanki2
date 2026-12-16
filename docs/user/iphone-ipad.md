@@ -78,7 +78,7 @@ On iPhone, five labeled tabs stay available at the bottom:
   title or website, a link, the saved excerpt, and **Remove Source**. Open a course's lesson item here to read it and play its audio; reading it here doesn't mark it read.
 - **Create** adds items and decks, manages item types and Card setups, transfers
   files, opens deck builders, and manages offline vocabulary packs.
-- **Statistics** explores activity, memory, sessions, and read-only workload scenarios.
+- **Statistics** explores activity, memory, sessions, and workload: due dates and backlog.
 - **Settings** contains iCloud sync, reminders, browsing privacy, grading,
   reading, and scheduling controls. It also lists attachments still transferring, opens
   **Sync Issues** with Retry, Dismiss, and Restore as New Copy, and offers

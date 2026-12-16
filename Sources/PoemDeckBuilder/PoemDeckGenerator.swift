@@ -107,10 +107,6 @@ public enum PoemDeckGenerator {
         return ParsedPoem(stanzas: stanzas)
     }
 
-    public static func usableLines(in text: String) -> [String] {
-        parse(text).lines.map(\.text)
-    }
-
     private static let poemTypeRecord = GeneratedDeckDraft.Definition(
         id: "poem-line",
         name: "Poem Line",

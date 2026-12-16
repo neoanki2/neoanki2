@@ -142,14 +142,6 @@ public struct FSRSScheduler: Scheduler {
         ))
     }
 
-    public func intervalDays(for stability: Double) -> Double {
-        guard stability.isFinite, stability > 0 else { return 1.0 / 86_400.0 }
-        return min(
-            Double(params.maximumInterval),
-            max(1.0 / 86_400.0, rawIntervalDays(forStability: stability))
-        )
-    }
-
     /// The model's raw fractional interval before maximum-interval or
     /// operational one-second policy is applied.
     public func rawIntervalDays(forStability stability: Double) -> Double {

@@ -583,7 +583,7 @@ struct SyncEnergyMeasurement {
 
         func measure(_ format: SyncMetadataStore.Format) async throws -> String {
             let directory = root.appendingPathComponent("\(format)")
-            try SyncMetadataStore.writeLegacyPropertyList(legacy, in: directory)
+            try writeLegacySyncMetadata(legacy, in: directory)
             let fileBytes = try FileManager.default.attributesOfItem(
                 atPath: directory.appendingPathComponent("cloud-sync-metadata.plist").path)[.size] as? Int ?? 0
             let logical = OSAllocatedUnfairLock(initialState: 0)

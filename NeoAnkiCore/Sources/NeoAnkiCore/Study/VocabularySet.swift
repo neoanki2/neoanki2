@@ -684,10 +684,6 @@ public enum VocabularySet {
         }
     }
 
-    public static func isCourseRecognition(_ card: DueCard) -> Bool {
-        card.template.id == courseRecognitionTemplate(in: card.itemType)?.id
-    }
-
     static func hasCourseExample(in item: Item) -> Bool {
         item.itemTypeID == typeID && examples.rows(in: item).contains { row in
             row.values.contains { $0.fieldID == courseSentence.id && !$0.value.isEmpty }
@@ -1095,7 +1091,9 @@ public enum VocabularySet {
         return prompt
     }
 
-    private struct CoursePromptMigration: Codable {
+    /// Anchor earlier releases stored when an edit changed a course prompt's
+    /// fingerprint; still read so those cards keep their review identity.
+    private struct CoursePromptMigration: Decodable {
         let original: String
         let migrated: String
         let noFingerprintFallback: String?
@@ -1105,37 +1103,6 @@ public enum VocabularySet {
         guard let value = bound.text(for: importedRecognitionPrompt.id),
               value.hasPrefix("{") else { return nil }
         return try? JSONDecoder().decode(CoursePromptMigration.self, from: Data(value.utf8))
-    }
-
-    /// Carry the review identity forward only while the exact migrated prompt
-    /// still applies to this row. Existing logs and their evidence stay intact.
-    static func preservingCoursePrompt(from previous: Item, in migrated: Item, cards: [Card], type: ItemType) throws -> Item {
-        guard let template = courseRecognitionTemplate(in: type),
-              let list = type.lists.first(where: { $0.id == examples.id }),
-              let index = migrated.fields.firstIndex(where: { $0.fieldID == list.id }),
-              case var .rows(rows) = migrated.fields[index].value else { return migrated }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        for card in cards where card.templateID == template.id {
-            guard let rowID = card.rowSelections.first(where: { $0.listID == list.id })?.rowID,
-                  let rowIndex = rows.firstIndex(where: { $0.id == rowID }),
-                  let original = prompt(for: card, item: previous, type: type),
-                  let current = prompt(for: card, item: migrated, type: type), original != current else { continue }
-            let anchor = CoursePromptMigration(
-                original: original, migrated: current,
-                noFingerprintFallback: importedPrompt(for: card, item: previous, type: type)
-            )
-            let stored = FieldValue(fieldID: importedRecognitionPrompt.id,
-                                    value: .text(String(decoding: try encoder.encode(anchor), as: UTF8.self)))
-            if let field = rows[rowIndex].values.firstIndex(where: { $0.fieldID == stored.fieldID }) {
-                rows[rowIndex].values[field] = stored
-            } else {
-                rows[rowIndex].values.append(stored)
-            }
-        }
-        var result = migrated
-        result.fields[index].value = .rows(rows)
-        return result
     }
 
     private struct CoursePrompt: Encodable {

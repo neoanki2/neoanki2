@@ -299,14 +299,14 @@ private struct CatalogFixture {
     await library.catalog.load()
     let entry = try #require(library.catalog.packs.first)
     let task = library.catalog.download(entry)
-    #expect(library.catalog.isDownloading(id: entry.id))
+    #expect(library.catalog.transfers[entry.id] != nil)
     // While it runs, the same pack cannot start again or be removed through iCloud controls.
     #expect(!library.catalog.canDownload(entry))
     #expect(library.sync.isTransferring(packID: entry.id))
     library.catalog.cancelDownload(id: entry.id)
     await task?.value
     #expect(library.catalog.errors[entry.id] == nil)
-    #expect(!library.catalog.isDownloading(id: entry.id))
+    #expect(library.catalog.transfers[entry.id] == nil)
     #expect(!library.sync.isTransferring(packID: entry.id))
     #expect(library.installedPacks.isEmpty)
     #expect(fixture.stagingIsEmpty())

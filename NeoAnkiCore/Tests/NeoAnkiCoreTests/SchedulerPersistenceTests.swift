@@ -66,7 +66,7 @@ private func parameterSet(
     )
 }
 
-@Test func versionedSchedulerRecordsDriveHealthAndRecovery() async throws {
+@Test func versionedSchedulerRecordsDriveHealth() async throws {
     let store = try await schedulerPersistenceStore()
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let defaults = parameterSet(source: .populationDefault, createdAt: now)
@@ -75,15 +75,20 @@ private func parameterSet(
         previous: defaults.id,
         createdAt: now.addingTimeInterval(1)
     )
-    try await store.saveFSRSParameterSet(defaults)
-    try await store.saveFSRSParameterSet(optimized)
+    let database = await store.database
+    try await database.insertFSRSParameterSet(defaults)
+    try await database.insertFSRSParameterSet(optimized)
     let rejected = parameterSet(
         source: .optimized,
         previous: optimized.id,
         createdAt: now.addingTimeInterval(2)
     )
-    try await store.saveFSRSParameterSet(rejected)
-    try await store.rollbackScheduling(to: optimized.id, now: now)
+    try await database.insertFSRSParameterSet(rejected)
+    try await database.activateFSRSParameterSet(
+        optimized.id,
+        cohortID: SchedulerPersistenceConstants.globalCohortID,
+        now: now
+    )
 
     let run = FSRSOptimizationRun(
         presetID: SchedulerPersistenceConstants.sharedPresetID,
@@ -100,9 +105,9 @@ private func parameterSet(
         decision: .promoted,
         candidateParameterSetID: optimized.id
     )
-    try await store.saveFSRSOptimizationRun(run)
+    try await database.insertFSRSOptimizationRun(run)
 
-    var health = try await store.schedulingHealthSnapshot()
+    let health = try await store.schedulingHealthSnapshot()
     #expect(health.activeParameterSet?.id == optimized.id)
     #expect(health.lastOptimizationRun?.id == run.id)
     #expect(health.rollbackParameterSetIDs.contains(defaults.id))
@@ -110,13 +115,8 @@ private func parameterSet(
     #expect(health.desiredRetention == 0.9)
     #expect(health.optimizerParityVerified == SchedulerPersistenceConstants.optimizerParityVerified)
 
-    try await store.restoreDefaultScheduling(now: now.addingTimeInterval(3))
-    health = try await store.schedulingHealthSnapshot()
-    #expect(health.activeParameterSet?.id == defaults.id)
-    #expect(health.activeSource == .populationDefault)
-
     await #expect(throws: DatabaseError.self) {
-        try await store.saveFSRSParameterSet(defaults)
+        try await database.insertFSRSParameterSet(defaults)
     }
 }
 
@@ -316,8 +316,7 @@ private func parameterSet(
         previous: SchedulerPersistenceConstants.populationDefaultParameterSetID,
         createdAt: start.addingTimeInterval(3 * 86_400)
     )
-    try await store.saveFSRSParameterSet(candidate)
-    try await store.rollbackScheduling(to: candidate.id, now: candidate.createdAt)
+    try await activateTestParameterSet(candidate, in: store)
     #expect((try await store.card(id: original.id)).memoryParameterSetID != candidate.id)
 
     let receipt = try await store.submitReviewWithReceipt(
@@ -438,8 +437,7 @@ private func parameterSet(
         previous: SchedulerPersistenceConstants.populationDefaultParameterSetID,
         createdAt: start.addingTimeInterval(3 * 86_400)
     )
-    try await store.saveFSRSParameterSet(candidate)
-    try await store.rollbackScheduling(to: candidate.id, now: candidate.createdAt)
+    try await activateTestParameterSet(candidate, in: store)
     let beforePreview = try await store.card(id: original.id)
     let reviewAt = start.addingTimeInterval(4 * 86_400)
 
@@ -521,8 +519,7 @@ private func parameterSet(
         previous: previousID,
         createdAt: now.addingTimeInterval(-31 * 86_400)
     )
-    try await store.saveFSRSParameterSet(candidate)
-    try await store.rollbackScheduling(to: candidate.id, now: candidate.createdAt)
+    try await activateTestParameterSet(candidate, in: store)
 
     let result = try await store.runAutomaticFSRSOptimization(
         minimumObservations: 400,
@@ -570,4 +567,19 @@ private func parameterSet(
     )
     #expect(decoded.id == legacy.id)
     #expect(decoded.schedulingAudit == nil)
+}
+
+/// Seeds an immutable parameter set and points the global cohort at it, the
+/// state an automatic promotion leaves behind.
+private func activateTestParameterSet(
+    _ parameterSet: FSRSParameterSet,
+    in store: ItemStore
+) async throws {
+    let database = await store.database
+    try await database.insertFSRSParameterSet(parameterSet)
+    try await database.activateFSRSParameterSet(
+        parameterSet.id,
+        cohortID: SchedulerPersistenceConstants.globalCohortID,
+        now: parameterSet.createdAt
+    )
 }

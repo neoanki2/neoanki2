@@ -18,10 +18,6 @@ public extension ItemStore {
         try await database.saveSchedulerPreset(preset)
     }
 
-    func saveFSRSParameterSet(_ parameterSet: FSRSParameterSet) async throws {
-        try await database.insertFSRSParameterSet(parameterSet)
-    }
-
     func fsrsParameterSets() async throws -> [FSRSParameterSet] {
         try await database.fetchFSRSParameterSets()
     }
@@ -30,54 +26,8 @@ public extension ItemStore {
         try await database.fetchSchedulerCohorts()
     }
 
-    func saveFSRSOptimizationRun(_ run: FSRSOptimizationRun) async throws {
-        try await database.insertFSRSOptimizationRun(run)
-    }
-
     func fsrsOptimizationRuns(limit: Int? = nil) async throws -> [FSRSOptimizationRun] {
         try await database.fetchFSRSOptimizationRuns(limit: limit)
-    }
-
-    /// Selects the newest immutable population-default record. Scheduling
-    /// integration is responsible for inserting that pinned upstream record
-    /// during engine bootstrap.
-    internal func restoreDefaultScheduling(now: Date = .now) async throws {
-        guard let defaults = try await database.fetchFSRSParameterSets().first(where: {
-            $0.source == .populationDefault
-        }) else {
-            throw DatabaseError.executeFailed(
-                "No versioned population-default FSRS parameter set is installed."
-            )
-        }
-        try await database.activateFSRSParameterSet(
-            defaults.id,
-            cohortID: SchedulerPersistenceConstants.globalCohortID,
-            now: now
-        )
-        fsrsParameters = FSRSScheduler.Parameters(
-            weights: defaults.weights,
-            requestRetention: (try await schedulerPreset()).desiredRetention,
-            maximumInterval: (try await schedulerPreset()).maximumIntervalDays
-        )
-    }
-
-    /// Moves only the preset's active pointer. Existing due dates are kept;
-    /// callers replay a card lazily before its next model update.
-    internal func rollbackScheduling(to parameterSetID: UUID, now: Date = .now) async throws {
-        try await database.activateFSRSParameterSet(
-            parameterSetID,
-            cohortID: SchedulerPersistenceConstants.globalCohortID,
-            now: now
-        )
-        guard let selected = try await database.fetchFSRSParameterSet(id: parameterSetID) else {
-            throw DatabaseError.decodingFailed
-        }
-        let preset = try await schedulerPreset()
-        fsrsParameters = FSRSScheduler.Parameters(
-            weights: selected.weights,
-            requestRetention: preset.desiredRetention,
-            maximumInterval: preset.maximumIntervalDays
-        )
     }
 
     func beginSchedulerMigration(

@@ -56,8 +56,6 @@ public final class VocabularyPackCatalogModel {
         entry.state(installed: sync.localPacks)
     }
 
-    public func isDownloading(id: String) -> Bool { downloads[id] != nil }
-
     /// Whether `entry` can start downloading now: not installed in this build, and no download,
     /// iCloud transfer, or removal of the same pack is running.
     public func canDownload(_ entry: VocabularyPackCatalogEntry) -> Bool {

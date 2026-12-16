@@ -23,23 +23,6 @@ public enum DictionaryEntryText {
     }
 }
 
-/// Only values still owned by autofill may be replaced or cleared.
-public struct DictionaryAutofillState {
-    public private(set) var lastText: String?
-    public init() {}
-
-    public mutating func apply(_ text: String, replacing current: String) -> String? {
-        guard current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || current == lastText else { return nil }
-        lastText = text
-        return text
-    }
-
-    public mutating func clear(replacing current: String) -> String? {
-        defer { lastText = nil }
-        return lastText != nil && current == lastText ? "" : nil
-    }
-}
-
 @MainActor
 @Observable
 public final class DictionaryLookupModel {

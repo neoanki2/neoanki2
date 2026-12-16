@@ -107,17 +107,3 @@ public enum DatasetBuilder {
         return UInt32(min(Double(UInt32.max), max(1, Double(delta).rounded())))
     }
 }
-
-public struct DatasetEligibility: Equatable, Sendable {
-    public let targetCount: Int
-    public let distinctCardCount: Int
-    public let failureCount: Int
-    public let eligibleForFullOptimization: Bool
-
-    public init(dataset: PreparedDataset) {
-        targetCount = dataset.training.count
-        distinctCardCount = dataset.distinctCardCount
-        failureCount = dataset.training.count { $0.item.reviews.last?.rating == .again }
-        eligibleForFullOptimization = targetCount >= 64
-    }
-}

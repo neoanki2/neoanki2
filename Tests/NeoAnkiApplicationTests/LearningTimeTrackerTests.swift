@@ -70,16 +70,14 @@ struct LearningTimeTrackerTests {
         #expect(await recorder.total() == 130_000)
         #expect(tracker.sessionMilliseconds == 130_000)
     }
-    @Test func manualPauseRequiresResumeAndExcludesBackgroundEditingAndSaves() async {
+    @Test func backgroundEditingAndSavesAreExcluded() async {
         let (tracker, clock, recorder) = fixture()
-        clock.advance(10); tracker.togglePause()
-        clock.advance(30); tracker.interaction(); clock.advance(30)
-        tracker.togglePause(); clock.advance(10)
+        clock.advance(10)
         tracker.setActive(false); clock.advance(600); tracker.setActive(true)
         tracker.setEditing(true); clock.advance(60); tracker.setEditing(false)
         tracker.setBusy(true); clock.advance(20); tracker.setBusy(false)
         tracker.interaction(); clock.advance(10); await tracker.finish()
-        #expect(await recorder.total() == 30_000)
+        #expect(await recorder.total() == 20_000)
     }
     @Test func mediaAndRecordingSourcesExtendActivityUntilLastSourceStops() async {
         let (tracker, clock, recorder) = fixture(); let first = UUID(), second = UUID()

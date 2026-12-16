@@ -547,10 +547,9 @@ class VersionTests(unittest.TestCase):
 class EntrypointTests(unittest.TestCase):
     def test_retired_publishers_cannot_publish_or_allocate_an_independent_version(self):
         root=Path(__file__).resolve().parent.parent
-        for name in ('release-fast.sh','release-ios.sh','release-macos-app-store.sh','ship-release.sh',
-                     'build-release-candidate.sh','publish-release-candidate.sh','release-ios.py','release-macos-app-store.py'):
+        for name in ('release-ios.py','release-macos-app-store.py'):
             with self.subTest(name=name):
-                command=['python3' if name.endswith('.py') else 'bash',str(root/'Scripts'/name)]
+                command=['python3',str(root/'Scripts'/name)]
                 result=subprocess.run(command,capture_output=True,text=True)
                 self.assertEqual(result.returncode,2,result.stderr)
                 self.assertIn('./Scripts/release.sh',result.stderr)

@@ -494,13 +494,6 @@ public actor MediaStore {
         )
     }
 
-    /// Removes an orphan using only validated content-addressed components.
-    /// Missing files are already collected and therefore count as success.
-    func removeOrphan(_ asset: MediaAsset) throws {
-        guard asset.refCount == 0 else { return }
-        try removeAssetFile(asset)
-    }
-
     /// Recheck a candidate under the database write lock. Actor suspension
     /// between listing orphans and deleting their files must not lose an asset
     /// that another operation has adopted in the meantime.

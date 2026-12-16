@@ -36,7 +36,7 @@ The controller reuses them for ordinary releases, waits for canceled prior
 submissions to finish, attaches the exact processed replacement build, and
 submits for automatic release. See [Releasing NeoAnki2](RELEASING.md) for progress,
 partial completion, retries, and version reservations. The old
-`Scripts/release-macos-app-store.sh` publishing entry point is retired.
+`Scripts/release-macos-app-store.sh` publishing entry point was removed.
 
 The scripted native Store UI review was removed with the UI tests on
 December 14, 2026; `MacAppBootstrapTests` covers the startup sequence

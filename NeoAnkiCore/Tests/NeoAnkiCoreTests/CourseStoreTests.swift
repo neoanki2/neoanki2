@@ -63,11 +63,11 @@ private struct CourseStoreFixture {
     let store = fixture.store
     try await store.setCourseDefinition(fixture.definition, deckID: fixture.deck.id)
     #expect(try await store.courseDefinition(deckID: fixture.deck.id) == fixture.definition)
-    let membership = try #require(try await store.courseMembership(itemID: fixture.words[1].id))
+    let membership = try #require(try await store.database.fetchCourseMembership(itemID: fixture.words[1].id))
     #expect(membership.courseDeckID == fixture.deck.id)
     #expect(membership.lessonItemID == fixture.lessons[1].id)
     #expect(membership.ordinal == 3)
-    #expect(try await store.courseMembership(itemID: fixture.lessons[0].id)?.isLesson == true)
+    #expect(try await store.database.fetchCourseMembership(itemID: fixture.lessons[0].id)?.isLesson == true)
     let lessons = try await store.courseLessons(deckID: fixture.deck.id)
     #expect(lessons.map(\.lesson) == [1, 2])
     #expect(lessons.allSatisfy { !$0.isRead })
@@ -77,11 +77,11 @@ private struct CourseStoreFixture {
     var reordered = fixture.definition
     reordered.units[0].lessons.reverse()
     try await store.setCourseDefinition(reordered, deckID: fixture.deck.id)
-    #expect(try await store.courseMembership(itemID: fixture.words[1].id)?.ordinal == 1)
+    #expect(try await store.database.fetchCourseMembership(itemID: fixture.words[1].id)?.ordinal == 1)
     try await store.removeCourse(deckID: fixture.deck.id)
     #expect(try await store.courseDefinition(deckID: fixture.deck.id) == nil)
-    #expect(try await store.courseMembership(itemID: fixture.words[1].id) == nil)
-    #expect(try await store.courseLessonProgress(itemID: fixture.lessons[0].id)?.isRead == true)
+    #expect(try await store.database.fetchCourseMembership(itemID: fixture.words[1].id) == nil)
+    #expect(try await store.database.fetchLessonProgress(itemID: fixture.lessons[0].id)?.isRead == true)
 }
 
 @Test func courseDefinitionValidationRejectsInvalidReferences() async throws {
@@ -159,10 +159,10 @@ private struct CourseStoreFixture {
     let cursor = try await store.currentChangeCursor()
     try await store.setCourseLessonRead(lesson, isRead: true, asOf: first.addingTimeInterval(5))
     #expect(try await store.currentChangeCursor() == cursor)
-    #expect(try await store.courseLessonProgress(itemID: lesson) == .init(lessonItemID: lesson, readAt: first, updatedAt: first))
+    #expect(try await store.database.fetchLessonProgress(itemID: lesson) == .init(lessonItemID: lesson, readAt: first, updatedAt: first))
     // A clock that went backwards still produces a newer stamp.
     try await store.setCourseLessonRead(lesson, isRead: false, asOf: first.addingTimeInterval(-60))
-    let unread = try #require(try await store.courseLessonProgress(itemID: lesson))
+    let unread = try #require(try await store.database.fetchLessonProgress(itemID: lesson))
     #expect(unread.readAt == nil)
     #expect(unread.updatedAt > first)
     let changes = try await store.libraryChanges(after: 0)
@@ -179,28 +179,28 @@ private struct CourseStoreFixture {
     let local = CourseLessonProgress(lessonItemID: lesson, readAt: Date(timeIntervalSince1970: 200),
                                      updatedAt: Date(timeIntervalSince1970: 200))
     try await store.applySynchronizedBatch([.lessonProgress(local)])
-    #expect(try await store.courseLessonProgress(itemID: lesson) == local)
+    #expect(try await store.database.fetchLessonProgress(itemID: lesson) == local)
     // An older remote state loses and the local state is journaled again.
     let cursor = try await store.currentChangeCursor()
     try await store.applySynchronizedBatch([.lessonProgress(.init(lessonItemID: lesson, readAt: nil,
                                                                    updatedAt: Date(timeIntervalSince1970: 100)))])
-    #expect(try await store.courseLessonProgress(itemID: lesson) == local)
+    #expect(try await store.database.fetchLessonProgress(itemID: lesson) == local)
     let republished = try await store.libraryChanges(after: cursor)
     #expect(republished.map(\.resourceKind) == [.lessonProgress])
     // A newer remote state wins; an identical one changes nothing.
     let newer = CourseLessonProgress(lessonItemID: lesson, readAt: nil, updatedAt: Date(timeIntervalSince1970: 300))
     try await store.applySynchronizedBatch([.lessonProgress(newer)])
-    #expect(try await store.courseLessonProgress(itemID: lesson) == newer)
+    #expect(try await store.database.fetchLessonProgress(itemID: lesson) == newer)
     let settled = try await store.currentChangeCursor()
     try await store.applySynchronizedBatch([.lessonProgress(newer)])
     #expect(try await store.currentChangeCursor() == settled)
     // Progress for an unknown item is ignored; tombstones remove.
     try await store.applySynchronizedBatch([.lessonProgress(.init(lessonItemID: UUID(), readAt: nil, updatedAt: .now))])
     try await store.applySynchronizedBatch([.tombstone(kind: .lessonProgress, id: lesson.uuidString)])
-    #expect(try await store.courseLessonProgress(itemID: lesson) == nil)
+    #expect(try await store.database.fetchLessonProgress(itemID: lesson) == nil)
     try await store.applySynchronizedBatch([.tombstone(kind: .course, id: fixture.deck.id.uuidString)])
     #expect(try await store.courseDefinition(deckID: fixture.deck.id) == nil)
-    #expect(try await store.courseMembership(itemID: fixture.words[0].id) == nil)
+    #expect(try await store.database.fetchCourseMembership(itemID: fixture.words[0].id) == nil)
 }
 
 @Test func courseCascadesWithItsDeckAndProgressWithItsItem() async throws {
@@ -210,9 +210,9 @@ private struct CourseStoreFixture {
     try await store.setCourseDefinition(fixture.definition, deckID: fixture.deck.id)
     try await store.setCourseLessonRead(fixture.lessons[0].id, isRead: true)
     _ = try await store.deleteItem(id: fixture.lessons[0].id)
-    #expect(try await store.courseLessonProgress(itemID: fixture.lessons[0].id) == nil)
+    #expect(try await store.database.fetchLessonProgress(itemID: fixture.lessons[0].id) == nil)
     try await store.commitDeckDeletion(id: fixture.deck.id, policy: .deleteSubtreeAndItems)
-    #expect(try await store.courseRecords().isEmpty)
+    #expect(try await store.database.fetchCourseRecords().isEmpty)
     let changes = try await store.libraryChanges(after: 0, limit: 1_000)
     #expect(changes.contains { $0.resourceKind == .course && $0.isTombstone })
 }

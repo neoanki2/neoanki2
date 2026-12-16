@@ -320,12 +320,14 @@ private func executeTestSQL(_ sql: String, at url: URL) throws {
 
     let database = try SQLiteDatabase(path: databaseURL)
     try await database.migrate()
-    try await database.saveSchedulerParameters(
-        expected,
-        profileID: "learner-a",
-        optimizedAt: Date(timeIntervalSince1970: 100),
-        sampleCount: 120,
-        logLoss: 0.4
+    let hex = try JSONEncoder().encode(expected).map { String(format: "%02x", $0) }.joined()
+    try executeTestSQL(
+        """
+        INSERT INTO scheduler_params
+            (profile_id, parameters, optimized_at, sample_count, log_loss)
+        VALUES ('learner-a', X'\(hex)', 100, 120, 0.4);
+        """,
+        at: databaseURL
     )
 
     let store = try ItemStore(databaseURL: databaseURL, profileID: "learner-a")
@@ -528,7 +530,11 @@ private func executeTestSQL(_ sql: String, at url: URL) throws {
     let card = try await createOptimizationFixtureCard(in: store, start: start)
     _ = try await seedEligibleOptimizationHistory(in: store, card: card, start: start)
 
-    let result = try await store.optimizeScheduling(minimumObservations: 400)
+    let result = try #require(try await store.runAutomaticFSRSOptimization(
+        minimumObservations: 400,
+        now: .now,
+        enforceCadence: false
+    ))
     let health = try await store.schedulingHealthSnapshot()
     let run = try #require(health.lastOptimizationRun)
     let candidateID = try #require(run.candidateParameterSetID)
@@ -564,20 +570,29 @@ private func executeTestSQL(_ sql: String, at url: URL) throws {
     // Too little history to fit: the automatic path must not touch parameters
     // and must not record an attempt it never made.
     let untuned = await store.schedulingParameters()
-    #expect(try await store.optimizeSchedulingIfNeeded(now: start) == nil)
+    #expect(try await store.runAutomaticFSRSOptimization(
+        minimumObservations: FSRSOptimizer.defaultMinimumObservations,
+        now: start
+    ) == nil)
     #expect(await store.schedulingParameters() == untuned)
     #expect(try await store.lastOptimizationAttempt() == nil)
 
     let end = try await seedEligibleOptimizationHistory(in: store, card: card, start: start)
 
-    let result = try #require(try await store.optimizeSchedulingIfNeeded(now: end))
+    let result = try #require(try await store.runAutomaticFSRSOptimization(
+        minimumObservations: FSRSOptimizer.defaultMinimumObservations,
+        now: end
+    ))
     #expect(result.observationCount >= 400)
     let attempt = try #require(await store.lastOptimizationAttempt())
     #expect(attempt.reviewLogCount == 500)
     #expect(attempt.attemptedAt == end)
 
     // A second call with no new reviews must not refit.
-    #expect(try await store.optimizeSchedulingIfNeeded(now: end) == nil)
+    #expect(try await store.runAutomaticFSRSOptimization(
+        minimumObservations: FSRSOptimizer.defaultMinimumObservations,
+        now: end
+    ) == nil)
     #expect(try await store.fsrsOptimizationRuns().count == 1)
 
     // One new usable outcome is reconsidered once the 30-day maintenance
@@ -594,7 +609,10 @@ private func executeTestSQL(_ sql: String, at url: URL) throws {
         phaseBefore: .review,
         durationMs: 500
     ))
-    _ = try #require(try await store.optimizeSchedulingIfNeeded(now: continuedAt))
+    _ = try #require(try await store.runAutomaticFSRSOptimization(
+        minimumObservations: FSRSOptimizer.defaultMinimumObservations,
+        now: continuedAt
+    ))
     #expect(try await store.fsrsOptimizationRuns().count == 2)
 
     // Each profile fits its own weights, so a different profile in the same

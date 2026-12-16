@@ -688,7 +688,6 @@ public struct VocabularyComposerView: View {
     private let makeCustomCapture: (() -> WordCaptureModel)?
     private let lookup: VocabularyExampleLookup
     private let explicitPackRoot: URL?
-    private let editorDraftSeed: VocabularySetDraft?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.vocabularyPackRootURL) private var packRoot
 #if !os(macOS)
@@ -723,7 +722,6 @@ public struct VocabularyComposerView: View {
     @State private var lookupTask: Task<Void, Never>?
     @State private var lookupStatus: String?
     @State private var lookupMessage: String?
-    @State private var recoveredDraftID: UUID?
     @State private var busy = false
     @State private var error: String?
     @State private var saveID = UUID()
@@ -735,13 +733,12 @@ public struct VocabularyComposerView: View {
 
     public init(vocabulary: any PersonalVocabulary, decks: any LibraryDeckManaging, language: String = "",
                 preset: VocabularySetDraft? = nil, startsCreating: Bool = false, deckID: UUID? = nil,
-                packRoot: URL? = nil, restoreEditorDraft: Bool = false, lookup: VocabularyExampleLookup = .shared,
+                packRoot: URL? = nil, lookup: VocabularyExampleLookup = .shared,
                 makeCustomCapture: (() -> WordCaptureModel)? = nil,
                 onSaved: @escaping @MainActor () async -> Void = {}) {
         self.vocabulary = vocabulary; deckManager = decks; self.onSaved = onSaved
         self.lookup = lookup; explicitPackRoot = packRoot
         self.makeCustomCapture = makeCustomCapture
-        editorDraftSeed = restoreEditorDraft ? preset : nil
         let initial = preset ?? .init(term: .init(language: language, expression: ""), meaning: "",
                                       meaningLanguage: "", sentence: "", deckID: deckID)
         _draft = State(initialValue: initial)
@@ -900,7 +897,6 @@ public struct VocabularyComposerView: View {
                 guard makingCards else { return }
                 do { deckOptions = try await deckManager.deckSummaries(asOf: .now) }
                 catch { self.error = UserFacingErrorMessages.message(from: error) }
-                await restoreLegacyDraft()
             }
             .onChange(of: word) { previous, next in
                 saveID = UUID()
@@ -1219,31 +1215,6 @@ public struct VocabularyComposerView: View {
         }
     }
 
-    private func restoreLegacyDraft() async {
-        let startedWith = word
-        guard let name = VocabularyComposerRules.legacyDraftFileName(word: startedWith, editorDraft: editorDraftSeed),
-              let root = explicitPackRoot ?? packRoot,
-              let browsing = deckManager as? any LibraryBrowsing,
-              let libraryID = try? await browsing.libraryID(),
-              let data = try? Data(contentsOf: root.appendingPathComponent(".learn-in-context/\(libraryID)/\(name)")),
-              let saved = try? JSONDecoder().decode(VocabularyComposerRules.LegacyContextDraft.self, from: data),
-              word == startedWith, !Task.isCancelled,
-              !UserDefaults.standard.bool(forKey: "recovered-context-draft-\(saved.groupID)"),
-              let restored = VocabularyComposerRules.restoration(of: saved, deckIDs: Set(deckOptions.map(\.id)))
-        else { return }
-        recoveredDraftID = saved.groupID
-        word = restored.word
-        language = restored.language
-        if let deckID = restored.deckID { draft.deckID = deckID }
-        if let example = restored.example {
-            applyExample(sentence: example.sentence, form: example.form, source: example.source)
-        } else {
-            draft.sentence = restored.sentence
-        }
-        draft.meaning = restored.meaning
-        if let meaningLanguage = restored.meaningLanguage { draft.meaningLanguage = meaningLanguage }
-    }
-
     private var intentionPicker: some View {
         Picker("Add word", selection: $makingCards) {
             Text("Mark Known").tag(false)
@@ -1278,9 +1249,6 @@ public struct VocabularyComposerView: View {
                                                                      recognition: addRecognition, cloze: addCloze)
                 }
                 preferredMeaningLanguage = draft.meaningLanguage
-                if let recoveredDraftID {
-                    UserDefaults.standard.set(true, forKey: "recovered-context-draft-\(recoveredDraftID)")
-                }
             } else {
                 // A reading judgment applies to the word in every meaning.
                 _ = try await vocabulary.setVocabularyJudgment(.known, for: term.withoutSense, changeID: saveID)

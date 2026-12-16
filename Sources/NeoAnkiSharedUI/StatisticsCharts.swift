@@ -295,69 +295,6 @@ struct StatisticsHeatmap: View {
 
 }
 
-struct StatisticsForecastChart: View {
-    @Environment(\.statisticsExportCSV) private var export
-    let forecast: StatisticsForecast
-    var baseline: StatisticsForecast?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Simulated reviews · median and 10th–90th percentile").font(.headline)
-                Spacer()
-                Button("Export") {
-                    var csv = StatisticsExport.forecast(forecast)
-                    if let baseline {
-                        csv +=
-                            "\n"
-                            + StatisticsExport.forecast(baseline, prefix: "Current settings: ")
-                            .split(
-                                separator: "\n"
-                            ).dropFirst().joined(separator: "\n")
-                    }
-                    export(csv)
-                }.font(.caption)
-            }
-            Chart {
-                ForEach(forecast.points) { point in
-                    AreaMark(
-                        x: .value("Day", point.date), yStart: .value("Lower", point.lower),
-                        yEnd: .value("Upper", point.upper)
-                    ).foregroundStyle(Color.accentColor.opacity(0.18))
-                    LineMark(x: .value("Day", point.date), y: .value("Reviews", point.median))
-                        .foregroundStyle(Color.accentColor)
-                }
-                if let baseline {
-                    ForEach(baseline.points) { point in
-                        LineMark(
-                            x: .value("Day", point.date), y: .value("Reviews", point.median),
-                            series: .value("Scenario", "Current settings")
-                        ).foregroundStyle(.secondary).lineStyle(StrokeStyle(dash: [5, 3]))
-                    }
-                }
-            }.chartXScale(range: .plotDimension(startPadding: 12, endPadding: 24)).frame(height: 230)
-            if baseline != nil {
-                Text("Solid: selected scenario · dashed: current settings").font(.caption)
-            }
-            Text(forecast.assumptions).font(.caption).foregroundStyle(.secondary)
-            DisclosureGroup("Daily forecast table") {
-                ForEach(forecast.points) { point in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(point.date, format: .dateTime.month().day()).font(.subheadline)
-                        Text(
-                            "\(point.median.formatted(.number.precision(.fractionLength(0)))) reviews (\(point.lower.formatted(.number.precision(.fractionLength(0))))–\(point.upper.formatted(.number.precision(.fractionLength(0))))) · "
-                                + (point.minutes.map {
-                                    "\($0.formatted(.number.precision(.fractionLength(1)))) min"
-                                } ?? "Time unavailable"))
-                        Text(
-                            "Backlog \(Int(point.backlog)) · estimated remembered \(Int(point.remembered))"
-                        )
-                    }.font(.caption).padding(.vertical, 4)
-                }
-            }.font(.caption)
-        }
-    }
-}
-
 struct StatisticsCohortChart: View {
     @Environment(\.statisticsExportCSV) private var export
     let points: [StatisticsPoint]

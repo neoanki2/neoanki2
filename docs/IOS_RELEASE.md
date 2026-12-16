@@ -36,7 +36,7 @@ they do not require fresh browser screenshots of unchanged declarations.
 Receipts and recovery use `.build/releases/VERSION/` and `release-state.json` as
 explained in [Releasing NeoAnki2](RELEASING.md). Upload, submitted, reviewed, and
 publicly available are separate states. Apple controls review/availability.
-The old `Scripts/release-ios.sh` publishing entry point is retired.
+The old `Scripts/release-ios.sh` publishing entry point was removed.
 
 The iOS UI review and App Store screenshot capture scripts were removed with
 the UI tests on December 14, 2026. Replace App Store screenshots by hand in

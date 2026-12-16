@@ -350,38 +350,6 @@ private func statsReview(
     #expect(a.reviewCount == b.reviewCount)
     #expect(a.csv.hasPrefix("date,series,value,samples\n"))
 }
-@Test func statisticsScenarioIsSeededAndNeverMutatesSource() throws {
-    var source = emptyStatsSource()
-    let deck = Deck(name: "Limited", newCardsPerDay: 1)
-    let item = UUID()
-    source.decks = [deck]
-    source.liveItems = [item]
-    source.itemDecks[item] = deck.id
-    source.cards = (0..<3).map { _ in
-        StatisticsCard(
-            card: Card(
-                itemID: item, templateID: UUID(),
-                skill: .init(input: .text, output: .text, operation: .recall), memory: .new(due: statsDate()),
-                deckID: deck.id), itemTypeID: UUID(), interaction: "reveal", maintaining: false,
-            parameters: .init(), newCardsPerDay: 1)
-    }
-    let snapshot = StatisticsEngine.snapshot(
-        source: source, query: .init(), now: statsDate(), calendar: statsCalendar())
-    var request = StatisticsForecastRequest()
-    request.newCardsPerDay = 0
-    let zero = try StatisticsSimulator.simulate(
-        snapshot: snapshot, decks: source.decks, request: request, rollover: 240, calendar: statsCalendar())
-    #expect(zero.points.allSatisfy { $0.median == 0 })
-    request.newCardsPerDay = 10
-    let a = try StatisticsSimulator.simulate(
-        snapshot: snapshot, decks: source.decks, request: request, rollover: 240, calendar: statsCalendar())
-    let b = try StatisticsSimulator.simulate(
-        snapshot: snapshot, decks: source.decks, request: request, rollover: 240, calendar: statsCalendar())
-    #expect(a.points.first?.median == 1)
-    #expect(a.points.map(\.median) == b.points.map(\.median))
-    #expect(source.cards.allSatisfy { $0.card.memory.reps == 0 })
-}
-
 @Test func statisticsLifecycleIDsAreUniqueAcrossReplicasOfTheSameLibrary() async throws {
     let (store, folder, _, _) = try await statsFixture()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -442,32 +410,6 @@ private func statsReview(
         StatisticsEngine.snapshot(source: source, query: query, now: now, calendar: statsCalendar())
             .activeMilliseconds == 0)
 }
-@Test func statisticsForecastHonorsAlreadyConsumedDayZeroIntroductions() throws {
-    var source = emptyStatsSource()
-    let deck = Deck(name: "Limited", newCardsPerDay: 1)
-    let item = UUID()
-    let now = statsDate()
-    source.decks = [deck]
-    source.liveItems = [item]
-    source.itemDecks[item] = deck.id
-    source.introductions = [
-        .init(
-            cardID: UUID(), deckID: deck.id,
-            studyDay: StudyDay.key(for: now, rolloverMinutes: 240, calendar: statsCalendar()))
-    ]
-    source.cards = [
-        .init(
-            card: Card(
-                itemID: item, templateID: UUID(),
-                skill: .init(input: .text, output: .text, operation: .recall), memory: .new(due: now),
-                deckID: deck.id), itemTypeID: UUID(), interaction: "reveal", maintaining: false,
-            parameters: .init(), newCardsPerDay: 1)
-    ]
-    let s = StatisticsEngine.snapshot(source: source, query: .init(), now: now, calendar: statsCalendar())
-    let result = try StatisticsSimulator.simulate(
-        snapshot: s, decks: [deck], request: .init(), rollover: 240, calendar: statsCalendar())
-    #expect(result.points.first?.median == 0)
-}
 @Test func statisticsWarmReadsDecodeOnlyNewEvidence() async throws {
     let (store, folder, _, card) = try await statsFixture()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -523,8 +465,7 @@ private func statsReview(
                 id: id, itemID: id, templateID: templateID, skill: skill,
                 memory: .init(
                     stability: 30, difficulty: 5, due: now, lastReview: now, reps: 10, phase: .review)),
-            itemTypeID: typeID, interaction: "reveal", maintaining: true, parameters: .init(),
-            newCardsPerDay: nil)
+            itemTypeID: typeID, interaction: "reveal", maintaining: true, parameters: .init())
     }
     source.events.reserveCapacity(1_000_000)
     for round in 0..<10 {

@@ -1252,14 +1252,7 @@ public actor SyncMetadataStore {
         }
     }
 
-    // MARK: Legacy format (tests and downgrade support)
-
-    /// Writes `metadata` exactly as releases through 1.0.708 stored it.
-    static func writeLegacyPropertyList(_ metadata: SyncMetadata, in directory: URL) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try PropertyListEncoder().encode(metadata)
-            .write(to: directory.appendingPathComponent("cloud-sync-metadata.plist"), options: .atomic)
-    }
+    // MARK: Legacy format (test fixtures)
 
     /// Converts this store back to the legacy whole-file format, as an older
     /// release would read it, then removes the indexed database. The store

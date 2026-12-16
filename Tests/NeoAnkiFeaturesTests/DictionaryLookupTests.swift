@@ -22,16 +22,6 @@ private func dictionaryEntry(_ word: String, id: String = "word") -> LexicalEntr
     #expect(!DictionaryEntryText.render(entry).contains("word.wav"))
 }
 
-@Test func dictionaryAutofillPreservesManualEditsAndClearsOnlyOwnedContent() {
-    var state = DictionaryAutofillState()
-    #expect(state.apply("First", replacing: "") == "First")
-    #expect(state.apply("Second", replacing: "First") == "Second")
-    #expect(state.apply("Third", replacing: "My own definition") == nil)
-    #expect(state.clear(replacing: "My own definition") == nil)
-    #expect(state.apply("Stress only", replacing: "") == "Stress only")
-    #expect(state.clear(replacing: "Stress only") == "")
-}
-
 @Test @MainActor func dictionaryLookupAutofillsUniqueExactButNotAmbiguousOrPrefixMatches() async {
     let url = URL(fileURLWithPath: "/unused.neovocab")
     let model = DictionaryLookupModel(delay: .zero) { query, _, mode in

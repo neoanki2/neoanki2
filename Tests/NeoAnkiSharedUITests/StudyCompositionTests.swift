@@ -6,10 +6,6 @@ import Testing
 @Test("Every code-owned composition preset has deterministic responsive geometry")
 func compositionPresetGeometry() {
     #expect(CardLayoutID.allCases == [.focus, .split, .mediaAside, .mediaHero, .actionStage])
-    #expect(StudyStageGeometry.usesVerticalSplit(for: .mediaAside, width: 500))
-    #expect(!StudyStageGeometry.usesVerticalSplit(for: .mediaAside, width: 900))
-    #expect(StudyStageGeometry.usesVerticalSplit(for: .split, width: 420))
-    #expect(!StudyStageGeometry.usesVerticalSplit(for: .split, width: 900))
     #expect(StudyStageGeometry.mediaFraction(for: .mediaHero, width: 320) == 0.58)
     #expect(StudyStageGeometry.mediaFraction(for: .mediaAside, width: 900) == 0.44)
 }
@@ -233,29 +229,11 @@ func compositionPresetEmptyMediaFallback() {
     #expect(StudyStageGeometry.effectiveLayout(for: revealTemplate, item: itemWithImage) == .mediaHero)
 }
 
-@Test("Accessibility order is deterministic while reveal remains purpose-based")
+@Test("Accessibility order is deterministic")
 func compositionAccessibilityOrder() {
-    let before = StudyStageGeometry.accessibilityRegions(
-        for: .split,
-        answerRevealed: false
-    )
-    let after = StudyStageGeometry.accessibilityRegions(
-        for: .split,
-        answerRevealed: true
-    )
-    #expect(before == after)
-    #expect(after.firstIndex(of: .primary)! < after.firstIndex(of: .secondary)!)
-
-    let focusBefore = StudyStageGeometry.accessibilityRegions(
-        for: .focus,
-        answerRevealed: false
-    )
-    let focusAfter = StudyStageGeometry.accessibilityRegions(
-        for: .focus,
-        answerRevealed: true
-    )
-    #expect(focusBefore == [.label, .primary, .media, .supporting, .secondary])
-    #expect(focusAfter == focusBefore)
+    let split = CardWireframeDescriptor.descriptor(for: .split).regionOrder
+    #expect(split.firstIndex(of: .primary)! < split.firstIndex(of: .secondary)!)
+    #expect(CardWireframeDescriptor.descriptor(for: .focus).regionOrder == [.label, .primary, .media, .supporting, .secondary])
 }
 
 @Test("Legacy definitions map to the five presets and protect expected answers")

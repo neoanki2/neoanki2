@@ -317,7 +317,7 @@ private func statisticsSyncFixture() async throws -> (SQLiteLibraryRepository, U
     let checkpoint = SyncMetadata(libraryZoneChangeToken: Data([3]), deviceID: "original", outboundCursor: 999,
         stagedInbound: [staged], pendingOutbound: [pending],
         serverBaseline: Dictionary(uniqueKeysWithValues: records.dropLast().map { ($0.syncKey, $0) }))
-    try SyncMetadataStore.writeLegacyPropertyList(checkpoint, in: directory)
+    try writeLegacySyncMetadata(checkpoint, in: directory)
 
     let indexed = SyncMetadataStore(directory: directory)
     let migrated = try await indexed.load()

@@ -254,10 +254,6 @@ public final class ItemBrowserFeatureModel {
         return itemType
     }
 
-    public func isRecommendedItemType(_ itemTypeID: UUID) -> Bool {
-        effectiveItemTypePolicy?.defaultItemTypeID == itemTypeID
-    }
-
     /// `asOf` is passed in so the sidebar and the detail pane read the same
     /// instant. Letting each surface call `.now` is what made them disagree.
     public func load(scope: StudyScope = .allDecks, asOf now: Date = .now) async {

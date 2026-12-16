@@ -342,5 +342,5 @@ private let w = FSRSScheduler.Parameters.defaultWeights
     #expect(parameters.weights == FSRSScheduler.Parameters.defaultWeights)
     #expect(parameters.requestRetention == 0.9)
     #expect(parameters.maximumInterval == 1)
-    #expect(FSRSScheduler(parameters: parameters).intervalDays(for: .nan) == 1.0 / 86_400.0)
+    #expect(FSRSScheduler(parameters: parameters).rawIntervalDays(forStability: .nan) == 1.0 / 86_400.0)
 }

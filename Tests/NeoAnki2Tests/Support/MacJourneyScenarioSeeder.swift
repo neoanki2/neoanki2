@@ -1,5 +1,5 @@
 import Foundation
-import NeoAnkiApplication
+@testable import NeoAnkiApplication
 import NeoAnkiCore
 
 enum MacJourneyScenarioError: Error, Equatable, LocalizedError {
@@ -21,7 +21,7 @@ enum MacJourneyScenarioSeeder {
     static func seed(
         scenario: String?,
         fixtures: URL? = nil,
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         guard let scenario, !scenario.isEmpty else { return }
 
@@ -79,7 +79,7 @@ enum MacJourneyScenarioSeeder {
         }
     }
 
-    private static func seedDeckIncludedItemTypes(store: any LibraryScenarioSeeding) async throws {
+    private static func seedDeckIncludedItemTypes(store: SQLiteLibraryRepository) async throws {
         try await importIncludedDeck(
             deckName: "Poetry Lab",
             typeName: "Poem Line",
@@ -96,7 +96,7 @@ enum MacJourneyScenarioSeeder {
         )
     }
 
-    private static func seedRiskyItemTypeEdit(store: any LibraryScenarioSeeding) async throws {
+    private static func seedRiskyItemTypeEdit(store: SQLiteLibraryRepository) async throws {
         let front = FieldDef(name: "Front", type: .text, isRequired: true)
         let back = FieldDef(name: "Back", type: .text, isRequired: true)
         let notes = FieldDef(name: "Notes", type: .text)
@@ -126,7 +126,7 @@ enum MacJourneyScenarioSeeder {
     }
 
     private static func seedSpokenResponseItemType(
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         let front = FieldDef(name: "Front", type: .text, isRequired: true)
         let back = FieldDef(name: "Back", type: .text, isRequired: true)
@@ -189,7 +189,7 @@ enum MacJourneyScenarioSeeder {
         typeName: String,
         promptName: String,
         answerName: String,
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         let definition = GeneratedDeckDraft.Definition.recall(
             id: "included", name: typeName,
@@ -202,7 +202,7 @@ enum MacJourneyScenarioSeeder {
 
     private static func seedTextInteraction(
         _ interaction: Interaction,
-        store: any LibraryScenarioSeeding,
+        store: SQLiteLibraryRepository,
         answer: String
     ) async throws {
         let prompt = FieldDef(name: "Prompt", type: .text, isRequired: true)
@@ -236,7 +236,7 @@ enum MacJourneyScenarioSeeder {
     }
 
     private static func seedAudioSubmission(
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         let prompt = FieldDef(name: "Prompt", type: .text, isRequired: true)
         let template = Template(
@@ -275,7 +275,7 @@ enum MacJourneyScenarioSeeder {
         ))
     }
 
-    private static func seedCloze(store: any LibraryScenarioSeeding) async throws {
+    private static func seedCloze(store: SQLiteLibraryRepository) async throws {
         _ = try await store.createItem(
             Item(
                 itemTypeID: BuiltInItemTypes.clozeID,
@@ -296,7 +296,7 @@ enum MacJourneyScenarioSeeder {
         )
     }
 
-    private static func seedReverseStudy(store: any LibraryScenarioSeeding) async throws {
+    private static func seedReverseStudy(store: SQLiteLibraryRepository) async throws {
         let front = FieldDef(name: "Front", type: .text, isRequired: true)
         let back = FieldDef(name: "Back", type: .text, isRequired: true)
         let forward = Template(
@@ -333,7 +333,7 @@ enum MacJourneyScenarioSeeder {
     private static func seedBasicItem(
         front: String,
         back: String,
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         _ = try await store.createItem(
             Item(
@@ -346,7 +346,7 @@ enum MacJourneyScenarioSeeder {
         )
     }
 
-    private static func seedLibraryBrowse(store: any LibraryScenarioSeeding) async throws {
+    private static func seedLibraryBrowse(store: SQLiteLibraryRepository) async throws {
         let target = try await store.createDeck(Deck(name: "Target Deck"))
         let history = try await store.createDeck(Deck(name: "History"))
         let keep = try await store.createDeck(Deck(name: "Keep Deck"))
@@ -385,7 +385,7 @@ enum MacJourneyScenarioSeeder {
         }
     }
 
-    private static func seedSchedulingHistory(store: any LibraryScenarioSeeding) async throws {
+    private static func seedSchedulingHistory(store: SQLiteLibraryRepository) async throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         _ = try await store.createItem(
             Item(
@@ -440,7 +440,7 @@ enum MacJourneyScenarioSeeder {
         )
     }
 
-    private static func seedImageMissingDescription(store: any LibraryScenarioSeeding) async throws {
+    private static func seedImageMissingDescription(store: SQLiteLibraryRepository) async throws {
         let image = FieldDef(name: "Image", type: .image, isRequired: true)
         let caption = FieldDef(name: "Caption", type: .text, isRequired: true)
         let template = Template(
@@ -475,7 +475,7 @@ enum MacJourneyScenarioSeeder {
         )
     }
 
-    private static func seedDeckWithDueItems(store: any LibraryScenarioSeeding) async throws {
+    private static func seedDeckWithDueItems(store: SQLiteLibraryRepository) async throws {
         let deck = try await store.createDeck(Deck(name: "Due Deck"))
         for index in 1...3 {
             _ = try await store.createItem(
@@ -491,7 +491,7 @@ enum MacJourneyScenarioSeeder {
         }
     }
 
-    private static func seedDeckScoping(store: any LibraryScenarioSeeding) async throws {
+    private static func seedDeckScoping(store: SQLiteLibraryRepository) async throws {
         let deck = try await store.createDeck(Deck(name: "Scoped"))
         try await seedBasicItem(
             front: "Unassigned Item",
@@ -516,7 +516,7 @@ enum MacJourneyScenarioSeeder {
         )
     }
 
-    private static func seedPortableExportSource(store: any LibraryScenarioSeeding) async throws {
+    private static func seedPortableExportSource(store: SQLiteLibraryRepository) async throws {
         let deck = try await store.createDeck(Deck(name: "Export Deck"))
         _ = try await store.createItem(
             Item(
@@ -532,7 +532,7 @@ enum MacJourneyScenarioSeeder {
 
     private static func seedTypeConflictLocal(
         fixtures: URL?,
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         guard let fixtures else { return }
         let firstURL = fixtures.appendingPathComponent("conflict-first.neodeck")
@@ -547,7 +547,7 @@ enum MacJourneyScenarioSeeder {
         }
     }
 
-    private static func seedCorruptedItemType(store: any LibraryScenarioSeeding) async throws {
+    private static func seedCorruptedItemType(store: SQLiteLibraryRepository) async throws {
         let good = try ItemTypeBuilder.makeItemType(
             name: "Good",
             fields: [
@@ -573,13 +573,14 @@ enum MacJourneyScenarioSeeder {
                 ]
             )
         )
-        try await store.corruptItemTypeDefinitionForTesting(id: damaged.id)
+        // The repository has no shipping API for damaging a definition; reach its store.
+        try await store.store.testingCorruptItemTypeDefinition(id: damaged.id)
         _ = try await store.loadItemTypes()
     }
 
     private static func seedImportWithMedia(
         fixtures: URL?,
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         guard let fixtures else { return }
         let mediaDirectory = fixtures.appendingPathComponent("media", isDirectory: true)
@@ -590,7 +591,7 @@ enum MacJourneyScenarioSeeder {
         try pngBytes.write(to: mediaDirectory.appendingPathComponent("cover.png"))
     }
 
-    private static func seedAlternateImportType(store: any LibraryScenarioSeeding) async throws {
+    private static func seedAlternateImportType(store: SQLiteLibraryRepository) async throws {
         let front = FieldDef(name: "Front", type: .text, isRequired: true)
         let back = FieldDef(name: "Back", type: .text, isRequired: true)
         let template = Template(
@@ -604,7 +605,7 @@ enum MacJourneyScenarioSeeder {
         _ = try await store.createItemType(itemType)
     }
 
-    private static func seedAuthoringFieldTypes(store: any LibraryScenarioSeeding) async throws {
+    private static func seedAuthoringFieldTypes(store: SQLiteLibraryRepository) async throws {
         _ = try await store.createDeck(Deck(name: "Empty Deck"))
         try await createAuthoringItemType(
             name: "Numeric",
@@ -630,7 +631,7 @@ enum MacJourneyScenarioSeeder {
         name: String,
         frontType: FieldType,
         backType: FieldType,
-        store: any LibraryScenarioSeeding
+        store: SQLiteLibraryRepository
     ) async throws {
         let front = FieldDef(name: "Front", type: frontType, isRequired: true)
         let back = FieldDef(name: "Back", type: backType, isRequired: true)
