@@ -77,7 +77,8 @@ alphabet, so a Russian entry or a Latin transliteration never makes a word known
 Known Words and the Reading Mode word panel use the same alphabet rule, so a
 fullwidth Latin word such as *ＤＮＡ* counts as Latin in both.
 When a word has no form as written, Ukrainian also tries the modern spelling of
-older texts, so *осїннї* counts with *осінній*.
+older texts, so *осїннї* counts with *осінній*, and a loanword they wrote with *и*,
+such as *економика*, counts with *економіка*.
 
 ### Set your languages once
 
