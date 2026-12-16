@@ -260,6 +260,11 @@ def lemma_key(value: str) -> str:
     return unicodedata.normalize("NFC", stripped).replace("\u2019", "'").replace("\u02bc", "'")
 
 
+def written_key(value: str) -> str:
+    """A spelling as written, with one apostrophe and keeping case and accents: parlò, not parlo."""
+    return unicodedata.normalize("NFC", value.strip()).replace("\u2019", "'").replace("\u02bc", "'")
+
+
 def string_tags(value: Any) -> list[str]:
     return [tag for tag in value if isinstance(tag, str) and tag] if isinstance(value, list) else []
 
@@ -689,6 +694,7 @@ def plan_form_of_merges(
     language: str,
     derivational_tags: frozenset[str] | None = None,
     merge_into_derivational: bool = False,
+    written_spellings: bool = False,
     **_: Any,
 ) -> FormOfPlan:
     """First pass: decide which form-of entries merge into which lemma entries.
@@ -708,11 +714,16 @@ def plan_form_of_merges(
     gender and number forms merge into the verb, whose conjugation already lists them. With
     `merge_into_derivational`, a kept derivational entry is a lemma that its own forms merge into
     (muchísima, "feminine singular of muchísimo", joins the superlative muchísimo).
+    `written_spellings` is for a language whose accents are spelling, not stress marks, while
+    Wiktionary's conjugation tables mark stress (Italian pàrlo, facévo for parlo, facevo): a form-of
+    entry then contributes its headword as written, and a lemma already lists a spelling only when
+    it is spelled exactly alike, so parlo joins parlare beside pàrlo.
 
     Extra keyword arguments (the options of `normalized_records`) are accepted and ignored, so
     callers can pass one set of options to both passes.
     """
     derivational_tags = DERIVATIONAL_LINK_TAGS if derivational_tags is None else derivational_tags
+    listed_key = written_key if written_spellings else lemma_key
     lemmas: dict[str, list[tuple[str, str | None]]] = {}
     lemmas_folded: dict[str, list[tuple[str, str | None]]] = {}
     archaic_ids: set[str] = set()
@@ -745,15 +756,15 @@ def plan_form_of_merges(
                     key = lemma_key(word)
                     lemmas.setdefault(key, []).append((entry_id, pos))
                     lemmas_folded.setdefault(key.casefold(), []).append((entry_id, pos))
-                    listed[entry_id] = {key} | {lemma_key(form.value) for form in lexical_source_forms(raw)}
+                    listed[entry_id] = {listed_key(word)} | {listed_key(form.value) for form in lexical_source_forms(raw)}
                 continue
             forms = lexical_source_forms(raw)
-            spelling = next(
+            spelling = word if written_spellings else next(
                 (form.value for form in forms if "canonical" in form.tags and lemma_key(form.value) == lemma_key(word)),
                 word,
             )
             listed_forms = [
-                form for form in forms if "romanization" not in form.tags and lemma_key(form.value) != lemma_key(word)
+                form for form in forms if "romanization" not in form.tags and listed_key(form.value) != listed_key(word)
             ]
             candidates.append((entry_id, word, pos, spelling, links, listed_forms))
             continue
@@ -762,7 +773,7 @@ def plan_form_of_merges(
             archaic_ids.add(entry_id)
         lemmas.setdefault(key, []).append((entry_id, pos))
         lemmas_folded.setdefault(key.casefold(), []).append((entry_id, pos))
-        listed[entry_id] = {key} | {lemma_key(form.value) for form in lexical_source_forms(raw)}
+        listed[entry_id] = {listed_key(word)} | {listed_key(form.value) for form in lexical_source_forms(raw)}
 
     # Form-of entries by headword, to follow a link that names another form-of entry.
     linked: dict[str, list[tuple[str | None, list[FormOfLink]]]] = {}
@@ -817,7 +828,7 @@ def plan_form_of_merges(
             )
             for target_id in targets:
                 for contribution in contributions:
-                    key = lemma_key(contribution.value)
+                    key = listed_key(contribution.value)
                     if key in listed[target_id]:
                         continue
                     listed[target_id].add(key)
@@ -1038,6 +1049,7 @@ def normalized_records_from_path(
     resolve_form_of: bool = True,
     derivational_tags: frozenset[str] | None = None,
     merge_into_derivational: bool = False,
+    written_spellings: bool = False,
     **options: Any,
 ) -> Iterator[dict[str, Any]]:
     """Normalize a .jsonl or .jsonl.gz file, merging form-of entries (two reads of the file).
@@ -1049,7 +1061,8 @@ def normalized_records_from_path(
     if resolve_form_of:
         with open_input(path) as source:
             plan = plan_form_of_merges(source, derivational_tags=derivational_tags,
-                                       merge_into_derivational=merge_into_derivational, **options)
+                                       merge_into_derivational=merge_into_derivational,
+                                       written_spellings=written_spellings, **options)
     with open_input(path) as source:
         yield from normalized_records(source, form_of_plan=plan, **options)
 

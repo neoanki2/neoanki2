@@ -13,9 +13,11 @@ Reads local, pinned files only; performs no network access.
    form as its cloze target. Entries without a gloss are dropped. Within an entry, form-of senses
    and obsolete, archaic, dated and rare senses follow the others.
 2. **Grammar.** The canonical form keeps Kaikki's `partOfSpeech` and gains a `gender` trait when
-   the noun's senses name one gender (or "masculine or feminine").
+   the noun's senses name a gender ("masculine or feminine", "masculine or neuter" when they name
+   several). Conjugation-table artifacts are no forms (`table_artifact`).
 3. **Pronunciation.** An entry without IPA takes the IPA of the other entries with its spelling
-   when they all agree.
+   when they all agree, and then the IPA another Wiktionary edition gives its spelling and part of
+   speech (`supplement_ipa`: the German Wiktionary transcribes nearly every German word).
 4. **Frequency** (`allocate_frequencies`). wordfreq counts surface spellings; an entry's count is
    the sum over its spelling and its forms. A spelling several entries share (fue: ser and ir; era:
    ser and the noun era) is split by how often the UD treebank tags that spelling with each entry's
@@ -23,7 +25,9 @@ Reads local, pinned files only; performs no network access.
    lemmatizes as él), and equally when UD does not have it. Each lowercase spelling's total
    is the `frequency` (uses per million words) of its most used entry, so frequency bands list a
    word once. Entries spelled alike are numbered by use in their IDs, because lookups order such
-   entries by ID: the most used comes first (como the conjunction before the adverb).
+   entries by ID: the most used comes first (como the conjunction before the adverb). wordfreq's
+   words are folded like the index (groß counts for gross). A language that capitalizes common
+   words (`capitalized_words`, German nouns) counts its capitalized entries too.
 5. **Tatoeba examples** (`link_tatoeba`). A sentence with an English translation (all of them,
    unique, at most 32) links to an entry through its spelling or a form, which must occur once in
    it. Its sense is the one sense whose English gloss the translation names (`gloss_evidence`);
@@ -49,6 +53,7 @@ import pathlib
 import re
 import sys
 import unicodedata
+import urllib.parse
 from typing import Any, Iterable, Iterator, NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -60,8 +65,12 @@ from normalize_japanese_sources import MAX_TRANSLATIONS, gloss_pattern, unique_t
 KAIKKI_UPOS = {
     "noun": {"NOUN"}, "name": {"PROPN"}, "verb": {"VERB", "AUX"}, "adj": {"ADJ"}, "adv": {"ADV"},
     "prep": {"ADP"}, "postp": {"ADP"}, "conj": {"CCONJ", "SCONJ"}, "pron": {"PRON"}, "det": {"DET"},
-    "article": {"DET"}, "num": {"NUM"}, "intj": {"INTJ"}, "particle": {"PART"}, "contraction": {"ADP"},
+    "article": {"DET"}, "num": {"NUM"}, "intj": {"INTJ"}, "particle": {"PART"},
+    "contraction": {"ADP", "CONTRACTION"},
 }
+# The tag `ud_counts(contractions=True)` gives a multiword token (Italian sulla = su + la), which UD
+# leaves without a part of speech: it is a use of the contraction entry, not of the noun sulla.
+CONTRACTION_UPOS = "CONTRACTION"
 # Parts of speech whose English glosses are function words, so gloss evidence cannot tell their
 # senses apart (por: "by", "for", "through"); their Tatoeba sentences never pick a sense.
 CLOSED_CLASSES = frozenset({"prep", "postp", "conj", "pron", "det", "article", "particle", "contraction"})
@@ -163,27 +172,39 @@ def clean_entry(entry: dict[str, Any], *, keep_untranslated: bool = False) -> di
     if part_of_speech(entry) == "noun":
         named = [set(GENDERS).intersection(s.get("labels", [])) for s in defined_senses(entry)]
         genders = set().union(*named) if named else set()
-        if len(genders) == 1:
-            value = next(iter(genders))
-        elif genders == {"masculine", "feminine"}:
-            value = "masculine or feminine"
-        else:
-            value = None
+        # One gender, or the genders the noun takes in order (masculine or feminine; der or das
+        # Joghurt: masculine or neuter).
+        named = [g for g in GENDERS if g in genders]
+        value = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 2 else named) or None
         if value:
             entry["canonicalForm"]["grammaticalFeatures"].append({"name": "gender", "value": value})
     return entry
+
+
+def table_artifact(form: dict[str, Any]) -> bool:
+    """A conjugation-table cell that is no spelling of the word: a compound tense Kaikki tags
+    `multiword-construction` (French "avoir + past participle", and the bare auxiliary "ayant" it
+    leaves behind), the auxiliary a verb takes (German sehen: haben, `auxiliary`), a "+"
+    placeholder, or a cell's IPA read as a form (pɥis, with IPA letters)."""
+    text = form["text"]["value"]
+    tags = {t["value"] for t in form.get("grammaticalFeatures", []) if t["name"] == "tag"}
+    return (bool({"multiword-construction", "auxiliary"} & tags) or "+" in text
+            or any(0x250 <= ord(ch) <= 0x2AF or ch in "ˈˌː" for ch in text))
 
 
 def compact_forms(entry: dict[str, Any]) -> None:
     """One form per spelling and kind, as the other NeoAnki dictionaries store them: each Kaikki tag
     set becomes an `analysis` trait ("first-person singular present indicative"), a form of the
     entry's own record has no provenance of its own, and a form merged from a form-of record keeps
-    that record's ID. A form spelled like the headword is left out: the headword finds it."""
+    that record's ID. A form spelled like the headword is left out: the headword finds it, and so
+    are conjugation-table artifacts (`table_artifact`)."""
     head = canonical(entry)
     merged: dict[tuple[str, str], dict[str, Any]] = {}
     for form in entry["forms"]:
         text = form["text"]["value"]
         if text == head and form.get("kind") != "romanization":
+            continue
+        if form.get("kind") != "romanization" and table_artifact(form):
             continue
         identity = (text, form.get("kind"))
         result = merged.get(identity)
@@ -221,11 +242,84 @@ def share_ipa(entries: list[dict[str, Any]]) -> int:
     return added
 
 
+EDITION_WORD = re.compile(r'^\{"word": ("(?:[^"\\]|\\.)*")')
+MAX_EDITION_IPA = 3
+# Sound tags of another edition that name another form or a transcription that is not IPA: the
+# German Wiktionary gives Haus the IPA of its plural too (tagged plural); the Portuguese one adds X-SAMPA.
+EDITION_FORM_TAGS = frozenset("plural singular dual subjunctive indicative imperative participle past present "
+                              "comparative superlative genitive dative accusative nominative feminine masculine "
+                              "neuter".split())
+
+
+def edition_pronunciations(path: pathlib.Path, words: set[str],
+                           language: str) -> dict[str, list[tuple[str | None, list[tuple[str, str]]]]]:
+    """{word: [(part of speech, [(IPA, label), ...]) per record]} for `words`, from a wiktextract
+    extract of another Wiktionary edition (Kaikki.org's German Wiktionary), whose records have the
+    same `word`, `pos`, `lang_code` and `sounds` as the English edition's. A label names the
+    sound's accent tags ("IPA, Brazil"); sounds tagged with a grammatical form (EDITION_FORM_TAGS)
+    or as SAMPA are left out."""
+    result: dict[str, list[tuple[str | None, list[tuple[str, str]]]]] = collections.defaultdict(list)
+    with kaikki.open_input(path) as source:
+        for line in source:
+            match = EDITION_WORD.match(line)
+            if match is None or json.loads(match.group(1)) not in words or '"ipa"' not in line:
+                continue
+            record = json.loads(line)
+            if record.get("lang_code") != language:
+                continue
+            ipas = []
+            for sound in record.get("sounds") or []:
+                if not isinstance(sound, dict) or not isinstance(sound.get("ipa"), str) or not sound["ipa"].strip():
+                    continue
+                tags = [t for t in kaikki.string_tags(sound.get("tags")) if t != "IPA"]
+                if any("SAMPA" in t for t in tags) or EDITION_FORM_TAGS.intersection(tags):
+                    continue
+                label = "IPA, " + ", ".join(t.replace("-", " ") for t in tags) if tags else "IPA"
+                if (sound["ipa"].strip(), label) not in ipas:
+                    ipas.append((sound["ipa"].strip(), label))
+            if ipas:
+                result[record["word"]].append((record.get("pos"), ipas))
+    return result
+
+
+def supplement_ipa(entries: list[dict[str, Any]], path: pathlib.Path, language: str, source: dict[str, Any]) -> int:
+    """Gives an entry without IPA the IPA another Wiktionary edition records for its spelling: that
+    of its records with the entry's part of speech (both when they differ, as for German dadurch,
+    at most MAX_EDITION_IPA), else that of all its records when they agree. Returns the entries given IPA."""
+    missing = [e for e in entries if not any(p["scheme"] == "ipa" for p in e["pronunciations"])]
+    found = edition_pronunciations(path, {canonical(e) for e in missing}, language)
+    added = 0
+    for entry in missing:
+        records = found.get(canonical(entry), [])
+        same = [ipas for pos, ipas in records if pos == part_of_speech(entry)]
+        if same:
+            values = list(dict.fromkeys(ipa for ipas in same for ipa in ipas))
+        elif records and len({tuple(ipas) for _, ipas in records}) == 1:
+            values = records[0][1]
+        else:
+            continue
+        word = canonical(entry)
+        provenance = {name: source[name] for name in ("sourceID", "sourceName", "attribution", "license")}
+        provenance.update(recordID=f"{word}:{part_of_speech(entry)}",
+                          sourceURL=source["sourceURL"] + urllib.parse.quote(word, safe=""))
+        for ipa, label in values[:MAX_EDITION_IPA]:
+            identity = {"scheme": "ipa", "value": ipa, "source": source["sourceID"]}
+            if label != "IPA":
+                identity["label"] = label
+            entry["pronunciations"].append({
+                "id": kaikki.stable_id("pronunciation", identity),
+                "scheme": "ipa", "label": label, "representations": [{"text": {"_0": kaikki.localized(ipa, None)}}],
+                "formIDs": ["canonical"], "senseIDs": [], "provenance": provenance})
+        added += 1
+    return added
+
+
 # --- Frequency ----------------------------------------------------------------------------------
 
-def ud_counts(paths: Iterable[pathlib.Path]) -> dict[str, collections.Counter]:
+def ud_counts(paths: Iterable[pathlib.Path], contractions: bool = False) -> dict[str, collections.Counter]:
     """{lowercase form: Counter{(lowercase lemma, UPOS): uses}} from CoNLL-U files (word lines only;
-    multiword token ranges such as del = de + el are skipped)."""
+    multiword token ranges such as del = de + el are skipped, or with `contractions` counted as uses
+    of the contraction itself, tagged CONTRACTION_UPOS)."""
     result: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for path in paths:
         with open(path, encoding="utf-8") as source:
@@ -233,23 +327,61 @@ def ud_counts(paths: Iterable[pathlib.Path]) -> dict[str, collections.Counter]:
                 if not line or line[0] == "#" or line == "\n":
                     continue
                 columns = line.rstrip("\n").split("\t")
+                if contractions and len(columns) >= 2 and re.fullmatch(r"\d+-\d+", columns[0]):
+                    result[key(columns[1])][(key(columns[1]), CONTRACTION_UPOS)] += 1
+                    continue
                 if len(columns) < 4 or not columns[0].isdigit():
                     continue
                 result[key(columns[1])][(key(columns[2]), columns[3])] += 1
     return result
 
 
-def spelling_index(entries: list[dict[str, Any]]) -> dict[str, list[int]]:
-    """{lowercase single-word spelling: indexes of the lowercase entries that have it}."""
+def spelling_index(entries: list[dict[str, Any]], capitalized_words: bool = False) -> dict[str, list[int]]:
+    """{lowercase single-word spelling: indexes of the lowercase entries that have it}. With
+    `capitalized_words` (a language that capitalizes common words: German nouns, Haus, Häuser),
+    every entry and spelling counts, under its lowercase key, except all-capital ones (the acronym
+    AM is no use of the contraction am)."""
     index: dict[str, list[int]] = collections.defaultdict(list)
     for i, entry in enumerate(entries):
         head = canonical(entry)
-        if head != head.lower():
+        if head != head.lower() and not capitalized_words:
             continue
         for value in spellings(entry):
-            if len(token_spans(value)) == 1 and value == value.lower() and i not in index[key(value)]:
+            written = value == value.lower() or (capitalized_words and not (len(value) > 1 and value.isupper()))
+            if len(token_spans(value)) == 1 and written and i not in index[key(value)]:
                 index[key(value)].append(i)
     return index
+
+
+def written_index(entries: list[dict[str, Any]]) -> dict[str, list[int]]:
+    """{single-word spelling as written: indexes of the entries that have it}, for languages whose
+    capitals tell words apart (German: the noun Essen, the verb essen)."""
+    index: dict[str, list[int]] = collections.defaultdict(list)
+    for i, entry in enumerate(entries):
+        for value in spellings(entry):
+            value = unicodedata.normalize("NFC", value)
+            if len(token_spans(value)) == 1 and i not in index[value]:
+                index[value].append(i)
+    return index
+
+
+def written_candidates(token: str, position: int, written: dict[str, list[int]]) -> list[int]:
+    """The entries a sentence's word is a spelling of, in the case it is written; the first word of
+    a sentence may also be a lowercase word (Essen ist fertig: the noun or the verb)."""
+    token = unicodedata.normalize("NFC", token)
+    found = list(written.get(token, ()))
+    if position == 0 and token[:1].isupper():
+        found += [i for i in written.get(token[0].lower() + token[1:], ()) if i not in found]
+    return found
+
+
+def folded_wordfreq(table: dict[str, float]) -> dict[str, float]:
+    """wordfreq's lowercase words under the keys the spelling index uses (`key`, which casefolds:
+    groß and gross both count for gross)."""
+    folded: dict[str, float] = collections.defaultdict(float)
+    for word, frequency in table.items():
+        folded[key(word)] += frequency
+    return dict(folded)
 
 
 def spelling_shares(spelling: str, candidates: list[int], entries: list[dict[str, Any]],
@@ -277,9 +409,12 @@ def spelling_shares(spelling: str, candidates: list[int], entries: list[dict[str
 
 def allocate_frequencies(entries: list[dict[str, Any]], wordfreq: dict[str, float],
                          ud: dict[str, collections.Counter], index: dict[str, list[int]],
-                         scale: float = 1e6, prefer_headword: bool = True) -> tuple[list[float], dict[str, dict[int, float]]]:
+                         scale: float = 1e6, prefer_headword: bool = True,
+                         capitalized_words: bool = False) -> tuple[list[float], dict[str, dict[int, float]]]:
     """Sets `frequency` (uses per `scale` words) on the most used entry of each lowercase spelling;
-    returns every entry's own count and each shared spelling's shares."""
+    returns every entry's own count and each shared spelling's shares. With `capitalized_words`
+    capitalized entries count too, and one entry carries the frequency of all the case variants of
+    a spelling (the noun Essen and the verb essen share wordfreq's essen)."""
     counts = [0.0] * len(entries)
     shares: dict[str, dict[int, float]] = {}
     for spelling, candidates in index.items():
@@ -293,7 +428,9 @@ def allocate_frequencies(entries: list[dict[str, Any]], wordfreq: dict[str, floa
     by_head: dict[str, list[int]] = collections.defaultdict(list)
     for i, entry in enumerate(entries):
         head = canonical(entry)
-        if head == head.lower():
+        if capitalized_words:
+            by_head[key(head)].append(i)
+        elif head == head.lower():
             by_head[head].append(i)
     for group in by_head.values():
         total = sum(counts[i] for i in group)
@@ -472,8 +609,11 @@ def sentence_order(sentence: Sentence) -> tuple:
 
 
 def link_tatoeba(entries: list[dict[str, Any]], sentences: list[Sentence], index: dict[str, list[int]],
-                 shares: dict[str, dict[int, float]], language: str) -> collections.Counter:
-    """Adds Tatoeba examples to entries (see the module notes); returns counts of each decision."""
+                 shares: dict[str, dict[int, float]], language: str,
+                 written: dict[str, list[int]] | None = None) -> collections.Counter:
+    """Adds Tatoeba examples to entries (see the module notes); returns counts of each decision.
+    With a `written_index` a word links to the entries spelled as it is written
+    (`written_candidates`), for languages that capitalize common words."""
     stats: collections.Counter = collections.Counter()
     evidence = SenseEvidence()
     capitalized: dict[str, list[int]] = collections.defaultdict(list)
@@ -507,7 +647,10 @@ def link_tatoeba(entries: list[dict[str, Any]], sentences: list[Sentence], index
             k = keys[position]
             if counts[k] == 1:
                 titled = token[0].isupper() and token[1:] == token[1:].lower()
-                if (token == token.lower() or (position == 0 and titled)) and k in index:
+                if written is not None:
+                    if found := written_candidates(token, position, written):
+                        matches.append((start, start + length, found, k))
+                elif (token == token.lower() or (position == 0 and titled)) and k in index:
                     matches.append((start, start + length, index[k], k))
                 elif titled and token in capitalized:
                     matches.append((start, start + length, capitalized[token], None))
@@ -597,10 +740,12 @@ def parallel_pairs(path: pathlib.Path, target_member: str, english_member: str) 
 
 
 def link_parallel(entries: list[dict[str, Any]], pairs: list[Sentence], index: dict[str, list[int]],
-                  shares: dict[str, dict[int, float]], language: str, source: dict[str, Any]) -> collections.Counter:
+                  shares: dict[str, dict[int, float]], language: str, source: dict[str, Any],
+                  written: dict[str, list[int]] | None = None) -> collections.Counter:
     """Adds sentences of a parallel corpus to entries with fewer than PARALLEL_BELOW examples, at
     most MAX_PARALLEL_PER_ENTRY each, choosing the sense as for Tatoeba (`choose_sense`). The
-    spelling must occur once, as a lowercase word (or the capitalized first word)."""
+    spelling must occur once, as a lowercase word (or the capitalized first word), or with a
+    `written_index` as `written_candidates` finds it."""
     stats: collections.Counter = collections.Counter()
     def count(entry):
         return sum(len(s["examples"]) for s in entry["senses"])
@@ -629,9 +774,15 @@ def link_parallel(entries: list[dict[str, Any]], pairs: list[Sentence], index: d
             k = keys[position]
             if k not in wanted or counts[k] != 1 or not needy.intersection(index[k]):
                 continue
-            if not (token == token.lower() or (position == 0 and token[1:] == token[1:].lower())):
+            if written is not None:
+                candidates = written_candidates(token, position, written)
+                if not needy.intersection(candidates):
+                    continue
+            elif not (token == token.lower() or (position == 0 and token[1:] == token[1:].lower())):
                 continue
-            i, sense, reason = choose_sense(entries, index[k], sentence.translations, evidence, shares.get(k), own)
+            else:
+                candidates = index[k]
+            i, sense, reason = choose_sense(entries, candidates, sentence.translations, evidence, shares.get(k), own)
             stats[reason] += 1
             if i is None:
                 continue
@@ -656,19 +807,27 @@ def build_entries(kaikki_path: pathlib.Path, *, language: str, tatoeba_language:
                   tatoeba_details: pathlib.Path | None = None, tatoeba_cc0: pathlib.Path | None = None,
                   tatoeba_links: pathlib.Path | None = None, tatoeba_english: pathlib.Path | None = None,
                   wordfreq: pathlib.Path | None = None, ud: Iterable[pathlib.Path] = (),
-                  parallel: Iterable[dict[str, Any]] = (),
+                  parallel: Iterable[dict[str, Any]] = (), pronunciation: Iterable[dict[str, Any]] = (),
                   inflectional_tags: Iterable[str] = (), merge_into_derivational: bool = False,
+                  written_spellings: bool = False, capitalized_words: bool = False, ud_contractions: bool = False,
                   keep_untranslated: bool = False, stats: collections.Counter | None = None) -> list[dict[str, Any]]:
     """The pack's entries. `parallel` lists sentence-aligned corpora (`link_parallel`): each a dict
     with `path` (a .tgz), `members` (`target` and `english` member names), `sourceID`,
-    `sourceName`, `attribution`, `license` and `sourceURL`. `inflectional_tags` are form-of tags that normalize_kaikki counts as
+    `sourceName`, `attribution`, `license` and `sourceURL`. `pronunciation` lists wiktextract
+    extracts of other Wiktionary editions (`supplement_ipa`), each a dict with `path` and the same
+    provenance fields (`sourceURL` is the edition's page prefix). `inflectional_tags` are form-of tags that normalize_kaikki counts as
     derivational but that the language inflects (Spanish "participle"); with `merge_into_derivational`
-    the forms of a derivational entry merge into it (see normalize_kaikki.plan_form_of_merges)."""
+    the forms of a derivational entry merge into it, and with `written_spellings` form-of entries add
+    their spellings as written beside stress-marked table forms (Italian parlo beside pàrlo; see
+    normalize_kaikki.plan_form_of_merges).
+    `capitalized_words` is for a language that capitalizes common words (German nouns): capitalized
+    entries get frequencies and examples, and words match entries in the case they are written.
+    `ud_contractions` counts UD's multiword tokens as uses of contraction entries (`ud_counts`)."""
     stats = stats if stats is not None else collections.Counter()
     entries = []
     for record in kaikki.normalized_records_from_path(
             kaikki_path, derivational_tags=kaikki.DERIVATIONAL_LINK_TAGS - frozenset(inflectional_tags),
-            merge_into_derivational=merge_into_derivational, language=language, definition_language="en", source_id="kaikki-wiktionary",
+            merge_into_derivational=merge_into_derivational, written_spellings=written_spellings, language=language, definition_language="en", source_id="kaikki-wiktionary",
             source_name="English Wiktionary via Kaikki.org",
             attribution="Wiktionary contributors; extracted by Kaikki.org (wiktextract)",
             license_name="CC BY-SA 4.0 and GFDL", wiktionary_base_url="https://en.wiktionary.org/wiki",
@@ -682,24 +841,27 @@ def build_entries(kaikki_path: pathlib.Path, *, language: str, tatoeba_language:
     stats["entries"] = len(entries)
     stats["wiktionary examples"] = sum(len(s["examples"]) for e in entries for s in e["senses"])
     stats["entries given IPA of their spelling"] = share_ipa(entries)
+    for source in pronunciation:
+        stats[f"entries given IPA by {source['sourceID']}"] = supplement_ipa(entries, source["path"], language, source)
     for name, value in measure_gloss_evidence(entries).items():
         stats["gloss evidence on Wiktionary examples: " + name] = value
-    index = spelling_index(entries)
-    table = wordfreq_table(wordfreq) if wordfreq else {}
-    observed = ud_counts(ud)
-    counts, shares = allocate_frequencies(entries, table, observed, index)
+    index = spelling_index(entries, capitalized_words=capitalized_words)
+    written = written_index(entries) if capitalized_words else None
+    table = folded_wordfreq(wordfreq_table(wordfreq)) if wordfreq else {}
+    observed = ud_counts(ud, contractions=ud_contractions)
+    counts, shares = allocate_frequencies(entries, table, observed, index, capitalized_words=capitalized_words)
     stats["entries with frequency"] = sum(1 for e in entries if e.get("frequency") is not None)
     rank_ids(entries, counts)
     lookup_shares = shares
     if tatoeba_details and tatoeba_links and tatoeba_english and tatoeba_language:
         sentences = tatoeba_sentences(tatoeba_details, tatoeba_cc0, tatoeba_links, tatoeba_english, tatoeba_language)
         stats["tatoeba sentences with English"] = len(sentences)
-        for name, value in link_tatoeba(entries, sentences, index, lookup_shares, language).items():
+        for name, value in link_tatoeba(entries, sentences, index, lookup_shares, language, written).items():
             stats["tatoeba: " + name] = value
     for source in parallel:
         pairs = parallel_pairs(source["path"], source["members"]["target"], source["members"]["english"])
         stats[f"{source['sourceID']} pairs"] = len(pairs)
-        for name, value in link_parallel(entries, pairs, index, lookup_shares, language, source).items():
+        for name, value in link_parallel(entries, pairs, index, lookup_shares, language, source, written).items():
             stats[f"{source['sourceID']}: {name}"] = value
     return entries
 
@@ -719,6 +881,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inflectional-tag", action="append", default=[],
                         help="A form-of tag the language inflects, not derives (repeatable; Spanish: participle)")
     parser.add_argument("--merge-into-derivational", action="store_true")
+    parser.add_argument("--written-spellings", action="store_true",
+                        help="Accents are spelling; conjugation tables mark stress (Italian)")
+    parser.add_argument("--capitalized-words", action="store_true",
+                        help="The language capitalizes common words (German nouns)")
     parser.add_argument("--output", required=True, type=pathlib.Path)
     parser.add_argument("--stats", type=pathlib.Path)
     args = parser.parse_args(argv)
@@ -730,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
                             tatoeba_links=args.tatoeba_links, tatoeba_english=args.tatoeba_english,
                             wordfreq=args.wordfreq, ud=args.ud, inflectional_tags=args.inflectional_tag,
                             merge_into_derivational=args.merge_into_derivational,
-                            keep_untranslated=args.keep_untranslated, stats=stats)
+                            written_spellings=args.written_spellings, capitalized_words=args.capitalized_words, keep_untranslated=args.keep_untranslated, stats=stats)
     with args.output.open("x", encoding="utf-8", newline="\n") as output:
         for entry in entries:
             output.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n")

@@ -86,6 +86,21 @@ class FormOfMergeTests(unittest.TestCase):
         added = sorted(form.value for forms in spanish.additions.values() for form in forms)
         self.assertEqual(added, ["juzgada", "muchísima"])
 
+    def test_written_spellings_join_a_lemma_whose_table_marks_stress(self):
+        def line(word, pos, senses, forms=()):
+            return json.dumps(record(word, pos, senses, forms)) + "\n"
+        form_of = lambda gloss, target, *tags: {"glosses": [gloss], "tags": ["form-of", *tags], "form_of": [{"word": target}]}
+        lines = [line("parlare", "verb", [sense("to speak")], forms=[{"form": "pàrlo", "tags": ["first-person", "present"]},
+                                                                     {"form": "parlò", "tags": ["third-person", "past"]}]),
+                 line("parlo", "verb", [form_of("first-person present of parlare", "parlare", "first-person")],
+                      forms=[{"form": "pàrlo", "tags": ["canonical"]}]),
+                 line("parlò", "verb", [form_of("third-person past of parlare", "parlare", "third-person")])]
+        default = kaikki.plan_form_of_merges(lines, language="es")
+        self.assertEqual((default.merged, default.already_listed), (0, 2))  # pàrlo hides parlo
+        written = kaikki.plan_form_of_merges(lines, language="es", written_spellings=True)
+        self.assertEqual((written.merged, written.already_listed, len(written.merged_entry_ids)), (1, 1, 2))
+        self.assertEqual([form.value for forms in written.additions.values() for form in forms], ["parlo"])
+
 
 class CompactFormTests(unittest.TestCase):
     def test_one_form_per_spelling_with_its_analyses(self):
@@ -102,6 +117,20 @@ class CompactFormTests(unittest.TestCase):
                           {"name": "analysis", "value": "third-person imperfect subjunctive"}])
         self.assertNotIn("provenance", result["forms"][0])
         self.assertEqual(result["forms"][2]["provenance"], {"sourceID": "kaikki-wiktionary", "recordID": "kaikki:es:other"})
+
+    def test_conjugation_table_artifacts_are_no_forms(self):
+        result = rich("pouvoir", "verb", [sense("can")], forms=[
+            {"form": "puisse", "tags": ["first-person", "present", "singular", "subjunctive"]},
+            {"form": "pɥis", "tags": ["first-person", "present", "singular", "subjunctive"]},
+            {"form": "avoir + past participle", "tags": ["infinitive", "multiword-construction"]},
+            {"form": "ayant", "tags": ["gerund", "multiword-construction", "participle", "present", "reflexive"]},
+            {"form": "se pouvoir", "tags": ["infinitive", "reflexive"]}])
+        pack.compact_forms(result)
+        self.assertEqual([f["text"]["value"] for f in result["forms"]], ["puisse", "se pouvoir"])
+        german = rich("sehen", "verb", [sense("to see")], forms=[{"form": "haben", "tags": ["auxiliary"]},
+                                                                 {"form": "sieht", "tags": ["third-person"]}])
+        pack.compact_forms(german)
+        self.assertEqual([f["text"]["value"] for f in german["forms"]], ["sieht"])
 
 
 class CleanEntryTests(unittest.TestCase):
@@ -124,6 +153,10 @@ class CleanEntryTests(unittest.TestCase):
         self.assertIn({"name": "gender", "value": "masculine"}, result["canonicalForm"]["grammaticalFeatures"])
         both = pack.clean_entry(rich("mar", "noun", [sense("sea", tags=["masculine"]), sense("sea", tags=["feminine"])]))
         self.assertIn({"name": "gender", "value": "masculine or feminine"}, both["canonicalForm"]["grammaticalFeatures"])
+        two = pack.clean_entry(rich("Joghurt", "noun", [sense("yogurt", tags=["neuter"]), sense("yogurt", tags=["masculine"])]))
+        self.assertIn({"name": "gender", "value": "masculine or neuter"}, two["canonicalForm"]["grammaticalFeatures"])
+        three = pack.clean_entry(rich("Dschungel", "noun", [sense("jungle", tags=["neuter", "feminine", "masculine"])]))
+        self.assertIn({"name": "gender", "value": "masculine, feminine or neuter"}, three["canonicalForm"]["grammaticalFeatures"])
 
     def test_entries_without_a_gloss_are_dropped(self):
         self.assertIsNone(pack.clean_entry(rich("x", "noun", [sense()])))
@@ -161,6 +194,18 @@ class FrequencyTests(unittest.TestCase):
         self.assertAlmostEqual(counts[1], 0.0005 + 0.001 * 0.4)
         self.assertEqual(entries[0]["frequency"], round(counts[0] * 1e6, 4))
         self.assertAlmostEqual(entries[2]["frequency"], 40.0)
+
+    def test_multiword_tokens_count_for_the_contraction_only_when_asked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "it.conllu"
+            path.write_text("# text = sulla sulla\n1-2\tsulla\t_\t_\n1\tsu\tsu\tADP\n2\tla\til\tDET\n"
+                            "3\tsulla\tsulla\tNOUN\n\n", encoding="utf-8")
+            self.assertEqual(pack.ud_counts([path])["sulla"], collections.Counter({("sulla", "NOUN"): 1}))
+            counts = pack.ud_counts([path], contractions=True)
+        self.assertEqual(counts["sulla"], collections.Counter({("sulla", "NOUN"): 1, ("sulla", "CONTRACTION"): 1}))
+        self.assertEqual(counts["su"], collections.Counter({("su", "ADP"): 1}))
+        entries = [rich("sulla", "noun", [sense("sulla (plant)")]), rich("sulla", "contraction", [sense("on the")])]
+        self.assertEqual(pack.spelling_shares("sulla", [0, 1], entries, counts), {0: 0.5, 1: 0.5})
 
     def test_lemma_mismatch_falls_back_to_the_part_of_speech_and_then_to_equal_shares(self):
         entries = [rich("la", "article", [sense("the")]), rich("la", "pron", [sense("her")]),
@@ -290,6 +335,100 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(linked[0]["provenance"]["sourceID"], "europarl")
         self.assertEqual(stats["linked"], 2)
         self.assertEqual(len(entries[1]["senses"][0]["examples"]), 3)  # banco already has three
+
+
+def essen():
+    """German writes the noun Essen ("food") capitalized and the verb essen ("to eat") lowercase."""
+    return [rich("Essen", "noun", [sense("food"), sense("meal")], forms=[{"form": "Essens", "tags": ["genitive"]}]),
+            rich("essen", "verb", [sense("to eat")], forms=[{"form": "isst", "tags": ["third-person"]}]),
+            rich("Brot", "noun", [sense("bread")])]
+
+
+class CapitalizedWordsTests(unittest.TestCase):
+    def test_capitalized_entries_are_indexed_and_counted_only_when_the_language_capitalizes_words(self):
+        entries = essen()
+        self.assertEqual(pack.spelling_index(entries)["essen"], [1])
+        index = pack.spelling_index(entries, capitalized_words=True)
+        self.assertEqual((index["essen"], index["essens"], index["brot"]), ([0, 1], [0], [2]))
+        acronym = pack.spelling_index([rich("AM", "noun", [sense("acronym")]), rich("am", "contraction", [sense("at the")])],
+                                      capitalized_words=True)
+        self.assertEqual(acronym["am"], [1])
+        ud = {"essen": collections.Counter({("essen", "NOUN"): 30, ("essen", "VERB"): 70})}
+        counts, shares = pack.allocate_frequencies(entries, {"essen": 0.001, "isst": 0.0001, "brot": 0.0002}, ud,
+                                                   index, capitalized_words=True)
+        self.assertAlmostEqual(shares["essen"][0], 0.3)
+        self.assertAlmostEqual(counts[1], 0.0008)
+        # One entry carries the frequency of both case variants, so frequency bands list essen once.
+        self.assertEqual(entries[1]["frequency"], 1100.0)
+        self.assertNotIn("frequency", entries[0])
+        self.assertEqual(entries[2]["frequency"], 200.0)
+
+    def test_words_link_to_the_entries_spelled_as_they_are_written(self):
+        entries = essen()
+        written = pack.written_index(entries)
+        self.assertEqual(pack.written_candidates("Essen", 1, written), [0])
+        self.assertEqual(pack.written_candidates("essen", 2, written), [1])
+        self.assertEqual(pack.written_candidates("Essen", 0, written), [0, 1])  # a sentence's first word
+        index = pack.spelling_index(entries, capitalized_words=True)
+        sentences = [sentence(1, "Das Essen ist kalt.", "The food is cold."),
+                     sentence(2, "Wir essen Brot.", "We eat bread."),
+                     sentence(3, "Essen ist fertig.", "The meal is ready.")]
+        pack.link_tatoeba(entries, sentences, index, {"essen": {0: 0.3, 1: 0.7}}, "de", written)
+        food, meal = entries[0]["senses"][:2]
+        self.assertEqual([x["text"]["value"] for x in food["examples"]], ["Das Essen ist kalt."])
+        self.assertEqual([x["text"]["value"] for x in meal["examples"]], ["Essen ist fertig."])
+        self.assertEqual([x["text"]["value"] for x in entries[1]["senses"][0]["examples"]], ["Wir essen Brot."])
+        self.assertEqual(entries[2]["senses"][0]["examples"][0]["target"]["exactText"], "Brot")
+        # Without the written index, only a capitalized headword links (as a name would): its forms do not.
+        plain = essen()
+        pack.link_tatoeba(plain, [sentence(4, "Der Duft des Essens.", "The smell of the food.")],
+                          pack.spelling_index(plain), {}, "de")
+        self.assertEqual(plain[0]["senses"][0]["examples"], [])
+        linked = essen()
+        pack.link_tatoeba(linked, [sentence(4, "Der Duft des Essens.", "The smell of the food.")],
+                          pack.spelling_index(linked, capitalized_words=True), {}, "de", pack.written_index(linked))
+        self.assertEqual(linked[0]["senses"][0]["examples"][0]["target"]["exactText"], "Essens")
+
+    def test_wordfreq_is_folded_like_the_index(self):
+        folded = pack.folded_wordfreq({"groß": 0.001, "gross": 0.0002, "haus": 0.003})
+        self.assertEqual(sorted(folded), ["gross", "haus"])
+        self.assertAlmostEqual(folded["gross"], 0.0012)
+        self.assertEqual(folded["haus"], 0.003)  # a word the folding keeps has its own value exactly
+
+
+class EditionPronunciationTests(unittest.TestCase):
+    def test_entries_without_ipa_take_another_editions_ipa_for_their_part_of_speech(self):
+        records = [{"word": "deutlich", "pos": "adj", "lang_code": "es", "sounds": [{"ipa": "[ˈdɔɪ̯tlɪç]"}, {"audio": "x.ogg"}]},
+                   {"word": "dadurch", "pos": "adv", "lang_code": "es", "sounds": [{"ipa": "[daˈdʊʁç]"}, {"ipa": "[ˈdaːdʊʁç]"}]},
+                   {"word": "modern", "pos": "adj", "lang_code": "es", "sounds": [{"ipa": "[moˈdɛʁn]"}]},
+                   {"word": "modern", "pos": "verb", "lang_code": "es", "sounds": [{"ipa": "[ˈmoːdɐn]"}]},
+                   {"word": "Haus", "pos": "noun", "lang_code": "en", "sounds": [{"ipa": "[haʊ̯s]"}]},
+                   {"word": "Tag", "pos": "noun", "lang_code": "es", "sounds": [
+                       {"ipa": "[taːk]"}, {"ipa": "[ˈtaːɡə]", "tags": ["plural"]}, {"ipa": "[tax]", "tags": ["North-German"]}]},
+                   {"word": "casa", "pos": "noun", "lang_code": "es", "sounds": [
+                       {"ipa": "/ˈka.zɐ/", "tags": ["Brazil", "IPA"]}, {"ipa": '/"ka.z6/', "tags": ["Brazil", "X-SAMPA"]}]}]
+        entries = [rich("deutlich", "adv", [sense("clearly")]), rich("dadurch", "adv", [sense("thereby")]),
+                   rich("modern", "verb", [sense("to rot")]), rich("modern", "noun", [sense("x")]),
+                   rich("Haus", "noun", [sense("house")]), rich("gut", "adj", [sense("good")], sounds=[{"ipa": "/ɡuːt/"}]),
+                   rich("Tag", "noun", [sense("day")]), rich("casa", "noun", [sense("house")])]
+        source = {"sourceID": "kaikki-dewiktionary", "sourceName": "German Wiktionary", "attribution": "contributors",
+                  "license": "CC BY-SA 4.0", "sourceURL": "https://de.wiktionary.org/wiki/"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "de.jsonl.gz"
+            path.write_bytes(gzip.compress("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records).encode()))
+            self.assertEqual(pack.supplement_ipa(entries, path, "es", source), 5)
+        ipa = lambda e: [p["representations"][0]["text"]["_0"]["value"] for p in e["pronunciations"]]
+        self.assertEqual(ipa(entries[0]), ["[ˈdɔɪ̯tlɪç]"])  # the one record agrees, whatever its part of speech
+        self.assertEqual(ipa(entries[1]), ["[daˈdʊʁç]", "[ˈdaːdʊʁç]"])
+        self.assertEqual(ipa(entries[2]), ["[ˈmoːdɐn]"])  # the verb's, not the adjective's
+        self.assertEqual(ipa(entries[3]), [])  # records that disagree, none a noun
+        self.assertEqual(ipa(entries[4]), [])  # another language's record
+        self.assertEqual(ipa(entries[5]), ["/ɡuːt/"])
+        self.assertEqual(entries[0]["pronunciations"][0]["provenance"]["sourceURL"], "https://de.wiktionary.org/wiki/deutlich")
+        # Another form's IPA (the plural Tage) and X-SAMPA are left out; accents label the IPA.
+        labelled = lambda e: [(p["representations"][0]["text"]["_0"]["value"], p["label"]) for p in e["pronunciations"]]
+        self.assertEqual(labelled(entries[6]), [("[taːk]", "IPA"), ("[tax]", "IPA, North German")])
+        self.assertEqual(labelled(entries[7]), [("/ˈka.zɐ/", "IPA, Brazil")])
 
 
 class DownloadTests(unittest.TestCase):

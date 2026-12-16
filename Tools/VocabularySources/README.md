@@ -394,7 +394,8 @@ Packs for learners of a language with English meanings (`neoanki.dictionary.<tar
 (`neoanki.dictionary.es-en`) is its first user. A language is a lock file,
 `<language>-sources.lock.json`, which pins every input by role with its URL, exact size and
 SHA-256, and holds the pack's metadata (`pack`: ID, title, summary, provenance, attribution and
-license) and the language's options (`language`, `tatoebaLanguage`, `formOfMerges`).
+license) and the language's options (`language`, `tatoebaLanguage`, `formOfMerges`, and the options
+below).
 
 ```sh
 python3 Tools/VocabularySources/download_language_sources.py \
@@ -492,10 +493,164 @@ Its 113,623 examples are 77,214 from Tatoeba, 26,790 from Europarl and 9,619 fro
   so those senses get Tatoeba sentences only when the English names them.
 - Wiktionary lists the rare *sida*, *sidos* as participle forms of *ser*.
 
-To add a language, copy the Spanish lock, change `language`, `tatoebaLanguage`, the URLs and
-`pack`, drop `bytes` and `sha256`, run the downloader with `--pin`, and build. Kaikki, Tatoeba,
-wordfreq, UD and Europarl use the same formats for every language; `formOfMerges` is the only
-per-language behaviour, and the pipeline has no language-specific branches.
+To add a language, copy a lock, change `language`, `tatoebaLanguage`, the URLs and `pack`, drop
+`bytes` and `sha256`, run the downloader with `--pin`, and build. Kaikki, Tatoeba, wordfreq, UD and
+Europarl use the same formats for every language, and the pipeline has no language-specific
+branches. A lock adapts it with options, each off by default (the Spanish lock sets only the first two):
+
+- `formOfMerges.inflectionalTags` and `formOfMerges.mergeIntoDerivational`: participles merge into
+  the verb, as above (every lock below sets both).
+- `formOfMerges.writtenSpellings`: accents are spelling, while Wiktionary's conjugation tables mark
+  stress (Italian *pàrlo*, *facévo*). A form-of entry then adds its headword as written (*parlo*) to the
+  lemma, which only counts as listing it when spelled exactly alike. Without it, *parlo* and *faccio*
+  would find nothing.
+- `capitalizedWords`: the language capitalizes common words (German nouns). Capitalized entries get
+  frequencies and sentences, and a word links to the entries spelled as it is written (*das Essen*:
+  the noun; *wir essen*: the verb; a sentence's first word: either). All-capital spellings (the acronym
+  *AM*) take no share of a lowercase word's frequency.
+- `udContractions`: UD's multiword tokens (Italian *sulla* = *su* + *la*, French *du*, German *am*,
+  Portuguese *pelo*) count as uses of the contraction entry, which then comes first, rather than of
+  the noun spelled alike (*sulla*, a plant; *pelo*, hair).
+- Files with the role `pronunciation`: wiktextract extracts of another Wiktionary edition. An entry
+  without IPA takes the IPA that edition gives its spelling and part of speech (both when they
+  differ, at most 3), or that all of the spelling's records agree on, labelled by accent ("IPA,
+  Brazil"), with that edition's provenance. Sounds of another form (the German Wiktionary also
+  transcribes the plural, tagged `plural`) and X-SAMPA are left out.
+
+Some steps apply to every language without an option. Conjugation-table cells that are no spelling
+are not forms: Kaikki's compound tenses (`multiword-construction`: "avoir + past participle" and the
+bare *ayant* it leaves), auxiliaries (`auxiliary`: German *haben* in 10,161 verbs, Italian *avére*),
+"+" placeholders and cells read as IPA (*pɥis*). Nouns that take several genders get them all
+("masculine or neuter"). wordfreq's words are folded like the index, so *groß* counts for *gross*.
+None of these occurs in the Spanish inputs: rebuilding Spanish with this code gives the published
+database byte for byte.
+
+The four packs below were built on December 16, 2026 with
+`python3 Tools/VocabularySources/build_language_pack.py --lock Tools/VocabularySources/LANGUAGE-sources.lock.json --scratch-path .build/agent-vocab-langs`
+(`LANGUAGE` is `french`, `german`, `italian` or `portuguese`), after the downloader with the same lock.
+Each normalizes in 5 to 8 minutes at a peak of 3 to 5 GB of memory. Next to the Spanish and
+Japanese packs:
+
+| Measure | French | German | Italian | Portuguese | Spanish | Japanese |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Entries | 102,844 | 155,975 | 168,554 | 85,162 | 128,527 | 220,668 |
+| Senses per entry | 1.31 | 1.75 | 1.28 | 1.41 | 1.3 | 1.16 |
+| Entries with examples | 32.9% | 29.3% | 22.8% | 31.4% | 25.3% | 22.0% |
+| Examples per entry with examples | 3.73 | 3.62 | 3.35 | 3.61 | 3.49 | 3.32 |
+| Examples with a translation | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 99.9% |
+| Examples with a cloze target | 99.3% | 98.8% | 99.7% | 99.6% | 99.7% | 99.8% |
+| Entries with pronunciation | 76.5% | 83.1% | 45.4% | 70.7% | 69.6% | 100.0% |
+| Entries with inflected forms | 74.8% | 58.1% | 58.5% | 74.2% | 80.1% | 3.8% |
+| Entries with a frequency | 43.6% | 49.1% | 40.3% | 45.1% | 46.1% | 62.6% |
+| Nouns with a gender | 95.1% | 92.9% | 96.5% | 93.2% | 91.1% | — |
+| Top 1K / 5K / 10K / 50K entries with examples | 99.4 / 98.3 / 95.4 / 53.7% | 96.8 / 95.6 / 93.8 / 71.5% | 97.7 / 95.2 / 90.6 / 57.0% | 98.3 / 96.5 / 92.1 / 54.9% | 98.6 / 97.4 / 93.1 / 49.2% | 99.4 / 96.6 / 92.3 / 62.7% |
+| Top 1K / 5K / 10K / 50K entries with pronunciation | 100.0 / 98.9 / 96.7 / 83.1% | 99.6 / 99.3 / 98.8 / 95.0% | 98.4 / 98.6 / 97.6 / 75.2% | 99.3 / 97.9 / 96.6 / 87.2% | 99.8 / 99.2 / 98.3 / 83.5% | 100.0 / 100.0 / 100.0 / 100.0% |
+| Examples (Tatoeba / parallel / Wiktionary) | 93,046 / 19,558 / 13,714 | 109,081 / 35,417 / 21,088 | 79,737 / 39,439 / 9,201 | 68,535 / 19,326 / 8,614 | 77,214 / 26,790 / 9,619 | 110,777 / 44,498 / 5,827 |
+| Database size | 66 MB | 132 MB | 118 MB | 72 MB | 111 MB | 80 MB |
+
+All four share the English Tatoeba sentences (`english/eng_sentences_detailed.tsv.bz2`, SHA-256
+`e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3`), wordfreq at commit `912caf64`,
+Europarl v7, and the Kaikki English Wiktionary extracts of October 30, 2026 (from the October 1 dump).
+Each lock also pins the Tatoeba CC0 list, the UD dev and test files and each treebank's license
+statement. Europarl's terms are those given for Spanish above.
+
+### French–English (`neoanki.dictionary.fr-en`)
+
+| Local input | Source | SHA-256 |
+| --- | --- | --- |
+| `french/kaikki.org-dictionary-French.jsonl.gz` | [Kaikki.org French extract](https://kaikki.org/dictionary/French/) (59,206,544 bytes), CC BY-SA 4.0 and GFDL | `224fce45865bad43c4f43f11d0f6fc84e044ffda8407c549609639cfc7d38cc7` |
+| `french/fra_sentences_detailed.tsv.bz2` | Tatoeba French sentences, December 12, 2026 (14,966,315 bytes), CC BY 2.0 FR | `09f5989e905c1851800c63f8a0d6471e8a8b55f126495d6923cc45864df0f7d0` |
+| `french/fra-eng_links.tsv.bz2` | Tatoeba French–English links (2,694,981 bytes), CC BY 2.0 FR | `a011885238e3faee3f3148efd2f355092aa66b566e9bab28b14bba9805d09761` |
+| `french/wordfreq/large_fr.msgpack.gz` | wordfreq `large_fr` (1,491,216 bytes), CC BY-SA 4.0 | `6f16cd80b9b66c5698ed002becea83ae30d0584c3205f1cf01714ad562c00c8b` |
+| `french/ud/fr_gsd-ud-{train,dev,test}.conllu` | [UD French-GSD](https://github.com/UniversalDependencies/UD_French-GSD/tree/7110d4660ba088b630eb5928a6a1d35523898e05) at `7110d466`, CC BY-SA 4.0 | train `3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2` |
+| `french/europarl/fr-en.tgz` | [Europarl v7 French–English](https://www.statmt.org/europarl/v7/fr-en.tgz) (202,718,517 bytes) | `80f5d52113e23bfe51f890569ed69d2a1348127bca0894d07d1d23e0d0fac1e9` |
+
+The lock sets `udContractions`. 51,863 of its 54,540 nouns carry a gender. What it lacks:
+
+- Frequent spellings that several entries share get no sentence when neither gloss evidence nor
+  UD's 90% rule picks one: *est* (east, and *être*'s form), *as* (ace), *des*, *date*, *moyenne*.
+- Only English Wiktionary's IPA (83% of the top 50,000); the French Wiktionary extract on Kaikki
+  could fill more with a `pronunciation` file.
+- A few table cells that are IPA without IPA letters remain forms (*pø* under *pouvoir*).
+
+### German–English (`neoanki.dictionary.de-en`)
+
+| Local input | Source | SHA-256 |
+| --- | --- | --- |
+| `german/kaikki.org-dictionary-German.jsonl.gz` | [Kaikki.org German extract](https://kaikki.org/dictionary/German/) (99,294,210 bytes), CC BY-SA 4.0 and GFDL | `e16ea346863a1d0bc9e0533f83015b3847ec8b0a065ad2620b76a19bb005b520` |
+| `german/kaikki.org-dictionary-Deutsch-dewiktionary.jsonl.gz` | [Kaikki.org German Wiktionary extract](https://kaikki.org/dewiktionary/Deutsch/), December 13, 2026 from the December 1 dump (315,780,261 bytes), CC BY-SA 4.0 and GFDL | `23ca691beaf5cf74dcef7578bdd98a6a377ec8b38bf5b5305073d481a8ad9c15` |
+| `german/deu_sentences_detailed.tsv.bz2` | Tatoeba German sentences, December 12, 2026 (17,799,663 bytes), CC BY 2.0 FR | `cf02aef03ce5421c1cc5733788492f7879388d9725851605ed47013b91cc9c46` |
+| `german/deu-eng_links.tsv.bz2` | Tatoeba German–English links (3,559,750 bytes), CC BY 2.0 FR | `01a52fbcd09ac06232e436231c774670db393bc6892bb4dc72691a2ed25aa81b` |
+| `german/wordfreq/large_de.msgpack.gz` | wordfreq `large_de` (3,622,737 bytes), CC BY-SA 4.0 | `8ef04d3f4a28fb48d800d25fa80a96d90a5f80c8496c9a453f99f887c6ad3c12` |
+| `german/ud/de_gsd-ud-{train,dev,test}.conllu` | [UD German-GSD](https://github.com/UniversalDependencies/UD_German-GSD/tree/f223fbc336bcbf445ccc3a9c05d5833023cb6148) at `f223fbc3`, CC BY-SA 4.0 | train `6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf` |
+| `german/europarl/de-en.tgz` | [Europarl v7 German–English](https://www.statmt.org/europarl/v7/de-en.tgz) (197,785,698 bytes) | `001422cc6911fe7fa7fd37b321a2d40670ea0b562e2de3d17e229a90efa52f8a` |
+
+The lock sets `capitalizedWords` and `udContractions`. English Wiktionary transcribes 61% of
+German lemmas; the German Wiktionary, which transcribes nearly every word and inflected form, gave
+IPA to 65,398 more entries, which lifted the top 10,000 from 83.5% to 98.8%. 55,878 of its 60,126 nouns
+carry a gender. UD German-HDT is left out: its text is for academic use only. What it lacks:
+
+- Comparatives, superlatives and pronoun forms that Wiktionary keeps as entries of their own
+  (*besser*, *später*, *beste*, *nächsten*, *den*, *euch*) have only "form of" senses, which take no
+  sentences (as Spanish *peor*); the lemma (*gut*) has them.
+- Kaikki lists table rows with the article (*der gute*, *am besten*) among an adjective's forms.
+- `pack_stats.py`'s wordfreq headword measure counts lowercase headwords only, so it leaves out
+  nouns; the table's top-N rows use the pack's own frequencies, which include them.
+
+### Italian–English (`neoanki.dictionary.it-en`)
+
+| Local input | Source | SHA-256 |
+| --- | --- | --- |
+| `italian/kaikki.org-dictionary-Italian.jsonl.gz` | [Kaikki.org Italian extract](https://kaikki.org/dictionary/Italian/) (76,647,674 bytes), CC BY-SA 4.0 and GFDL | `edfb787898b80c6ed20db5601741c8d42ad6f59c1c618e396ab34c702a448b63` |
+| `italian/kaikki.org-dictionary-Italiano-itwiktionary.jsonl.gz` | [Kaikki.org Italian Wiktionary extract](https://kaikki.org/itwiktionary/Italiano/), December 14, 2026 from the December 1 dump (43,203,212 bytes), CC BY-SA 4.0 and GFDL | `52ae3b46be62f0c21f0189c508020f8fb95b0bf4f9a6fd62a1626abf59f7c2b7` |
+| `italian/ita_sentences_detailed.tsv.bz2` | Tatoeba Italian sentences, December 12, 2026 (15,066,362 bytes), CC BY 2.0 FR | `e6f9c13c371f93b06343b57ef53ac7932a80c174106180e5a17b00ff3284b1b2` |
+| `italian/ita-eng_links.tsv.bz2` | Tatoeba Italian–English links (3,834,425 bytes), CC BY 2.0 FR | `6b10789cbeb7f0fd444bb42b3d067a2d3d4ea2b637166f93f9aac78f38bfa498` |
+| `italian/wordfreq/large_it.msgpack.gz` | wordfreq `large_it` (1,576,222 bytes), CC BY-SA 4.0 | `0b5500e425a50e0f1fefb256d9125e74f586ac6b2f2a6e41bc96634bd5613cc7` |
+| `italian/ud/it_parlamint-ud-{train,test}.conllu` | [UD Italian-ParlaMint](https://github.com/UniversalDependencies/UD_Italian-ParlaMint/tree/ab81cff515b19a70f5f01004118facca710081db) at `ab81cff5`, CC BY-SA 4.0 | train `2b83d41e5eacfab1511245e9032a12a412d273cbb153bcdef2cc5ac793d91aea` |
+| `italian/ud/it_markit-ud-{train,dev,test}.conllu` | [UD Italian-MarkIT](https://github.com/UniversalDependencies/UD_Italian-MarkIT/tree/40d333004758b8e390dd5eb02e95e964c2f500c7) at `40d33300`, CC BY 4.0 | train `4f6fc3423acb00d49e1e167bd21b11ebbc23e22275fd6f5eeb4d75cfbbccc5c6` |
+| `italian/ud/it_twittiro-ud-{train,dev,test}.conllu` | [UD Italian-TWITTIRO](https://github.com/UniversalDependencies/UD_Italian-TWITTIRO/tree/c40342afaf3648e9f3f0a3fc1e718364c4fdf243) at `c40342af`, CC BY-SA 4.0 | train `a470b66a73d2d489113de4f0591b1c61cf3848c6a94cedf33a8379d7e39a24f2` |
+| `italian/europarl/it-en.tgz` | [Europarl v7 Italian–English](https://www.statmt.org/europarl/v7/it-en.tgz) (196,722,035 bytes) | `f35347fa25ca12fb5c43b4779fe8f8cbccbef678a998946de97f9f6219d1bcc8` |
+
+The lock sets `writtenSpellings` and `udContractions`; the written spellings give *fare* 119
+examples instead of a handful. The Italian Wiktionary gave IPA to 11,564 more entries. 65,077 of its
+67,449 nouns carry a gender. What it lacks:
+
+- The larger Italian treebanks (ISDT, VIT, PoSTWITA, ParTUT) are non-commercial, so UD's counts come
+  from about 100,000 words. Many shared spellings have no counts, and their sentences go nowhere
+  (*domani* the adverb and the noun, *tutti*, *altro*, *mamma*): 90.6% of the top 10,000 have examples,
+  the lowest of these packs.
+- IPA covers 45% of all entries and 75% of the top 50,000: both Wiktionaries transcribe common words
+  only. A rule-based converter would need the stress and the open or closed *e* and *o*, which the
+  spelling does not show, so none is used.
+- *ho*, *ha*, *hai*, *hanno* stay entries of their own without examples, because Wiktionary's gloss
+  links them to "avere and" (Kaikki keeps the gloss's "and (obsolete) havere" in the link).
+- The stress-marked table forms (*pàrlo*) stay among the forms, beside the written ones.
+
+### Portuguese–English (`neoanki.dictionary.pt-en`)
+
+| Local input | Source | SHA-256 |
+| --- | --- | --- |
+| `portuguese/kaikki.org-dictionary-Portuguese.jsonl.gz` | [Kaikki.org Portuguese extract](https://kaikki.org/dictionary/Portuguese/) (60,132,567 bytes), CC BY-SA 4.0 and GFDL | `0db87ddd508032c4e986fe818826801c9b167b2ee4f8315763166f0fa4014480` |
+| `portuguese/kaikki.org-dictionary-Portugues-ptwiktionary.jsonl.gz` | [Kaikki.org Portuguese Wiktionary extract](https://kaikki.org/ptwiktionary/Portugu%C3%AAs/), December 14, 2026 from the December 1 dump (33,551,861 bytes), CC BY-SA 4.0 and GFDL | `e4c99a53ab98752ee93238b87be800f79471fcd5e93d01f8fd17e1a2053bd662` |
+| `portuguese/por_sentences_detailed.tsv.bz2` | Tatoeba Portuguese sentences, December 12, 2026 (9,379,511 bytes), CC BY 2.0 FR | `3bbf6a09324346041fe6644711de1f41f553b8c5c151b8dcaa448176d1739871` |
+| `portuguese/por-eng_links.tsv.bz2` | Tatoeba Portuguese–English links (1,867,703 bytes), CC BY 2.0 FR | `fa8f1a403390e8772ab6003eda4dd3eacf799efde69c3f5dfc5445f1cb1cb739` |
+| `portuguese/wordfreq/large_pt.msgpack.gz` | wordfreq `large_pt` (1,286,674 bytes), CC BY-SA 4.0 | `7d764586bca6262f554d5fa77ad8e6841ef42534776e70558065140853660ce2` |
+| `portuguese/ud/pt_bosque-ud-{train,dev,test}.conllu` | [UD Portuguese-Bosque](https://github.com/UniversalDependencies/UD_Portuguese-Bosque/tree/036da549f7d74034c666c19c04e5150e305fe43d) at `036da549`, CC BY-SA 4.0 | train `b56d7124af821e2968302c38298904ec67af342304a33ae8a9dc4fa57df89648` |
+| `portuguese/ud/pt_porttinari-ud-{train,dev,test}.conllu` | [UD Portuguese-Porttinari](https://github.com/UniversalDependencies/UD_Portuguese-Porttinari/tree/36e089fdf03ee8c2b4b6f643347b675b5d0f9d3f) at `36e089fd`, CC BY 4.0 | train `b685d552f23dd0155072b11b1282d6e52dc7f4b57f335cc3486be23ef68c4ead` |
+| `portuguese/europarl/pt-en.tgz` | [Europarl v7 Portuguese–English](https://www.statmt.org/europarl/v7/pt-en.tgz) (197,738,765 bytes) | `683633dd14ef3cdc96b3d35c2447c3c275f4eddbb4c09ef515e3cfc3c3a90f5e` |
+
+The lock sets `writtenSpellings` (*falámos* and *falamos* are both spellings) and `udContractions`.
+English Wiktionary labels most IPA by Brazil and Portugal; the Portuguese Wiktionary added 281
+entries. UD Portuguese-CINTIL is left out (CC BY-NC-ND). 39,486 of its 42,356 nouns carry a gender.
+What it lacks:
+
+- Shared spellings without UD evidence get no sentences (*todos*, *duas*, *polícia*, *capital*).
+- Portugal and Brazil spellings (*projecto*, *projeto*) are separate entries when Wiktionary has
+  both, and frequencies follow wordfreq's mostly Brazilian text.
+
+After each pack was staged, its JSONL was deleted; the sources stay under
+`.local/vocab-sources/LANGUAGE/` (296 MB for French, 629 MB for German, 327 MB for Italian and
+315 MB for Portuguese) and the locks re-download them exactly.
 
 ## Build an offline pack from the local Kaikki artifact
 

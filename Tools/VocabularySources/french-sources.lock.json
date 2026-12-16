@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "language": "fr",
+  "tatoebaLanguage": "fra",
+  "formOfMerges": {
+    "inflectionalTags": [
+      "participle"
+    ],
+    "mergeIntoDerivational": true
+  },
+  "udContractions": true,
+  "retrievalDate": "2026-12-16",
+  "pack": {
+    "id": "neoanki.dictionary.fr-en",
+    "title": "NeoAnki French–English Dictionary",
+    "fileName": "NeoAnki-French-English",
+    "summary": "English meanings, parts of speech and noun genders from English Wiktionary; IPA; inflected and variant forms; Wiktionary usage examples and quotations with English translations; Tatoeba sentences with every English translation, linked to the sense their English names; Europarl sentence pairs for entries with few other examples; wordfreq word frequencies split between homographs by UD French-GSD.",
+    "capabilities": [
+      "corpus",
+      "frequency",
+      "lexicon",
+      "morphology",
+      "pronunciation"
+    ],
+    "sourceID": "neoanki-french",
+    "sourceName": "English Wiktionary (Kaikki.org), Tatoeba, Europarl, wordfreq and UD French-GSD",
+    "attribution": "Wiktionary contributors via Kaikki.org (wiktextract, Tatu Ylonen); Tatoeba contributors; European Parliament proceedings, Europarl corpus by Philipp Koehn; wordfreq by Robyn Speer (Exquisite Corpus), with data from Wikipedia, OpenSubtitles 2018, NewsCrawl 2014 and GlobalVoices, Google Books Ngrams 2012, OSCAR web text, Twitter and Reddit; Universal Dependencies French-GSD (Google; Marie-Catherine de Marneffe, Bruno Guillaume, Ryan McDonald, Joakim Nivre and contributors)",
+    "license": "English Wiktionary CC BY-SA 4.0 and GFDL; Tatoeba CC BY 2.0 FR (CC0 where marked); Europarl: no known copyright restrictions, European Parliament reuse with source acknowledged; wordfreq data CC BY-SA 4.0; UD French-GSD CC BY-SA 4.0",
+    "sourceURL": "https://kaikki.org/dictionary/French/"
+  },
+  "files": [
+    {
+      "role": "kaikki",
+      "path": "french/kaikki.org-dictionary-French.jsonl.gz",
+      "url": "https://kaikki.org/dictionary/French/kaikki.org-dictionary-French.jsonl.gz",
+      "validation": "gzip",
+      "license": "CC BY-SA 4.0 and GFDL (English Wiktionary via Kaikki.org, wiktextract), extracted 2026-10-30 from the 2026-10-01 dump",
+      "bytes": 59206544,
+      "sha256": "224fce45865bad43c4f43f11d0f6fc84e044ffda8407c549609639cfc7d38cc7"
+    },
+    {
+      "role": "tatoeba-details",
+      "path": "french/fra_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/fra/fra_sentences_detailed.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR (Tatoeba default; per-sentence owner attribution)",
+      "bytes": 14966315,
+      "sha256": "09f5989e905c1851800c63f8a0d6471e8a8b55f126495d6923cc45864df0f7d0"
+    },
+    {
+      "role": "tatoeba-cc0",
+      "path": "french/fra_sentences_CC0.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/fra/fra_sentences_CC0.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC0 1.0 (the sentences listed)",
+      "bytes": 313158,
+      "sha256": "ddf055f272e4e65efc4cb953cd7698acc6d744173127da3c7fc821fda016d713"
+    },
+    {
+      "role": "tatoeba-links",
+      "path": "french/fra-eng_links.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/fra/fra-eng_links.tsv.bz2",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR",
+      "bytes": 2694981,
+      "sha256": "a011885238e3faee3f3148efd2f355092aa66b566e9bab28b14bba9805d09761"
+    },
+    {
+      "role": "tatoeba-english",
+      "path": "english/eng_sentences_detailed.tsv.bz2",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2",
+      "bytes": 35046045,
+      "sha256": "e6e5569bfd078aed816ad7670333e4241b59373014a39783a347d232e7b4d7f3",
+      "validation": "bzip2",
+      "license": "CC BY 2.0 FR; shared with the English pack (same 12 December 2026 export)"
+    },
+    {
+      "role": "wordfreq",
+      "path": "french/wordfreq/large_fr.msgpack.gz",
+      "url": "https://raw.githubusercontent.com/rspeer/wordfreq/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/large_fr.msgpack.gz",
+      "validation": "gzip",
+      "license": "CC BY-SA 4.0 (wordfreq by Robyn Speer), at commit 912caf64",
+      "bytes": 1491216,
+      "sha256": "6f16cd80b9b66c5698ed002becea83ae30d0584c3205f1cf01714ad562c00c8b"
+    },
+    {
+      "role": "ud",
+      "path": "french/ud/fr_gsd-ud-train.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-train.conllu",
+      "validation": "text",
+      "license": "CC BY-SA 4.0 (UD French-GSD), at commit 7110d466",
+      "bytes": 25775984,
+      "sha256": "3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2"
+    },
+    {
+      "role": "ud",
+      "path": "french/ud/fr_gsd-ud-dev.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu",
+      "validation": "text",
+      "license": "CC BY-SA 4.0 (UD French-GSD), at commit 7110d466",
+      "bytes": 2595547,
+      "sha256": "09ee12adf242a1555fd9034c1002aefeefdf2fc36772d82f1100ec9130c14861"
+    },
+    {
+      "role": "ud",
+      "path": "french/ud/fr_gsd-ud-test.conllu",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "validation": "text",
+      "license": "CC BY-SA 4.0 (UD French-GSD), at commit 7110d466",
+      "bytes": 729227,
+      "sha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa"
+    },
+    {
+      "role": "license",
+      "path": "french/ud/LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/LICENSE.txt",
+      "validation": "text",
+      "license": "UD French-GSD license statement",
+      "bytes": 202,
+      "sha256": "899b1804a12ebc090b96339614eede1b64b686721b650a71430b55b5235f7f79"
+    },
+    {
+      "role": "parallel",
+      "path": "french/europarl/fr-en.tgz",
+      "url": "https://www.statmt.org/europarl/v7/fr-en.tgz",
+      "validation": "gzip",
+      "members": {
+        "target": "europarl-v7.fr-en.fr",
+        "english": "europarl-v7.fr-en.en"
+      },
+      "sourceID": "europarl",
+      "sourceName": "Europarl v7 (French–English)",
+      "attribution": "European Parliament proceedings; Europarl corpus by Philipp Koehn",
+      "sourceURL": "https://www.statmt.org/europarl/",
+      "license": "Europarl: no known copyright restrictions (statmt.org terms of use); European Parliament reuse with source acknowledged",
+      "bytes": 202718517,
+      "sha256": "80f5d52113e23bfe51f890569ed69d2a1348127bca0894d07d1d23e0d0fac1e9"
+    }
+  ]
+}

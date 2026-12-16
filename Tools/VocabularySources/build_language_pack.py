@@ -6,9 +6,12 @@
       [--scratch-path .build/agent-vocab-langs] [--normalize-only]
 
 The lock names the pinned inputs by role (`kaikki`, `tatoeba-details`, `tatoeba-cc0`,
-`tatoeba-links`, `tatoeba-english`, `wordfreq`, `ud`, `parallel`), holds the pack's metadata under `pack`, and
-may adapt form-of merging under `formOfMerges` (`inflectionalTags`, `mergeIntoDerivational`; see
-kaikki_language_pack.build_entries).
+`tatoeba-links`, `tatoeba-english`, `wordfreq`, `ud`, `parallel`, `pronunciation`), holds the pack's metadata under `pack`, and
+may adapt form-of merging under `formOfMerges` (`inflectionalTags`, `mergeIntoDerivational`,
+`writtenSpellings`) and set
+`capitalizedWords` for a language that capitalizes common words (German nouns) and `udContractions`
+to count UD's multiword tokens (Italian sulla = su + la) as uses of contraction entries; see
+kaikki_language_pack.build_entries.
 Every input is verified against its size and SHA-256 first (download_language_sources.py
 --verify-only). The build writes `PACKS/NAME.jsonl`, `NAME.metadata.json` and `NAME.stats.json`,
 compiles `PACKS/NAME.neovocab` with `neoanki-vocab compile --metadata`, and validates it. `NAME` is
@@ -70,8 +73,13 @@ def main(argv: list[str] | None = None) -> int:
         tatoeba_details=one("tatoeba-details"), tatoeba_cc0=one("tatoeba-cc0"), tatoeba_links=one("tatoeba-links"),
         tatoeba_english=one("tatoeba-english"), wordfreq=one("wordfreq"), ud=roles.get("ud", []),
         parallel=[{**entry, "path": args.sources / entry["path"]} for entry in lock["files"] if entry["role"] == "parallel"],
+        pronunciation=[{**entry, "path": args.sources / entry["path"]} for entry in lock["files"]
+                       if entry["role"] == "pronunciation"],
         inflectional_tags=lock.get("formOfMerges", {}).get("inflectionalTags", []),
-        merge_into_derivational=lock.get("formOfMerges", {}).get("mergeIntoDerivational", False), stats=stats)
+        merge_into_derivational=lock.get("formOfMerges", {}).get("mergeIntoDerivational", False),
+        written_spellings=lock.get("formOfMerges", {}).get("writtenSpellings", False),
+        capitalized_words=lock.get("capitalizedWords", False), ud_contractions=lock.get("udContractions", False),
+        stats=stats)
     with jsonl.open("x", encoding="utf-8", newline="\n") as out:
         for entry in entries:
             out.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n")
