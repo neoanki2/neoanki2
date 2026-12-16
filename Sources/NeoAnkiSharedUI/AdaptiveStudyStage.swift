@@ -149,6 +149,9 @@ public struct AdaptiveStudyStage<Stage: View, Footer: View>: View {
                     Divider()
                     footer
                         .fixedSize(horizontal: false, vertical: true)
+                        // The footer's padding stays inside the safe area; its
+                        // material ignores safe-area edges by default, so it
+                        // fills the home-indicator strip to the screen edge.
                         .background(.regularMaterial)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("studyFooter")
@@ -157,59 +160,6 @@ public struct AdaptiveStudyStage<Stage: View, Footer: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(layout.displayName) study layout")
-    }
-}
-
-/// Vertical padding that centers the footer's controls in its visible panel.
-///
-/// The footer's material extends through the bottom safe area, so on an iPhone
-/// the home-indicator strip is part of the panel. Equal padding alone leaves
-/// the controls high. The controls stay above the safe area; when that area is
-/// taller than the padding, the top gap grows to match it instead. A software
-/// keyboard covers the material, so it adds nothing to balance.
-public struct StudyFooterInsets: Equatable, Sendable {
-    public let top: CGFloat
-    public let bottom: CGFloat
-
-    public init(padding: CGFloat, bottomSafeArea: CGFloat, isCoveredByKeyboard: Bool = false) {
-        let visibleInset = isCoveredByKeyboard ? 0 : max(0, bottomSafeArea)
-        let gap = max(padding, visibleInset)
-        top = gap
-        bottom = gap - visibleInset
-    }
-}
-
-public extension View {
-    /// Pads a study footer so its controls sit vertically centered in the
-    /// panel, including any visible bottom safe area beneath them.
-    func studyFooterVerticalPadding(_ padding: CGFloat) -> some View {
-        modifier(StudyFooterVerticalPadding(padding: padding))
-    }
-}
-
-private struct StudyFooterVerticalPadding: ViewModifier {
-    let padding: CGFloat
-    @State private var bottomSafeArea: CGFloat = 0
-    @State private var bottomSafeAreaWithoutKeyboard: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        // The probe ignores only the keyboard region. Without a keyboard it
-        // matches the footer exactly; with one, the two measurements differ.
-        let insets = StudyFooterInsets(
-            padding: padding, bottomSafeArea: bottomSafeArea,
-            isCoveredByKeyboard: abs(bottomSafeArea - bottomSafeAreaWithoutKeyboard) > 0.5
-        )
-        content
-            .padding(.top, insets.top)
-            .padding(.bottom, insets.bottom)
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeArea = $0 }
-            .background {
-                Color.clear
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
-                    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
-                        bottomSafeAreaWithoutKeyboard = $0
-                    }
-            }
     }
 }
 

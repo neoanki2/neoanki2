@@ -20,7 +20,7 @@ struct ChromeCompanionFixture {
         let arguments = CommandLine.arguments
         // `--corpus-packs DIR` also installs the reading corpus's real dictionaries, for timings.
         guard arguments.count == 4 || (arguments.count == 6 && arguments[4] == "--corpus-packs"), arguments[1] == "--test-fixture",
-              let port = UInt16(arguments[2]), port >= 1024 else {
+              let requestedPort = UInt16(arguments[2]), requestedPort == 0 || requestedPort >= 1024 else {
             throw FixtureError.usage
         }
         let root = URL(fileURLWithPath: arguments[3], isDirectory: true).standardizedFileURL
@@ -80,15 +80,32 @@ struct ChromeCompanionFixture {
         if arguments.count == 6 {
             try await CorpusPacks.install(from: URL(fileURLWithPath: arguments[5], isDirectory: true), root: root, packs: packs)
         }
-        let service = NeoAnkiAPIService(
-            library: SQLiteLibraryRepository(store: store),
-            authorization: APIAuthorizationStore(persistence: InMemoryAPICredentialPersistence()),
-            pairingApprover: FixtureApprover(), applicationVersion: "chrome-test-fixture",
-            authority: "127.0.0.1:\(port)", vocabularyRootURL: vocabularyRoot
-        )
-        let server = NeoAnkiLocalAPIServer(service: service, configuration: .init(port: NWEndpoint.Port(rawValue: port)!))
-        try await server.start()
-        FileHandle.standardOutput.write(Data("CHROME_FIXTURE_READY\n".utf8))
+        let library = SQLiteLibraryRepository(store: store)
+        // Port 0 asks the fixture to choose: it binds a free loopback port itself and reports it, so
+        // no other process can take the port between choosing and binding it (a parent that probes a
+        // port and releases it races every other local server in a parallel test run).
+        var candidates: [UInt16] = requestedPort == 0 ? (0..<64).map { _ in UInt16.random(in: 20_000...60_999) } : [requestedPort]
+        var started: (server: NeoAnkiLocalAPIServer, port: UInt16)?
+        while started == nil, !candidates.isEmpty {
+            let port = candidates.removeFirst()
+            let service = NeoAnkiAPIService(
+                library: library,
+                authorization: APIAuthorizationStore(persistence: InMemoryAPICredentialPersistence()),
+                pairingApprover: FixtureApprover(), applicationVersion: "chrome-test-fixture",
+                authority: "127.0.0.1:\(port)", vocabularyRootURL: vocabularyRoot
+            )
+            let server = NeoAnkiLocalAPIServer(service: service, configuration: .init(port: NWEndpoint.Port(rawValue: port)!))
+            do {
+                try await server.start()
+                started = (server, port)
+            } catch where requestedPort == 0 && error is NWError && !candidates.isEmpty {
+                // A port another process holds fails to bind (EADDRINUSE, or EINVAL from Network);
+                // try the next. A problem that is not the port fails every candidate and is thrown.
+                continue
+            }
+        }
+        guard let (server, port) = started else { throw FixtureError.noFreePort }
+        FileHandle.standardOutput.write(Data("CHROME_FIXTURE_READY port=\(port)\n".utf8))
         // The parent owns stdin and closes it in finally, including after failed assertions.
         while await Task.detached(operation: { readLine() }).value != nil {}
         await server.stop()
@@ -128,5 +145,6 @@ struct ChromeCompanionFixture {
     private enum FixtureError: Error {
         case usage
         case requiresEmptyTemporaryDirectory
+        case noFreePort
     }
 }

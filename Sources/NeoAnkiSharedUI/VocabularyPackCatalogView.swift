@@ -3,7 +3,9 @@ import NeoAnkiVocabularyKit
 import SwiftUI
 
 /// Download Packs: ready-made packs from the public catalog, on Mac and iOS. Each pack shows its
-/// languages, size, license, and whether this device has it, an older build of it, or neither.
+/// languages, entry count, sizes, version, a link to its source, and whether this device has it,
+/// an older build of it, or neither. The catalog's summary, license, and attribution stay in the
+/// decoded entry; the row leaves them out to stay compact.
 public struct VocabularyPackCatalogView: View {
     @Bindable private var model: VocabularyPackCatalogModel
     @State private var updating: VocabularyPackCatalogEntry?
@@ -81,14 +83,7 @@ public struct VocabularyPackCatalogView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(entry.title).font(.headline)
             Text(Self.detail(entry)).font(.subheadline).foregroundStyle(.secondary)
-            if let summary = entry.summary, !summary.isEmpty { Text(summary).font(.footnote) }
             Text(Self.sizes(entry)).font(.footnote).foregroundStyle(.secondary)
-            if let license = entry.license, !license.isEmpty {
-                Text("License: \(license)").font(.caption).foregroundStyle(.secondary)
-            }
-            if let attribution = entry.attribution, !attribution.isEmpty {
-                Text(attribution).font(.caption).foregroundStyle(.secondary)
-            }
             if let source = entry.sourceURL.flatMap(URL.init(string:)), source.scheme?.lowercased() == "https" {
                 Link("Source", destination: source).font(.caption)
             }

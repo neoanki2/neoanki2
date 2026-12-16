@@ -8,6 +8,8 @@ parent: User Guide
 
 # Shortcuts and accessibility
 
+While you type an answer on iPhone or iPad, the card's question stays visible
+and readable above the field, so VoiceOver and larger text sizes still reach it.
 After checking a typed answer, the submitted and expected answers stay visible
 and the software keyboard dismisses. Explanations appear only when opened.
 Library recovery messages identify unavailable maturity or an incomplete device

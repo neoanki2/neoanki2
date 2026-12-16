@@ -314,8 +314,11 @@ struct StudySessionView: View {
             studyActions
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { footerWidth = $0 }
                 .padding(.horizontal, 16)
-                // Balances the home-indicator strip the panel's material fills.
-                .studyFooterVerticalPadding(12)
+                // Compact, like a toolbar: the padding sits inside the safe
+                // area, so the controls stay 12 points above the home
+                // indicator (or keyboard) while the panel's material extends
+                // through the strip to the screen edge.
+                .padding(.vertical, 12)
         }
         .animation(
             (reduceMotionOverride ?? systemReduceMotion) ? nil : .snappy(duration: 0.24),

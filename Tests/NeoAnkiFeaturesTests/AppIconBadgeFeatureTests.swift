@@ -97,10 +97,15 @@ private actor BadgeOnlyNotificationScheduler: NotificationSchedulingService {
     #expect(await publisher.badges.last?.label == "1")
 
     // Reopening a populated library must publish its count on first load.
-    let reopened = LibraryFeatureModel(library: library, badgePublisher: publisher)
+    // The reopened model stays alive, observes every later commit with no
+    // active study, and publishes real-time counts that this test never
+    // awaits. It records separately: on the shared publisher, its real-time
+    // 0 could land after the time-advanced refresh's 1 below.
+    let reopenedPublisher = RecordingBadgePublisher()
+    let reopened = LibraryFeatureModel(library: library, badgePublisher: reopenedPublisher)
     await reopened.bootstrap()
     await reopened.awaitDevicePublication()
-    #expect(await publisher.badges.last?.count == 1)
+    #expect(await reopenedPublisher.badges.last?.count == 1)
     await model.beginStudy(scope: .allDecks, title: "All Decks")
     let study = try #require(model.activeStudy)
     study.revealAnswer()
