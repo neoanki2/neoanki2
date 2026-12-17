@@ -22,13 +22,9 @@ public struct ScopeSummary: Sendable, Equatable {
     public let newCardsTomorrowCount: Int
     /// Learning and relearning cards inside `dueNow`.
     public let dueLearningCount: Int
-    /// Review cards inside `dueNow` whose due date precedes the current study
-    /// day: the backlog a missed day leaves behind.
-    public let overdueReviewCount: Int
-    /// Review cards inside `dueNow` that became due during the current study day.
-    public let dueTodayReviewCount: Int
-    /// The earliest due date among overdue reviews, used to describe backlog age.
-    public let oldestOverdueAt: Date?
+    /// Review cards inside `dueNow`, whenever they became due: due reviews
+    /// form one pile however long ago their due time passed.
+    public let dueReviewCount: Int
     public let learningCount: Int
     public let relearningCount: Int
     public let reviewCount: Int
@@ -55,9 +51,7 @@ public struct ScopeSummary: Sendable, Equatable {
         availableNewCount: Int = 0,
         newCardsTomorrowCount: Int = 0,
         dueLearningCount: Int = 0,
-        overdueReviewCount: Int = 0,
-        dueTodayReviewCount: Int = 0,
-        oldestOverdueAt: Date? = nil,
+        dueReviewCount: Int = 0,
         learningCount: Int,
         relearningCount: Int,
         reviewCount: Int,
@@ -73,9 +67,7 @@ public struct ScopeSummary: Sendable, Equatable {
         self.availableNewCount = availableNewCount
         self.newCardsTomorrowCount = newCardsTomorrowCount
         self.dueLearningCount = dueLearningCount
-        self.overdueReviewCount = overdueReviewCount
-        self.dueTodayReviewCount = dueTodayReviewCount
-        self.oldestOverdueAt = oldestOverdueAt
+        self.dueReviewCount = dueReviewCount
         self.learningCount = learningCount
         self.relearningCount = relearningCount
         self.reviewCount = reviewCount
@@ -102,7 +94,6 @@ public struct ScopeSummary: Sendable, Equatable {
     public var inLearningCount: Int { learningCount + relearningCount }
 
     public var hasItems: Bool { itemCount > 0 }
-    public var hasBacklog: Bool { overdueReviewCount > 0 }
     public var hasDueCards: Bool { dueNow > 0 }
 
     public var nextStudyAt: Date? {

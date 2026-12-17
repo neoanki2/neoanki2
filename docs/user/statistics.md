@@ -43,8 +43,7 @@ reads the full history in the background and can be left at any time.
 - **Memory:** current card progress, recall, Maintaining history, introduction
   cohorts, stability/difficulty/recall/interval/lapse distributions, calibration,
   and cards worth inspecting.
-- **Workload:** actual scheduled due dates and backlog, overdue backlog age,
-  and estimated minutes for today.
+- **Workload:** actual scheduled due dates and estimated minutes for today.
 
 The **Activity by deck** charts in **Overview** follow the **Period** picker.
 They show study time and distinct cards reviewed. Subdeck activity rolls up
@@ -132,10 +131,8 @@ footer.
 
 ## Workload
 
-Scheduled cards show **current due dates** for the next year, with backlog in
-today's bucket. The scope home's **View Backlog** link opens this section for
-the same scope, where **Overdue backlog age** groups overdue cards by how late
-they are. Due dates do not model repeated reviews or forgetting, so future
+Scheduled cards show **current due dates** for the next year; cards already
+due, however long ago, are in today's bucket. Due dates do not model repeated reviews or forgetting, so future
 workload can be higher than they show. The estimated minutes for today's
 scheduled cards use your median usable attempt duration; repeated attempts can
 add work.

@@ -744,9 +744,7 @@ private struct ScopeDetailView: View {
                     Section { CourseProgressView(progress: progress) }
                 }
                 Section {
-                    ScopeUpcomingSection(
-                        statistics: model.statisticsWorkspace.home(scope: scope), summary: summary,
-                        onOpenBacklog: { model.showStatistics(scope: scope, section: .workload) })
+                    ScopeUpcomingSection(statistics: model.statisticsWorkspace.home(scope: scope))
                 } header: {
                     Text("Coming Up")
                 }
@@ -815,11 +813,9 @@ private struct ScopeDetailView: View {
     }
 }
 
-/// Compact parity with the Mac scope home's seven-day chart and backlog line.
+/// Compact parity with the Mac scope home's seven-day chart.
 private struct ScopeUpcomingSection: View {
     let statistics: StatisticsFeatureModel
-    let summary: ScopeSummary
-    let onOpenBacklog: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -833,7 +829,6 @@ private struct ScopeUpcomingSection: View {
                 Text("Scheduled cards are unavailable.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            ScopeBacklogLine(summary: summary, onOpenBacklog: onOpenBacklog)
         }
         .padding(.vertical, 4)
         .task { await statistics.observe() }

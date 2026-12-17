@@ -78,7 +78,7 @@ On iPhone, five labeled tabs stay available at the bottom:
   title or website, a link, the saved excerpt, and **Remove Source**. Open a course's lesson item here to read it and play its audio; reading it here doesn't mark it read.
 - **Create** adds items and decks, manages item types and Card setups, transfers
   files, opens deck builders, and manages offline vocabulary packs.
-- **Statistics** explores activity, memory, sessions, and workload: due dates and backlog.
+- **Statistics** explores activity, memory, sessions, and workload: due dates and today's time estimate.
 - **Settings** contains iCloud sync, reminders, browsing privacy, grading,
   reading, and scheduling controls. It also lists attachments still transferring, opens
   **Sync Issues** with Retry, Dismiss, and Restore as New Copy, and offers
@@ -124,12 +124,11 @@ show its reading, or turn on **Show all readings** in **Settings → Study**.
 Standalone audio clips use **Play Audio** and **Pause Audio**. Where a
 playback position slider appears, drag it to move within the clip.
 
-Before you start, a deck's home explains its due count: overdue reviews,
-reviews due today, learning steps, and admitted new cards. Once the deck's
+Before you start, a deck's home explains its due count: due reviews as one
+pile, learning steps, and admitted new cards. Once the deck's
 daily limits have used up today's new cards, it adds **Up to N new cards
 tomorrow.**, the next study day's allowance rather than every card still waiting. **Coming Up** shows the same seven-day chart as
-the Mac, with a backlog line and **View Backlog**, which opens the Statistics
-tab at **Workload** for that deck. Course decks also show **Course progress**.
+the Mac; its **Today** bar includes every card already due. Course decks also show **Course progress**.
 
 Choose **Study** from All Decks, Unassigned, or a deck. The session opens full
 screen and uses the same due-card queue and seven interactions as the Mac app:

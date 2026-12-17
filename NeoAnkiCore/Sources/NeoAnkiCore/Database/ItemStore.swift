@@ -1041,7 +1041,6 @@ public actor ItemStore {
             scope: scope == .allDecks ? .allDecksStudy : resolved,
             asOf: now,
             studyDay: studyDay,
-            studyDayStart: StudyDay.start(for: now, rolloverMinutes: rollover),
             leechThreshold: ScopeSummary.leechThreshold
         )
         let itemCount = try await database.countItems(scope: resolved)
@@ -1055,9 +1054,7 @@ public actor ItemStore {
             availableNewCount: totals.availableNewCount,
             newCardsTomorrowCount: totals.newCardsTomorrowCount,
             dueLearningCount: totals.dueLearningCount,
-            overdueReviewCount: totals.overdueReviewCount,
-            dueTodayReviewCount: totals.dueTodayReviewCount,
-            oldestOverdueAt: totals.oldestOverdueAt,
+            dueReviewCount: totals.dueReviewCount,
             learningCount: totals.learningCount,
             relearningCount: totals.relearningCount,
             reviewCount: totals.reviewCount,
@@ -1073,11 +1070,13 @@ public actor ItemStore {
             token: finalToken,
             summary: summary,
             calculatedAt: now,
-            // Today's reviews become overdue and partly used new-card limits
-            // reset at the next rollover, so the due breakdown expires then
-            // even when nothing new becomes due.
-            validUntil: [summary.nextStudyAt, summary.dueTodayReviewCount > 0 || summary.availableNewCount > 0
-                ? StudyDay.nextRollover(after: now, rolloverMinutes: rollover) : nil].compactMap { $0 }.min()
+            // Due reviews stay due across the rollover, but new-card
+            // eligibility does not: daily limits reset and siblings held back
+            // by today's reviews are admitted. Like the deck summaries, the
+            // snapshot expires at the next rollover even when nothing new
+            // becomes due.
+            validUntil: [summary.nextStudyAt, StudyDay.nextRollover(after: now, rolloverMinutes: rollover)]
+                .compactMap { $0 }.min()
         ) }
         return summary
     }

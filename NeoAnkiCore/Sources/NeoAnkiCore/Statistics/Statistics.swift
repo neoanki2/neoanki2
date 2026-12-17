@@ -371,7 +371,6 @@ public struct StatisticsSnapshot: Sendable {
     public let intervals: [StatisticsBin]
     public let lapses: [StatisticsBin]
     public let durations: [StatisticsBin]
-    public let backlog: [StatisticsBin]
     public let calibration: [StatisticsBin]
     public let latenessRecall: [StatisticsBin]
     public let intervalRecall: [StatisticsBin]
@@ -402,7 +401,7 @@ public struct StatisticsSnapshot: Sendable {
         let groups: [(String, [StatisticsBin])] = [
             ("Card progress", phases), ("Grades", grades), ("Stability", stability),
             ("Difficulty", difficulty), ("Retrievability", retrievability), ("Intervals", intervals),
-            ("Lapses", lapses), ("Durations", durations), ("Backlog", backlog), ("Calibration", calibration),
+            ("Lapses", lapses), ("Durations", durations), ("Calibration", calibration),
             ("Lateness recall", latenessRecall), ("Interval recall", intervalRecall), ("Decks", comparisons),
             ("Skills", skillComparisons), ("Answer methods", methodComparisons),
             ("Milestones", milestoneDurations),

@@ -10,8 +10,8 @@ import SwiftUI
 package struct ScopeDueBreakdownView: View {
     private let breakdown: ScopeDueBreakdown
 
-    package init(summary: ScopeSummary, asOf now: Date = .now) {
-        breakdown = ScopeDueBreakdown(summary: summary, asOf: now)
+    package init(summary: ScopeSummary) {
+        breakdown = ScopeDueBreakdown(summary: summary)
     }
 
     package var body: some View {
@@ -36,59 +36,7 @@ package struct ScopeDueBreakdownView: View {
     }
 }
 
-/// Overdue reviews and the age of the oldest one, with a route to the
-/// Statistics backlog chart.
-package struct ScopeBacklogLine: View {
-    private let breakdown: ScopeDueBreakdown
-    private let onOpenBacklog: (() -> Void)?
-
-    package init(summary: ScopeSummary, asOf now: Date = .now, onOpenBacklog: (() -> Void)?) {
-        breakdown = ScopeDueBreakdown(summary: summary, asOf: now)
-        self.onOpenBacklog = onOpenBacklog
-    }
-
-    package var body: some View {
-        if let line = breakdown.backlogLine {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    text(line)
-                    Spacer(minLength: 8)
-                    button
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    text(line)
-                    button
-                }
-            }
-            .accessibilityIdentifier("scopeHomeBacklog")
-        } else {
-            Text("No overdue reviews. Counts change as you study.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("scopeHomeNoBacklog")
-        }
-    }
-
-    private func text(_ line: String) -> some View {
-        Text(line)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private var button: some View {
-        if let onOpenBacklog {
-            Button("View Backlog", action: onOpenBacklog)
-                .font(.caption)
-                .accessibilityHint("Opens the overdue backlog chart in Statistics")
-                .accessibilityIdentifier("scopeHomeViewBacklog")
-        }
-    }
-}
-
-/// Seven neutral bars: today (including overdue work) and the next six study
+/// Seven neutral bars: today (including everything already due) and the next six study
 /// days' currently scheduled cards. Scheduling evidence, not a simulation.
 package struct ScopeUpcomingChart: View {
     private let days: [ScopeHomeUpcoming.Day]

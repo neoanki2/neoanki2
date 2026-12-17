@@ -22,8 +22,8 @@ attempt keeps its learning time; undoing a grade or resetting scheduling does
 not erase it. Reporting days use the same configured study-day rollover. See
 [Learning time](../learning-time/).
 
-**Statistics → Workload** shows current due dates, overdue backlog age, and an
-estimate of today's study time. Recall and maturity reports live under Memory;
+**Statistics → Workload** shows current due dates and an estimate of today's
+study time. Recall and maturity reports live under Memory;
 see [Statistics](../statistics/) for assumptions and coverage.
 
 NeoAnki2 uses FSRS-6 (Free Spaced Repetition Scheduler) to decide when each card
@@ -130,13 +130,11 @@ allowance, limited by the new cards that remain eligible; it never counts the
 whole unintroduced pool.
 
 On Mac, iPhone, and iPad, **Coming up** shows current due dates of introduced
-cards for today and the next six study days. **Today** includes overdue cards
-and intraday reviews scheduled for later today. It excludes unintroduced cards, so changing
+cards for today and the next six study days. **Today** includes every card
+already due and intraday reviews scheduled for later today. It excludes unintroduced cards, so changing
 an introduction limit need not change those bars. The chart uses the configured
 study-day rollover, rather than calendar midnight, and is not a simulation of
-future grades or repeated attempts. A backlog line below the chart counts
-overdue reviews and the oldest one's age, and links to the backlog chart in
-Statistics. For recorded study, use the **Activity by
+future grades or repeated attempts. For recorded study, use the **Activity by
 deck** charts in [Statistics](../statistics/).
 
 Recording or removing an item's source creates no cards, so it never uses

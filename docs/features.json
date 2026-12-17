@@ -231,7 +231,7 @@
     },
     {
       "id": "scope-home-workload",
-      "name": "Due breakdown, backlog, and course progress",
+      "name": "Due breakdown, coming up chart, and course progress",
       "article": "user/studying.md",
       "sources": ["Sources/NeoAnkiFeatures/ScopeDueBreakdown.swift", "Sources/NeoAnkiFeatures/ScopeHomeUpcoming.swift", "Sources/NeoAnkiSharedUI/ScopeHomeWorkloadViews.swift", "NeoAnkiCore/Sources/NeoAnkiCore/Models/ScopeSummary.swift", "Sources/NeoAnkiApplication/CourseStudyPath.swift", "Sources/NeoAnki2/ScopeHomeView.swift", "Sources/NeoAnki2/DeckSettingsView.swift", "Sources/NeoAnkiIOS/MobileRootView.swift", "Sources/NeoAnkiSharedUI/CourseProgressView.swift", "Sources/NeoAnkiFeatures/CourseFeatureModel.swift"],
       "tests": ["NeoAnkiCore/Tests/NeoAnkiCoreTests/DailyNewCardLimitTests.swift", "NeoAnkiCore/Tests/NeoAnkiCoreTests/NewCardsTomorrowTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeWorkloadTests.swift", "Tests/NeoAnkiFeaturesTests/CourseStudyPathTests.swift", "Tests/NeoAnkiFeaturesTests/ScopeHomeUpcomingTests.swift"]

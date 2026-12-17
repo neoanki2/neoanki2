@@ -20,7 +20,6 @@ struct ScopeHomeView: View {
     let onBrowse: () -> Void
     let onBrowseItemsNeedingAttention: () -> Void
     let onAddItem: () -> Void
-    let onOpenBacklog: () -> Void
     /// Offered only from an empty library; nil hides the sample deck choice.
     var onTrySampleDeck: (() -> Void)?
     var isPreparingSampleDeck = false
@@ -39,7 +38,6 @@ struct ScopeHomeView: View {
         prepareExtraStudy: @escaping (Int) async throws -> (@MainActor () -> Void),
         onBrowse: @escaping () -> Void,
         onBrowseItemsNeedingAttention: @escaping () -> Void, onAddItem: @escaping () -> Void,
-        onOpenBacklog: @escaping () -> Void = {},
         onTrySampleDeck: (() -> Void)? = nil, isPreparingSampleDeck: Bool = false
     ) {
         self.onTrySampleDeck = onTrySampleDeck
@@ -52,7 +50,6 @@ struct ScopeHomeView: View {
         self.onBrowse = onBrowse
         self.onBrowseItemsNeedingAttention = onBrowseItemsNeedingAttention
         self.onAddItem = onAddItem
-        self.onOpenBacklog = onOpenBacklog
         _statistics = State(initialValue: statistics)
         _course = State(initialValue: CourseFeatureModel { [itemsModel] in await itemsModel.courseProgress(in: $0) })
     }
@@ -210,7 +207,6 @@ struct ScopeHomeView: View {
                 ProgressView("Loading scheduled cards…")
                     .frame(height: 160)
             }
-            ScopeBacklogLine(summary: summary, onOpenBacklog: onOpenBacklog)
             if statistics.error != nil {
                 VStack(alignment: .leading, spacing: DesignSystem.Spacing.xs) {
                     Text(statistics.snapshot == nil ? "Scheduled cards are unavailable." : "Activity and scheduled cards may be out of date.")

@@ -7,6 +7,14 @@ related_targets: ["Sources/NeoAnki2/ItemBrowserView.swift"]
 
 # Surface brief: Scope Home and Item Browser
 
+## One due pile (2026-12-17)
+
+Reviews due before the study-day rollover were labelled "overdue" every morning,
+for cards due a few hours after an evening session. Due reviews are now one
+pile: the breakdown reads due · learning · new, and the backlog line, its
+**View Backlog** link, and Statistics' overdue backlog age chart are removed.
+This supersedes the overdue and backlog parts of the 2026-12-09 refinement.
+
 ## Study and workload refinement (2026-12-09)
 
 Roadmap Milestone 0 asks the home to explain what the due headline contains.
@@ -26,7 +34,7 @@ column with generous top spacing, due headline and Study at upper left, and a
 quiet “Today so far” group at upper right (distinct cards reviewed, recorded
 study time). Stack these groups in narrow panes. Below, a neutral seven-bar
 “Coming up” chart shows current scheduled counts for today and the next six
-study days, including zero days. Today includes overdue and later-today reviews;
+study days, including zero days. Today includes already-due and later-today reviews;
 label it explicitly so intraday scheduling stays visible. Exclude unintroduced cards. Label
 that counts change as you study; this is not simulated repeated-review workload.
 Use the existing scoped Statistics projection and study-day rollover. Keep
