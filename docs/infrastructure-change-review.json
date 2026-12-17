@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reason": "Removes upgrade steps for pre-release library schemas below 21 and rejects such libraries with a new error (documented in troubleshooting.md); moves one column addition earlier so schema 21-28 libraries upgrade. Study, queue, and item-type behavior for supported libraries is unchanged.",
+  "reason": "SQLiteDatabase.swift and MobileRootView.swift change only for the scope home's single due pile (removed overdue split and backlog link); item-type behavior and its guide are unaffected. The user-visible change is documented in studying.md and the other scope-home guides.",
   "files": [
     "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase.swift",
-    "Sources/NeoAnkiApplication/UserFacingErrorMessages.swift"
+    "Sources/NeoAnkiIOS/MobileRootView.swift"
   ],
-  "contentSHA256": "fe28ff796bd0ed070f735ef580b0a1c7a065d04097f7ae39becb81e107786092"
+  "contentSHA256": "f2af25a7c49e2baf4530f9c4c1bc1d0339d225631b35826c74cca1f72aca15e7"
 }
