@@ -73,9 +73,10 @@ NeoAnki2 builds a study session from cards that are due now in the scope selecte
 
 A scope home on Mac, iPhone, and iPad answers what the due count contains
 before you start. When the headline mixes kinds of work, a quiet line below it
-splits the count into **overdue** reviews (due before the current study day),
-reviews **due today**, **learning** steps, and **new** cards today's daily
-limits admit. Once today's limits have used up the new-card allowance and more
+splits the count into **due** reviews, **learning** steps, and **new** cards
+today's daily limits admit, for example **16 due · 2 learning · 5 new**. Due
+reviews are one pile: a review that fell due last night and one that fell due
+this morning count the same. Once today's limits have used up the new-card allowance and more
 new cards remain, the home adds **Up to N new cards tomorrow.**, the number
 regular study would introduce at the next study day's start under the same
 limits. It is hidden while new cards remain available today. Reviews are never
@@ -89,10 +90,8 @@ started. **Locked** counts stages that need more practice. The deck's total
 includes both, which is why a Practice Ladder item can contain 252 cards while
 Study shows only a few.
 
-Below the seven-day **Coming up** chart, a backlog line reports how many reviews
-are overdue and how many days the oldest has waited. **View Backlog** opens the
-overdue backlog chart under **Statistics → Workload** for the same scope. When
-nothing is overdue, the line says so. To list the items behind a count, search
+The seven-day **Coming up** chart's **Today** bar includes every card already
+due, however long ago it fell due. To list the items behind a count, search
 Browse or Library with `is:due`, `is:learning`, or `is:new`. These numbers appear only on the scope
 home, never on the study screen.
 

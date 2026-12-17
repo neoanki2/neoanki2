@@ -490,9 +490,6 @@ public enum StatisticsEngine {
             return StatisticsBin("\(index*10)–\((index+1)*10)%", percent, count: rows.count)
         }.sorted { $0.label < $1.label }
 
-        let overdue = studied.filter { $0.card.memory.due < today }.map {
-            today.timeIntervalSince($0.card.memory.due) / 86400
-        }
         let dueGroups = Dictionary(
             grouping: active.filter {
                 $0.card.memory.reps > 0 && $0.card.memory.due <= now.addingTimeInterval(365 * 86400)
@@ -631,8 +628,6 @@ public enum StatisticsEngine {
             durations: histogram(
                 durations.map { $0 / 1000 }, edges: [0, 5, 15, 30, 60, 120],
                 labels: ["<5s", "5–14s", "15–29s", "30–59s", "1–2m", "2m+"]),
-            backlog: histogram(
-                overdue, edges: [0, 1, 7, 30, 90], labels: ["<1d", "1–6d", "7–29d", "30–89d", "90d+"]),
             calibration: calibration,
             latenessRecall: recallBins(order: ["Within 1 day", "1–6 days late", "7+ days late"]) { review in
                 guard let due = review.before?.due else { return nil }

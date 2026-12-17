@@ -40,12 +40,10 @@ struct CardScheduleTotals: Sendable, Equatable {
     /// New cards the next study day would introduce, nonzero only when a
     /// daily limit has exhausted today's new-card allowance.
     var newCardsTomorrowCount: Int = 0
-    /// Due-now partitions of `dueNow`. Review cards whose due date precedes
-    /// the current study day are overdue; the rest became due today.
+    /// Due-now partitions of `dueNow`: learning steps and reviews. New cards
+    /// are `availableNewCount`.
     var dueLearningCount: Int = 0
-    var overdueReviewCount: Int = 0
-    var dueTodayReviewCount: Int = 0
-    var oldestOverdueAt: Date?
+    var dueReviewCount: Int = 0
     var learningCount: Int = 0
     var relearningCount: Int = 0
     var reviewCount: Int = 0

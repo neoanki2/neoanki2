@@ -687,11 +687,6 @@ struct ContentView: View {
                 onBrowse: { openBrowse() },
                 onBrowseItemsNeedingAttention: { openBrowse(filter: .needsAttention) },
                 onAddItem: { openAddItem() },
-                onOpenBacklog: {
-                    statisticsSessionID = nil
-                    statisticsWorkspace.report(scope: scope.filter).section = .workload
-                    appSession.route = .statistics(scope.filter)
-                },
                 onTrySampleDeck: { trySampleDeck() },
                 isPreparingSampleDeck: firstStudy.isWorking
             )

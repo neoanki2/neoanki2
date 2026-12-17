@@ -264,8 +264,8 @@ to study right now?
 
 - The **due count** leads, with **Study** beside it. Studying is one click from
   the moment you pick a scope. When the count mixes kinds of work, a line below
-  it splits it into overdue reviews, reviews due today, learning steps, and new
-  cards today's limits admit. When those limits have used up today's new
+  it splits it into due reviews (one pile, however long ago they fell due),
+  learning steps, and new cards today's limits admit. When those limits have used up today's new
   cards, it says how many new cards, at most, the next study day brings.
 - Below the study controls, the overview shows total cards and the counts
   for **New**, **Learning**, and **Mature**. A parent deck includes its
@@ -278,11 +278,10 @@ to study right now?
   **Activity by deck** in **Overview**. **Coming up** shows scheduled card
   counts for today and the next six study days, including days with no scheduled
   cards.
-  **Today** includes overdue cards and reviews scheduled for later in the study
-  day. Unintroduced cards are excluded; counts change as you study. It is not a
+  **Today** includes every card already due and reviews scheduled for later in
+  the study day. Unintroduced cards are excluded; counts change as you study. It is not a
   simulation of repeated reviews. Narrow windows stack today's activity below
-  the Study action. Below the chart, the backlog line counts overdue reviews
-  and the oldest one's age; **View Backlog** opens **Statistics → Workload**.
+  the Study action.
 - A deck with a [course](../courses/#course-progress) adds **Course
   progress**: the next unit and lesson, lessons read, and course cards
   introduced. These describe reading and introductions, not how well cards are
@@ -320,8 +319,8 @@ long-term recall. A card qualifies after two Good or Easy recalls that
 each follow a gap of at least seven days since the previous review, and when
 its estimated stability reaches 30 days. An Again clears that evidence; Hard
 preserves it unless stability falls below 30 days. New cards are Not started,
-and suspended cards are Inactive and excluded from deck progress. Becoming due
-or overdue does not by itself change maturity, and maturity never changes the
+and suspended cards are Inactive and excluded from deck progress. Becoming due,
+however long ago, does not by itself change maturity, and maturity never changes the
 review schedule. Item details show the status of each generated card.
 Removing an item's source in item details leaves card maturity unchanged.
 

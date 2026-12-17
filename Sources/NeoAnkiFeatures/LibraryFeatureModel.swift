@@ -46,7 +46,7 @@ public final class LibraryFeatureModel {
     public var statisticsScope: DeckScope = .allDecks
     public var statisticsSessionID: UUID?
     public var statisticsNavigationID = UUID()
-    /// The report section a navigation asked for, such as Workload for backlog.
+    /// The report section a navigation asked for, such as Workload.
     public var statisticsSection: StatisticsSection?
     public func showStatistics(
         scope: DeckScope = .allDecks, sessionID: UUID? = nil, section statisticsSection: StatisticsSection? = nil

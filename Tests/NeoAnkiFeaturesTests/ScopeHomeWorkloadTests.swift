@@ -4,37 +4,38 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import Testing
 
-private let breakdownNow = Date(timeIntervalSince1970: 1_800_000_000)
-
-private func summary(
-    overdue: Int = 0, today: Int = 0, learning: Int = 0, new: Int = 0, tomorrow: Int = 0, oldest: Date? = nil
-) -> ScopeSummary {
+private func summary(due: Int = 0, learning: Int = 0, new: Int = 0, tomorrow: Int = 0) -> ScopeSummary {
     ScopeSummary(
-        itemCount: 10, cardCount: 20, dueNow: overdue + today + learning + new, newCount: new + tomorrow,
-        availableNewCount: new, newCardsTomorrowCount: tomorrow, dueLearningCount: learning, overdueReviewCount: overdue,
-        dueTodayReviewCount: today, oldestOverdueAt: oldest, learningCount: learning, relearningCount: 0,
-        reviewCount: overdue + today, leechCount: 0, nextDueAt: nil)
+        itemCount: 10, cardCount: 20, dueNow: due + learning + new, newCount: new + tomorrow,
+        availableNewCount: new, newCardsTomorrowCount: tomorrow, dueLearningCount: learning,
+        dueReviewCount: due, learningCount: learning, relearningCount: 0,
+        reviewCount: due, leechCount: 0, nextDueAt: nil)
 }
 
 @Test func dueBreakdownNamesEachKindOfWorkInStudyOrder() {
-    let breakdown = ScopeDueBreakdown(
-        summary: summary(overdue: 4, today: 12, learning: 2, new: 5,
-                         oldest: breakdownNow.addingTimeInterval(-9.5 * 86_400)),
-        asOf: breakdownNow)
-    #expect(breakdown.line == "4 overdue · 12 due today · 2 learning · 5 new")
+    let breakdown = ScopeDueBreakdown(summary: summary(due: 16, learning: 2, new: 5))
+    #expect(breakdown.line == "16 due · 2 learning · 5 new")
+    #expect(breakdown.parts.map(\.kind) == [.due, .learning, .new])
     #expect(breakdown.newCardsTomorrowLine == nil)
-    #expect(breakdown.backlogLine == "Backlog: 4 reviews are overdue, the oldest by 9 days.")
 }
 
-@Test func dueBreakdownStaysQuietForASingleKindAndNoBacklog() {
-    let breakdown = ScopeDueBreakdown(summary: summary(today: 7), asOf: breakdownNow)
+@Test func dueBreakdownStaysQuietForASingleKind() {
+    let breakdown = ScopeDueBreakdown(summary: summary(due: 7))
     #expect(breakdown.line == nil)
     #expect(breakdown.newCardsTomorrowLine == nil)
-    #expect(breakdown.backlogLine == nil)
-    let single = ScopeDueBreakdown(
-        summary: summary(overdue: 1, tomorrow: 1, oldest: breakdownNow.addingTimeInterval(-3_600)), asOf: breakdownNow)
+    let single = ScopeDueBreakdown(summary: summary(due: 1, tomorrow: 1))
+    #expect(single.line == nil)
     #expect(single.newCardsTomorrowLine == "Up to 1 new card tomorrow.")
-    let plural = ScopeDueBreakdown(summary: summary(today: 3, tomorrow: 15), asOf: breakdownNow)
+    let plural = ScopeDueBreakdown(summary: summary(due: 3, tomorrow: 15))
     #expect(plural.newCardsTomorrowLine == "Up to 15 new cards tomorrow.")
-    #expect(single.backlogLine == "Backlog: 1 review is overdue, the oldest by 1 day.")
+}
+
+/// Reviews that fell due before today's rollover and after it are one pile
+/// (the store counts both in `dueReviewCount`; see DailyNewCardLimitTests), so
+/// the morning after an evening session reads "due", never "overdue".
+@Test func dueBreakdownShowsEveryDueReviewInOneDuePart() {
+    let breakdown = ScopeDueBreakdown(summary: summary(due: 3, learning: 1, new: 1))
+    #expect(breakdown.parts.filter { $0.kind == .due }.map(\.count) == [3])
+    #expect(breakdown.line == "3 due · 1 learning · 1 new")
+    #expect(breakdown.line?.localizedCaseInsensitiveContains("overdue") == false)
 }

@@ -287,7 +287,7 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(try await store.fetchDueCards(asOf: afterRollover).count == 1)
 }
 
-@Test func scopeSummarySplitsDueWorkIntoOverdueTodayLearningAndNew() async throws {
+@Test func scopeSummaryCountsReviewsDueBeforeAndAfterRolloverAsOneDuePile() async throws {
     let store = try await dailyLimitStore()
     let deck = Deck(name: "Mixed")
     _ = try await store.createDeck(deck)
@@ -302,6 +302,7 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
         MemoryState(stability: 3, difficulty: 5, due: due, lastReview: due.addingTimeInterval(-86_400),
                     reps: 2, phase: phase)
     }
+    // Days before, a minute before, and exactly at today's rollover: one pile.
     try await store.database.updateCardMemory(cards[0], memory: review(due: oldest))
     try await store.database.updateCardMemory(cards[1], memory: review(due: start.addingTimeInterval(-60)))
     try await store.database.updateCardMemory(cards[2], memory: review(due: start))
@@ -313,11 +314,8 @@ private let dailyLimitNow = Date(timeIntervalSince1970: 1_800_000_000)
     let summary = try await store.scopeSummary(
         scope: .deck(deck.id, includeDescendants: false), asOf: dailyLimitNow)
     #expect(summary.dueNow == 5)
-    #expect(summary.overdueReviewCount == 2)
-    #expect(summary.oldestOverdueAt == oldest)
-    #expect(summary.dueTodayReviewCount == 1)
+    #expect(summary.dueReviewCount == 3)
     #expect(summary.dueLearningCount == 1)
     #expect(summary.availableNewCount == 1)
     #expect(summary.newCardsTomorrowCount == 0)
-    #expect(summary.hasBacklog)
 }

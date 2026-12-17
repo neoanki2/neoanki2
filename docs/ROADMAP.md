@@ -79,7 +79,7 @@ Keep CloudKit while validating these changes. Revisit the backend if realistic i
 
 #### Study, authoring, and recovery
 
-- **Study and workload.** Polish the path from first launch to first review. Make due reviews, new material, backlog, and course progress easy to understand. Improve recovery after interruptions, undo, and answer corrections. Use current workload forecasts to guide scope and daily limits.
+- **Study and workload.** Polish the path from first launch to first review. Make due reviews, new material, and course progress easy to understand. Improve recovery after interruptions, undo, and answer corrections. Use current workload forecasts to guide scope and daily limits.
 
 - **Library and authoring.** Improve search and filters across decks, tags, item types, and sources. Add safe bulk organization and clearer duplicate handling. Offer editable starter setups for definitions, worked examples, diagrams, procedures, quotations, and listening.
 

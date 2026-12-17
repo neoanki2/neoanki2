@@ -522,7 +522,7 @@ not narrow this count. Suspended cards and new cards deferred by daily limits
 are excluded, so suspending a selection in the library lowers the count once the
 change is saved. The badge clears when no cards are due, even when a deck can
 offer an extra study batch. The badge, reminders, and widget report only the
-total; open a scope home for its split into overdue, due today, learning, and
+total; open a scope home for its split into due reviews, learning steps, and
 new cards.
 Switching the Mac window into or out of [Full Screen](../getting-started/#navigate-the-library)
 does not change the library-wide due count shown by its Dock badge.

@@ -398,7 +398,7 @@ A portable deck carries a course's lesson items but not the
 includes both.
 
 Imported cards start as new, so the destination deck's home counts them as new
-cards rather than overdue reviews. Daily new-card limits are local and are not
+cards rather than due reviews. Daily new-card limits are local and are not
 part of the file; set one in Deck Settings.
 
 Template display preferences, including the opt-in **Fit study area** setting,

@@ -260,7 +260,7 @@ public struct StatisticsView: View {
                 onSelect: { selectInterval($0) })
             StatisticsTimeChart(title: "Upcoming scheduled cards", points: Array(s.due.prefix(30)))
             Text(
-                "Upcoming cards show current due dates, including backlog in today's bucket. Backlog age and today's time estimate are under Workload."
+                "Upcoming cards show current due dates; cards already due are in today's bucket. Today's time estimate is under Workload."
             ).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -351,7 +351,6 @@ public struct StatisticsView: View {
     private func workload(_ s: StatisticsSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 24) {
             StatisticsTimeChart(title: "Current scheduled due dates · next year", points: s.due)
-            StatisticsBarChart(title: "Overdue backlog age", bins: s.backlog)
             if let duration = s.durationMedian {
                 Text(
                     "Estimated time for today's scheduled cards: \(((s.due.filter {Calendar.current.isDate($0.date,inSameDayAs:s.asOf)}.reduce(0) {$0+$1.value})*duration/60000).formatted(.number.precision(.fractionLength(1)))) minutes, using your median graded-attempt duration. Repeated attempts can add work."

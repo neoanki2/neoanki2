@@ -352,7 +352,7 @@ private struct RealLibraryInteractionBenchmark {
             let home = workspace.home(scope: .allDecks)
             guard let snapshot = home.snapshot else { return }
             _ = ScopeHomeUpcoming.days(points: snapshot.due, asOf: snapshot.asOf, rollover: home.rollover)
-            _ = ScopeDueBreakdown(summary: model.allDecksSummary, asOf: .now)
+            _ = ScopeDueBreakdown(summary: model.allDecksSummary)
         }
     }
 
