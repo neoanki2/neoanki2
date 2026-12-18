@@ -70,20 +70,23 @@ public struct ItemTypeSchemaChangeImpact: Sendable, Equatable {
     public let affectedItemCount: Int
     public let removedPopulatedFields: [String]
     public let typeChangedPopulatedFields: [String]
+    public let listsLosingItemValues: [String]
 
     public init(
         affectedItemCount: Int,
         removedPopulatedFields: [String],
-        typeChangedPopulatedFields: [String]
+        typeChangedPopulatedFields: [String],
+        listsLosingItemValues: [String] = []
     ) {
         self.affectedItemCount = affectedItemCount
         self.removedPopulatedFields = removedPopulatedFields
         self.typeChangedPopulatedFields = typeChangedPopulatedFields
+        self.listsLosingItemValues = listsLosingItemValues
     }
 
     public var requiresConfirmation: Bool {
         affectedItemCount > 0
-            && (!removedPopulatedFields.isEmpty || !typeChangedPopulatedFields.isEmpty)
+            && (!removedPopulatedFields.isEmpty || !typeChangedPopulatedFields.isEmpty || !listsLosingItemValues.isEmpty)
     }
 }
 

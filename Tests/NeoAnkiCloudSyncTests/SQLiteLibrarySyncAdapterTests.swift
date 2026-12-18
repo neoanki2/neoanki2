@@ -959,7 +959,7 @@ func synchronizedImagesSurviveExpiryAndUnrelatedDeletion(mediaArrivesLater: Bool
     ])
     _ = try await source.repository.createItemType(type)
     let exercise = StudyExercise(mode: .target, parts: ["I need ", " advice."],
-                                targets: [.init(allowsOmission: true)], answers: [[""]])
+                                targets: [.init(hint: "article", allowsOmission: true)], answers: [[""]])
     let item = Item(itemTypeID: type.id, fields: [
         .init(fieldID: field.id, value: .studyExercise(exercise)),
     ], deckID: deck.id)

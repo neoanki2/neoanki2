@@ -22,8 +22,8 @@ import Testing
         fieldText: [BuiltInItemTypes.clozeTextFieldID: originalText],
         fieldClozeBlanks: [
             BuiltInItemTypes.clozeTextFieldID: [
-                ClozeSpan(group: 1, start: 0, length: 5),
-                ClozeSpan(group: 2, start: 6, length: 4),
+                ClozeSpan(group: 1, start: 0, length: 5, hint: "first letter"),
+                ClozeSpan(group: 2, start: 6, length: 4, hint: "second letter"),
             ],
         ]
     ))
@@ -42,8 +42,8 @@ import Testing
         fieldText: [BuiltInItemTypes.clozeTextFieldID: "alpha gamma"],
         fieldClozeBlanks: [
             BuiltInItemTypes.clozeTextFieldID: [
-                ClozeSpan(group: 1, start: 0, length: 5),
-                ClozeSpan(group: 3, start: 6, length: 5),
+                ClozeSpan(group: 1, start: 0, length: 5, hint: "first letter"),
+                ClozeSpan(group: 3, start: 6, length: 5, hint: "third letter"),
             ],
         ]
     ))

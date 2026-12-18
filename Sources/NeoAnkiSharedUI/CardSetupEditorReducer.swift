@@ -31,6 +31,9 @@ public enum CardSetupEditorAction: Equatable, Sendable {
     case removeComponent(UUID)
     case moveComponent(UUID, CardSetupEditorMoveDirection)
     case moveAdditionalComponent(UUID, CardSetupEditorMoveDirection)
+    case moveCanvasComponent(UUID, relativeTo: UUID, before: Bool)
+    case moveCanvasRegion(UUID, ComponentRegion)
+    case restoreCanvasPosition([UUID], componentID: UUID, region: ComponentRegion)
     case setReveal(componentID: UUID, RevealMode)
     case canonicalize(componentID: UUID, hole: CardWireframeHole)
     case setAvailability(CardSetupAvailabilityDraft?)
@@ -52,7 +55,7 @@ public enum CardSetupEditorReducer {
             return false
         }
         var setup = draft.cardSetups[setupIndex]
-        let fields = draft.fields
+        let fields = draft.sourceFields(for: setup)
         let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
 
         switch action {
@@ -97,7 +100,8 @@ public enum CardSetupEditorReducer {
                     region: component.region,
                     purpose: component.purpose,
                     reveal: component.reveal,
-                    mediaBehavior: component.mediaBehavior
+                    mediaBehavior: component.mediaBehavior,
+                    showsLabel: component.showsLabel
                 ),
                 at: index + 1
             )
@@ -129,6 +133,33 @@ public enum CardSetupEditorReducer {
                   )
             else { return false }
             setup.components.swapAt(index, destination)
+
+        case let .moveCanvasComponent(id, targetID, before):
+            guard id != targetID,
+                  let index = setup.components.firstIndex(where: { $0.id == id }),
+                  let target = setup.components.first(where: { $0.id == targetID }),
+                  canReorderOnCanvas(setup.components[index], relativeTo: target, layout: setup.layout)
+            else { return false }
+            let moved = setup.components.remove(at: index)
+            guard let destination = setup.components.firstIndex(where: { $0.id == targetID })
+            else { return false }
+            setup.components.insert(moved, at: destination + (before ? 0 : 1))
+            guard index != destination + (before ? 0 : 1) else { return false }
+
+        case let .moveCanvasRegion(id, region):
+            guard let index = setup.components.firstIndex(where: { $0.id == id }),
+                  setup.components[index].region != region else { return false }
+            if region == .media {
+                guard let kind = mediaKind(for: setup.components[index].source, fields: fields),
+                      kind != .audio else { return false }
+            }
+            setup.components[index].region = region
+
+        case let .restoreCanvasPosition(ids, id, region):
+            let existing = Dictionary(uniqueKeysWithValues: setup.components.map { ($0.id, $0) })
+            guard Set(ids) == Set(existing.keys), let index = ids.firstIndex(of: id) else { return false }
+            setup.components = ids.compactMap { existing[$0] }
+            setup.components[index].region = region
 
         case let .setReveal(componentID, mode):
             guard let index = setup.components.firstIndex(where: { $0.id == componentID }) else {
@@ -178,6 +209,22 @@ public enum CardSetupEditorReducer {
 
         draft.cardSetups[setupIndex] = setup
         return true
+    }
+
+    /// A Focus card follows authored order. Spatial presets group by region.
+    /// Study renders prompt, graded answer, and explanation separately, so a
+    /// visual reorder never changes what gets revealed or graded.
+    static func canReorderOnCanvas(
+        _ component: CardSetupComponentDraft, relativeTo other: CardSetupComponentDraft, layout: CardLayoutID
+    ) -> Bool {
+        guard canvasLane(component) == canvasLane(other) else { return false }
+        return layout == .focus || component.region == other.region
+    }
+
+    private static func canvasLane(_ component: CardSetupComponentDraft) -> Int {
+        if component.purpose == .expectedAnswer { return 1 }
+        if component.purpose == .supporting && component.reveal == .hiddenUntilAnswer { return 2 }
+        return 0
     }
 
     private static func normalizeMediaBehavior(

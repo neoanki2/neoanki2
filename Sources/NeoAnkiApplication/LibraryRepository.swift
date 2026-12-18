@@ -111,6 +111,11 @@ public protocol LibraryItemTypeEditingSafeguarding: Sendable {
     ) async throws -> ItemTypeSchemaChangeImpact
 }
 
+/// Bounded, read-only sample values for the Studio preview.
+public protocol LibraryItemTypeStudioSampling: Sendable {
+    func studioSampleItems(itemTypeID: UUID) async throws -> [Item]
+}
+
 /// Atomic, transaction-bound persistence capability used only by Item Type
 /// Studio. Kept separate from the historical editing-safeguard contract so
 /// existing repository conformers remain source-compatible.
@@ -713,6 +718,10 @@ public actor SQLiteLibraryRepository:
 
     public func mediaStore() async -> MediaStore? { await store.media }
 
+    public func studioSampleItems(itemTypeID: UUID) async throws -> [Item] {
+        try await store.studioSampleItems(itemTypeID: itemTypeID)
+    }
+
     public func libraryID() async throws -> UUID { try await store.libraryID() }
     public func loadItemTypes() async throws -> ItemTypeLoadResult { try await store.loadItemTypes() }
     public func loadItemTypeCatalog() async throws -> ItemTypeCatalog {
@@ -1170,3 +1179,5 @@ extension SQLiteLibraryRepository: LibraryLearningTime {
         try await store.learningTimeSummary(scope: scope, period: period, asOf: asOf, calendar: calendar)
     }
 }
+
+extension SQLiteLibraryRepository: LibraryItemTypeStudioSampling {}

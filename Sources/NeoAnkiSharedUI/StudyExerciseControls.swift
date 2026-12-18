@@ -30,6 +30,9 @@ struct StudyExerciseControls: View {
                 ForEach(exercise.targets.indices, id: \.self) { index in
                     targetInput(index)
                 }
+                if exercise.usesBlankSubmissionForOmission {
+                    Text("Leave blank for no word.").font(.caption).foregroundStyle(.secondary)
+                }
                 checkAnswer
             case .rewrite:
                 VStack(alignment: .leading, spacing: 6) {
@@ -70,6 +73,7 @@ struct StudyExerciseControls: View {
     private func targetInput(_ index: Int) -> some View {
         let target = exercise.targets[index]
         let label = Self.targetLabel(exercise, index: index)
+        let showsOmissionToggle = target.allowsOmission && !exercise.usesBlankSubmissionForOmission
         return VStack(alignment: .leading, spacing: 6) {
             if !target.choices.isEmpty {
                 Text(target.choices.joined(separator: "  /  "))
@@ -78,11 +82,11 @@ struct StudyExerciseControls: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     targetField(index, label: label).frame(minWidth: 100, maxWidth: 220)
-                    if target.allowsOmission { noWord(index) }
+                    if showsOmissionToggle { noWord(index) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     targetField(index, label: label)
-                    if target.allowsOmission { noWord(index) }
+                    if showsOmissionToggle { noWord(index) }
                 }
             }
         }
@@ -98,7 +102,7 @@ struct StudyExerciseControls: View {
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         #endif
-        .disabled(model.exerciseTargets[index] == "")
+        .disabled(!exercise.usesBlankSubmissionForOmission && model.exerciseTargets[index] == "")
         .focused($focusedField, equals: .exerciseTarget(index))
         .onSubmit(model.submitTypedAnswer)
         .accessibilityIdentifier("studyTarget\(index)")

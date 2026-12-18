@@ -309,9 +309,9 @@ before it appears, using only the cards ahead of it in its deck, so grading
 moves on without a pause. Due counts on Home apply the same limits and
 sibling spacing, so they match what Study admits.
 
-The **Show Answer** control in Item Type Studio is an authoring preview. It
-does not reveal a live study card, write review history, or change scheduling;
-only a grade saved during a study session changes a card's memory state.
+In Item Type Studio, **Front** and **Revealed** switch the authoring preview.
+Use **Preview** to see the rendered card without editing controls. Revealing
+the preview never records a grade or changes the card's schedule.
 
 If a card needs more room than the study area provides, choose **Read Full
 Card** to open a scrollable reader. It follows the same reveal state, so opening
@@ -441,7 +441,11 @@ to end playback. Card audio uses **Play Audio** and **Pause Audio**.
 
 ### Cloze
 
-Cloze cards show the surrounding text while concealing only the blank for the current cloze group. Choose **Show Answer** to reveal that blank. Distinct cloze groups generate distinct cards, so one cloze item can contribute several cards to a session.
+Cloze cards show the surrounding text while concealing the blank for the
+current group. With **On your own**, choose **Show Answer** to reveal it.
+With **Type an answer**, the prompt shows the cue in brackets. Type the
+missing text and choose **Check Answer** before grading. Distinct cloze groups
+generate distinct cards.
 
 Vocabulary sets schedule two cards independently. The recognition card shows
 the target word in its example sentence and asks you to recall its meaning

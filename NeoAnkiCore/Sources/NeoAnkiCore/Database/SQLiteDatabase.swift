@@ -2747,6 +2747,7 @@ actor SQLiteDatabase {
                 }
             }
             for itemType in plan.itemTypes {
+                try ItemTypeValidation.validateSharedClozeCues(itemType)
                 try insertItemType(itemType)
             }
             if let expanded = expandedVocabularyPreset {
@@ -2854,6 +2855,7 @@ actor SQLiteDatabase {
                 guard let itemType = itemTypesByID[entry.item.itemTypeID] else {
                     throw DatabaseError.itemTypeNotFound(entry.item.itemTypeID)
                 }
+                try ItemStore.validateClozeCues(entry.item, against: itemType)
                 try applyMediaReferenceDeltas(
                     from: [:],
                     to: mediaReferenceCounts(in: entry.item),
@@ -6145,15 +6147,16 @@ actor SQLiteDatabase {
         return try decode([String].self, from: Data(bytes: bytes, count: count))
     }
 
-    func fetchItems(itemTypeID: UUID) throws -> [PersistedItem] {
+    func fetchItems(itemTypeID: UUID, limit: Int? = nil) throws -> [PersistedItem] {
         let rows = try query(
             """
             SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
             WHERE item_type_id = ?
-            ORDER BY created_at DESC;
+            ORDER BY created_at DESC, id ASC
+            LIMIT ?;
             """,
-            bindings: [.text(itemTypeID.uuidString)]
+            bindings: [.text(itemTypeID.uuidString), .int(Int64(limit ?? -1))]
         )
         return try rows.map { try decodePersistedItem(from: $0) }
     }
@@ -6788,8 +6791,11 @@ actor SQLiteDatabase {
         )
         let previousTemplateIDs = Set(previous.templates.map(\.id))
         var retired: Set<UUID> = []
-        let hasCreationSettings = (previous.templates + updated.templates).contains { $0.cardCreation != nil }
-        var preview = CardCreationPreview()
+        var kept = 0
+        var added = 0
+        var retiredCount = 0
+        var addedSuspended = 0
+        var changes: [CardCreationChange] = []
         var hasExistingCards = false
         for item in items {
             let adjusted = adjustedListContent(item, from: previous, to: updated)
@@ -6797,15 +6803,18 @@ actor SQLiteDatabase {
             let desired = Set(generated.map(CardGenerationKey.init))
             let existing = try fetchCards(for: item.id)
             hasExistingCards = hasExistingCards || !existing.isEmpty
-            if hasCreationSettings {
-                preview = preview + CardCreationPreview(
-                    existing: existing.filter { previousTemplateIDs.contains($0.templateID) || updatedTemplates[$0.templateID] != nil },
-                    desired: generated,
-                    context: CardCreationContext(
-                        previousType: previous, updatedType: updated, original: item, updated: adjusted
-                    )
+            let itemPreview = CardCreationPreview(
+                existing: existing.filter { previousTemplateIDs.contains($0.templateID) || updatedTemplates[$0.templateID] != nil },
+                desired: generated,
+                context: CardCreationContext(
+                    previousType: previous, updatedType: updated, original: item, updated: adjusted
                 )
-            }
+            )
+            kept += itemPreview.kept
+            added += itemPreview.added
+            retiredCount += itemPreview.retired
+            addedSuspended += itemPreview.addedSuspended
+            changes.append(contentsOf: itemPreview.changes)
             for card in existing {
                 guard updatedTemplates[card.templateID] != nil else {
                     if previousTemplateIDs.contains(card.templateID) {
@@ -6818,8 +6827,12 @@ actor SQLiteDatabase {
                 }
             }
         }
+        let preview = CardCreationPreview(
+            kept: kept, added: added, retired: retiredCount,
+            addedSuspended: addedSuspended, changes: changes
+        )
         return GeneratedCardRetirementPlan(
-            cardIDs: retired, preview: hasCreationSettings ? preview : nil, hasExistingCards: hasExistingCards
+            cardIDs: retired, preview: preview, hasExistingCards: hasExistingCards
         )
     }
 
@@ -6854,16 +6867,25 @@ actor SQLiteDatabase {
             items.contains { !$0.isFieldEmpty(fieldID) }
         })
         let scalarRisk = Set((removed + changed).map(\.id))
-        let affectedItems = items.filter { item in
-            scalarRisk.contains { !item.isFieldEmpty($0) }
-                || adjustedListContent(item, from: existing, to: updated) != item
-        }.count
+        var changedListIDs: Set<UUID> = []
+        var affectedItems = 0
+        for item in items {
+            let adjusted = adjustedListContent(item, from: existing, to: updated)
+            let listsLosingValues = changedLists.filter { list in
+                !item.isFieldEmpty(list.id) && item.value(for: list.id) != adjusted.value(for: list.id)
+            }
+            changedListIDs.formUnion(listsLosingValues.map(\.id))
+            if !listsLosingValues.isEmpty || scalarRisk.contains(where: { !item.isFieldEmpty($0) }) {
+                affectedItems += 1
+            }
+        }
         return (
             ItemTypeSchemaImpactState(relevantFieldIDs: riskyIDs, items: states),
             ItemTypeSchemaChangeImpact(
                 affectedItemCount: affectedItems,
                 removedPopulatedFields: removed.filter { populatedIDs.contains($0.id) }.map(\.name),
-                typeChangedPopulatedFields: changed.filter { populatedIDs.contains($0.id) }.map(\.name)
+                typeChangedPopulatedFields: changed.filter { populatedIDs.contains($0.id) }.map(\.name),
+                listsLosingItemValues: changedLists.filter { changedListIDs.contains($0.id) }.map(\.name)
             )
         )
     }

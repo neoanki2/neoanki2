@@ -80,6 +80,49 @@ automatically. `--resume OUTPUT_DIRECTORY` delivers a retained signed package
 without rebuilding, and `--wait-seconds 0` checks for a connection once. Logs and receipts are
 written to `.build/iphone-deploy/`.
 
+## Configure Cloudflare Workers AI
+
+NeoAnki can generate examples through a developer-operated Cloudflare Worker.
+The Worker calls Workers AI through its Cloudflare binding. Cloudflare authorizes
+the inference call through that binding, so the app and Worker runtime need no
+API token.
+
+For deployment from a Mac, sign in with Wrangler OAuth. The following commands
+require Wrangler to protect its OAuth credentials with macOS Keychain.
+
+```bash
+cd Workers/Examples
+CLOUDFLARE_AUTH_USE_KEYRING=true npx wrangler@4.157.0 login --use-keyring
+CLOUDFLARE_AUTH_USE_KEYRING=true npx wrangler@4.157.0 deploy
+```
+
+For automated deployment, store a token created from the **Edit Cloudflare
+Workers** template and scoped to the deployment account in the CI secret store.
+Provide `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to the Worker deployment
+step only. The Apple and Homebrew builds need only `NEOANKI_WORKERS_AI_URL`.
+See [Cloudflare's CI deployment guide](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
+
+The Worker uses its AI binding to run Gemma 4 26B. It applies a per-IP rate
+limit and reserves at most `REQUESTS_PER_DAY` model calls across all users per
+UTC day. The default is 1,000. Adjust it in `wrangler.toml` to fit the Cloudflare
+account's limits. A correction can use a second call. Run the Worker tests
+with `node --test worker.test.mjs` using Node.js 22.13 or newer.
+
+Set `NEOANKI_WORKERS_AI_URL` to the public HTTPS address printed by Wrangler
+with `/v1/examples` appended. `Scripts/build-ios.sh`, `Scripts/install-app.sh`,
+and the Homebrew artifact build take this variable from the environment. For
+Xcode builds, including store archives and the iPhone deployment script,
+export `XCODE_XCCONFIG_FILE` with the absolute path to a file containing the
+following setting. The `$()` keeps Xcode from reading `//` as a comment.
+
+```xcconfig
+NEOANKI_WORKERS_AI_URL = https:/$()/neoanki-examples.your-subdomain.workers.dev/v1/examples
+```
+
+The app bundle contains the public endpoint URL. Wrangler credentials stay in
+the deployment environment. Users can opt in from Settings after installing a
+build with the endpoint configured.
+
 ## Local data
 
 Development and installed macOS builds normally share

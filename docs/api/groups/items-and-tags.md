@@ -2,7 +2,7 @@
 title: Items and tags
 description: Generated NeoAnki local API operations for items and tags.
 audience: api
-contract_digest: sha256:87d03ac2d67e008356839170275254f88c211f1f3e7fd38101838700ed1ba6ce
+contract_digest: sha256:fcddb08e6c6748f6a0d0503e8df871a4e40245cb61512c97aa2ede618dd20f9b
 parent: Local API reference
 permalink: /api/items-and-tags/
 ---
@@ -45,7 +45,7 @@ curl --request GET \
 ```
 ## `POST /v1/items`
 
-Create item through the loopback-only NeoAnki API. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text.
+Create item through the loopback-only NeoAnki API. Each new or edited cloze gap needs a cue. Supply hint for each marked blank. A correction can use marked original text, a target exercise can use a word bank, and Vocabulary Sets use the meaning as the cue. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text.
 
 - **Operation ID:** `createItem`
 - **Authorization:** Bearer token with `items.write`
@@ -69,7 +69,7 @@ curl --request POST \
 ```
 ## `POST /v1/items/bulk`
 
-Bulk items through the loopback-only NeoAnki API. Optional order atomically reconciles one generated deck against complete expected item snapshots. Both dry runs and commits reject stale snapshots; only New-card introduction times are reordered.
+Bulk items through the loopback-only NeoAnki API. Both dry runs and commits require cues for new or edited cloze gaps. Optional order atomically reconciles one generated deck against complete expected item snapshots. Both dry runs and commits reject stale snapshots; only New-card introduction times are reordered.
 
 - **Operation ID:** `bulkItems`
 - **Authorization:** Bearer token with `items.write`
@@ -93,7 +93,7 @@ curl --request POST \
 ```
 ## `POST /v1/items/validate`
 
-Validate item through the loopback-only NeoAnki API. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text.
+Validate item through the loopback-only NeoAnki API. Each new or edited cloze gap needs a cue. Supply hint for each marked blank. A correction can use marked original text, a target exercise can use a word bank, and Vocabulary Sets use the meaning as the cue. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text.
 
 - **Operation ID:** `validateItem`
 - **Authorization:** Bearer token with `items.write`
@@ -163,7 +163,7 @@ curl --request GET \
 ```
 ## `PUT /v1/items/{id}`
 
-Replace item through the loopback-only NeoAnki API. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text.
+Replace item through the loopback-only NeoAnki API. Each new or edited cloze gap needs a cue. Supply hint for each marked blank. A correction can use marked original text, a target exercise can use a word bank, and Vocabulary Sets use the meaning as the cue. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text.
 
 - **Operation ID:** `replaceItem`
 - **Authorization:** Bearer token with `items.write`
@@ -285,6 +285,6 @@ curl --request DELETE \
   --header 'Authorization: Bearer <token>'
 ```
 
-Contract digest: `sha256:87d03ac2d67e008356839170275254f88c211f1f3e7fd38101838700ed1ba6ce`.
+Contract digest: `sha256:fcddb08e6c6748f6a0d0503e8df871a4e40245cb61512c97aa2ede618dd20f9b`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

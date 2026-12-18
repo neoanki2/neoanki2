@@ -705,8 +705,8 @@ private func makeItemTypeStudioFeatureFixture() async throws -> ItemTypeStudioFe
             value: .cloze(
                 "alpha beta",
                 blanks: [
-                    ClozeSpan(group: 1, start: 0, length: 5),
-                    ClozeSpan(group: 2, start: 6, length: 4),
+                    ClozeSpan(group: 1, start: 0, length: 5, hint: "first Greek letter"),
+                    ClozeSpan(group: 2, start: 6, length: 4, hint: "second Greek letter"),
                 ]
             )
         ),

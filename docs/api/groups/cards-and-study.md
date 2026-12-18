@@ -2,7 +2,7 @@
 title: Cards and study
 description: Generated NeoAnki local API operations for cards and study.
 audience: api
-contract_digest: sha256:87d03ac2d67e008356839170275254f88c211f1f3e7fd38101838700ed1ba6ce
+contract_digest: sha256:fcddb08e6c6748f6a0d0503e8df871a4e40245cb61512c97aa2ede618dd20f9b
 parent: Local API reference
 permalink: /api/cards-and-study/
 ---
@@ -348,6 +348,6 @@ curl --request POST \
   --data '<request-json>'
 ```
 
-Contract digest: `sha256:87d03ac2d67e008356839170275254f88c211f1f3e7fd38101838700ed1ba6ce`.
+Contract digest: `sha256:fcddb08e6c6748f6a0d0503e8df871a4e40245cb61512c97aa2ede618dd20f9b`.
 
 _Generated from the runtime endpoint registry; do not edit by hand._

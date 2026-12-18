@@ -75,6 +75,7 @@ public struct CardSetupComponentDraft: Identifiable, Equatable, Sendable {
     public var purpose: ComponentPurpose
     public var reveal: RevealMode
     public var mediaBehavior: MediaBehavior
+    public var showsLabel: Bool
     fileprivate var preservesPersistedLiteral: Bool
 
     public init(
@@ -83,7 +84,8 @@ public struct CardSetupComponentDraft: Identifiable, Equatable, Sendable {
         region: ComponentRegion = .primary,
         purpose: ComponentPurpose = .question,
         reveal: RevealMode = .always,
-        mediaBehavior: MediaBehavior = .default
+        mediaBehavior: MediaBehavior = .default,
+        showsLabel: Bool = false
     ) {
         self.id = id
         self.source = source
@@ -91,6 +93,7 @@ public struct CardSetupComponentDraft: Identifiable, Equatable, Sendable {
         self.purpose = purpose
         self.reveal = reveal
         self.mediaBehavior = mediaBehavior
+        self.showsLabel = showsLabel
         preservesPersistedLiteral = false
     }
 
@@ -101,6 +104,7 @@ public struct CardSetupComponentDraft: Identifiable, Equatable, Sendable {
         purpose = component.purpose
         reveal = component.presentation.reveal
         mediaBehavior = component.presentation.media
+        showsLabel = component.presentation.showsLabel
         if case .literal = component.source {
             preservesPersistedLiteral = true
         } else {
@@ -117,7 +121,7 @@ public struct CardSetupComponentDraft: Identifiable, Equatable, Sendable {
             region: region,
             purpose: purpose,
             source: source,
-            presentation: Presentation(reveal: reveal, media: mediaBehavior)
+            presentation: Presentation(reveal: reveal, media: mediaBehavior, showsLabel: showsLabel)
         )
     }
 
@@ -779,6 +783,7 @@ private struct PersistedCardSetupComponentDraftState: Equatable, Sendable {
     let purpose: ComponentPurpose
     let reveal: RevealMode
     let mediaBehavior: MediaBehavior
+    let showsLabel: Bool
 
     init(_ component: CardSetupComponentDraft) {
         id = component.id
@@ -787,6 +792,7 @@ private struct PersistedCardSetupComponentDraftState: Equatable, Sendable {
         purpose = component.purpose
         reveal = component.reveal
         mediaBehavior = component.mediaBehavior
+        showsLabel = component.showsLabel
     }
 }
 
@@ -794,6 +800,7 @@ private struct PersistedCardSetupDraftState: Equatable, Sendable {
     let id: UUID
     let name: String
     let layout: CardLayoutID
+    let fitStudyArea: Bool
     let interaction: Interaction
     let learningRoute: Skill
     let availability: CardSetupAvailabilityDraft?
@@ -805,6 +812,7 @@ private struct PersistedCardSetupDraftState: Equatable, Sendable {
         id = draft.id
         name = draft.name
         layout = draft.layout
+        fitStudyArea = draft.fitStudyArea
         interaction = draft.interaction
         learningRoute = draft.learningRoute
         availability = draft.availability
@@ -981,6 +989,35 @@ public struct ItemTypeStudioDraft: Identifiable, Equatable, Sendable {
         }
         mediaBehaviorStash = mediaBehaviorStash.filter { $0.value.fieldID != fieldID }
         return changes
+    }
+
+    /// Removes a list column in the draft and invalidates references to its
+    /// value without changing the list or surviving row identities.
+    public mutating func removeListColumn(id columnID: UUID, in listID: UUID) {
+        guard let index = lists.firstIndex(where: { $0.id == listID }),
+              lists[index].columns.count > 1,
+              lists[index].columns.contains(where: { $0.id == columnID }) else { return }
+        lists[index].columns.removeAll { $0.id == columnID }
+        if var rows = lists[index].sharedRows {
+            for i in rows.indices { rows[i].values.removeAll { $0.fieldID == columnID } }
+            lists[index].sharedRows = rows
+        }
+        clearListSourceReferences(ids: [columnID])
+    }
+
+    mutating func clearListSourceReferences(ids: Set<UUID>) {
+        for index in cardSetups.indices {
+            for id in ids {
+                _ = cardSetups[index].clearReferenceIncludingStashedAnswers(to: id)
+                _ = cardSetups[index].availability?.clearReference(to: id)
+            }
+            if var creation = cardSetups[index].cardCreation {
+                let surviving = creation.checkedFieldIDs?.filter { !ids.contains($0) } ?? []
+                creation.checkedFieldIDs = surviving.isEmpty ? nil : surviving
+                cardSetups[index].cardCreation = creation
+            }
+        }
+        mediaBehaviorStash = mediaBehaviorStash.filter { !ids.contains($0.value.fieldID) }
     }
 
     /// Moves one stable field identity by one position. Boundary and unknown-ID
@@ -1165,6 +1202,20 @@ public struct ItemTypeStudioDraft: Identifiable, Equatable, Sendable {
             }
             if !ids.insert(field.id).inserted {
                 issues.append(.init(target: .field(field.id), message: "Field identity must be unique."))
+            }
+        }
+        var listNames = Set<String>()
+        for list in lists {
+            let name = list.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty || !listNames.insert(name.lowercased()).inserted {
+                issues.append(.init(target: .field(list.id), message: "Give each list a unique name."))
+            }
+            var columnNames = Set<String>()
+            for column in list.columns {
+                let columnName = column.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if columnName.isEmpty || !columnNames.insert(columnName.lowercased()).inserted {
+                    issues.append(.init(target: .field(column.id), message: "Give each column in the list a unique name."))
+                }
             }
         }
         if cardSetups.isEmpty {

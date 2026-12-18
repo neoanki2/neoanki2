@@ -3,36 +3,39 @@ import NeoAnkiCore
 import NeoAnkiFeatures
 import SwiftUI
 
-/// Deck groups used by the global Item Types catalog on Mac and iOS.
-public struct IncludedItemTypesSection<Row: View>: View {
+/// Placement controls remain attached to an individual type's context menu.
+public struct ItemTypeCatalogPlacementActions: View {
     private let model: ItemTypesFeatureModel
-    private let row: (ItemType) -> Row
-    @State private var expandedDeckIDs: Set<UUID> = []
+    private let itemTypeID: UUID
+    private let onError: (Error) -> Void
 
-    public init(model: ItemTypesFeatureModel, @ViewBuilder row: @escaping (ItemType) -> Row) {
+    public init(model: ItemTypesFeatureModel, itemTypeID: UUID, onError: @escaping (Error) -> Void) {
         self.model = model
-        self.row = row
+        self.itemTypeID = itemTypeID
+        self.onError = onError
     }
 
     public var body: some View {
-        if !model.includedItemTypeGroups.isEmpty {
-            Section("Included with Decks") {
-                ForEach(model.includedItemTypeGroups) { group in
-                    DisclosureGroup(group.deckPath, isExpanded: Binding(
-                        get: { expandedDeckIDs.contains(group.id) },
-                        set: { expanded in
-                            if expanded { expandedDeckIDs.insert(group.id) }
-                            else { expandedDeckIDs.remove(group.id) }
-                        }
-                    )) {
-                        ForEach(group.itemTypes, content: row)
+        if model.needsCatalogPlacement(id: itemTypeID) {
+            Button("Make Available Everywhere") {
+                organize { try await model.makeSelectedTypeAvailableEverywhere() }
+            }
+            Menu("Attach to Deck") {
+                ForEach(model.decks) { deck in
+                    Button(deck.name) {
+                        organize { try await model.attachSelectedType(to: deck.id) }
                     }
-                    .accessibilityIdentifier("includedDeckGroup-\(group.deckPath)")
                 }
             }
-            .onChange(of: model.selectedIncludedGroup?.id, initial: true) { _, deckID in
-                if let deckID { expandedDeckIDs.insert(deckID) }
-            }
+        }
+    }
+
+    private func organize(_ action: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in
+            model.selectItemType(id: itemTypeID)
+            guard model.selectedItemTypeID == itemTypeID else { return }
+            do { try await action() }
+            catch { onError(error) }
         }
     }
 }

@@ -46,7 +46,7 @@ public struct AppleContextGenerator: ContextGenerating {
                 """
             return try await ContextGeneratedCollector.examples(for: target, count: count, excluding: excluding) { request in
                 let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-                let payload = GenerationInput(expression: String(target.expression.prefix(200)), meaning: String(target.meaning.prefix(800)),
+                let payload = ContextGenerationInput(expression: String(target.expression.prefix(200)), meaning: String(target.meaning.prefix(800)),
                                           language: request.languageHint, count: request.count, simpler: simpler,
                                           excluding: request.excluding.suffix(12).map { String($0.prefix(500)) },
                                           correctingInvalidOutput: request.isCorrection)
@@ -77,7 +77,7 @@ public struct AppleContextGenerator: ContextGenerating {
     }
 }
 
-struct ContextGeneratedCandidate: Sendable {
+struct ContextGeneratedCandidate: Decodable, Sendable {
     var sentence: String
     var meaning: String
 }
@@ -97,7 +97,7 @@ struct ContextGenerationRequest: Sendable {
 /// Successful structured output can still contain unusable examples. Allow one bounded
 /// correction for missing examples; errors/refusals/cancellation always propagate immediately.
 enum ContextGeneratedCollector {
-    static func examples(for target: ContextTarget, count: Int, excluding: [String],
+    static func examples(for target: ContextTarget, count: Int, excluding: [String], provenance: ContextProvenance? = nil,
                          response: @Sendable (ContextGenerationRequest) async throws -> ContextGeneratedBatch) async throws -> [ContextExample] {
         let desired = min(3, max(0, count))
         guard desired > 0 else { return [] }
@@ -119,7 +119,7 @@ enum ContextGeneratedCollector {
                 let key = ContextOccurrences.key(sentence)
                 guard !keys.contains(key) else { continue }
                 guard let example = ContextGeneratedValidation.example(sentence: sentence, meaning: candidate.meaning,
-                    language: batch.language, target: target),
+                    language: batch.language, target: target, provenance: provenance),
                       accepted.first.map({ sameLanguage($0.language ?? target.language, example.language ?? target.language) }) ?? true else { continue }
                 // Invalid attempts are not accepted-card duplicates. A correction may
                 // repair their meaning or language without changing the sentence.
@@ -151,15 +151,17 @@ enum ContextGeneratedValidation {
         }.joined(separator: "-")
     }
 
-    static func example(sentence input: String, meaning definition: String, language: String, target: ContextTarget) -> ContextExample? {
-        validation(sentence: input, meaning: definition, language: language, target: target).example
+    static func example(sentence input: String, meaning definition: String, language: String, target: ContextTarget,
+                        provenance: ContextProvenance? = nil) -> ContextExample? {
+        validation(sentence: input, meaning: definition, language: language, target: target, provenance: provenance).example
     }
 
     static func rejectionReason(sentence: String, meaning: String, language: String, target: ContextTarget) -> String? {
         validation(sentence: sentence, meaning: meaning, language: language, target: target).reason
     }
 
-    private static func validation(sentence input: String, meaning definition: String, language: String, target: ContextTarget) -> (example: ContextExample?, reason: String?) {
+    private static func validation(sentence input: String, meaning definition: String, language: String, target: ContextTarget,
+                                   provenance: ContextProvenance? = nil) -> (example: ContextExample?, reason: String?) {
         let sentence = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let meaning = definition.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let language = languageCode(language) else { return (nil, "invalid_language_code") }
@@ -179,9 +181,15 @@ enum ContextGeneratedValidation {
             characters[index].isLetter && !match.spans.contains { $0.start <= index && index < $0.start + $0.length }
         }
         guard surroundingLetters.count >= 2 else { return (nil, "no_surrounding_context") }
+        return (.init(sentence: sentence, spans: match.spans, meaning: meaning, language: language,
+                      provenance: provenance ?? appleProvenance), nil)
+    }
+
+    private static var appleProvenance: ContextProvenance {
         var provenance = ContextProvenance(origin: .generated, sourceName: "Apple Intelligence")
-        provenance.promptVersion = 3; provenance.systemVersion = ProcessInfo.processInfo.operatingSystemVersionString
-        return (.init(sentence: sentence, spans: match.spans, meaning: meaning, language: language, provenance: provenance), nil)
+        provenance.promptVersion = 3
+        provenance.systemVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        return provenance
     }
 
     private static func sentenceLanguageMatches(_ sentence: String, language: String) -> Bool {
@@ -220,7 +228,7 @@ private enum ContextGeneratedDiagnostics {
 }
 #endif
 
-private struct GenerationInput: Encodable {
+struct ContextGenerationInput: Encodable {
     let expression: String
     let meaning: String
     let language: String

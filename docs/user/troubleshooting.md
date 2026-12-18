@@ -392,7 +392,9 @@ responses are persistent on this device but are not uploaded through Cloud sync.
 ## Study and scheduling messages
 
 - If you get stuck on a typed card, leave the answer field blank and choose
-  **Check Answer** to see the answer and grade your recall.
+  **Check Answer** to see the answer and grade your recall. A single-gap
+  grammar exercise that allows omission grades an empty submission as
+  **No word**.
 - **No usable answer options / nothing to arrange / no checkable answer:** the
   card's content cannot support automatic checking. Review the revealed answer
   and self-grade; then fix the item or Card setup.

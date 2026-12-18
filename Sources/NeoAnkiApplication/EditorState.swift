@@ -180,6 +180,7 @@ public enum ItemEditorState {
     public static func issues(
         _ snapshot: ItemEditorSnapshot,
         itemType: ItemType,
+        preserving previous: Item? = nil,
         locale: Locale = .current
     ) -> [ItemDraftValidationIssue] {
         var text = snapshot.fieldText
@@ -201,7 +202,7 @@ public enum ItemEditorState {
             occlusions: snapshot.fieldOcclusions
         )
         content.documents = snapshot.fieldDocuments
-        return ItemDraftValidation.issues(in: content, itemType: itemType)
+        return ItemDraftValidation.issues(in: content, itemType: itemType, preserving: previous)
     }
 
     /// One codec for native editors. Identity and metadata are supplied by the
@@ -212,10 +213,14 @@ public enum ItemEditorState {
         preserving original: Item? = nil,
         locale: Locale = .current
     ) throws -> [FieldValue] {
-        for issue in issues(snapshot, itemType: itemType, locale: locale) {
+        for issue in issues(snapshot, itemType: itemType, preserving: original, locale: locale) {
             if case let .invalidValue(id) = issue {
                 let name = itemType.fields.first { $0.id == id }?.name ?? "this field"
                 throw DatabaseError.invalidItem("Enter a valid value for \(name).")
+            }
+            if case let .missingClozeCue(id) = issue {
+                let name = itemType.sourceField(id)?.name ?? "this field"
+                throw DatabaseError.invalidItem("Add a cue for each cloze gap in “\(name)”.")
             }
         }
         let initial = original.map { hydrated(from: $0, itemType: itemType, locale: locale) }
@@ -342,7 +347,9 @@ public struct ItemEditorDraft: Sendable, Equatable {
     /// A new item's deck is a destination, not content, so moving an unsaved
     /// draft between decks is not a change to discard.
     public var hasChanges: Bool { snapshot != initialSnapshot || (!isNew && deckID != original.deckID) }
-    public var issues: [ItemDraftValidationIssue] { ItemEditorState.issues(snapshot, itemType: itemType, locale: locale) }
+    public var issues: [ItemDraftValidationIssue] {
+        ItemEditorState.issues(snapshot, itemType: itemType, preserving: isNew ? nil : original, locale: locale)
+    }
     public var canSave: Bool { issues.isEmpty }
 
     /// Clears every entered value, keeping tags, which never depend on the
@@ -468,13 +475,15 @@ public struct ItemEditorDraft: Sendable, Equatable {
         guard let issue = issues.first(where: {
             switch $0 {
             case .missingRequiredField(let id): !isNew && id == fieldID
-            case .missingMediaDescription(let id), .invalidCloze(let id), .invalidOcclusion(let id), .invalidValue(let id): id == fieldID
+            case .missingMediaDescription(let id), .invalidCloze(let id), .missingClozeCue(let id),
+                 .invalidOcclusion(let id), .invalidValue(let id): id == fieldID
             }
         }) else { return nil }
         switch issue {
         case .missingRequiredField: return "This field is required."
         case .missingMediaDescription: return "Add a description."
         case .invalidCloze: return "Mark valid, non-overlapping blanks in the cloze text."
+        case .missingClozeCue: return "Add a cue for each cloze gap."
         case .invalidOcclusion: return "Draw valid image masks before saving."
         case .invalidValue:
             let isNumber = itemType.fields.first { $0.id == fieldID }?.type == .number

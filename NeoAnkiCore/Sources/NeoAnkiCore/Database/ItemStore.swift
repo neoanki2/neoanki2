@@ -900,7 +900,7 @@ public actor ItemStore {
             }
         }
 
-        try validate(item, against: itemType)
+        try validate(item, against: itemType, preserving: previous.item)
         let mediaDescriptors = try await newMediaDescriptors(in: item, comparedTo: previous.item)
         let desiredCards = CardGenerator.cards(for: item, type: itemType, now: now)
         try await database.updateItemWithMedia(
@@ -1828,8 +1828,21 @@ public actor ItemStore {
         return dueCards
     }
 
-    func validate(_ item: Item, against itemType: ItemType) throws {
+    func validate(_ item: Item, against itemType: ItemType, preserving previous: Item? = nil) throws {
         try Self.validateContent(item, against: itemType)
+        try Self.validateClozeCues(item, against: itemType, preserving: previous)
+    }
+
+    static func validateClozeCues(_ item: Item, against itemType: ItemType, preserving previous: Item? = nil) throws {
+        let meaningCueField = VocabularySet.clozeFieldCuedByMeaning(in: item, type: itemType)
+        let hadMeaningCue = previous.flatMap { VocabularySet.clozeFieldCuedByMeaning(in: $0, type: itemType) } != nil
+        let previousFields = hadMeaningCue && meaningCueField == nil ? [] : previous?.fields ?? []
+        if let fieldID = ClozeValidation.firstUncuedField(
+            in: item.fields, preserving: previousFields, vocabularyClozeFieldID: meaningCueField
+        ) {
+            let name = itemType.sourceField(fieldID)?.name ?? "this field"
+            throw DatabaseError.invalidItem("Add a cue for each cloze gap in “\(name)”.")
+        }
     }
 
     static func validateContent(_ item: Item, against itemType: ItemType) throws {
@@ -1848,6 +1861,17 @@ public actor ItemStore {
         var scalarItem = item
         scalarItem.fields.removeAll { lists[$0.fieldID] != nil }
         try validateFields(scalarItem, definitions: itemType.fields)
+        for template in itemType.templates {
+            guard let fields = itemType.typedClozePromptFields(in: template) else { continue }
+            let hasCloze = !item.isFieldEmpty(fields.cloze)
+            if case let .studyExercise(exercise)? = item.value(for: fields.exercise) {
+                guard !hasCloze, exercise.isTypedClozeExercise else {
+                    throw DatabaseError.invalidItem("Provide a cloze or a single-target grammar exercise without a word bank.")
+                }
+            } else if !hasCloze {
+                throw DatabaseError.invalidItem("Provide a cloze or a single-target grammar exercise without a word bank.")
+            }
+        }
     }
 
     static func validateRows(_ rows: [ItemListRow], in list: ItemList) throws {

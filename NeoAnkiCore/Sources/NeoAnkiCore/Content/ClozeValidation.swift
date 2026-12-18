@@ -24,6 +24,63 @@ public enum ClozeValidationError: Error, Sendable, Equatable, LocalizedError {
 }
 
 public enum ClozeValidation {
+    public struct DisplayRun: Equatable, Sendable {
+        public let text: String
+        public let isBlank: Bool
+    }
+
+    public static func isCue(_ text: String?) -> Bool {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return !text.allSatisfy { $0 == "." || $0 == "…" || $0 == "[" || $0 == "]" || $0.isWhitespace }
+    }
+
+    public static func hasUncuedBlanks(text: String, blanks: [ClozeSpan]) -> Bool {
+        guard blanks.contains(where: { !isCue($0.hint) }) else { return false }
+        // Earlier correction cards display the marked original in brackets, then
+        // store the answer as a single blank on its own final line.
+        guard blanks.count == 1, let blank = blanks.first, blank.start > 0, blank.length > 0,
+              let separator = text.index(text.startIndex, offsetBy: blank.start - 1, limitedBy: text.endIndex),
+              separator < text.endIndex, text[separator].isNewline,
+              text.distance(from: text.index(after: separator), to: text.endIndex) == blank.length,
+              let opening = text[..<separator].firstIndex(of: "["),
+              let closing = text[opening..<separator].firstIndex(of: "]") else { return true }
+        let original = String(text[text.index(after: opening)..<closing])
+        return original.contains("[") || !isCue(original)
+    }
+
+    /// Validate newly authored values separately from decoding and synchronization.
+    /// Earlier cards may keep their original, unchanged prompts.
+    static func firstUncuedField(
+        in fields: [FieldValue],
+        preserving previous: [FieldValue] = [],
+        vocabularyClozeFieldID: UUID? = nil
+    ) -> UUID? {
+        for field in fields {
+            let old = previous.first { $0.fieldID == field.fieldID }?.value
+            guard field.value != old else { continue }
+            switch field.value {
+            case let .cloze(text, blanks):
+                if field.fieldID != vocabularyClozeFieldID, hasUncuedBlanks(text: text, blanks: blanks) {
+                    return field.fieldID
+                }
+            case let .studyExercise(exercise):
+                if exercise.hasUncuedTargets { return field.fieldID }
+            case let .rows(rows):
+                let oldRows: [ItemListRow]
+                if case let .rows(values)? = old { oldRows = values } else { oldRows = [] }
+                for row in rows {
+                    let oldValues = oldRows.first { $0.id == row.id }?.values ?? []
+                    if let id = firstUncuedField(
+                        in: row.values, preserving: oldValues, vocabularyClozeFieldID: vocabularyClozeFieldID
+                    ) { return id }
+                }
+            default:
+                break
+            }
+        }
+        return nil
+    }
+
     public static func validate(text: String, blanks: [ClozeSpan]) throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -84,29 +141,36 @@ public enum ClozeValidation {
         revealed: Bool,
         group: Int? = nil
     ) -> String {
-        guard !text.isEmpty else { return "" }
-        if revealed || blanks.isEmpty {
-            return text
-        }
+        displayRuns(from: text, blanks: blanks, revealed: revealed, group: group).map(\.text).joined()
+    }
 
+    /// Marks only generated replacements so clients can style them without
+    /// treating literal square brackets in the sentence as blanks.
+    public static func displayRuns(
+        from text: String,
+        blanks: [ClozeSpan],
+        revealed: Bool,
+        group: Int? = nil
+    ) -> [DisplayRun] {
+        guard !text.isEmpty else { return [] }
+        guard !revealed else { return [DisplayRun(text: text, isBlank: false)] }
         let hiddenBlanks = group.map { selectedGroup in
             blanks.filter { $0.group == selectedGroup }
         } ?? blanks
-        let sorted = sanitize(text: text, blanks: hiddenBlanks).sorted { $0.start > $1.start }
-        var result = text
-        for blank in sorted {
-            guard
-                let start = result.index(
-                    result.startIndex,
-                    offsetBy: blank.start,
-                    limitedBy: result.endIndex
-                ),
-                let end = result.index(start, offsetBy: blank.length, limitedBy: result.endIndex)
-            else {
-                continue
+        var result: [DisplayRun] = []
+        var cursor = text.startIndex
+        var offset = 0
+        for blank in sanitize(text: text, blanks: hiddenBlanks) {
+            let start = text.index(cursor, offsetBy: blank.start - offset)
+            if cursor < start {
+                result.append(DisplayRun(text: String(text[cursor..<start]), isBlank: false))
             }
-            let replacement = blank.hint.map { "[\($0)]" } ?? "[…]"
-            result.replaceSubrange(start ..< end, with: replacement)
+            result.append(DisplayRun(text: blank.hint.map { "[\($0)]" } ?? "[…]", isBlank: true))
+            cursor = text.index(start, offsetBy: blank.length)
+            offset = blank.start + blank.length
+        }
+        if cursor < text.endIndex {
+            result.append(DisplayRun(text: String(text[cursor...]), isBlank: false))
         }
         return result
     }

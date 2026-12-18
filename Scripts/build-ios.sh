@@ -20,6 +20,10 @@ common=(
   SWIFT_INCLUDE_PATHS="$PACKAGE_MODULES"
 )
 
+if [[ -n "${NEOANKI_WORKERS_AI_URL:-}" ]]; then
+  common+=(NEOANKI_WORKERS_AI_URL="$NEOANKI_WORKERS_AI_URL")
+fi
+
 if [[ "${NEOANKI_SKIP_ASSETS:-0}" == "1" ]]; then
   common+=(EXCLUDED_SOURCE_FILE_NAMES=Assets.xcassets)
 fi

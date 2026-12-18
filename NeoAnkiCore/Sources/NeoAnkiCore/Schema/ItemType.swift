@@ -40,4 +40,16 @@ public struct ItemType: Codable, Equatable, Sendable, Identifiable {
     public func sourceField(_ id: UUID) -> FieldDef? {
         field(id) ?? lists.lazy.flatMap(\.columns).first { $0.id == id }
     }
+
+    func typedClozePromptFields(in template: Template) -> (cloze: UUID, exercise: UUID)? {
+        guard template.interaction == .type, template.response == .type else { return nil }
+        let questions = template.components.compactMap { component -> FieldDef? in
+            guard component.purpose == .question, case let .field(id) = component.source else { return nil }
+            return field(id)
+        }
+        guard let cloze = questions.first(where: { $0.type == .cloze }),
+              let exercise = questions.first(where: { $0.type == .studyExercise }),
+              !cloze.isRequired, !exercise.isRequired else { return nil }
+        return (cloze.id, exercise.id)
+    }
 }

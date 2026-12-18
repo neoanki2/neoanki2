@@ -220,6 +220,10 @@ Incoming media is stored before its accompanying items are committed. If an
 image arrives in a later sync batch, it is associated with the items already
 referencing it and retained during cleanup.
 
+Card setup fields, list definitions, and the rows shared by the type sync
+with the item type. Edits to a sample value in Studio are temporary preview
+changes. To change a stored value that syncs, edit the item itself.
+
 Progression and **New cards from one item** settings sync with their item type.
 Each device works out which stages are unlocked from the synced reviews, so
 devices agree once they have the same reviews. A device running an earlier

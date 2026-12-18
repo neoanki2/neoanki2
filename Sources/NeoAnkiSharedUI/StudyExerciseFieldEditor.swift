@@ -50,6 +50,12 @@ public struct StudyExerciseFieldEditor: View {
                     get: { exercise.targets[index].original ?? "" },
                     set: { value in change { $0.targets[index].original = value.isEmpty ? nil : value } }
                 ))
+                if exercise.targets[index].original == nil {
+                    TextField(exercise.targets[index].choices.isEmpty ? "Cue (required)" : "Cue", text: Binding(
+                        get: { exercise.targets[index].hint ?? "" },
+                        set: { value in change { $0.targets[index].hint = value.isEmpty ? nil : value } }
+                    ))
+                }
                 TextField("Word bank", text: Binding(
                     get: { exercise.targets[index].choices.joined(separator: " / ") },
                     set: { value in change { $0.targets[index].choices = value.components(separatedBy: " / ").filter { !$0.isEmpty } } }

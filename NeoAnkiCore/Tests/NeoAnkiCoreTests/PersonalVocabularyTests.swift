@@ -1,6 +1,6 @@
 import Foundation
 import NeoAnkiTestSupport
-import NeoAnkiCore
+@testable import NeoAnkiCore
 import Testing
 
 @Suite struct PersonalVocabularyTests {
@@ -110,6 +110,32 @@ import Testing
             _ = try await store.submitReview(cardID: production.id, rating: .easy, now: start.addingTimeInterval(day * 86_400))
         }
         #expect(try await store.vocabularyStatuses().first?.clozeMature == true)
+
+        var cuedItem = saved.item
+        let list = try #require(saved.itemType.lists.first)
+        let column = try #require(list.columns.first { $0.type == .cloze })
+        let listIndex = try #require(cuedItem.fields.firstIndex { $0.fieldID == list.id })
+        var rows = list.rows(in: cuedItem)
+        let columnIndex = try #require(rows[0].values.firstIndex { $0.fieldID == column.id })
+        guard case let .cloze(sentence, spans) = rows[0].values[columnIndex].value else {
+            Issue.record("Expected a vocabulary cloze")
+            return
+        }
+        rows[0].values[columnIndex].value = .cloze(sentence, blanks: spans.map { blank in
+            var blank = blank
+            blank.hint = "body of water"
+            return blank
+        })
+        cuedItem.fields[listIndex].value = .rows(rows)
+        let beforeCue = try #require(VocabularySet.prompt(for: production, item: saved.item, type: saved.itemType))
+        let afterCue = try #require(VocabularySet.reviewPrompts(for: production, item: cuedItem, type: saved.itemType))
+        #expect(afterCue.current == beforeCue)
+        let priorFormat = try #require(afterCue.includingCue)
+        #expect(priorFormat != beforeCue)
+        #expect(afterCue.matches(priorFormat))
+        _ = try await store.updateItem(cuedItem, now: start.addingTimeInterval(52 * 86_400))
+        #expect(try await store.vocabularyStatuses().first?.clozeMature == true)
+
         let lapseAt = start.addingTimeInterval(78 * 86_400)
         let lapse = try await store.submitReviewWithReceipt(cardID: production.id, rating: .again, now: lapseAt)
         #expect(try await store.vocabularyStatuses().first?.isKnown == true)

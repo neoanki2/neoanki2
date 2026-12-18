@@ -7,12 +7,16 @@ struct CardSetupSourceRequest: Identifiable {
     let id = UUID()
     let componentID: UUID?
     let hole: CardWireframeHole
+    var insertAfter: UUID? = nil
 }
 
 struct CardSetupSourcePicker: View {
     @Environment(\.dismiss) private var dismiss
     let fields: [ItemTypeFieldDraft]
     let allowsFixedText: Bool
+    var listNamesByFieldID: [UUID: String] = [:]
+    var offersRowsFromLists = false
+    var onShowGeneration: (() -> Void)? = nil
     let componentID: UUID?
     let hole: CardWireframeHole
     let onSelect: (CardSetupComponentSourceDraft) -> Void
@@ -21,20 +25,13 @@ struct CardSetupSourcePicker: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Fields") {
-                    ForEach(filteredFields) { field in
-                        Button {
-                            onSelect(.field(field.id))
-                            dismiss()
-                        } label: {
-                            LabeledContent(field.name, value: field.type.displayName)
-                                .frame(minHeight: 44)
-                        }
-                        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.sourcePickerField(
-                            componentID: componentID,
-                            hole: hole,
-                            fieldID: field.id
-                        ))
+                let itemFields = filteredFields.filter { listNamesByFieldID[$0.id] == nil }
+                if !itemFields.isEmpty {
+                    Section("Item fields") { sourceRows(itemFields) }
+                }
+                ForEach(columnGroups, id: \.self) { name in
+                    Section(name) {
+                        sourceRows(filteredFields.filter { listNamesByFieldID[$0.id] == name })
                     }
                 }
                 if allowsFixedText {
@@ -48,6 +45,16 @@ struct CardSetupSourcePicker: View {
                             componentID: componentID,
                             hole: hole
                         ))
+                    }
+                }
+                if offersRowsFromLists, let onShowGeneration {
+                    Section {
+                        Button("Use rows from a list…", systemImage: "list.bullet.rectangle") {
+                            dismiss()
+                            onShowGeneration()
+                        }
+                    } footer: {
+                        Text("Choose the list in Generation before adding a column to the card.")
                     }
                 }
             }
@@ -72,6 +79,25 @@ struct CardSetupSourcePicker: View {
         )
 #endif
         .presentationDetents([.medium, .large])
+    }
+
+    private var columnGroups: [String] {
+        Array(Set(filteredFields.compactMap { listNamesByFieldID[$0.id] })).sorted()
+    }
+
+    private func sourceRows(_ fields: [ItemTypeFieldDraft]) -> some View {
+        ForEach(fields) { field in
+            Button {
+                onSelect(.field(field.id))
+                dismiss()
+            } label: {
+                LabeledContent(field.name, value: field.type.displayName)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier(ItemTypeStudioAccessibilityID.sourcePickerField(
+                componentID: componentID, hole: hole, fieldID: field.id
+            ))
+        }
     }
 
     private var filteredFields: [ItemTypeFieldDraft] {

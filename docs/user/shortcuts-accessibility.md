@@ -142,7 +142,10 @@ of the card content.
 - **Command-Shift-S:** start studying when the selected scope has due cards.
 - **Command-Option-B:** open browse mode for the selected scope.
 - **Command-Option-A:** show or hide the Answer column while browsing.
-- **Command-Shift-T:** open Item Types.
+- **Command-Shift-T:** open the alphabetical Item Types catalog.
+- In Studio, tab to a card entry, select it, and use **Move → Earlier** or
+  **Later**. **Order** also exposes entries that are hidden on the current
+  sample card.
 - **Escape:** clear a nonempty Browse search; press again to leave Browse.
   This also removes the search's filter chips.
 - **Filter** in the Browse toolbar adds tag, item type, deck, and state filters.

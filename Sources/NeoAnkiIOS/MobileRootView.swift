@@ -336,6 +336,7 @@ private struct SettingsView: View {
                         .disabled(rolloverMinutes == nil || isSavingRollover)
                         .accessibilityIdentifier("study-day-rollover")
                 }
+                WorkersAISettingsSection()
                 Section("About") {
                     Link("Privacy Policy", destination: URL(string: "https://neoanki2.github.io/user/privacy/")!)
                         .accessibilityIdentifier("mobilePrivacyPolicy")

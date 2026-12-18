@@ -146,10 +146,10 @@ NeoAnki2 creates a local library and seeds two starter item types:
 - **Basic**, with required Front and Back text fields
 - **Cloze**, with a required cloze Text field and optional rich-text Context
 
-Basic and Cloze are available everywhere. In Item Types, find deck-scoped types
-under **Included with Decks**. **Needs Organization** lists types whose
-destination is still undecided. You can also find deck types through a deck's
-settings or the **Use another type…** action.
+Basic and Cloze are available everywhere. **Item Types** lists definitions
+alphabetically, including those scoped to decks. Use **Deck Settings → Manage
+Item Types** to see what a deck offers, or choose **Use another type…** while
+adding an item to reuse a definition.
 
 On later launches, Home appears with due counts as soon as the library opens;
 the new, learning, and mature breakdown follows a moment later.

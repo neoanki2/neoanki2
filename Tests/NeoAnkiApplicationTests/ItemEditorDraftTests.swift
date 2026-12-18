@@ -97,8 +97,12 @@ import Testing
         #expect(draft.canSave)
         #expect(try draft.item().value(for: cloze.id) == nil)
         draft.setValue(.cloze("Brain", blanks: [.init(group: 8, start: 0, length: 5)]), for: cloze.id)
+        #expect(!draft.canSave)
+        #expect(draft.issues == [.missingClozeCue(cloze.id)])
+        let cued: ContentValue = .cloze("Brain", blanks: [.init(group: 8, start: 0, length: 5, hint: "organ of thought")])
+        draft.setValue(cued, for: cloze.id)
         #expect(draft.canSave)
-        #expect(try draft.item().value(for: cloze.id) == .cloze("Brain", blanks: [.init(group: 8, start: 0, length: 5)]))
+        #expect(try draft.item().value(for: cloze.id) == cued)
     }
 
     @Test(arguments: ["none", "overlap", "overflow"])

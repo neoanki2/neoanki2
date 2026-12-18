@@ -239,7 +239,9 @@ JSON may also contain base64 media with optional `fileExtension` and `altText`,
 but a media folder is simpler for authored files. Media kind, signature, size,
 and path confinement are validated before any row is saved.
 
-Structured values use these complete shapes:
+Supply a `hint` for each new or edited Cloze blank when importing items. The
+hint gives the learner a cue, as in the example below. Structured values use
+these complete shapes:
 
 ```json
 {

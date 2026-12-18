@@ -9,10 +9,26 @@ public enum CardSetupEditorPresentation: Equatable, Sendable {
     case mobile
 }
 
-private enum MobileCardSetupValidationRoute: Hashable, Identifiable {
-    case layout, recipe, content, availability, learningRoute, additional
-    case hole(CardWireframeHole)
+private enum StudioSetupSection: String, CaseIterable, Identifiable {
+    case compose = "Compose", response = "Response", generation = "Generation"
     var id: Self { self }
+}
+
+private enum StudioComposeMode: String, CaseIterable, Identifiable {
+    case edit = "Edit", order = "Order", preview = "Preview"
+    var id: Self { self }
+}
+
+private struct StudioUndoMove {
+    let id: UUID
+    let order: [UUID]
+    let region: ComponentRegion
+}
+
+private struct StudioOrderGroup: Identifiable {
+    let name: String
+    let components: [CardSetupComponentDraft]
+    var id: String { name }
 }
 
 /// The shared fillable Card setup editor used by both platform shells.
@@ -29,16 +45,26 @@ public struct CardSetupEditorView: View {
     private let auditSection: CardSetupEditorAuditSection?
     private let presentation: CardSetupEditorPresentation
 
-    private var mobilePage: MobileCardSetupValidationRoute?
-    @State private var mobileValidationRoute: MobileCardSetupValidationRoute?
+    private let sampleItem: Item?
+    private let mediaStore: MediaStore?
+    private let onOpenField: ((UUID) -> Void)?
+    private let onEditSample: (() -> Void)?
+    private let onSelectionChange: ((UUID?) -> Void)?
+    private let initialSelectedComponentID: UUID?
+
+    @State private var studioSection: StudioSetupSection = .compose
+    @State private var composeMode: StudioComposeMode = .edit
+    @State private var proofCardID: UUID?
+    @State private var showsSelectedEditor = false
+    @State private var showsLearningRoute = false
+    @State private var undoMove: StudioUndoMove?
+    @State private var moveNotice: String?
     @State private var isAnswerRevealed = false
     @State private var showsAdvanced = CardSetupEditorAdvancedPolicy.startsExpanded
     @State private var showsAdditionalContent = false
     @State private var pendingAudioSubmission = false
     @State private var sourceRequest: CardSetupSourceRequest?
     @State private var selectedComponentID: UUID?
-    @State private var isInspectorPresented = false
-    @State private var workspaceUsesInspectorSheet = false
     @FocusState private var focusedTarget: ItemTypeStudioValidationTarget?
 
     public init(
@@ -47,7 +73,13 @@ public struct CardSetupEditorView: View {
         validationFocus: Binding<ItemTypeStudioValidationTarget?> = .constant(nil),
         validationMessage: Binding<String?> = .constant(nil),
         auditSection: CardSetupEditorAuditSection? = nil,
-        presentation: CardSetupEditorPresentation = .stacked
+        presentation: CardSetupEditorPresentation = .stacked,
+        sampleItem: Item? = nil,
+        mediaStore: MediaStore? = nil,
+        onOpenField: ((UUID) -> Void)? = nil,
+        onEditSample: (() -> Void)? = nil,
+        initialSelectedComponentID: UUID? = nil,
+        onSelectionChange: ((UUID?) -> Void)? = nil
     ) {
         _draft = draft
         self.cardSetupID = cardSetupID
@@ -55,6 +87,13 @@ public struct CardSetupEditorView: View {
         _validationMessage = validationMessage
         self.auditSection = auditSection
         self.presentation = presentation
+        self.sampleItem = sampleItem
+        self.mediaStore = mediaStore
+        self.onOpenField = onOpenField
+        self.onEditSample = onEditSample
+        self.initialSelectedComponentID = initialSelectedComponentID
+        self.onSelectionChange = onSelectionChange
+        _selectedComponentID = State(initialValue: initialSelectedComponentID)
     }
 
     private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
@@ -63,11 +102,8 @@ public struct CardSetupEditorView: View {
         Group {
             if let setupIndex {
                 Group {
-                    if presentation == .workspace, auditSection == nil {
-                        workspaceEditor(setupIndex)
-                    } else if presentation == .mobile, auditSection == nil {
-                        if let mobilePage { mobilePageContent(mobilePage, index: setupIndex) }
-                        else { mobileEditor(setupIndex) }
+                    if auditSection == nil && presentation != .stacked {
+                        studioEditor(setupIndex)
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 24) {
@@ -85,22 +121,22 @@ public struct CardSetupEditorView: View {
                     }
                 }
                 .tint(presentation == .mobile ? SharedDesignSystem.mobileTint(for: colorScheme) : colorSchemeContrast == .increased ? .primary : .accentColor)
-                .sheet(item: canvasSourceRequest) { request in
+                .sheet(item: $sourceRequest) { request in
                     CardSetupSourcePicker(
                         fields: sourceFields(for: request),
                         allowsFixedText: request.hole != .media,
+                        listNamesByFieldID: listNamesByFieldID,
+                        offersRowsFromLists: auditSection == nil && presentation != .stacked && hasUnusedLists,
+                        onShowGeneration: { studioSection = .generation },
                         componentID: request.componentID,
                         hole: request.hole
                     ) { source in
                         apply(source: source, request: request, setupIndex: setupIndex)
                     }
                 }
-                .sheet(isPresented: $isInspectorPresented) {
-                    workspaceInspectorSheet(setupIndex)
-                }
                 .confirmationDialog(
                     "Remove the expected answer?",
-                    isPresented: rootAudioSubmissionConfirmation,
+                    isPresented: $pendingAudioSubmission,
                     titleVisibility: .visible
                 ) {
                     Button("Remove Answer and Continue", role: .destructive) {
@@ -122,19 +158,26 @@ public struct CardSetupEditorView: View {
             }
         }
         .onChange(of: validationFocus, initial: true) { _, target in
-            // Focus reported by a mounted mobile control is already local.
-            // Only an external validation request should push a destination.
-            if presentation != .mobile || target != focusedTarget { applyValidationFocus(target) }
+            if target != focusedTarget { applyValidationFocus(target) }
         }
         .onChange(of: focusedTarget) { _, target in validationFocus = target }
         .onChange(of: cardSetupID) { _, _ in
-            selectedComponentID = nil
+            selectedComponentID = initialSelectedComponentID
             isAnswerRevealed = false
-            isInspectorPresented = false
+            proofCardID = nil
+            showsSelectedEditor = false
+            undoMove = nil
+            moveNotice = nil
         }
-        .onChange(of: selectedSetupComponentIDs) { _, ids in
+        .onChange(of: sampleItem?.id) { _, _ in proofCardID = nil }
+        .onChange(of: selectedComponentID) { _, selection in onSelectionChange?(selection) }
+        .onChange(of: selectedSetupComponentIDs, initial: true) { _, ids in
             if let selectedComponentID, !ids.contains(selectedComponentID) {
                 self.selectedComponentID = nil
+            }
+            if let undoMove, Set(undoMove.order) != Set(ids) {
+                self.undoMove = nil
+                moveNotice = nil
             }
         }
     }
@@ -144,289 +187,569 @@ public struct CardSetupEditorView: View {
         return draft.cardSetups[setupIndex].components.map(\.id)
     }
 
-    private var canvasSourceRequest: Binding<CardSetupSourceRequest?> {
-        Binding(
-            get: { isInspectorPresented ? nil : sourceRequest },
-            set: { sourceRequest = $0 }
-        )
-    }
+    private func studioEditor(_ index: Int) -> some View {
+        let setup = draft.cardSetups[index]
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Picker("Card setup section", selection: $studioSection) {
+                    ForEach(StudioSetupSection.allCases) { section in
+                        Text(section.rawValue).tag(section)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("cardSetupEditor.section")
 
-    private var rootAudioSubmissionConfirmation: Binding<Bool> {
-        Binding(
-            get: { pendingAudioSubmission && !isInspectorPresented },
-            set: { isPresented in
-                if !isPresented { pendingAudioSubmission = false }
+                if presentation == .workspace {
+                    Spacer(minLength: 0)
+                    Text(setup.name.isEmpty ? "Untitled card setup" : setup.name)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-        )
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    switch studioSection {
+                    case .compose:
+                        studioCompose(index)
+                    case .response:
+                        identitySection(index)
+                        promptAndResponse(index)
+                        responseSources(index)
+                        layoutSection(index)
+                        DisclosureGroup("Learning route", isExpanded: $showsLearningRoute) {
+                            learningRouteEditor(index)
+                                .padding(.top, 8)
+                        }
+                    case .generation:
+                        Text("Generate cards").font(.title2.weight(.semibold))
+                        Text("Choose when this setup makes cards and which rows contribute to each one.")
+                            .foregroundStyle(.secondary)
+                        cardCreationEditor(index)
+                        Divider()
+                        availabilityEditor(index)
+                    }
+                }
+                .frame(maxWidth: studioSection == .compose ? 920 : 660)
+                .frame(maxWidth: .infinity)
+                .padding(18)
+            }
+        }
+        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.cardSetupEditor)
     }
 
     @ViewBuilder
-    private func workspaceEditor(_ setupIndex: Int) -> some View {
-        GeometryReader { geometry in
-            let usesSheet = geometry.size.width
-                < CardSetupEditorLayoutMetrics.workspaceInspectorThreshold
-
-            HStack(spacing: 0) {
-                workspaceCanvas(setupIndex, showsInspectorButton: usesSheet)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                if !usesSheet {
-                    Divider()
-                    workspaceInspector(setupIndex)
-                        .frame(width: 320)
-                        .frame(maxHeight: .infinity)
-                }
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .onAppear { workspaceUsesInspectorSheet = usesSheet }
-            .onChange(of: usesSheet) { _, newValue in
-                workspaceUsesInspectorSheet = newValue
-                if !newValue { isInspectorPresented = false }
-            }
+    private func responseSources(_ index: Int) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { recipeContents(index) }
+            VStack(alignment: .leading, spacing: 8) { recipeContents(index) }
         }
+        validationMessages(for: .recipe(cardSetupID: cardSetupID, purpose: .question))
+        validationMessages(for: .recipe(cardSetupID: cardSetupID, purpose: .expectedAnswer))
+        validationMessages(for: .answerMethod(cardSetupID: cardSetupID))
     }
 
-    private func workspaceCanvas(
-        _ setupIndex: Int,
-        showsInspectorButton: Bool
-    ) -> some View {
-        let setup = draft.cardSetups[setupIndex]
-        let projection = CardSetupEditorProjection(setup: setup, fields: draft.sourceFields(for: setup))
+    private func studioCompose(_ index: Int) -> some View {
+        let setup = draft.cardSetups[index]
+        let proof = CardSetupEditorProof(draft: draft, setup: setup, sampleItem: sampleItem)
+        let card = proof.card(proofCardID)
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(setup.name.isEmpty ? "Untitled Card setup" : setup.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text("Card canvas")
+            studioComposeHeader(setup, proof: proof)
+            studioCard(proof, card: card, setup: setup)
+            if composeMode == .order {
+                studioOrder(setup, card: card)
+            }
+            if composeMode != .preview {
+                studioSelectionStrip(index)
+            }
+            if let moveNotice, let undoMove {
+                HStack {
+                    Text(moveNotice)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.canvas)
-                }
-                Spacer(minLength: 8)
-                workspaceAddContentMenu(setup)
-                workspaceLayoutMenu(setup)
-                answerVisibilityButton
-                if showsInspectorButton {
-                    Button("Inspector", systemImage: "sidebar.right") {
-                        isInspectorPresented = true
+                    Button("Undo") {
+                        if apply(.restoreCanvasPosition(
+                            undoMove.order, componentID: undoMove.id, region: undoMove.region
+                        )) {
+                            selectedComponentID = undoMove.id
+                        }
+                        self.undoMove = nil
+                        self.moveNotice = nil
                     }
-                    .frame(minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget)
-                    .accessibilityHint("Opens setup and selected-content controls")
-                    .accessibilityIdentifier(ItemTypeStudioAccessibilityID.inspectorButton)
+                    .buttonStyle(.borderless)
                 }
             }
-
-            CardWireframeView(
-                layout: setup.layout,
-                components: projection.resolvedComponents,
-                isAnswerRevealed: isAnswerRevealed,
-                emptyHoleView: { hole in
-                    AnyView(emptyHole(hole, setupIndex: setupIndex))
-                }
-            ) { component, hole in
-                previewComponent(
-                    component,
-                    hole: hole,
-                    setupIndex: setupIndex,
-                    rendering: projection.previewRendering(
-                        for: component,
-                        isAnswerRevealed: isAnswerRevealed
-                    )
-                )
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(16)
-            .background(.quaternary.opacity(0.24), in: RoundedRectangle(cornerRadius: 20))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Card canvas")
-            .accessibilityIdentifier(ItemTypeStudioAccessibilityID.auditPreview)
         }
-        .padding(16)
     }
 
-    private func workspaceLayoutMenu(_ setup: CardSetupDraft) -> some View {
-        Menu {
-            ForEach(CardLayoutID.allCases, id: \.self) { layout in
-                Button {
-                    apply(.chooseLayout(layout))
-                } label: {
-                    Label(
-                        layout.displayName,
-                        systemImage: setup.layout == layout ? "checkmark" : "rectangle"
-                    )
+    private func studioComposeHeader(_ setup: CardSetupDraft, proof: CardSetupEditorProof) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    studioModePicker
+                    Spacer(minLength: 8)
+                    studioRevealPicker(setup)
                 }
-                .accessibilityIdentifier(ItemTypeStudioAccessibilityID.layout(layout))
+                VStack(alignment: .leading, spacing: 8) {
+                    studioModePicker
+                    studioRevealPicker(setup)
+                }
             }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    studioSampleLabel(proof)
+                    Spacer(minLength: 8)
+                    studioSampleCoordinate(proof)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    studioSampleLabel(proof)
+                    studioSampleCoordinate(proof)
+                }
+            }
+        }
+        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.canvas)
+    }
+
+    private var studioModePicker: some View {
+        Picker("Canvas mode", selection: $composeMode) {
+            ForEach(StudioComposeMode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 280)
+        .accessibilityIdentifier("cardSetupEditor.canvasMode")
+    }
+
+    @ViewBuilder
+    private func studioRevealPicker(_ setup: CardSetupDraft) -> some View {
+        if setup.interaction != .audioSubmission {
+            HStack(spacing: 6) {
+                Button("Front") { studioSetRevealed(false) }
+                    .buttonStyle(.borderless)
+                    .accessibilityAddTraits(isAnswerRevealed ? [] : .isSelected)
+                Button("Revealed") { studioSetRevealed(true) }
+                    .buttonStyle(.borderless)
+                    .accessibilityAddTraits(isAnswerRevealed ? .isSelected : [])
+                    .accessibilityIdentifier(ItemTypeStudioAccessibilityID.showAnswer)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.quaternary.opacity(0.35), in: Capsule())
+        }
+    }
+
+    private func studioSetRevealed(_ revealed: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            isAnswerRevealed = revealed
+        }
+    }
+
+    private func studioSampleLabel(_ proof: CardSetupEditorProof) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc.text")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(proof.sampleLabel)
+                .font(.subheadline)
+                .lineLimit(1)
+            if proof.isSavedSample {
+                Text("Sample item")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func studioSampleCoordinate(_ proof: CardSetupEditorProof) -> some View {
+        if proof.cards.count > 1 {
+            Picker("Card variant", selection: Binding(
+                get: { proof.card(proofCardID)?.id },
+                set: { proofCardID = $0 }
+            )) {
+                ForEach(proof.cards) { card in
+                    Text(proof.coordinate(card)).tag(Optional(card.id))
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("cardSetupEditor.sampleVariant")
+        }
+        if proof.isLimited {
+            Text("Sampled combinations")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func studioCard(
+        _ proof: CardSetupEditorProof, card: DueCard?, setup: CardSetupDraft
+    ) -> some View {
+        VStack(spacing: 16) {
+            if let card, !card.studyComponents.isEmpty {
+                CardSetupEditorStudyCard(
+                    card: card,
+                    revealed: isAnswerRevealed && setup.interaction != .audioSubmission,
+                    mediaStore: mediaStore,
+                    mobileReading: presentation == .mobile,
+                    allowsAutoplay: composeMode == .preview
+                ) { component, content in
+                    studioCardComponent(component, content: content, setup: setup)
+                }
+
+                if !isAnswerRevealed || setup.interaction == .audioSubmission {
+                    studioSampleResponse(card.response)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "rectangle.dashed")
+                        .font(.title2)
+                        .accessibilityHidden(true)
+                    Text(card == nil ? "No generated card" : "No visible content").font(.headline)
+                    Text(card == nil ? proof.emptyReason : "The fields used on this card are empty in the sample.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    if let onEditSample { Button("Edit sample item", action: onEditSample) }
+                    if setup.availability != nil || setup.cardCreation?.checkedFieldIDs?.isEmpty == false {
+                        Button("Review generation rules") { studioSection = .generation }
+                    }
+                }
+                .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: 650)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity, minHeight: 230)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16).strokeBorder(.quaternary, lineWidth: 1)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 22))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Study card")
+        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.auditPreview)
+    }
+
+    @ViewBuilder
+    private func studioSampleResponse(_ response: ResponseMode) -> some View {
+        let hint: (String, String)? = switch response {
+        case .onYourOwn: nil
+        case .type: ("Type an answer", "keyboard")
+        case .choose: ("Choose an answer", "list.bullet")
+        case .arrange: ("Arrange the answer", "arrow.up.arrow.down")
+        case .record: ("Record or reveal", "waveform")
+        case .audioSubmission: ("Record a private response", "waveform")
+        }
+        if let hint {
+            Label(hint.0, systemImage: hint.1)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func studioCardComponent(
+        _ component: ResolvedTemplateComponent, content: ContentValueView, setup: CardSetupDraft
+    ) -> some View {
+        let inset = content.padding(3)
+        if composeMode == .preview || !setup.components.contains(where: { $0.id == component.id }) {
+            inset
+        } else {
+            inset
+                .overlay {
+                    if selectedComponentID == component.id {
+                        RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { studioSelect(component.id) }
+                .focusable()
+                .onKeyPress(.return) { studioSelect(component.id); return .handled }
+                .onKeyPress(.space) { studioSelect(component.id); return .handled }
+                .accessibilityAction(named: Text("Select content")) { studioSelect(component.id) }
+                .accessibilityAddTraits(selectedComponentID == component.id ? .isSelected : [])
+                .accessibilityIdentifier(ItemTypeStudioAccessibilityID.component(component.id))
+                .modifier(StudioContentDragTarget(id: component.id, move: studioDrop))
+        }
+    }
+
+    private func studioOrder(_ setup: CardSetupDraft, card: DueCard?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Content order").font(.headline)
+            if setup.components.isEmpty {
+                Text("Add content to begin.").font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(studioOrderGroups(setup)) { group in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(group.name)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.components) { component in
+                        studioOrderRow(component, card: card)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func studioOrderGroups(_ setup: CardSetupDraft) -> [StudioOrderGroup] {
+        let groups: [StudioOrderGroup]
+        if setup.layout == .focus {
+            let answers = setup.components.filter { $0.purpose == .expectedAnswer }
+            let explanation = setup.components.filter { $0.purpose == .supporting && $0.reveal == .hiddenUntilAnswer }
+            let revealedIDs = Set((answers + explanation).map(\.id))
+            groups = [
+                .init(name: "Front", components: setup.components.filter { !revealedIDs.contains($0.id) }),
+                .init(name: "Answer", components: answers),
+                .init(name: "After reveal", components: explanation),
+            ]
+        } else {
+            groups = CardWireframeDescriptor.descriptor(for: setup.layout).accessibilityHoles.map { position in
+                .init(name: position.hole.displayName, components: setup.components.filter { $0.region == position.region })
+            }
+        }
+        return groups.filter { !$0.components.isEmpty }
+    }
+
+    private func studioOrderRow(_ component: CardSetupComponentDraft, card: DueCard?) -> some View {
+        Button {
+            studioSelect(component.id)
         } label: {
-            Label(setup.layout.displayName, systemImage: "rectangle.3.group")
-                .accessibilityIdentifier(ItemTypeStudioAccessibilityID.layoutPicker)
+            HStack {
+                Text(sourceLabel(component.source)).lineLimit(2)
+                Spacer(minLength: 8)
+                Text(studioVisibility(component, card: card))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(8)
+            .background(
+                selectedComponentID == component.id ? Color.accentColor.opacity(0.12) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 7)
+            )
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget)
-        .focused($focusedTarget, equals: .layout(cardSetupID: cardSetupID))
-        .accessibilityLabel("Layout, \(setup.layout.displayName)")
-        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.layoutPicker)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedComponentID == component.id ? .isSelected : [])
+        .accessibilityIdentifier("cardSetupEditor.order.\(component.id)")
+        .modifier(StudioContentDragTarget(id: component.id, move: studioDrop))
     }
 
-    private func workspaceAddContentMenu(_ setup: CardSetupDraft) -> some View {
-        let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
-        return Menu("Add content", systemImage: "plus") {
-            ForEach(descriptor.accessibilityHoles) { holeDescriptor in
-                Button(holeDescriptor.hole.displayName) {
-                    sourceRequest = .init(componentID: nil, hole: holeDescriptor.hole)
+    private func studioVisibility(_ component: CardSetupComponentDraft, card: DueCard?) -> String {
+        guard let source = component.source.slotSource else { return "Missing content" }
+        if let card, SideContent.contentValue(for: source, from: card.studyItem)?.isEmpty != false {
+            return "Empty in sample"
+        }
+        if component.purpose == .expectedAnswer { return "Expected answer" }
+        if component.reveal == .hiddenUntilAnswer { return "After reveal" }
+        if component.reveal == .blurred { return "Blurred on front" }
+        return "Front"
+    }
+
+    private func studioSelectionStrip(_ index: Int) -> some View {
+        let setup = draft.cardSetups[index]
+        let componentIndex = setup.components.firstIndex { $0.id == selectedComponentID }
+        return VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { studioStripContents(setup, componentIndex: componentIndex) }
+                VStack(alignment: .leading, spacing: 8) { studioStripContents(setup, componentIndex: componentIndex) }
+            }
+            if showsSelectedEditor, let componentIndex {
+                Divider()
+                studioSelectedDetails(componentIndex, index: index)
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.32), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private func studioStripContents(_ setup: CardSetupDraft, componentIndex: Int?) -> some View {
+        if let componentIndex {
+            let component = setup.components[componentIndex]
+            if let fieldID = component.source.fieldID, let onOpenField {
+                Button { onOpenField(fieldID) } label: {
+                    Label(studioSourceLabel(component.source), systemImage: "arrow.up.right")
+                        .lineLimit(2)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityHint("Opens this source in Fields")
+            } else {
+                Text(studioSourceLabel(component.source))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+            }
+            studioMoveMenu(component, setup: setup)
+            Button(showsSelectedEditor ? "Done" : "Edit content") { showsSelectedEditor.toggle() }
+                .buttonStyle(.borderless)
+        } else {
+            Text("Select content on the card.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+
+        studioAddMenu(setup)
+    }
+
+    private func studioSourceLabel(_ source: CardSetupComponentSourceDraft) -> String {
+        if case .fixedText = source { return "Fixed text" }
+        if let id = source.fieldID,
+           let list = draft.lists.first(where: { $0.columns.contains(where: { $0.id == id }) }),
+           let column = list.columns.first(where: { $0.id == id }) {
+            return "\(list.name) → \(column.name)"
+        }
+        return sourceLabel(source)
+    }
+
+    private func studioAddMenu(_ setup: CardSetupDraft) -> some View {
+        Menu("Add content", systemImage: "plus") {
+            ForEach(CardWireframeDescriptor.descriptor(for: setup.layout).accessibilityHoles) { hole in
+                if hole.hole != .answer || setup.interaction != .audioSubmission {
+                    Button(hole.hole.displayName) {
+                        sourceRequest = .init(componentID: nil, hole: hole.hole, insertAfter: selectedComponentID)
+                    }
                 }
             }
         }
-        .frame(minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget)
         .accessibilityIdentifier(ItemTypeStudioAccessibilityID.addContent)
     }
 
-    private var answerVisibilityButton: some View {
-        Button(
-            isAnswerRevealed ? "Hide Answer" : "Show Answer",
-            systemImage: isAnswerRevealed ? "eye.slash" : "eye"
-        ) {
-            if reduceMotion {
-                isAnswerRevealed.toggle()
-            } else {
-                withAnimation(.easeInOut(duration: 0.2)) { isAnswerRevealed.toggle() }
-            }
+    private func studioMoveMenu(_ component: CardSetupComponentDraft, setup: CardSetupDraft) -> some View {
+        let siblings = setup.components.filter {
+            CardSetupEditorReducer.canReorderOnCanvas(component, relativeTo: $0, layout: setup.layout)
         }
-        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.showAnswer)
-        .frame(minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget)
-    }
-
-    private func workspaceInspector(
-        _ setupIndex: Int,
-        showsTitle: Bool = true
-    ) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if showsTitle {
-                    Text("Inspector")
-                        .font(.headline)
-                        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.inspector)
+        let index = siblings.firstIndex(where: { $0.id == component.id }) ?? 0
+        return Menu("Move", systemImage: "arrow.up.arrow.down") {
+            if index > 0 {
+                Button("Earlier", systemImage: "arrow.up") {
+                    studioMove(component.id, relativeTo: siblings[index - 1].id, before: true)
                 }
-                identitySection(setupIndex)
-                recipeSection(setupIndex)
-                selectedContentSection(setupIndex)
-                advancedSection(setupIndex)
+                if index > 1, let first = siblings.first {
+                    Button("Move to top", systemImage: "arrow.up.to.line") {
+                        studioMove(component.id, relativeTo: first.id, before: true)
+                    }
+                }
             }
-            .padding(16)
+            if index + 1 < siblings.count {
+                Button("Later", systemImage: "arrow.down") {
+                    studioMove(component.id, relativeTo: siblings[index + 1].id, before: false)
+                }
+                if index + 2 < siblings.count, let last = siblings.last {
+                    Button("Move to bottom", systemImage: "arrow.down.to.line") {
+                        studioMove(component.id, relativeTo: last.id, before: false)
+                    }
+                }
+            }
+            if setup.layout != .focus {
+                Divider()
+                ForEach(CardWireframeDescriptor.descriptor(for: setup.layout).accessibilityHoles) { destination in
+                    if destination.region != component.region
+                        && (destination.region != .media || studioIsVisual(component)) {
+                        Button("Place in \(destination.hole.displayName)") {
+                            studioApplyMove(component.id, .moveCanvasRegion(component.id, destination.region))
+                        }
+                    }
+                }
+            }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Card setup inspector")
+        .disabled(setup.layout == .focus && siblings.count <= 1)
     }
 
-    private func workspaceInspectorSheet(_ setupIndex: Int) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Inspector")
-                    .font(.headline)
-                    .accessibilityIdentifier(ItemTypeStudioAccessibilityID.inspector)
-                Spacer()
-                Button("Done") { isInspectorPresented = false }
-                    .keyboardShortcut(.defaultAction)
-                    .frame(minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget)
-                    .accessibilityIdentifier(ItemTypeStudioAccessibilityID.inspectorDone)
+    private func studioIsVisual(_ component: CardSetupComponentDraft) -> Bool {
+        guard let kind = mediaKind(for: component.source) else { return false }
+        return kind != .audio
+    }
+
+    private func studioSelectedDetails(_ componentIndex: Int, index: Int) -> some View {
+        let setup = draft.cardSetups[index]
+        let component = setup.components[componentIndex]
+        let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
+        return VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { studioContentActions(component, descriptor: descriptor, index: index) }
+                VStack(alignment: .leading, spacing: 8) {
+                    studioContentActions(component, descriptor: descriptor, index: index)
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
-            if let validationMessage {
-                Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.red.opacity(0.12))
-                    .accessibilityLabel("Error, \(validationMessage)")
-                    .accessibilityIdentifier(ItemTypeStudioAccessibilityID.validationSummary)
-                Divider()
+            componentContextControls(componentIndex, setupIndex: index)
+            if component.source.fieldID != nil {
+                Toggle("Show field name", isOn: componentBinding(componentIndex, index, \.showsLabel))
+                    .neoAnkiTouchTarget()
             }
-            workspaceInspector(setupIndex, showsTitle: false)
-        }
-        .frame(
-            minWidth: CardSetupEditorLayoutMetrics.macSourcePickerMinimumDimension,
-            minHeight: 520
-        )
-        .sheet(item: $sourceRequest) { request in
-            CardSetupSourcePicker(
-                fields: sourceFields(for: request),
-                allowsFixedText: request.hole != .media,
-                componentID: request.componentID,
-                hole: request.hole
-            ) { source in
-                apply(source: source, request: request, setupIndex: setupIndex)
+            let isCanonical = CardSetupEditorReducer.isCanonical(component, descriptor: descriptor)
+            Menu(isCanonical ? "Change role" : "Change role and position") {
+                ForEach(descriptor.accessibilityHoles) { destination in
+                    if (!isCanonical || destination.region != component.region)
+                        && (destination.hole != .answer || setup.interaction != .audioSubmission)
+                        && (destination.region != .media || studioIsVisual(component)) {
+                        Button(destination.hole.displayName) {
+                            if apply(.canonicalize(componentID: component.id, hole: destination.hole)),
+                               destination.hole == .answer { studioSetRevealed(true) }
+                        }
+                    }
+                }
             }
-        }
-        .confirmationDialog(
-            "Remove the expected answer?",
-            isPresented: $pendingAudioSubmission,
-            titleVisibility: .visible
-        ) {
-            Button("Remove Answer and Continue", role: .destructive) {
-                apply(.setInteraction(
-                    .audioSubmission,
-                    confirmAudioAnswerRemoval: true
-                ))
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Audio Submission keeps no expected answer. It will be restored if you switch back before saving.")
+            validationMessages(for: .component(cardSetupID: cardSetupID, componentID: component.id))
         }
     }
 
     @ViewBuilder
-    private func selectedContentSection(_ setupIndex: Int) -> some View {
-        let setup = draft.cardSetups[setupIndex]
-        let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
-        let projection = CardSetupEditorProjection(setup: setup, fields: draft.sourceFields(for: setup))
-        if let selectedComponentID,
-           let componentIndex = setup.components.firstIndex(where: {
-               $0.id == selectedComponentID
-           }) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Selected content").font(.headline)
-                    Spacer()
-                    Button("Duplicate", systemImage: "plus.square.on.square") {
-                        duplicateComponent(selectedComponentID, setupIndex: setupIndex)
-                    }
-                    .labelStyle(.iconOnly)
-                    .frame(
-                        minWidth: CardSetupEditorLayoutMetrics.minimumTouchTarget,
-                        minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget
-                    )
-                    .accessibilityLabel("Duplicate selected content")
-                }
-                if projection.isAdditional(selectedComponentID) {
-                    additionalContentRow(
-                        componentIndex,
-                        setupIndex: setupIndex,
-                        descriptor: descriptor
-                    )
-                    Text("Legacy placement stays unchanged until you move it into a named hole.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    componentEditorRow(
-                        componentIndex,
-                        setupIndex: setupIndex,
-                        descriptor: descriptor
-                    )
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Selected content").font(.headline)
-                Label("Select content on the card to edit it here.", systemImage: "cursorarrow.click")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private func studioContentActions(
+        _ component: CardSetupComponentDraft, descriptor: CardWireframeDescriptor, index: Int
+    ) -> some View {
+        Button("Change source", systemImage: "arrow.left.arrow.right") {
+            sourceRequest = .init(componentID: component.id, hole: descriptor.hole(for: component.region))
         }
+        .focused($focusedTarget, equals: .component(cardSetupID: cardSetupID, componentID: component.id))
+        Button("Duplicate", systemImage: "plus.square.on.square") {
+            duplicateComponent(component.id, setupIndex: index)
+        }
+        Button("Remove", systemImage: "trash", role: .destructive) {
+            apply(.removeComponent(component.id))
+        }
+    }
+
+    private func studioSelect(_ id: UUID) {
+        if selectedComponentID != id { showsSelectedEditor = false }
+        selectedComponentID = id
+    }
+
+    private func studioDrop(_ id: UUID, at target: UUID, before: Bool) -> Bool {
+        studioMove(id, relativeTo: target, before: before)
+    }
+
+    @discardableResult
+    private func studioMove(_ id: UUID, relativeTo target: UUID, before: Bool) -> Bool {
+        studioApplyMove(id, .moveCanvasComponent(id, relativeTo: target, before: before))
+    }
+
+    @discardableResult
+    private func studioApplyMove(_ id: UUID, _ action: CardSetupEditorAction) -> Bool {
+        guard let setupIndex,
+              let component = draft.cardSetups[setupIndex].components.first(where: { $0.id == id }) else {
+            return false
+        }
+        let order = draft.cardSetups[setupIndex].components.map(\.id)
+        let moved = withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { apply(action) }
+        guard moved else { return false }
+        undoMove = .init(id: id, order: order, region: component.region)
+        moveNotice = "\(studioSourceLabel(component.source)) moved."
+        studioSelect(id)
+        return true
     }
 
     private var setupIndex: Int? {
@@ -456,52 +779,31 @@ public struct CardSetupEditorView: View {
         if case let .component(_, componentID) = target {
             selectedComponentID = componentID
         }
-        if presentation == .mobile, mobilePage == nil {
+        let usesStudio = auditSection == nil && presentation != .stacked
+        if usesStudio {
             switch target {
-            case .layout: mobileValidationRoute = .layout
-            case .recipe: mobileValidationRoute = .recipe
-            case let .component(_, componentID):
-                if projection.isAdditional(componentID) {
-                    mobileValidationRoute = .additional
-                } else if let component = setup.components.first(where: { $0.id == componentID }) {
-                    mobileValidationRoute = .hole(CardWireframeDescriptor.descriptor(for: setup.layout).hole(for: component.region))
-                }
-            case .availability: mobileValidationRoute = .availability
-            default: mobileValidationRoute = nil
+            case .component:
+                studioSection = .compose
+                composeMode = .order
+                showsSelectedEditor = true
+            case .availability:
+                studioSection = .generation
+            case .layout, .cardSetup, .answerMethod, .recipe:
+                studioSection = .response
+            case .itemTypeName, .field:
+                break
             }
         }
-        let needsMobileMount = presentation == .mobile && mobilePage == nil && mobileValidationRoute != nil
-        let needsInspectorMount = presentation == .workspace
-            && workspaceUsesInspectorSheet
-            && targetUsesWorkspaceInspector(target)
-        if needsInspectorMount { isInspectorPresented = true }
 
-        guard disclosures.showsAdvanced
-                || disclosures.showsAdditionalContent
-                || needsInspectorMount
-                || needsMobileMount
-        else {
+        guard usesStudio || disclosures.showsAdvanced || disclosures.showsAdditionalContent else {
             focusedTarget = target
             return
         }
-        // Give DisclosureGroup one render pass to mount the requested control;
-        // focus then performs the ScrollView's normal reveal behavior.
+        // Give the selected section a render pass before moving keyboard focus.
         Task { @MainActor in
             await Task.yield()
-            if needsInspectorMount || needsMobileMount { await Task.yield() }
             guard validationFocus == requestedTarget else { return }
             focusedTarget = target
-        }
-    }
-
-    private func targetUsesWorkspaceInspector(
-        _ target: ItemTypeStudioValidationTarget
-    ) -> Bool {
-        switch target {
-        case .layout, .itemTypeName, .field:
-            return false
-        case .cardSetup, .availability, .answerMethod, .recipe, .component:
-            return true
         }
     }
 
@@ -545,116 +847,6 @@ public struct CardSetupEditorView: View {
             .font(.caption)
             .foregroundStyle(.primary)
             .accessibilityIdentifier(ItemTypeStudioAccessibilityID.auditSection(section))
-    }
-
-    private func mobileEditor(_ index: Int) -> some View {
-        Form {
-            Section { previewSection(index) }
-            Section("Card Setup") {
-                TextField("Name", text: setupBinding(index, \.name))
-                    .focused($focusedTarget, equals: .cardSetup(cardSetupID))
-                    .accessibilityLabel("Card setup name")
-                    .accessibilityIdentifier(ItemTypeStudioAccessibilityID.cardSetupName)
-                NavigationLink {
-                    focusedMobileEditor(.layout)
-                } label: { LabeledContent("Layout", value: draft.cardSetups[index].layout.displayName) }
-                promptAndResponse(index)
-            }
-            Section("Content") {
-                NavigationLink("Question & Answer") {
-                    focusedMobileEditor(.recipe)
-                }
-                NavigationLink("Edit Content") {
-                    focusedMobileEditor(.content)
-                }
-            }
-            Section("Create cards from") { cardCreationEditor(index) }
-            Section("Rules") {
-                NavigationLink("Availability") {
-                    focusedMobileEditor(.availability)
-                }
-                NavigationLink("Learning Route") {
-                    focusedMobileEditor(.learningRoute)
-                }
-            }
-            if !draft.validationIssues.isEmpty {
-                Section("Needs Attention") {
-                    ForEach(draft.validationIssues) { issue in
-                        Label(issue.message, systemImage: "exclamationmark.circle").foregroundStyle(.red)
-                    }
-                }
-            }
-        }
-        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.cardSetupEditor)
-        .navigationDestination(item: $mobileValidationRoute) { route in
-            focusedMobileEditor(route)
-        }
-    }
-
-    private func focusedMobileEditor(_ page: MobileCardSetupValidationRoute) -> Self {
-        var editor = Self(draft: $draft, cardSetupID: cardSetupID,
-                          validationFocus: .constant(validationFocus),
-                          validationMessage: $validationMessage, presentation: .mobile)
-        editor.mobilePage = page
-        return editor
-    }
-
-    @ViewBuilder
-    private func mobilePageContent(_ page: MobileCardSetupValidationRoute, index: Int) -> some View {
-        switch page {
-        case .layout: ScrollView { layoutSection(index).padding(16) }.navigationTitle("Layout")
-        case .recipe: ScrollView { recipeSection(index).padding(16) }.navigationTitle("Question & Answer")
-        case .content: mobileContentOverview(index)
-        case let .hole(hole):
-            ScrollView { namedHoleContent(hole, index: index).padding(16) }
-                .buttonStyle(.borderless)
-                .navigationTitle(hole.displayName)
-        case .additional:
-            ScrollView {
-                let setup = draft.cardSetups[index]
-                let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
-                let projection = CardSetupEditorProjection(setup: setup, fields: draft.sourceFields(for: setup))
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Legacy placement stays unchanged until you explicitly move it into a named hole.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    ForEach(setup.components.indices.filter { projection.isAdditional(setup.components[$0].id) }, id: \.self) {
-                        additionalContentRow($0, setupIndex: index, descriptor: descriptor)
-                    }
-                }.padding(16)
-            }.buttonStyle(.borderless).navigationTitle("Additional Content")
-        case .availability: Form { availabilityEditor(index).buttonStyle(.borderless) }.navigationTitle("Availability")
-        case .learningRoute: Form { learningRouteEditor(index) }.navigationTitle("Learning Route")
-        }
-    }
-
-    private func mobileContentOverview(_ index: Int) -> some View {
-        let setup = draft.cardSetups[index]
-        let descriptor = CardWireframeDescriptor.descriptor(for: setup.layout)
-        let projection = CardSetupEditorProjection(setup: setup, fields: draft.sourceFields(for: setup))
-        return List {
-            Section("Named Content") {
-                ForEach(descriptor.accessibilityHoles) { hole in
-                    let sources = setup.components.filter {
-                        descriptor.hole(for: $0.region) == hole.hole && !projection.isAdditional($0.id)
-                    }.map { sourceLabel($0.source) }
-                    NavigationLink {
-                        focusedMobileEditor(.hole(hole.hole))
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(hole.hole.displayName)
-                            Text(sources.isEmpty ? "No content" : sources.joined(separator: ", "))
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.padding(.vertical, 4)
-                    }
-                }
-            }
-            if !projection.additionalComponentIDs.isEmpty {
-                Section {
-                    NavigationLink("Additional content") { focusedMobileEditor(.additional) }
-                        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.additionalContent)
-                }
-            }
-        }.navigationTitle("Content")
     }
 
     @ViewBuilder
@@ -786,6 +978,17 @@ public struct CardSetupEditorView: View {
         }
     }
 
+    private var answerVisibilityButton: some View {
+        Button(
+            isAnswerRevealed ? "Hide Answer" : "Show Answer",
+            systemImage: isAnswerRevealed ? "eye.slash" : "eye"
+        ) {
+            studioSetRevealed(!isAnswerRevealed)
+        }
+        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.showAnswer)
+        .frame(minHeight: CardSetupEditorLayoutMetrics.minimumTouchTarget)
+    }
+
     private var previewUsesVerticalHeader: Bool {
 #if os(iOS)
         dynamicTypeSize.isAccessibilitySize
@@ -874,12 +1077,7 @@ public struct CardSetupEditorView: View {
     ) -> some View {
         let isSelected = presentation == .workspace && selectedComponentID == component.id
         return Button {
-            if presentation == .workspace {
-                selectedComponentID = component.id
-                if workspaceUsesInspectorSheet { isInspectorPresented = true }
-            } else {
-                sourceRequest = .init(componentID: component.id, hole: hole)
-            }
+            sourceRequest = .init(componentID: component.id, hole: hole)
         } label: {
             ZStack(alignment: .topTrailing) {
                 Label(
@@ -1306,7 +1504,7 @@ public struct CardSetupEditorView: View {
     }
 
     private func cardCreationEditor(_ index: Int) -> some View {
-        CardCreationSettingsEditor(draft: $draft, cardSetupID: cardSetupID, isForm: presentation == .mobile)
+        CardCreationSettingsEditor(draft: $draft, cardSetupID: cardSetupID, isForm: false, sampleItem: sampleItem)
     }
 
     private func availabilityEditor(_ index: Int) -> some View {
@@ -1526,13 +1724,12 @@ public struct CardSetupEditorView: View {
                let added = draft.cardSetups[setupIndex].components.first(where: {
                    !existingIDs.contains($0.id)
                }) {
-                selectedComponentID = added.id
-                if presentation == .workspace && workspaceUsesInspectorSheet {
-                    Task { @MainActor in
-                        await Task.yield()
-                        isInspectorPresented = true
-                    }
+                if let anchor = request.insertAfter {
+                    apply(.moveCanvasComponent(added.id, relativeTo: anchor, before: false))
                 }
+                selectedComponentID = added.id
+                if request.hole == .answer { studioSetRevealed(true) }
+                if case .fixedText = source { showsSelectedEditor = true }
             }
         }
     }
@@ -1560,6 +1757,18 @@ public struct CardSetupEditorView: View {
 
     private func sourceLabel(_ source: CardSetupComponentSourceDraft) -> String {
         CardSetupEditorAccessibilityLabel.sourceName(source, fields: currentSourceFields)
+    }
+
+    private var listNamesByFieldID: [UUID: String] {
+        Dictionary(draft.lists.flatMap { list in
+            list.columns.map { ($0.id, list.name) }
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private var hasUnusedLists: Bool {
+        guard let setupIndex else { return false }
+        let selected = Set(draft.cardSetups[setupIndex].cardCreation?.listIDs ?? [])
+        return draft.lists.contains { !selected.contains($0.id) }
     }
 
     private func sourceFields(for request: CardSetupSourceRequest) -> [ItemTypeFieldDraft] {

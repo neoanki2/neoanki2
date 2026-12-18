@@ -254,9 +254,11 @@ sizes. Deleting items or changing
 Card setups warns before removing saved spoken responses.
 
 Use **Create → Item Types & Card Setups** to edit fields and Card setups in one
-Studio save. Selecting a setup pushes its fillable static layout. Layout,
-Answer method, Availability, and Learning route use the same shared editor as
-macOS. Study uses the same predefined, non-scrolling stage and fixed footer.
+Studio save. On iPhone, choose **Fields** or open a Card setup. On wide iPad
+windows, these destinations stay beside the editor. Each setup uses the same
+**Compose**, **Response**, and **Generation** views as macOS. Select content
+on the card to see its actions. Choose **Review & Save** when the item type is
+ready. Study uses the same predefined, non-scrolling stage and fixed footer.
 Its content, response, status, and action regions reserve their space in order,
 so controls and text remain inside the screen. The footer's buttons sit
 vertically centered in its bar, which reaches down behind the home indicator.

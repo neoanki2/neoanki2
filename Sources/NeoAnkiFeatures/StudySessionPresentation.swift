@@ -184,8 +184,9 @@ public struct StudySessionPresentation {
         guard !session.isGrading, !session.isPreparingQueue else { return nil }
         switch exercise.mode {
         case .target:
-            // "No word" disables a gap; focus the first one that takes text.
-            return exercise.targets.indices.first { session.exerciseTargets[$0] != "" }.map { .exerciseTarget($0) }
+            return exercise.targets.indices.first {
+                exercise.usesBlankSubmissionForOmission || session.exerciseTargets[$0] != ""
+            }.map { .exerciseTarget($0) }
         case .rewrite:
             return .exerciseRewrite
         case .choose:

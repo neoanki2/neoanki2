@@ -126,6 +126,11 @@ struct NeoAnki2App: App {
                 StudySettingsView()
                     .tabItem { Label("Study", systemImage: "rectangle.stack") }
 
+                Form { WorkersAISettingsSection() }
+                    .formStyle(.grouped)
+                    .frame(width: 440)
+                    .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
+
                 if let apiControlModel {
                     APISettingsView(model: apiControlModel)
                         .tabItem { Label("Local API", systemImage: "network") }

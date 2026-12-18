@@ -111,7 +111,10 @@ public struct ItemSearchIndexEntry: Sendable, Equatable {
             let marks = blanks.sorted { ($0.start, $0.group) < ($1.start, $1.group) }
                 .map { "\($0.group)@\($0.start)+\($0.length)" }.joined(separator: ",")
             return marks.isEmpty ? text : text + "\u{1D}" + marks
-        case let .studyExercise(exercise):
+        case var .studyExercise(exercise):
+            for index in exercise.targets.indices {
+                exercise.targets[index].hint = nil
+            }
             return encoded(exercise)
         case let .checkbox(checked):
             return checked ? "checked" : ""

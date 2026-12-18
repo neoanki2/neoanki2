@@ -1,6 +1,24 @@
 import Foundation
 
 public enum ItemTypeValidation {
+    public static func validateAuthoring(_ itemType: ItemType, preserving previous: ItemType? = nil) throws {
+        try validate(itemType)
+        try validateSharedClozeCues(itemType, preserving: previous)
+    }
+
+    static func validateSharedClozeCues(_ itemType: ItemType, preserving previous: ItemType? = nil) throws {
+        let fields = itemType.lists.compactMap { list in
+            list.sharedRows.map { FieldValue(fieldID: list.id, value: .rows($0)) }
+        }
+        let oldFields = previous?.lists.compactMap { list in
+            list.sharedRows.map { FieldValue(fieldID: list.id, value: .rows($0)) }
+        } ?? []
+        if let fieldID = ClozeValidation.firstUncuedField(in: fields, preserving: oldFields),
+           let column = itemType.sourceField(fieldID) {
+            throw DatabaseError.invalidItemType("Add a cue for each cloze gap in “\(column.name)”.")
+        }
+    }
+
     public static func validate(_ itemType: ItemType) throws {
         _ = try validateName(itemType.name)
         try validateFields(itemType.fields)

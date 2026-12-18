@@ -17,7 +17,9 @@ struct StudyCompositionView: View {
     var itemType: ItemType? = nil
 
     private var components: [ResolvedTemplateComponent] {
-        VocabularySet.studyComponents(for: template, from: item, clozeGroup: clozeGroup)
+        TypedClozeStudyPresentation.components(
+            for: template, item: item, clozeGroup: clozeGroup, isAnswerRevealed: isAnswerRevealed
+        )
     }
 
     private var effectiveLayout: CardLayoutID {

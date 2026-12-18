@@ -96,6 +96,35 @@ import Testing
         }
     }
 
+    @Test func typedClozeGradesEachExpectedAnswerIndividually() throws {
+        let blank = FieldDef(name: "Cloze", type: .cloze)
+        let canonical = FieldDef(name: "Answer", type: .text)
+        let alternative = FieldDef(name: "Accepted answer", type: .text)
+        let template = Template(name: "Typed cloze", layout: .focus, components: [
+            .init(region: .primary, purpose: .question, source: .field(blank.id)),
+            .init(region: .secondary, purpose: .expectedAnswer, source: .field(canonical.id)),
+            .init(region: .secondary, purpose: .expectedAnswer, source: .field(alternative.id)),
+        ], interaction: .type, skill: .init(input: .text, output: .freeResponse, operation: .apply))
+        let type = ItemType(name: "Test", fields: [blank, canonical, alternative], templates: [template])
+        let item = Item(itemTypeID: type.id, fields: [
+            .init(fieldID: blank.id, value: .cloze("I am starting to get tired.", blanks: [
+                ClozeSpan(group: 1, start: 0, length: 13),
+            ])),
+            .init(fieldID: canonical.id, value: .text("I am starting")),
+            .init(fieldID: alternative.id, value: .text("I'm starting")),
+        ])
+        let cards = CardGenerator.cards(for: item, type: type, deterministicIDs: true)
+        let card = try #require(cards.first)
+        let due = DueCard(card: card, item: item, itemType: type, template: template)
+
+        #expect(cards.count == 1)
+        #expect(due.response == .type)
+        #expect(StudyResponseEvaluator.acceptedAnswers(for: due) == ["I am starting", "I'm starting"])
+        #expect(StudyResponseEvaluator.evaluate("I am starting", for: due) == .correct)
+        #expect(StudyResponseEvaluator.evaluate("I'm starting", for: due) == .correct)
+        #expect(StudyResponseEvaluator.evaluate("I am starting I'm starting", for: due) == .incorrect)
+    }
+
     @Test func appendingAFilteredVocabularyExampleKeepsCardIDsAndReviewHistory() async throws {
         let root = TestTemporaryDirectory.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

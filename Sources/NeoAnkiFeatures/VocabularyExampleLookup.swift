@@ -33,7 +33,7 @@ public actor VocabularyExampleLookup {
     private let generator: any ContextGenerating
     private var openedPacks: [URL: Task<VocabularyPack, Error>] = [:]
 
-    public init(generator: any ContextGenerating = AppleContextGenerator()) {
+    public init(generator: any ContextGenerating = PreferredContextGenerator()) {
         self.generator = generator
     }
 
