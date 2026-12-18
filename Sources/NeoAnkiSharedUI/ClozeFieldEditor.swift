@@ -64,7 +64,7 @@ public struct ClozeFieldEditor: View {
                 blankRow(index: index, blank: blank)
             }
 
-            Text(ClozeSelectionPresentation.status(blanks))
+            Text(ClozeSelectionPresentation.status(blanks, in: text))
                 .font(.caption).foregroundStyle(.secondary)
 
             if let errorMessage {
@@ -110,7 +110,7 @@ public struct ClozeFieldEditor: View {
             .labelsHidden()
             .frame(width: 70)
             .accessibilityIdentifier("\(accessibilityIdentifier)-blank\(index)-group")
-            TextField("Hint", text: Binding(get: { blanks[index].hint ?? "" }, set: { value in
+            TextField("Cue", text: Binding(get: { blanks[index].hint ?? "" }, set: { value in
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 blanks[index].hint = trimmed.isEmpty ? nil : trimmed
             }))
@@ -154,8 +154,10 @@ public struct ClozeFieldEditor: View {
 public enum ClozeSelectionPresentation {
     public static func showsClearBlanks(_ blanks: [ClozeSpan]) -> Bool { !blanks.isEmpty }
 
-    public static func status(_ blanks: [ClozeSpan]) -> String {
-        blanks.isEmpty ? "Select text, then make it a blank." : "\(blanks.count) \(blanks.count == 1 ? "blank" : "blanks")"
+    public static func status(_ blanks: [ClozeSpan], in text: String = "") -> String {
+        if blanks.isEmpty { return "Select text, then make it a blank." }
+        if ClozeValidation.hasUncuedBlanks(text: text, blanks: blanks) { return "Add a cue for each blank." }
+        return "\(blanks.count) \(blanks.count == 1 ? "blank" : "blanks")"
     }
 }
 

@@ -366,6 +366,18 @@ private struct ListCellEditor: View {
             if !clozeBlanks.isEmpty {
                 Text(ClozeValidation.displayText(from: value.plainText, blanks: clozeBlanks, revealed: false))
                     .foregroundStyle(.secondary)
+                ForEach(clozeBlanks.indices, id: \.self) { index in
+                    TextField("Cue for blank \(index + 1)", text: Binding(
+                        get: { clozeBlanks.indices.contains(index) ? clozeBlanks[index].hint ?? "" : "" },
+                        set: { cue in
+                            var blanks = clozeBlanks
+                            guard blanks.indices.contains(index) else { return }
+                            let trimmed = cue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            blanks[index].hint = trimmed.isEmpty ? nil : trimmed
+                            value = .cloze(value.plainText, blanks: blanks)
+                        }
+                    ))
+                }
                 Button("Clear Blanks") { value = .cloze(value.plainText, blanks: []) }
                     .buttonStyle(.borderless)
             }

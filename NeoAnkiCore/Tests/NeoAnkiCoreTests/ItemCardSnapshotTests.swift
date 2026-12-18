@@ -11,7 +11,8 @@ import Testing
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let item = Item(itemTypeID: BuiltInItemTypes.clozeID, fields: [
         .init(fieldID: BuiltInItemTypes.clozeTextFieldID, value: .cloze("Alpha Beta", blanks: [
-            .init(group: 1, start: 0, length: 5), .init(group: 2, start: 6, length: 4),
+            .init(group: 1, start: 0, length: 5, hint: "first Greek letter"),
+            .init(group: 2, start: 6, length: 4, hint: "second Greek letter"),
         ])),
     ])
     _ = try await store.createItem(item, now: now)

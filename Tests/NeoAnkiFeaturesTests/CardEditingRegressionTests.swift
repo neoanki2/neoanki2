@@ -50,8 +50,8 @@ private struct ObservedStudyItemSnapshot: LibraryStudyItemSnapshotReading {
         let item = Item(itemTypeID: BuiltInItemTypes.clozeID, fields: [
             .init(fieldID: BuiltInItemTypes.clozeTextFieldID,
                   value: .cloze("Alpha Beta", blanks: [
-                    .init(group: 1, start: 0, length: 5),
-                    .init(group: 2, start: 6, length: 4),
+                    .init(group: 1, start: 0, length: 5, hint: "first Greek letter"),
+                    .init(group: 2, start: 6, length: 4, hint: "second Greek letter"),
                   ])),
         ])
         _ = try await repository.createItem(item, asOf: learnedAt)
@@ -132,7 +132,9 @@ private struct ObservedStudyItemSnapshot: LibraryStudyItemSnapshotReading {
         let originalIDs = session.queue.map(\.id)
         var edited = try #require(session.currentCard?.item)
         edited.fields[0].value = .cloze("Alpha Beta Gamma", blanks: [
-            .init(group: 1, start: 0, length: 5), .init(group: 2, start: 6, length: 4), .init(group: 3, start: 11, length: 5),
+            .init(group: 1, start: 0, length: 5, hint: "first Greek letter"),
+            .init(group: 2, start: 6, length: 4, hint: "second Greek letter"),
+            .init(group: 3, start: 11, length: 5, hint: "third Greek letter"),
         ])
         try await library.updateItem(edited)
         await session.reloadCurrentItem()
@@ -169,7 +171,8 @@ private struct ObservedStudyItemSnapshot: LibraryStudyItemSnapshotReading {
         let reload = Task { await session.reloadCurrentItem() }
         await held.waitUntilHeld()
         edited.fields[0].value = .cloze("Gamma Delta", blanks: [
-            .init(group: 1, start: 0, length: 5), .init(group: 2, start: 6, length: 5),
+            .init(group: 1, start: 0, length: 5, hint: "third Greek letter"),
+            .init(group: 2, start: 6, length: 5, hint: "fourth Greek letter"),
         ])
         _ = try await repository.updateItem(edited, asOf: .now)
         await session.start()

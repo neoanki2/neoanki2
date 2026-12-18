@@ -137,7 +137,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: f.root) }
         let original = Item(itemTypeID: BuiltInItemTypes.clozeID, fields: [
             .init(fieldID: BuiltInItemTypes.clozeTextFieldID, value: .cloze("Alpha Beta", blanks: [
-                .init(group: 1, start: 0, length: 5), .init(group: 2, start: 6, length: 4),
+                .init(group: 1, start: 0, length: 5, hint: "first Greek letter"),
+                .init(group: 2, start: 6, length: 4, hint: "second Greek letter"),
             ])),
         ])
         _ = try await f.repository.createItem(original, asOf: instant)
@@ -154,7 +155,7 @@ import Testing
         }
         var blanks: [ClozeSpan] = [
             .init(group: groups[0], start: 0, length: 5, hint: "Edited hint"),
-            .init(group: groups[1], start: 6, length: 5),
+            .init(group: groups[1], start: 6, length: 5, hint: "third Greek letter"),
         ]
         if scenario == "no-blanks" { blanks = [] }
         if scenario == "overlap" { blanks[1].start = 3 }

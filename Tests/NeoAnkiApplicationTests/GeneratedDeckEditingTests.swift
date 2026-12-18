@@ -40,7 +40,7 @@ import Testing
         let deck = try await repository.createDeck(Deck(name: "Mixed"))
         _ = try await repository.createItem(item("Basic", deckID: deck.id), asOf: instant)
         _ = try await repository.createItem(.init(itemTypeID: BuiltInItemTypes.clozeID, fields: [
-            .init(fieldID: BuiltInItemTypes.clozeTextFieldID, value: .cloze("Word", blanks: [.init(group: 1, start: 0, length: 4)])),
+            .init(fieldID: BuiltInItemTypes.clozeTextFieldID, value: .cloze("Word", blanks: [.init(group: 1, start: 0, length: 4, hint: "unit of vocabulary")])),
         ], deckID: deck.id), asOf: instant)
         await #expect(throws: GeneratedDeckEditingError.self) {
             try await GeneratedDeckEditing(library: repository).load(deckID: deck.id, itemTypeID: BuiltInItemTypes.basicID)

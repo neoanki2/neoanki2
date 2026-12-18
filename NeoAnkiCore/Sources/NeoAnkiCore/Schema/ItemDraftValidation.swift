@@ -28,6 +28,7 @@ public enum ItemDraftValidationIssue: Sendable, Equatable {
     case missingRequiredField(UUID)
     case missingMediaDescription(UUID)
     case invalidCloze(UUID)
+    case missingClozeCue(UUID)
     case invalidOcclusion(UUID)
     case invalidValue(UUID)
 }
@@ -35,11 +36,16 @@ public enum ItemDraftValidationIssue: Sendable, Equatable {
 public enum ItemDraftValidation {
     public static func issues(
         in draft: ItemDraftContent,
-        itemType: ItemType
+        itemType: ItemType,
+        preserving previous: Item? = nil
     ) -> [ItemDraftValidationIssue] {
-        itemType.fields.compactMap { field in
-            if field.type == .studyExercise, let value = draft.text[field.id], !value.isEmpty,
-               (try? StudyExercise(editorText: value)) == nil { return .invalidValue(field.id) }
+        var issues: [ItemDraftValidationIssue] = itemType.fields.compactMap { field in
+            if field.type == .studyExercise, let value = draft.text[field.id], !value.isEmpty {
+                guard let exercise = try? StudyExercise(editorText: value) else { return .invalidValue(field.id) }
+                if exercise.hasUncuedTargets, previous?.value(for: field.id) != .studyExercise(exercise) {
+                    return .missingClozeCue(field.id)
+                }
+            }
             if field.type == .number {
                 let input = draft.text[field.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
                 if !input.isEmpty, Double(input)?.isFinite != true { return .invalidValue(field.id) }
@@ -64,6 +70,10 @@ public enum ItemDraftValidation {
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !blanks.isEmpty {
                     do { try ClozeValidation.validate(text: text, blanks: blanks) }
                     catch { return .invalidCloze(field.id) }
+                    if ClozeValidation.hasUncuedBlanks(text: text, blanks: blanks),
+                       previous?.value(for: field.id) != .cloze(text, blanks: blanks) {
+                        return .missingClozeCue(field.id)
+                    }
                 }
             }
             guard field.isRequired else { return nil }
@@ -83,6 +93,18 @@ public enum ItemDraftValidation {
             }
             return hasValue ? nil : .missingRequiredField(field.id)
         }
+        for template in itemType.templates {
+            guard let fields = itemType.typedClozePromptFields(in: template) else { continue }
+            let cloze = draft.text[fields.cloze, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
+            let exercise = draft.text[fields.exercise, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
+            if cloze.isEmpty && exercise.isEmpty {
+                issues.append(.missingRequiredField(fields.cloze))
+            } else if !exercise.isEmpty,
+                      !cloze.isEmpty || (try? StudyExercise(editorText: exercise).isTypedClozeExercise) != true {
+                issues.append(.invalidValue(fields.exercise))
+            }
+        }
+        return issues
     }
 
     public static func canSave(_ draft: ItemDraftContent, itemType: ItemType) -> Bool {

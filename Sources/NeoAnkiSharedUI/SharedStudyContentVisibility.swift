@@ -1,3 +1,4 @@
+import Foundation
 import NeoAnkiApplication
 import NeoAnkiCore
 import SwiftUI
@@ -89,5 +90,74 @@ public enum SharedStudyClozePresentation {
             revealed: isAnswerRevealed,
             group: group
         )
+    }
+}
+
+public enum TypedClozeStudyPresentation {
+    private static let recallInstructionID = UUID(uuidString: "961ED260-2478-44B6-8663-6062D50346AA")!
+
+    public static func components(
+        for template: Template, item: Item, clozeGroup: Int?, isAnswerRevealed: Bool
+    ) -> [ResolvedTemplateComponent] {
+        var components = VocabularySet.studyComponents(for: template, from: item, clozeGroup: clozeGroup)
+        guard template.response == .type else { return components }
+        if item.itemTypeID == VocabularySet.typeID, template.id == VocabularySet.productionID {
+            if !components.contains(where: { $0.region == .label && $0.presentation.reveal == .always }) {
+                components.insert(ResolvedTemplateComponent(
+                    id: recallInstructionID, region: .label, purpose: .supporting,
+                    value: .rich([Span(String(localized: "Recall the missing word."))]), presentation: Presentation()
+                ), at: 0)
+            }
+            if !isAnswerRevealed {
+                components = VocabularySet.applyingStudyMeaningHint(
+                    to: components, template: template, clozeGroup: clozeGroup
+                )
+            }
+        }
+
+        guard components.contains(where: isClozeQuestion) else { return components }
+        return components.map { component in
+            guard component.region == .label, component.purpose == .supporting,
+                  case let .rich(spans) = component.value else { return component }
+            var instruction = component
+            instruction.value = .rich(spans.map { span in
+                var span = span
+                span.styles.remove(.bold)
+                span.textSize = nil
+                return span
+            })
+            return instruction
+        }
+    }
+
+    private static func isClozeQuestion(_ component: ResolvedTemplateComponent) -> Bool {
+        guard component.purpose == .question else { return false }
+        switch component.value {
+        case .cloze: return true
+        case let .studyExercise(exercise): return exercise.isTypedClozeExercise
+        default: return false
+        }
+    }
+
+    static func structuredPrompt(_ exercise: StudyExercise) -> AttributedString? {
+        guard exercise.isTypedClozeExercise, exercise.parts.count == 2,
+              let cue = exercise.targets[0].original ?? exercise.targets[0].hint else { return nil }
+        var result = AttributedString(exercise.parts[0])
+        result.append(bracketedRun("[\(cue)]"))
+        result.append(AttributedString(exercise.parts[1]))
+        return result
+    }
+
+    static func clozePrompt(from text: String, blanks: [ClozeSpan], group: Int?) -> AttributedString {
+        ClozeValidation.displayRuns(from: text, blanks: blanks, revealed: false, group: group)
+            .reduce(into: AttributedString()) { prompt, run in
+                prompt.append(run.isBlank ? bracketedRun(run.text) : AttributedString(run.text))
+            }
+    }
+
+    private static func bracketedRun(_ text: String) -> AttributedString {
+        var run = AttributedString(text)
+        run.foregroundColor = Color.accentColor
+        return run
     }
 }

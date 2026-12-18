@@ -106,9 +106,9 @@ import Testing
             value: .cloze(
                 "red green blue",
                 blanks: [
-                    ClozeSpan(group: 4, start: 0, length: 3),
-                    ClozeSpan(group: 9, start: 4, length: 5),
-                    ClozeSpan(group: 4, start: 10, length: 4),
+                    ClozeSpan(group: 4, start: 0, length: 3, hint: "color of a stop sign"),
+                    ClozeSpan(group: 9, start: 4, length: 5, hint: "color of grass"),
+                    ClozeSpan(group: 4, start: 10, length: 4, hint: "color of the daytime sky"),
                 ]
             )
         ),
@@ -133,6 +133,48 @@ import Testing
     let blanks = [ClozeSpan(group: 1, start: 0, length: 4)]
     let value = clozeField.contentValue(fromClozeText: "Hello world", blanks: blanks)
     #expect(value == .cloze("Hello world", blanks: blanks))
+}
+
+@Test func nativeClozeAuthoringRequiresACueOnEachNewOrEditedBlank() async throws {
+    let root = TestTemporaryDirectory.url.appendingPathComponent("neoanki-cloze-cues-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let databaseURL = root.appendingPathComponent("library.sqlite")
+    let store = try ItemStore(databaseURL: databaseURL)
+    try await store.bootstrap()
+    let type = BuiltInItemTypes.cloze
+    let fieldID = BuiltInItemTypes.clozeTextFieldID
+    let cued = ClozeSpan(group: 1, start: 0, length: 5, hint: "first Greek letter")
+    let uncued = ClozeSpan(group: 1, start: 6, length: 4, hint: "[…]")
+    var item = Item(itemTypeID: type.id, fields: [
+        .init(fieldID: fieldID, value: .cloze("Alpha Beta", blanks: [cued, uncued])),
+    ])
+    let missingCue = DatabaseError.invalidItem("Add a cue for each cloze gap in “Text”.")
+    await #expect(throws: missingCue) { try await store.createItem(item) }
+    #expect(try await store.fetchItem(id: item.id) == nil)
+
+    // Load the same prompt as an earlier app would have stored it.
+    let database = try SQLiteDatabase(path: databaseURL)
+    let now = Date()
+    let cards = CardGenerator.cards(for: item, type: type, now: now)
+    try await database.insertItemWithCards(item, cards: cards, createdAt: now, updatedAt: now)
+    item.tags = ["legacy"]
+    _ = try await store.updateItem(item)
+
+    var second = uncued
+    second.hint = "second Greek letter"
+    item.fields = [.init(fieldID: fieldID, value: .cloze("Alpha Beta", blanks: [cued, second]))]
+    _ = try await store.updateItem(item)
+    #expect(try await store.cards().map(\.id) == cards.map(\.id))
+
+    second.hint = "  "
+    item.fields = [.init(fieldID: fieldID, value: .cloze("Alpha Beta", blanks: [cued, second]))]
+    await #expect(throws: missingCue) { try await store.updateItem(item) }
+
+    let correction = "The bicycle lost [it's] bell.\n"
+    item.fields = [.init(fieldID: fieldID, value: .cloze(correction + "its", blanks: [
+        .init(group: 1, start: correction.count, length: 3),
+    ]))]
+    _ = try await store.updateItem(item)
 }
 
 @Test func importLimitsRejectOversizedPayload() {

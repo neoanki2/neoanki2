@@ -1,5 +1,17 @@
 # Project agent instructions
 
+## Reuse item types
+
+- Before adding, importing, or generating items for any NeoAnki2 deck, list
+  existing item types and check the target deck's effective types, including
+  inherited ones. Reuse an existing type by ID when its fields, Card setups,
+  and answer behavior fit. Attach the same definition if the deck needs it.
+- Ask the user for explicit approval before creating any new item type,
+  including through an import or generation workflow. Explain which existing
+  type is closest and which requirement it cannot meet. A new deck, unit,
+  source, or batch on its own does not justify a new type.
+- In the completion summary, name the item type and ID used.
+
 ## Supported headless workflow
 
 - Build: `swift build`

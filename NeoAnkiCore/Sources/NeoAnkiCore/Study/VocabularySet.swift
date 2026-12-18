@@ -1020,6 +1020,52 @@ public enum VocabularySet {
         return components
     }
 
+    /// Move the configured meaning into the visible prompt without modifying
+    /// the item, its authored hints, or its Known Words prompt fingerprint.
+    public static func applyingStudyMeaningHint(
+        to components: [ResolvedTemplateComponent], template: Template, clozeGroup: Int?
+    ) -> [ResolvedTemplateComponent] {
+        guard let clozeGroup, let cue = meaningCueComponents(in: template),
+              let questionIndex = components.firstIndex(where: { $0.id == cue.question.id }),
+              let meaningIndex = components.firstIndex(where: { $0.id == cue.meaning.id }),
+              case let .cloze(sentence, blanks) = components[questionIndex].value,
+              blanks.contains(where: { $0.group == clozeGroup }),
+              (try? ClozeValidation.validate(text: sentence, blanks: blanks)) != nil,
+              case let .text(gloss, _) = components[meaningIndex].value,
+              ClozeValidation.isCue(gloss) else { return components }
+        let cuedBlanks = blanks.map { blank in
+            var blank = blank
+            if blank.group == clozeGroup, !ClozeValidation.isCue(blank.hint) { blank.hint = gloss }
+            return blank
+        }
+        var projected = components
+        projected[questionIndex].value = .cloze(sentence, blanks: cuedBlanks)
+        projected.remove(at: meaningIndex)
+        return projected
+    }
+
+    static func clozeFieldCuedByMeaning(in item: Item, type: ItemType) -> UUID? {
+        guard type.id == typeID, item.itemTypeID == typeID,
+              let template = type.templates.first(where: { $0.id == productionID }),
+              meaningCueComponents(in: template) != nil,
+              case let .text(gloss, _)? = item.value(for: meaningField.id),
+              ClozeValidation.isCue(gloss) else { return nil }
+        return clozeColumn.id
+    }
+
+    private static func meaningCueComponents(in template: Template) -> (question: TemplateComponent, meaning: TemplateComponent)? {
+        guard template.id == productionID, template.response == .type else { return nil }
+        let questions = template.components.filter {
+            $0.purpose == .question && $0.source == .field(clozeColumn.id) && $0.presentation.reveal == .always
+        }
+        let meanings = template.components.filter {
+            $0.region == .supporting && $0.purpose == .supporting
+                && $0.source == .field(meaningField.id) && $0.presentation.reveal == .always
+        }
+        guard questions.count == 1, meanings.count == 1 else { return nil }
+        return (questions[0], meanings[0])
+    }
+
     public static func check(_ response: String, for card: DueCard) -> AnswerEvaluation {
         guard let answer = productionAnswer(for: card) else { return .unavailable }
         let language = term(in: card.studyItem)?.language ?? ""
@@ -1046,15 +1092,33 @@ public enum VocabularySet {
     }
 
     static func prompt(for card: Card, item: Item, type: ItemType) -> String? {
+        reviewPrompts(for: card, item: item, type: type)?.current
+    }
+
+    struct ReviewPrompts {
+        let current: String
+        let includingCue: String?
+
+        func matches(_ fingerprint: String?) -> Bool {
+            guard let fingerprint else { return false }
+            return fingerprint == current || fingerprint == includingCue
+        }
+    }
+
+    static func reviewPrompts(for card: Card, item: Item, type: ItemType) -> ReviewPrompts? {
         let legacy = item.itemTypeID == legacyTypeID
         guard let term = term(in: item),
               let actual = type.templates.first(where: { $0.id == card.templateID }),
               let bound = CardGenerator.boundItem(item, type: type, selections: card.rowSelections) else { return nil }
         if actual.id == courseRecognitionTemplate(in: type)?.id {
             let values = SideContent.resolvedComponents(for: actual, from: bound).map(\.value)
-            let current = fingerprint(term: term, content: CoursePrompt(template: actual, values: values))
-            if let anchor = promptMigration(in: bound), anchor.migrated == current { return anchor.original }
-            return current
+            guard let current = fingerprint(term: term, content: CoursePrompt(template: actual, values: values)) else {
+                return nil
+            }
+            if let anchor = promptMigration(in: bound), anchor.migrated == current {
+                return ReviewPrompts(current: anchor.original, includingCue: nil)
+            }
+            return ReviewPrompts(current: current, includingCue: nil)
         }
         guard actual == (legacy ? legacyItemType.templates.first(where: { $0.id == card.templateID })
                                 : canonicalTemplate(card.templateID, in: type)) else {
@@ -1064,7 +1128,7 @@ public enum VocabularySet {
         if !readingCard, productionAnswer(in: bound, group: card.clozeGroup) == nil { return nil }
         let gloss = bound.value(for: legacy ? meaning.id : meaningField.id)
         let sentence = bound.value(for: readingCard ? (legacy ? reading.id : readingColumn.id) : (legacy ? cloze.id : clozeColumn.id))
-        let content: [ContentValue?]
+        var content: [ContentValue?]
         if readingCard, case let .rich(spans)? = sentence {
             content = [.rich(spans.map { Span($0.text, styles: $0.styles.contains(.bold) ? [.bold] : []) }), gloss]
         } else if readingCard {
@@ -1080,7 +1144,20 @@ public enum VocabularySet {
             }
             content = [sentence, gloss, identityValue]
         }
-        return fingerprint(term: term, content: content)
+        // A cue changes presentation without changing the gap or its answer.
+        // Also recognize reviews stamped by versions that included the cue.
+        var includingCue: String?
+        if !readingCard, case let .cloze(text, blanks)? = sentence,
+           blanks.contains(where: { $0.hint != nil }) {
+            includingCue = fingerprint(term: term, content: content)
+            content[0] = .cloze(text, blanks: blanks.map { blank in
+                var blank = blank
+                blank.hint = nil
+                return blank
+            })
+        }
+        guard let current = fingerprint(term: term, content: content) else { return nil }
+        return ReviewPrompts(current: current, includingCue: includingCue)
     }
 
     static func importedPrompt(for card: Card, item: Item, type: ItemType) -> String? {

@@ -303,7 +303,7 @@ enum MobileRedesignFixture {
             let question: ContentValue
             switch interaction {
             case .cloze:
-                question = .cloze("The answer is Paris.", blanks: [ClozeSpan(group: 1, start: 14, length: 5)])
+                question = .cloze("The answer is Paris.", blanks: [ClozeSpan(group: 1, start: 14, length: 5, hint: "French city")])
             case .imageOcclusion:
                 let image = try await library.reserveMedia(data: imageData, kind: .image,
                     altText: "Occlusion fixture image", asOf: .now).reference
@@ -378,7 +378,7 @@ enum MobileRedesignFixture {
         _ = try await library.createItemType(authoringType)
         let authoringImage = try await library.reserveMedia(data: imageData, kind: .image, altText: "Authoring image", asOf: .now).reference
         let authoringValues: [ContentValue] = [.text("Authoring media fixture"), .text("An answer"), .number(42.5),
-            .rich([Span("Formatted text", styles: [.bold])]), .cloze("A blank to edit", blanks: [ClozeSpan(group: 1, start: 2, length: 5)]),
+            .rich([Span("Formatted text", styles: [.bold])]), .cloze("A blank to edit", blanks: [ClozeSpan(group: 1, start: 2, length: 5, hint: "gap")]),
             .media(authoringImage), .empty, .empty, .empty]
         _ = try await library.createItem(Item(itemTypeID: authoringType.id,
             fields: zip(authoringFields, authoringValues).map { FieldValue(fieldID: $0.id, value: $1) },

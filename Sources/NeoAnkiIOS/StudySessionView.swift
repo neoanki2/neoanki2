@@ -495,8 +495,8 @@ struct StudySessionView: View {
         case .type:
             TextField("Type your answer", text: Binding(get: { session.typedAnswer }, set: { session.updateTypedAnswer($0) }), axis: .vertical)
                 .focused($typedAnswerFocused)
-                .autocorrectionDisabled(VocabularySet.supportsTypedResponse(card))
-                .textInputAutocapitalization(VocabularySet.supportsTypedResponse(card) ? .never : nil)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
                 .textFieldStyle(.roundedBorder).submitLabel(.done).onSubmit { session.performPrimaryAction() }
                 .task(id: typedResponseFocus) {
                     // Each new or returning card, and the card uncovered when

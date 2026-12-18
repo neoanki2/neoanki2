@@ -3,6 +3,58 @@ import Foundation
 import NeoAnkiCore
 import Testing
 
+@Test func structuredArticleHintRoundTripsThroughAnInPlaceItemUpdate() async throws {
+    let (api, store) = try await makeAPIAndStore()
+    let exerciseField = FieldDef(name: "Exercise", type: .studyExercise)
+    let clozeField = FieldDef(name: "Cloze", type: .cloze)
+    let answerField = FieldDef(name: "Answer", type: .text)
+    let type = try await store.createItemType(ItemType(
+        name: "Structured article", fields: [exerciseField, clozeField, answerField], templates: [
+        .init(name: "Type the article", layout: .focus, components: [
+            .init(region: .primary, purpose: .question, source: .field(clozeField.id)),
+            .init(region: .primary, purpose: .question, source: .field(exerciseField.id)),
+            .init(region: .secondary, purpose: .expectedAnswer, source: .field(answerField.id),
+                  presentation: .init(reveal: .hiddenUntilAnswer)),
+        ], interaction: .type, skill: .init(input: .text, output: .freeResponse, operation: .recall)),
+    ]))
+    let original = StudyExercise(mode: .target, parts: ["Children start ", " school at age five."],
+                                 targets: [.init(hint: "article before an institution", allowsOmission: true)], answers: [[""]])
+    let item = Item(itemTypeID: type.id, fields: [.init(fieldID: exerciseField.id, value: .studyExercise(original))])
+    _ = try await store.createItem(item)
+    let token = try await pair(api, scopes: ["library.read", "items.write"])
+    var headers = ["Authorization": "Bearer \(token)"]
+    let resource = "/v1/items/\(item.id.uuidString.lowercased())"
+    let before = await api.handle(request(.get, resource, headers: headers))
+    #expect(before.status == 200)
+    let beforeIDs = try #require(try jsonObject(before)["cardIds"] as? [String])
+    #expect(beforeIDs.count == 1)
+    headers["If-Match"] = try #require(before.headers["ETag"])
+    let updated = """
+        {"itemTypeId":"\(type.id.uuidString.lowercased())","deckId":null,"tags":[],
+         "fields":[{"fieldId":"\(exerciseField.id.uuidString.lowercased())","value":{"type":"studyExercise",
+         "exercise":{"mode":"target","prompt":"","parts":["Children start "," school at age five."],
+         "targets":[{"hint":"article","allowsOmission":true,"choices":[]}],"options":[],"answers":[[""]]}}}]}
+        """
+    let missingCue = updated.replacingOccurrences(of: #""hint":"article","#, with: "")
+    let rejected = await api.handle(request(.put, resource, headers: headers, body: missingCue))
+    #expect(rejected.status == 422)
+    #expect((try jsonObject(rejected)["detail"] as? String)?.contains("Add a cue") == true)
+    let after = await api.handle(request(.put, resource, headers: headers, body: updated))
+    #expect(after.status == 200)
+    #expect(try jsonObject(after)["cardIds"] as? [String] == beforeIDs)
+    let fresh = await api.handle(request(.get, resource, headers: headers))
+    let fields = try #require(try jsonObject(fresh)["fields"] as? [[String: Any]])
+    let value = try #require(fields.first?["value"] as? [String: Any])
+    let persisted = try JSONDecoder().decode(StudyExercise.self, from: JSONSerialization.data(
+        withJSONObject: try #require(value["exercise"])
+    ))
+    var expected = original
+    expected.targets[0].hint = "article"
+    #expect(persisted == expected)
+    #expect(persisted.accepts([""]))
+    #expect(!persisted.accepts(["article"]))
+}
+
 @Test func strictInputRejectsUnknownMembersUppercaseUUIDAndOversizedJSON() async throws {
     let api = try await makeAPI()
     let token = try await pair(api, scopes: ["decks.write"])

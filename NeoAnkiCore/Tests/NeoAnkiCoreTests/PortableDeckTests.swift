@@ -632,7 +632,14 @@ private func portableStore(in directory: URL, name: String) async throws -> Item
     #expect(!target.accepts(["", "water"]))
     let choice = StudyExercise(mode: .choose, prompt: "A. Version A\nB. Version B",
         options: [.init(id: "a", label: "Only A"), .init(id: "both", label: "Both")], correctOptionID: "both")
-    for exercise in [target, choice] {
+    var hinted = target
+    hinted.targets[0].hint = "determiner"
+    #expect(hinted.stimulus == "[determiner] dogs need [2].")
+    #expect(hinted.accepts(["", "exercise"]))
+    #expect(!hinted.accepts(["determiner", "exercise"]))
+    #expect(ItemSearchIndexEntry.identityText(.studyExercise(target))
+        == ItemSearchIndexEntry.identityText(.studyExercise(hinted)))
+    for exercise in [target, hinted, choice] {
         try exercise.validate()
         let value = ContentValue.studyExercise(exercise)
         let encoded = try PortableJSON.encodeContent(value)

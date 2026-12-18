@@ -124,13 +124,25 @@ public struct ContentValueView: View {
                 revealed: isAnswerRevealed
             )
         case let .studyExercise(exercise):
-            aligned(Text(exercise.stimulus))
+            if isStudyContent, isAnswerRevealed, exercise.isTypedClozeExercise,
+               exercise.parts.count == 2, let answer = exercise.answers.first?.first {
+                aligned(Text(exercise.parts[0] + answer + exercise.parts[1]))
+            } else if isStudyContent, !isAnswerRevealed,
+                      let prompt = TypedClozeStudyPresentation.structuredPrompt(exercise) {
+                aligned(Text(prompt))
+            } else {
+                aligned(Text(exercise.stimulus))
+            }
         case let .cloze(text, blanks):
             // A cloze prompt always masks its blanks until the answer is shown.
             // The slot's reveal mode is ignored so an `.always` slot can't leak it.
-            aligned(Text(SharedStudyClozePresentation.displayText(
-                from: text, blanks: blanks, isAnswerRevealed: isAnswerRevealed, group: clozeGroup
-            )))
+            if isStudyContent, !isAnswerRevealed {
+                aligned(Text(TypedClozeStudyPresentation.clozePrompt(from: text, blanks: blanks, group: clozeGroup)))
+            } else {
+                aligned(Text(SharedStudyClozePresentation.displayText(
+                    from: text, blanks: blanks, isAnswerRevealed: isAnswerRevealed, group: clozeGroup
+                )))
+            }
         case let .document(document):
             // Documents are long-form reading, so they keep body-sized text
             // even in a study hole that enlarges a short prompt.
@@ -163,7 +175,7 @@ public enum ContentValueLabel {
               let source = template.components.first(where: { $0.id == component.id })?.source,
               case let .field(fieldID) = source
         else { return nil }
-        return itemType.fields.first(where: { $0.id == fieldID })?.name
+        return itemType.sourceField(fieldID)?.name
     }
 
     /// Short values read as one phrase, such as "Meaning, apple". Media,

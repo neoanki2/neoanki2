@@ -86,32 +86,13 @@ struct ItemTypeStudioCatalogMobileView: View {
                         .accessibilityIdentifier("item-type-studio.refresh-warning")
                 }
             }
-            if !model.itemTypes.isEmpty {
-                Section(model.destinationDeckID == nil ? "Available Everywhere" : "This Deck") {
-                    ForEach(model.itemTypes) { itemType in
-                        itemTypeButton(itemType)
+            ForEach(model.catalogItemTypes) { itemType in
+                itemTypeButton(itemType)
+                    .contextMenu {
+                        ItemTypeCatalogPlacementActions(model: model, itemTypeID: itemType.id) {
+                            errorMessage = UserFacingErrorMessages.message(from: $0)
+                        }
                     }
-                }
-            }
-
-            IncludedItemTypesSection(model: model) { type in
-                itemTypeButton(type)
-            }
-
-            if !model.needsOrganization.isEmpty {
-                DisclosureGroup("Needs Organization") {
-                    ForEach(model.needsOrganization) { type in
-                        itemTypeButton(type)
-                            .contextMenu {
-                                Button("Make Available Everywhere") { model.selectItemType(id: type.id); Task { do { try await model.makeSelectedTypeAvailableEverywhere() } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
-                                Menu("Attach to Deck") {
-                                    ForEach(model.decks) { deck in
-                                        Button(deck.name) { model.selectItemType(id: type.id); Task { do { try await model.attachSelectedType(to: deck.id) } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
-                                    }
-                                }
-                            }
-                    }
-                }
             }
 
             if !model.corruptedDefinitions.isEmpty {
@@ -147,7 +128,7 @@ struct ItemTypeStudioCatalogMobileView: View {
     }
 
     private func itemTypeButton(_ itemType: ItemType) -> some View {
-        let readOnly = model.isReadOnlyItemType(id: itemType.id)
+        let readOnly = itemType.id == CourseLessonItemType.id || model.isReadOnlyItemType(id: itemType.id)
         return Button {
             model.selectItemType(id: itemType.id)
             guard model.beginEditingSelectedItemType() else { return }
@@ -202,41 +183,47 @@ struct ItemTypeStudioCatalogMobileView: View {
     }
 }
 
-private struct ItemTypeStudioSetupRoute: Identifiable, Hashable {
+private enum MobileStudioDestination: Hashable {
+    case fields
+    case setup(UUID)
+}
+
+/// Give repeated programmatic opens a fresh identity, including after an interactive Back.
+private struct MobileStudioRoute: Identifiable, Hashable {
     let id = UUID()
-    let cardSetupID: UUID
+    let destination: MobileStudioDestination
 }
 
-private struct ItemTypeStudioFieldRoute: Identifiable, Hashable {
+private struct MobileStudioFieldLink: Identifiable, Hashable {
     let id = UUID()
-    let fieldID: UUID
+    let fieldID: UUID?
 }
 
-private struct PendingFieldRemoval: Identifiable {
-    let id: UUID
-    let name: String
-    let affectedCardSetupNames: [String]
-}
-
-private enum ItemTypeStudioTextFocus: Hashable {
-    case name
-    case field(UUID)
+private struct MobileStudioReview: Identifiable {
+    let id = UUID()
+    var preparation: ItemTypeStudioSavePreparation
+    var notice: String?
 }
 
 struct ItemTypeStudioMobileView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.neoAnkiAccessibilityReduceMotionOverride) private var reduceMotionOverride
     @Bindable var model: ItemTypesFeatureModel
     let reloadLibrary: () async throws -> Void
 
-    @FocusState private var textFocus: ItemTypeStudioTextFocus?
+    @FocusState private var isNameFocused: Bool
     @State private var validationFocus: ItemTypeStudioValidationTarget?
-    @State private var fieldRoute: ItemTypeStudioFieldRoute?
-    @State private var setupRoute: ItemTypeStudioSetupRoute?
-    @State private var selectedCardSetupID: UUID?
-    @State private var pendingFieldRemoval: PendingFieldRemoval?
-    @State private var pendingSave: ItemTypeStudioSavePreparation?
+    @State private var focusedFieldID: UUID?
+    @State private var route: MobileStudioRoute?
+    @State private var linkedField: MobileStudioFieldLink?
+    @State private var workspace: MobileStudioDestination?
+    @State private var lastSetupID: UUID?
+    @State private var selectedComponentBySetup: [UUID: UUID] = [:]
+    @State private var showsSidebar = false
+    @State private var pendingSave: MobileStudioReview?
     @State private var unlockImpact: ItemTypeEditingImpact?
     @State private var pendingUnlockItemTypeID: UUID?
     @State private var confirmsDuplicate = false
@@ -266,30 +253,28 @@ struct ItemTypeStudioMobileView: View {
                     .accessibilityIdentifier("item-type-studio.refresh-warning")
             }
         }
-        .navigationDestination(item: $fieldRoute) { route in
-            if let draftBinding, let field = draftBinding.wrappedValue.fields.first(where: { $0.id == route.fieldID }) {
-                fieldEditor(field, draft: draftBinding)
+        .sheet(item: $pendingSave) { review in
+            ItemTypeStudioReviewView(
+                preparation: review.preparation,
+                isSaving: isWorking,
+                onBack: { pendingSave = nil },
+                onSave: { Task { await commit(review.preparation) } },
+                onIndependentCopy: review.preparation.impact.linkedDeckPaths.count > 1
+                    ? { Task { await saveIndependentCopy() } }
+                    : nil
+            )
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let notice = review.notice {
+                    Label(notice, systemImage: "exclamationmark.triangle")
+                        .multilineTextAlignment(.leading)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .background(.bar)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
             }
-        }
-        .confirmationDialog(
-            "Save these changes?",
-            isPresented: Binding(
-                get: { pendingSave != nil },
-                set: { if !$0 { pendingSave = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Save Changes", role: saveIsDestructive ? .destructive : nil) {
-                guard let preparation = pendingSave else { return }
-                pendingSave = nil
-                Task { await commit(preparation) }
-            }
-            if (pendingSave?.impact.linkedDeckPaths.count ?? 0) > 1 {
-                Button("Make an Independent Copy") { pendingSave = nil; Task { do { try await model.makeIndependentCopyForCurrentDeck() } catch { errorMessage = UserFacingErrorMessages.message(from: error) } } }
-            }
-            Button("Keep Editing", role: .cancel) { pendingSave = nil }
-        } message: {
-            if let pendingSave { Text(ItemTypeStudioShellRules.saveConfirmationMessage(pendingSave.impact)) }
+            .interactiveDismissDisabled(isWorking)
         }
         .confirmationDialog(
             "Unlock this item type?",
@@ -337,6 +322,11 @@ struct ItemTypeStudioMobileView: View {
         } message: {
             Text(errorMessage ?? "Please try again.")
         }
+        .onChange(of: model.studioDraft?.id) { _, _ in
+            workspace = nil
+            lastSetupID = nil
+            selectedComponentBySetup = [:]
+        }
         .onChange(of: errorMessage) { _, message in
             guard message == nil, let target = pendingValidationRecovery else { return }
             pendingValidationRecovery = nil
@@ -346,8 +336,32 @@ struct ItemTypeStudioMobileView: View {
 
     private var studioNavigation: some View {
         Group {
-            if model.studioDraft != nil {
-                studio
+            if let draftBinding {
+                GeometryReader { geometry in
+                    let sideBySide = sizeClass == .regular
+                        && geometry.size.width >= 720
+                        && !typeSize.isAccessibilitySize
+                    Group {
+                        if sideBySide {
+                            HStack(spacing: 0) {
+                                navigator(draftBinding, inSidebar: true)
+                                    .frame(width: min(292, max(224, geometry.size.width * 0.29)))
+                                Divider()
+                                sidebarWorkspace(draftBinding)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        } else {
+                            navigator(draftBinding, inSidebar: false)
+                        }
+                    }
+                    .onChange(of: sideBySide, initial: true) { _, isWide in
+                        showsSidebar = isWide
+                        if isWide {
+                            route = nil
+                            linkedField = nil
+                        }
+                    }
+                }
             } else {
                 ContentUnavailableView(
                     "Item Type Unavailable",
@@ -360,92 +374,383 @@ struct ItemTypeStudioMobileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden()
         .toolbar { studioToolbar }
-        .interactiveDismissDisabled(hasUnsavedStudioChanges)
-        .navigationDestination(item: $setupRoute) { route in
-            if let draftBinding,
-               draftBinding.wrappedValue.cardSetups.contains(where: { $0.id == route.cardSetupID }) {
-                MobileCardSetupDraftEditor(model: model, draft: draftBinding.wrappedValue,
-                                           cardSetupID: route.cardSetupID, validationFocus: $validationFocus)
-                .navigationTitle("Card Setup")
-                .navigationBarTitleDisplayMode(.inline)
-                .onDisappear {
-                    if selectedCardSetupID == route.cardSetupID {
-                        selectedCardSetupID = nil
+        .interactiveDismissDisabled(hasUnsavedStudioChanges || isWorking)
+        .navigationDestination(item: $route) { route in
+            if let draftBinding {
+                workspaceContent(route.destination, draft: draftBinding)
+                    .navigationTitle(title(for: route.destination, draft: draftBinding.wrappedValue))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationBarBackButtonHidden(false)
+                    .navigationDestination(item: $linkedField) { link in
+                        withSamplePicker {
+                            fieldsWorkspace(draftBinding, focus: link.fieldID)
+                        }
+                            .navigationTitle("Fields")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .navigationBarBackButtonHidden(false)
                     }
-                }
-            } else {
-                ContentUnavailableView("Card Setup Unavailable", systemImage: "rectangle.slash")
             }
         }
     }
 
-    private var studio: some View {
+    private func navigator(
+        _ draft: Binding<ItemTypeStudioDraft>,
+        inSidebar: Bool
+    ) -> some View {
         ScrollViewReader { proxy in
-            studioForm
+            Group {
+                if inSidebar {
+                    navigationList(draft, inSidebar: true)
+                        .listStyle(.sidebar)
+                } else {
+                    navigationList(draft, inSidebar: false)
+                        .listStyle(.insetGrouped)
+                }
+            }
             .accessibilityIdentifier("item-type-studio.scroll")
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: validationFocus) { _, target in
-                guard let target else { return }
-                withOptionalMotion { proxy.scrollTo(target, anchor: .center) }
-                focus(target)
+                guard target == .itemTypeName else { return }
+                if reduceMotionOverride ?? systemReduceMotion {
+                    proxy.scrollTo(ItemTypeStudioValidationTarget.itemTypeName, anchor: .center)
+                } else {
+                    withAnimation {
+                        proxy.scrollTo(ItemTypeStudioValidationTarget.itemTypeName, anchor: .center)
+                    }
+                }
+                isNameFocused = true
             }
         }
     }
 
-    private var studioForm: some View {
-        Form {
-                if isDraftReadOnly {
-                    readOnlySection
+    private func navigationList(
+        _ draft: Binding<ItemTypeStudioDraft>,
+        inSidebar: Bool
+    ) -> some View {
+        List {
+            if isDraftReadOnly {
+                readOnlySection
+            }
+            identitySection
+                .disabled(isDraftReadOnly || isWorking)
+
+            Section {
+                let definition = draft.wrappedValue
+                let fieldCount = definition.fields.count + definition.lists.count
+                navigatorRow(
+                    title: "Fields",
+                    detail: ItemTypeStudioShellRules.fieldCountValue(fieldCount),
+                    icon: "list.bullet.rectangle",
+                    destination: .fields,
+                    draft: definition,
+                    inSidebar: inSidebar
+                )
+                .accessibilityIdentifier("item-type-studio.fields")
+            }
+
+            Section("Card setups") {
+                if isBuiltInLesson {
+                    Text("Lessons are read in Courses and do not generate study cards.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
-                identitySection
-                    .disabled(isDraftReadOnly || isWorking)
-                fieldsSection
-                    .disabled(isDraftReadOnly || isWorking)
-                if let draftBinding {
-                    CardSetupCollectionView(
-                        draft: draftBinding,
-                        selection: Binding(
-                            get: { selectedCardSetupID },
-                            set: { cardSetupID in
-                                selectedCardSetupID = cardSetupID
-                                setupRoute = cardSetupID.map(
-                                    ItemTypeStudioSetupRoute.init(cardSetupID:)
-                                )
-                            }
-                        )
-                    )
-                    .disabled(isDraftReadOnly || isWorking)
+                ForEach(draft.wrappedValue.cardSetups) { setup in
+                    setupRow(setup, draft: draft, inSidebar: inSidebar)
                 }
-                if !isDraftReadOnly,
-                   draftBinding?.wrappedValue.originalSnapshot != nil {
-                    Section {
-                        Button("Delete Item Type", role: .destructive) {
-                            Task { await prepareDelete() }
-                        }
-                        .neoAnkiTouchTarget()
-                        .disabled(isWorking)
-                        .accessibilityIdentifier("item-type-studio.delete")
-                    }
+                if !isDraftReadOnly {
+                    setupActions(draft)
                 }
             }
+            .accessibilityIdentifier(ItemTypeStudioAccessibilityID.cardSetupList)
+
+            if !isDraftReadOnly, draft.wrappedValue.originalSnapshot != nil {
+                Section {
+                    Button("Delete Item Type", role: .destructive) {
+                        Task { await prepareDelete() }
+                    }
+                    .neoAnkiTouchTarget()
+                    .disabled(isWorking)
+                    .accessibilityIdentifier("item-type-studio.delete")
+                }
+            }
+        }
+        .disabled(isWorking)
+    }
+
+    private func navigatorRow(
+        title: String,
+        detail: String,
+        icon: String,
+        destination: MobileStudioDestination,
+        draft: ItemTypeStudioDraft,
+        inSidebar: Bool
+    ) -> some View {
+        let isSelected = inSidebar && activeWorkspace(in: draft) == destination
+        return Button {
+            open(destination)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if isSelected || !inSidebar {
+                    Image(systemName: isSelected ? "checkmark" : "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .listRowBackground(isSelected ? Color.accentColor.opacity(0.10) : Color.clear)
+    }
+
+    private func setupRow(
+        _ setup: CardSetupDraft,
+        draft: Binding<ItemTypeStudioDraft>,
+        inSidebar: Bool
+    ) -> some View {
+        let definition = draft.wrappedValue
+        let removeAllowed = !isDraftReadOnly && CardSetupCollectionPolicy.canRemove(from: definition)
+        return navigatorRow(
+            title: setupTitle(setup),
+            detail: "\(setup.layout.displayName) · \(setup.interaction.displayName)",
+            icon: "rectangle.on.rectangle",
+            destination: .setup(setup.id),
+            draft: definition,
+            inSidebar: inSidebar
+        )
+        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.cardSetup(setup.id))
+        .accessibilityActions {
+            if removeAllowed { removeSetupButton(setup, draft: draft) }
+        }
+        .contextMenu {
+            if removeAllowed { removeSetupButton(setup, draft: draft) }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if removeAllowed { removeSetupButton(setup, draft: draft) }
+        }
+    }
+
+    private func removeSetupButton(
+        _ setup: CardSetupDraft,
+        draft: Binding<ItemTypeStudioDraft>
+    ) -> some View {
+        Button("Remove Card Setup", systemImage: "trash", role: .destructive) {
+            var value = draft.wrappedValue
+            var selected = selectedSetupID
+            let removedSelection = selected == setup.id
+            guard CardSetupCollectionPolicy.remove(setup.id, from: &value, selection: &selected) else { return }
+            draft.wrappedValue = value
+            if removedSelection { workspace = selected.map(MobileStudioDestination.setup) }
+            validationFocus = nil
+        }
+        .accessibilityLabel(CardSetupCollectionPolicy.removeLabel(for: setup))
+    }
+
+    @ViewBuilder
+    private func setupActions(_ draft: Binding<ItemTypeStudioDraft>) -> some View {
+        let fields = draft.wrappedValue.fields
+        let compatible = CardSetupStarter.allCases.filter { $0.isApplicable(to: fields) }
+        Menu("Add Card Setup", systemImage: "plus") {
+            ForEach(compatible, id: \.rawValue) { starter in
+                Button(starter.editorDisplayName) {
+                    var value = draft.wrappedValue
+                    guard let id = CardSetupCollectionPolicy.add(starter, to: &value) else { return }
+                    draft.wrappedValue = value
+                    open(.setup(id))
+                }
+            }
+        }
+        .neoAnkiTouchTarget()
+        .disabled(compatible.isEmpty)
+        .accessibilityIdentifier(ItemTypeStudioAccessibilityID.addCardSetupMenu)
+
+        if CardSetupCollectionPolicy.showsUndoRemoval(in: draft.wrappedValue) {
+            Button("Undo Remove", systemImage: "arrow.uturn.backward") {
+                var value = draft.wrappedValue
+                _ = value.undoLastCardSetupRemoval()
+                draft.wrappedValue = value
+            }
+            .neoAnkiTouchTarget()
+            .accessibilityIdentifier(ItemTypeStudioAccessibilityID.undoCardSetupRemoval)
+        }
+    }
+
+    private var selectedSetupID: UUID? {
+        guard case let .setup(id)? = workspace else { return nil }
+        return id
+    }
+
+    private func activeWorkspace(in draft: ItemTypeStudioDraft) -> MobileStudioDestination {
+        switch workspace {
+        case .fields:
+            return .fields
+        case let .setup(id) where draft.cardSetups.contains(where: { $0.id == id }):
+            return .setup(id)
+        default:
+            return draft.cardSetups.first.map { .setup($0.id) } ?? .fields
+        }
+    }
+
+    private func title(for destination: MobileStudioDestination, draft: ItemTypeStudioDraft) -> String {
+        switch destination {
+        case .fields:
+            return "Fields"
+        case let .setup(id):
+            return draft.cardSetups.first { $0.id == id }.map(setupTitle) ?? "Card Setup"
+        }
+    }
+
+    private func setupTitle(_ setup: CardSetupDraft) -> String {
+        setup.name.isEmpty ? "Untitled Card Setup" : setup.name
+    }
+
+    private func sidebarWorkspace(_ draft: Binding<ItemTypeStudioDraft>) -> some View {
+        let definition = draft.wrappedValue
+        let destination = activeWorkspace(in: definition)
+        let retainedSetupID = [selectedSetupID, lastSetupID, definition.cardSetups.first?.id]
+            .compactMap { $0 }
+            .first { id in definition.cardSetups.contains { $0.id == id } }
+        return ZStack {
+            // Fields can open from a card component or the sidebar. On iPad
+            // keep the previous setup mounted so returning restores its proof.
+            if let retainedSetupID {
+                workspaceContent(.setup(retainedSetupID), draft: draft)
+                    .opacity(destination == .fields ? 0 : 1)
+                    .allowsHitTesting(destination != .fields)
+                    .accessibilityHidden(destination == .fields)
+            }
+            if destination == .fields {
+                workspaceContent(.fields, draft: draft)
+            }
+        }
+    }
+
+    private func workspaceContent(
+        _ destination: MobileStudioDestination,
+        draft: Binding<ItemTypeStudioDraft>
+    ) -> some View {
+        withSamplePicker {
+            switch destination {
+            case .fields:
+                fieldsWorkspace(draft, focus: focusedFieldID)
+            case let .setup(id):
+                if draft.wrappedValue.cardSetups.contains(where: { $0.id == id }) {
+                    MobileCardSetupDraftEditor(
+                        model: model,
+                        draft: draft.wrappedValue,
+                        cardSetupID: id,
+                        validationFocus: $validationFocus,
+                        onOpenField: openLinkedField,
+                        onEditSample: openSampleFields,
+                        initialSelectedComponentID: selectedComponentBySetup[id],
+                        onSelectionChange: { selectedComponentBySetup[id] = $0 }
+                    )
+                    .disabled(isWorking || isDraftReadOnly)
+                    // A different setup gets its own selection and proof state.
+                    .id(id)
+                } else {
+                    ContentUnavailableView("Card Setup Unavailable", systemImage: "rectangle.slash")
+                }
+            }
+        }
+    }
+
+    private func withSamplePicker<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(spacing: 0) {
+            if model.studioSampleItems.count > 1 {
+                ItemTypeStudioSamplePicker(model: model)
+                    .pickerStyle(.menu)
+                    .neoAnkiTouchTarget()
+                    .padding(.horizontal)
+                Divider()
+            }
+            content()
+        }
+    }
+
+    private func fieldsWorkspace(_ draft: Binding<ItemTypeStudioDraft>, focus: UUID?) -> some View {
+        ItemTypeStudioDataView(
+            draft: draft,
+            validationTarget: validationFocus,
+            isLocked: isDraftReadOnly || isWorking,
+            focusedFieldID: focus,
+            sampleItem: model.studioSampleItem,
+            onChangeSampleItem: model.setStudioSampleItem,
+            richTextEditor: RichSpanTextEditor.listCell
+        )
+    }
+
+    private func open(_ destination: MobileStudioDestination, focus: UUID? = nil) {
+        isNameFocused = false
+        validationFocus = nil
+        focusedFieldID = focus
+        workspace = destination
+        if case let .setup(id) = destination { lastSetupID = id }
+        if !showsSidebar {
+            linkedField = nil
+            route = .init(destination: destination)
+        }
+    }
+
+    private func openLinkedField(_ id: UUID) {
+        openFieldsFromSetup(focusing: id)
+    }
+
+    private func openSampleFields() {
+        openFieldsFromSetup(focusing: nil)
+    }
+
+    private func openFieldsFromSetup(focusing fieldID: UUID?) {
+        if showsSidebar {
+            open(.fields, focus: fieldID)
+        } else {
+            // This secondary push keeps the setup mounted so Back restores its
+            // selected content and preview state.
+            validationFocus = nil
+            linkedField = .init(fieldID: fieldID)
+        }
     }
 
     private var readOnlySection: some View {
         Section {
-            Label("Deck-provided · Read-only", systemImage: "lock")
-                .foregroundStyle(.secondary)
-            Button("Unlock for Editing…", systemImage: "lock.open") {
-                Task { await prepareUnlock() }
+            if isBuiltInLesson {
+                Label("Built-in · Read-only", systemImage: "lock")
+                    .foregroundStyle(.secondary)
+            } else {
+                Label("Deck-provided · Read-only", systemImage: "lock")
+                    .foregroundStyle(.secondary)
+                Button("Unlock for Editing…", systemImage: "lock.open") {
+                    Task { await prepareUnlock() }
+                }
+                .neoAnkiTouchTarget()
+                Button("Duplicate as Item Type…", systemImage: "plus.square.on.square") {
+                    confirmsDuplicate = true
+                }
+                .neoAnkiTouchTarget()
             }
-            .neoAnkiTouchTarget()
-            .disabled(isWorking)
-            Button("Duplicate as Item Type…", systemImage: "plus.square.on.square") {
-                confirmsDuplicate = true
-            }
-            .neoAnkiTouchTarget()
-            .disabled(isWorking)
         } footer: {
-            Text("Unlock changes this shared definition. Duplicate makes an independent editable copy.")
+            if !isBuiltInLesson {
+                Text("Unlock changes this shared definition. Duplicate makes an independent editable copy.")
+            }
         }
     }
 
@@ -459,117 +764,26 @@ struct ItemTypeStudioMobileView: View {
             }
             if let draftBinding {
                 TextField("Name", text: draftBinding.name)
-                    .focused($textFocus, equals: .name)
+                    .focused($isNameFocused)
                     .id(ItemTypeStudioValidationTarget.itemTypeName)
                     .accessibilityIdentifier("item-type-studio.name")
             }
         }
     }
 
-    private var fieldsSection: some View {
-        Section {
-            if let draftBinding {
-                ForEach(draftBinding.wrappedValue.fields) { field in
-                    fieldRow(field, draft: draftBinding)
-                        .id(ItemTypeStudioValidationTarget.field(field.id))
-                }
-                Button("Add Field", systemImage: "plus") {
-                    var draft = draftBinding.wrappedValue
-                    draft.appendNewField()
-                    draftBinding.wrappedValue = draft
-                }
-                .neoAnkiTouchTarget()
-                .accessibilityIdentifier("item-type-studio.add-field")
-                DisclosureGroup("Lists") { ItemListsEditor(draft: draftBinding, richTextEditor: RichSpanTextEditor.listCell) }
-            }
-        } header: {
-            Text("Fields")
-        } footer: {
-            Text("Removing a used field clears its Card setup mappings and requires repair before Save.")
-        }
-    }
-
-    private func fieldRow(
-        _ field: ItemTypeFieldDraft,
-        draft: Binding<ItemTypeStudioDraft>
-    ) -> some View {
-        Button { textFocus = nil; fieldRoute = .init(fieldID: field.id) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack { Text(field.name).font(.body); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
-                Text(field.type.displayName + (field.isRequired ? " · Required" : " · Optional"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).summary")
-        .accessibilityAction(named: "Move Up") { moveField(field.id, .up, draft: draft) }
-        .accessibilityAction(named: "Move Down") { moveField(field.id, .down, draft: draft) }
-        .contextMenu {
-            Button("Move Up") { moveField(field.id, .up, draft: draft) }.disabled(!draft.wrappedValue.canMoveField(field.id, .up))
-            Button("Move Down") { moveField(field.id, .down, draft: draft) }.disabled(!draft.wrappedValue.canMoveField(field.id, .down))
-        }
-    }
-
-    private func fieldEditor(_ field: ItemTypeFieldDraft, draft: Binding<ItemTypeStudioDraft>) -> some View {
-            Form {
-                Section("Field") {
-                    TextField("Field name", text: ItemTypeStudioFieldBindings.name(field.id, in: draft))
-                        .focused($textFocus, equals: .field(field.id))
-                        .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).name")
-                    Picker("Type", selection: ItemTypeStudioFieldBindings.type(field.id, in: draft)) {
-                        ForEach(FieldType.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                    }.accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).type")
-                    Toggle("Required", isOn: ItemTypeStudioFieldBindings.isRequired(field.id, in: draft))
-                }
-                Section("Order") {
-                    Button("Move Up", systemImage: "arrow.up") { moveField(field.id, .up, draft: draft) }
-                        .disabled(!draft.wrappedValue.canMoveField(field.id, .up))
-                        .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).move-up")
-                    Button("Move Down", systemImage: "arrow.down") { moveField(field.id, .down, draft: draft) }
-                        .disabled(!draft.wrappedValue.canMoveField(field.id, .down))
-                        .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).move-down")
-                }
-                Section {
-                    Button("Remove Field", role: .destructive) { prepareFieldRemoval(field.id) }
-                        .accessibilityIdentifier("item-type-studio.field.\(field.id.uuidString).remove")
-                }
-            }
-            .navigationTitle("Edit Field")
-            .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                if validationFocus == .field(field.id) { textFocus = .field(field.id) }
-            }
-        .confirmationDialog(
-            "Remove this field?",
-            isPresented: Binding(
-                get: { pendingFieldRemoval != nil },
-                set: { if !$0 { pendingFieldRemoval = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Remove Field", role: .destructive) { confirmFieldRemoval() }
-            Button("Keep Field", role: .cancel) { pendingFieldRemoval = nil }
-        } message: {
-            if let pendingFieldRemoval {
-                Text(ItemTypeStudioShellRules.fieldRemovalMessage(affectedSetupNames: pendingFieldRemoval.affectedCardSetupNames))
-            }
-        }
-
-    }
-
     @ToolbarContentBuilder
     private var studioToolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") { requestCancel() }
+            Button(isDraftReadOnly ? "Done" : "Cancel") { requestCancel() }
                 .disabled(isWorking)
                 .accessibilityIdentifier("item-type-studio.cancel")
         }
         if !isDraftReadOnly {
             ToolbarItem(placement: .confirmationAction) {
-                Button(isWorking ? "Saving…" : "Save") {
+                Button(hasUnsavedStudioChanges ? "Review & Save" : "Done") {
                     Task { await prepareSave() }
                 }
+                .keyboardShortcut(.return, modifiers: .command)
                 .disabled(isWorking)
                 .accessibilityIdentifier("item-type-studio.save")
             }
@@ -594,15 +808,13 @@ struct ItemTypeStudioMobileView: View {
         )
     }
 
-    /// Catalog selection can legitimately lag behind creation navigation. A
-    /// draft is read-only only when it is the selected included definition's
-    /// exact persisted identity; a new draft is always editable.
+    private var isBuiltInLesson: Bool {
+        model.studioDraft?.id == CourseLessonItemType.id
+    }
+
     private var isDraftReadOnly: Bool {
-        guard let draft = model.studioDraft,
-              draft.originalSnapshot != nil,
-              model.selectedItemTypeID == draft.id
-        else { return false }
-        return model.isSelectedItemTypeReadOnly
+        guard let draft = model.studioDraft, draft.originalSnapshot != nil else { return false }
+        return isBuiltInLesson || model.isReadOnlyItemType(id: draft.id)
     }
 
     private var hasUnsavedStudioChanges: Bool {
@@ -616,39 +828,6 @@ struct ItemTypeStudioMobileView: View {
         )
     }
 
-    private var saveIsDestructive: Bool {
-        pendingSave?.impact.isDestructive == true
-    }
-
-    private func moveField(
-        _ id: UUID,
-        _ direction: ItemTypeStudioFieldMoveDirection,
-        draft: Binding<ItemTypeStudioDraft>
-    ) {
-        var value = draft.wrappedValue
-        guard value.moveField(id: id, direction) else { return }
-        draft.wrappedValue = value
-    }
-
-    private func prepareFieldRemoval(_ id: UUID) {
-        guard let draft = model.studioDraft,
-              let field = draft.fields.first(where: { $0.id == id }) else { return }
-        pendingFieldRemoval = PendingFieldRemoval(
-            id: id,
-            name: field.name,
-            affectedCardSetupNames: draft.cardSetupNamesAffected(byRemovingField: id)
-        )
-    }
-
-    private func confirmFieldRemoval() {
-        guard let pendingFieldRemoval, var draft = model.studioDraft else { return }
-        _ = draft.removeField(id: pendingFieldRemoval.id)
-        model.studioDraft = draft
-        self.pendingFieldRemoval = nil
-        fieldRoute = nil
-        validationFocus = draft.validationIssues.first?.target
-    }
-
     private func prepareSave() async {
         guard let draft = model.studioDraft else { return }
         if let issue = draft.validationIssues.first {
@@ -659,8 +838,8 @@ struct ItemTypeStudioMobileView: View {
         defer { isWorking = false }
         do {
             let preparation = try await model.prepareSave()
-            if preparation.impact.requiresConfirmation {
-                pendingSave = preparation
+            if draft.isDirty || preparation.createsItemType || preparation.impact.requiresConfirmation {
+                pendingSave = .init(preparation: preparation)
             } else {
                 await commit(preparation)
             }
@@ -677,13 +856,55 @@ struct ItemTypeStudioMobileView: View {
         do {
             let saved = try await model.commitSave(preparation)
             model.requestOwnerRefresh { try await reloadLibrary() }
-            // Persistence can suspend while the user continues editing. The
-            // feature model rebases those newer edits onto the saved snapshot;
-            // close only the exact clean draft that was just saved.
+            pendingSave = nil
+            // The save can finish after a subsequent edit has already entered
+            // the draft. Close only the exact, clean saved revision.
             guard ItemTypeStudioShellRules.closesAfterSave(active: model.studioDraft, saved: saved) else { return }
             dismiss()
+        } catch let error as ItemTypeUpdateError {
+            if pendingSave == nil {
+                present(error)
+            } else if case .staleDefinition = error {
+                pendingSave?.notice = MobileAppModel.message(for: error)
+            } else {
+                await refreshSaveImpact()
+            }
+        } catch ItemTypesFeatureError.staleSavePreparation {
+            await refreshSaveImpact()
         } catch {
-            present(error)
+            if pendingSave == nil { present(error) }
+            else { pendingSave?.notice = MobileAppModel.message(for: error) }
+        }
+    }
+
+    private func refreshSaveImpact() async {
+        do {
+            let updated = try await model.prepareSave()
+            pendingSave = .init(
+                preparation: updated,
+                notice: "The library changed. Review the updated impact before saving."
+            )
+        } catch let ItemTypesFeatureError.invalidDraft(issues) {
+            pendingSave = nil
+            if let issue = issues.first { recover(from: issue) }
+        } catch {
+            if pendingSave == nil { present(error, title: "Could Not Refresh Save Impact") }
+            else { pendingSave?.notice = MobileAppModel.message(for: error) }
+        }
+    }
+
+    private func saveIndependentCopy() async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await model.makeIndependentCopyForCurrentDeck()
+            pendingSave = nil
+            workspace = nil
+            validationFocus = nil
+            focusedFieldID = nil
+            model.requestOwnerRefresh { try await reloadLibrary() }
+        } catch {
+            pendingSave?.notice = MobileAppModel.message(for: error)
         }
     }
 
@@ -696,51 +917,22 @@ struct ItemTypeStudioMobileView: View {
     private func recoverFocus(_ target: ItemTypeStudioValidationTarget) {
         switch ItemTypeStudioMobileRecovery(target) {
         case .itemTypeName:
-            validationFocus = target
-            textFocus = .name
+            validationFocus = nil
+            Task { @MainActor in
+                await Task.yield()
+                validationFocus = target
+            }
         case let .field(id):
+            open(.fields, focus: id)
             validationFocus = target
-            if fieldRoute?.fieldID != id { fieldRoute = .init(fieldID: id) }
-            Task { @MainActor in await Task.yield(); textFocus = .field(id) }
         case let .cardSetup(id):
-            routeToSetup(id, focusing: target)
-        }
-    }
-
-    /// Navigation and focus are two distinct state transitions. Publishing the
-    /// validation target after the destination mounts ensures the shared editor
-    /// observes it even when the invalid control lives in another Card setup.
-    private func routeToSetup(_ id: UUID, focusing target: ItemTypeStudioValidationTarget) {
-        validationFocus = nil
-        // A manual Back can leave navigationDestination(item:) holding its
-        // previous value. Give every programmatic push a fresh route identity
-        // so validation can reopen the same Card setup without clearing the
-        // binding first (which can pop the outer Studio on compact devices).
-        selectedCardSetupID = id
-        let route = ItemTypeStudioSetupRoute(cardSetupID: id)
-        setupRoute = route
-        Task { @MainActor in
-            await Task.yield()
-            guard setupRoute?.id == route.id else { return }
-            validationFocus = target
-        }
-    }
-
-    private func focus(_ target: ItemTypeStudioValidationTarget) {
-        switch target {
-        case .itemTypeName: textFocus = .name
-        case let .field(id):
-            if fieldRoute?.fieldID != id { fieldRoute = .init(fieldID: id) }
-            Task { @MainActor in await Task.yield(); textFocus = .field(id) }
-        case let .cardSetup(id),
-             let .component(cardSetupID: id, componentID: _),
-             let .availability(cardSetupID: id),
-             let .answerMethod(cardSetupID: id),
-             let .layout(cardSetupID: id),
-             let .recipe(cardSetupID: id, purpose: _):
-            guard selectedCardSetupID != id else { return }
-            selectedCardSetupID = id
-            setupRoute = .init(cardSetupID: id)
+            open(.setup(id))
+            // Deliver focus after the pushed or split-view editor has mounted.
+            Task { @MainActor in
+                await Task.yield()
+                guard workspace == .setup(id) else { return }
+                validationFocus = target
+            }
         }
     }
 
@@ -841,14 +1033,8 @@ struct ItemTypeStudioMobileView: View {
         errorMessage = MobileAppModel.message(for: error)
     }
 
-    private func withOptionalMotion(_ operation: () -> Void) {
-        if reduceMotionOverride ?? systemReduceMotion {
-            operation()
-        } else {
-            withAnimation(.easeInOut(duration: 0.2), operation)
-        }
-    }
 }
+
 /// Back the focused editor with SwiftUI state, writing each mutation through to
 /// the Studio draft. Computed bindings to an observable optional do not publish
 /// every nested draft mutation to a mounted navigation destination.
@@ -857,26 +1043,51 @@ private struct MobileCardSetupDraftEditor: View {
     @State private var stagedDraft: ItemTypeStudioDraft
     let cardSetupID: UUID
     @Binding var validationFocus: ItemTypeStudioValidationTarget?
+    let onOpenField: (UUID) -> Void
+    let onEditSample: () -> Void
+    let initialSelectedComponentID: UUID?
+    let onSelectionChange: (UUID?) -> Void
 
-    init(model: ItemTypesFeatureModel, draft: ItemTypeStudioDraft, cardSetupID: UUID,
-         validationFocus: Binding<ItemTypeStudioValidationTarget?>) {
+    init(
+        model: ItemTypesFeatureModel,
+        draft: ItemTypeStudioDraft,
+        cardSetupID: UUID,
+        validationFocus: Binding<ItemTypeStudioValidationTarget?>,
+        onOpenField: @escaping (UUID) -> Void,
+        onEditSample: @escaping () -> Void,
+        initialSelectedComponentID: UUID?,
+        onSelectionChange: @escaping (UUID?) -> Void
+    ) {
         self.model = model
         _stagedDraft = State(initialValue: draft)
         self.cardSetupID = cardSetupID
         _validationFocus = validationFocus
+        self.onOpenField = onOpenField
+        self.onEditSample = onEditSample
+        self.initialSelectedComponentID = initialSelectedComponentID
+        self.onSelectionChange = onSelectionChange
     }
 
     var body: some View {
-        CardSetupEditorView(draft: Binding(
-            get: { stagedDraft },
-            set: {
-                guard model.studioDraft != nil else { return }
-                stagedDraft = $0; model.studioDraft = $0
-            }
-        ), cardSetupID: cardSetupID, validationFocus: $validationFocus, presentation: .mobile)
-        .onChange(of: stagedDraft) { _, value in
-            if model.studioDraft != nil, model.studioDraft != value { model.studioDraft = value }
-        }
+        CardSetupEditorView(
+            draft: Binding(
+                get: { stagedDraft },
+                set: { updated in
+                    guard model.studioDraft != nil else { return }
+                    stagedDraft = updated
+                    model.studioDraft = updated
+                }
+            ),
+            cardSetupID: cardSetupID,
+            validationFocus: $validationFocus,
+            presentation: .mobile,
+            sampleItem: model.studioSampleItem,
+            mediaStore: model.studioSampleMediaStore,
+            onOpenField: onOpenField,
+            onEditSample: onEditSample,
+            initialSelectedComponentID: initialSelectedComponentID,
+            onSelectionChange: onSelectionChange
+        )
         .onChange(of: model.studioDraft) { _, value in
             if let value, value != stagedDraft { stagedDraft = value }
         }

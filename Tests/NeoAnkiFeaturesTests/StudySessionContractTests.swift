@@ -121,7 +121,7 @@ private func makeInteractionModel(
     }
     _ = try await store.updateItemType(itemType)
     let prompt: ContentValue = interaction == .cloze
-        ? .cloze("Prompt", blanks: [ClozeSpan(group: 0, start: 0, length: 6)])
+        ? .cloze("Prompt", blanks: [ClozeSpan(group: 0, start: 0, length: 6, hint: "question")])
         : exercise.map(ContentValue.studyExercise) ?? .text("Prompt")
     _ = try await store.createItem(
         Item(
@@ -666,7 +666,7 @@ private actor FirstStudyQueueLoadGate {
 @Test @MainActor func checkAnswerDistinguishesBlankExerciseFromExplicitOmission() async throws {
     let exercise = StudyExercise(
         mode: .target, parts: ["Start ", " and ", "."],
-        targets: [.init(allowsOmission: true), .init()], answers: [["", "stop"]]
+        targets: [.init(hint: "adverb", allowsOmission: true), .init(hint: "end the action")], answers: [["", "stop"]]
     )
     let (blank, _) = try await makeInteractionModel(.type, exercise: exercise)
     blank.submitTypedAnswer()
@@ -683,6 +683,22 @@ private actor FirstStudyQueueLoadGate {
     entered.submitTypedAnswer()
     #expect(entered.canGrade)
     #expect(entered.answerEvaluation == .correct)
+}
+
+@Test(arguments: ["", "a"], [nil, " \t"] as [String?])
+@MainActor func singleBlankSubmissionChecksOmission(keyedAnswer: String, input: String?) async throws {
+    let exercise = StudyExercise(
+        mode: .target, parts: ["I need ", " practice."],
+        targets: [.init(hint: "article", allowsOmission: true)], answers: [[keyedAnswer]]
+    )
+    let (model, _) = try await makeInteractionModel(.type, exercise: exercise)
+    if let input { model.updateExerciseTarget(0, value: input) }
+
+    model.submitTypedAnswer()
+
+    #expect(model.canGrade)
+    #expect(model.answerEvaluation == (keyedAnswer.isEmpty ? .correct : .incorrect))
+    #expect(model.reviewResponse == "No word")
 }
 
 @Test @MainActor func typedAnswersAreEvaluatedAgainstRenderedAnswer() async throws {
@@ -705,6 +721,51 @@ private actor FirstStudyQueueLoadGate {
     #expect(incorrect.answerEvaluation == .incorrect)
     await incorrect.grade(.good)
     #expect(incorrect.reviewResponse == nil)
+}
+
+@Test(arguments: ["", "fluent"], [nil, "the"] as [String?])
+@MainActor func unifiedTypedClozeUsesStandardInputAndChecksOmission(keyedAnswer: String, original: String?) async throws {
+    let (model, store) = try await makeStudyFeatureModel()
+    let cloze = FieldDef(name: "Cloze", type: .cloze)
+    let exercise = FieldDef(name: "Exercise", type: .studyExercise)
+    let answer = FieldDef(name: "Answer", type: .text, isRequired: true)
+    let template = Template(
+        name: "Typed Cloze", layout: .focus, components: [
+            .init(region: .primary, purpose: .question, source: .field(cloze.id)),
+            .init(region: .primary, purpose: .question, source: .field(exercise.id)),
+            .init(region: .secondary, purpose: .expectedAnswer, source: .field(answer.id),
+                  presentation: .init(reveal: .hiddenUntilAnswer)),
+        ], interaction: .type, skill: .init(input: .text, output: .freeResponse, operation: .apply)
+    )
+    let type = ItemType(name: "Typed Cloze", fields: [cloze, exercise, answer], templates: [template])
+    _ = try await store.createItemType(type)
+    let allowsOmission = original == nil || keyedAnswer.isEmpty
+    let content = StudyExercise(
+        mode: .target, parts: ["She speaks ", " English."],
+        targets: [.init(original: original, hint: original == nil ? "word before English" : nil,
+                        allowsOmission: allowsOmission)], answers: [[keyedAnswer]]
+    )
+    let fields = [
+        FieldValue(fieldID: exercise.id, value: .studyExercise(content)),
+        FieldValue(fieldID: answer.id, value: .text(keyedAnswer.isEmpty ? "No word" : keyedAnswer)),
+    ]
+    _ = try await store.createItem(Item(itemTypeID: type.id, fields: fields))
+    await model.start()
+
+    let card = try #require(model.currentCard)
+    #expect(card.standaloneStudyExercise == nil)
+    #expect(card.typedClozeExercise == content)
+    #expect(StudyResponseEvaluator.acceptedAnswers(for: card) == [keyedAnswer])
+    let presentation = StudySessionPresentation(session: model, gradingMode: .standard)
+    #expect(presentation.footer == .primaryAction(title: "Check Answer"))
+    #expect(presentation.typedResponseFocus?.field == .answer)
+
+    if !allowsOmission { model.updateTypedAnswer(keyedAnswer) }
+    model.performPrimaryAction()
+
+    #expect(model.canGrade)
+    #expect(model.answerEvaluation == (allowsOmission && !keyedAnswer.isEmpty ? .incorrect : .correct))
+    #expect(model.reviewResponse == (allowsOmission ? "No word" : keyedAnswer))
 }
 
 @Test @MainActor func answerReviewDoesNotInventAnUnsubmittedResponse() async throws {
@@ -1133,7 +1194,7 @@ private actor FirstStudyQueueLoadGate {
                     fieldID: clozeField.id,
                     value: .cloze(
                         "The capital is Paris.",
-                        blanks: [ClozeSpan(group: 1, start: 15, length: 5)]
+                        blanks: [ClozeSpan(group: 1, start: 15, length: 5, hint: "French city")]
                     )
                 ),
             ]
@@ -1229,8 +1290,8 @@ private actor FirstStudyQueueLoadGate {
                     value: .cloze(
                         "Alpha Beta",
                         blanks: [
-                            ClozeSpan(group: 0, start: 0, length: 5),
-                            ClozeSpan(group: 1, start: 6, length: 4),
+                            ClozeSpan(group: 0, start: 0, length: 5, hint: "first Greek letter"),
+                            ClozeSpan(group: 1, start: 6, length: 4, hint: "second Greek letter"),
                         ]
                     )
                 ),

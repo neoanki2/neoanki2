@@ -1,0 +1,27 @@
+name = "neoanki-examples"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[ai]
+binding = "AI"
+
+[vars]
+REQUESTS_PER_DAY = "1000"
+
+[[ratelimits]]
+name = "EXAMPLE_RATE_LIMIT"
+namespace_id = "42601"
+simple = { limit = 12, period = 60 }
+
+[[durable_objects.bindings]]
+name = "EXAMPLE_QUOTA"
+class_name = "ExampleQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ExampleQuota"]
+
+[observability]
+enabled = false

@@ -95,7 +95,8 @@ public final class StudyFeatureModel: Identifiable {
         }
         switch currentCard?.response {
         case .type:
-            return typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : typedAnswer
+            if !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return typedAnswer }
+            return currentCard?.typedClozeExercise != nil && answerEvaluation != nil ? "No word" : nil
         case .choose:
             return selectedChoice
         case .arrange:
@@ -499,11 +500,16 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     public func submitTypedAnswer() {
-        if !isAnswerRevealed, let exercise = currentCard?.studyExercise, exercise.mode != .choose {
+        if !isAnswerRevealed, let exercise = currentCard?.standaloneStudyExercise, exercise.mode != .choose {
             let response: [String]
             if exercise.mode == .target {
+                if exercise.usesBlankSubmissionForOmission,
+                   exerciseTargets[0, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    learningTime.interaction()
+                    exerciseTargets[0] = ""
+                }
                 response = exercise.targets.indices.compactMap { exerciseTargets[$0] }
-                // The explicit "No word" choice is a response, even though its stored value is empty.
+                // An omission is stored as an empty string. Unanswered gaps have no value.
                 guard response.contains(where: { $0.isEmpty || !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
                     revealAnswer()
                     return
@@ -534,7 +540,8 @@ public final class StudyFeatureModel: Identifiable {
             recoverFromMissingAnswer()
             return
         }
-        guard !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard card.typedClozeExercise?.usesBlankSubmissionForOmission == true
+                || !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             revealAnswer()
             return
         }
@@ -1277,7 +1284,11 @@ public final class StudyFeatureModel: Identifiable {
         guard let draft, let card = currentCard, card.id == draft.cardID else { return }
         typedAnswer = draft.typedAnswer
         if let exercise = card.studyExercise {
-            exerciseTargets = draft.exerciseTargets.filter { exercise.targets.indices.contains($0.key) }
+            if card.typedClozeExercise != nil {
+                if typedAnswer.isEmpty { typedAnswer = draft.exerciseTargets[0] ?? "" }
+            } else {
+                exerciseTargets = draft.exerciseTargets.filter { exercise.targets.indices.contains($0.key) }
+            }
         }
         if let choice = draft.selectedChoice, choiceOptions.contains(choice) {
             selectedChoice = choice

@@ -236,6 +236,9 @@ on this device; otherwise the default or sole attached type is selected. Use
 **Use another type…** for common types or deliberate linked reuse from another deck.
 
 Open **Deck Settings → Manage Item Types** to manage attachments and the default.
+The alphabetical **Item Types** catalog lists each definition once. A type can
+appear in several deck pickers through attachments, even though it has one
+catalog entry.
 Subdecks inherit their parent's choices unless **Use parent’s types** is turned
 off. Removing an attachment changes future authoring choices; it does not remove
 items, generated cards, maturity state, or review history. Moving an item keeps

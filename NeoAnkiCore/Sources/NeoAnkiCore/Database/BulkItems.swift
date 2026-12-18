@@ -125,7 +125,7 @@ public extension ItemStore {
         guard !replacements.isEmpty, replacements.count <= 500 else {
             throw DatabaseError.invalidItem("A reconciliation must contain between 1 and 500 items.")
         }
-        try ItemTypeValidation.validate(updatedItemType)
+        try ItemTypeValidation.validateAuthoring(updatedItemType, preserving: expectedItemType)
 
         let updatedFields = Dictionary(
             uniqueKeysWithValues: updatedItemType.fields.map { ($0.id, $0) }
@@ -427,7 +427,7 @@ public extension ItemStore {
            try await database.fetchDeck(id: deckID) == nil {
             throw DatabaseError.deckNotFound(deckID)
         }
-        try validate(item, against: itemType)
+        try validate(item, against: itemType, preserving: previous)
         return (
             item,
             CardGenerator.cards(

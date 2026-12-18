@@ -161,7 +161,8 @@ limits saved directly on the moved deck remain with it.
 Deck-included item types affect which fields and Card setups are offered while
 authoring; they do not create a separate allowance. New cards generated from
 those types consume the destination deck's existing daily allowance in the
-same way as cards from ordinary Item Types.
+same way as cards from types available everywhere. Several decks can share a
+definition while keeping separate daily limits.
 
 A new card consumes one slot when you grade it for the first time, including
 **Again**. Ending a session before grading does not consume a slot. Undoing that

@@ -690,7 +690,7 @@ struct MobileStudyScreen {
             defer { journey.cleanup() }
             let session = try await journey.study()
             let card = try #require(session.currentCard)
-            let exercise = try #require(card.standaloneStudyExercise)
+            let exercise = try #require(card.studyExercise)
             #expect(exercise.mode.title == title)
             // Typed-target cards show no instruction; the gap field's label names the response.
             #expect(StudyExerciseCard.heading(for: exercise) == (exercise.mode == .target ? nil : title))
@@ -700,13 +700,17 @@ struct MobileStudyScreen {
                 let labels = exercise.options.map(\.label)
                 #expect(screen.chrome.showsFooter)
                 #expect(screen.chrome.footer == .choices(labels, StudyChoiceArrangement(labels: labels)))
+            } else if exercise.mode == .rewrite {
+                #expect(card.standaloneStudyExercise == nil)
+                #expect(screen.chrome.showsFooter)
+                #expect(screen.chrome.footer == .primaryAction(title: "Check Answer"))
             } else {
                 #expect(!screen.chrome.showsFooter, "Grades stay hidden until the exercise is checked")
                 #expect(screen.chrome.footer == .exerciseOwnsControls)
             }
             switch mode {
             case "target":
-                #expect(exercise.targets.first?.allowsOmission == true, "No word must be offered")
+                #expect(exercise.usesBlankSubmissionForOmission)
                 #expect(StudyExerciseControls.targetLabel(exercise, index: 0) == "Missing word or phrase")
                 session.updateExerciseTarget(0, value: "the")
                 session.submitTypedAnswer()

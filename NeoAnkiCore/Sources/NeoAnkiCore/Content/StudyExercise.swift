@@ -16,11 +16,18 @@ public struct StudyExercise: Codable, Equatable, Sendable {
 
     public struct Target: Codable, Equatable, Sendable {
         public var original: String?
+        public var hint: String?
         public var choices: [String]
         public var allowsOmission: Bool
 
-        public init(original: String? = nil, choices: [String] = [], allowsOmission: Bool = false) {
+        public var hasCue: Bool {
+            if let original { return ClozeValidation.isCue(original) }
+            return ClozeValidation.isCue(hint) || choices.contains { ClozeValidation.isCue($0) }
+        }
+
+        public init(original: String? = nil, hint: String? = nil, choices: [String] = [], allowsOmission: Bool = false) {
             self.original = original
+            self.hint = hint
             self.choices = choices
             self.allowsOmission = allowsOmission
         }
@@ -45,6 +52,18 @@ public struct StudyExercise: Codable, Equatable, Sendable {
     public var answers: [[String]]
     public var correctOptionID: String?
 
+    public var usesBlankSubmissionForOmission: Bool {
+        mode == .target && targets.count == 1 && targets[0].allowsOmission
+    }
+
+    public var isTypedClozeExercise: Bool {
+        mode == .target && targets.count == 1 && targets[0].choices.isEmpty
+    }
+
+    public var hasUncuedTargets: Bool {
+        mode == .target && targets.contains { !$0.hasCue }
+    }
+
     public init(
         mode: Mode, prompt: String = "", parts: [String] = [], targets: [Target] = [],
         options: [Choice] = [], answers: [[String]] = [], correctOptionID: String? = nil
@@ -64,6 +83,8 @@ public struct StudyExercise: Codable, Equatable, Sendable {
             let target = targets[index]
             if let original = target.original {
                 text += "‹\(original)›"
+            } else if let hint = target.hint {
+                text += "[\(hint)]"
             } else if targets.count == 1 {
                 text += "[…]"
             } else {
@@ -87,7 +108,9 @@ public struct StudyExercise: Codable, Equatable, Sendable {
                         nonempty(answer) || (answer.isEmpty && target.allowsOmission)
                     }
                 }
-                && targets.allSatisfy { target in target.choices.allSatisfy(nonempty) }
+                && targets.allSatisfy { target in
+                    (target.hint.map(nonempty) ?? true) && target.choices.allSatisfy(nonempty)
+                }
         case .rewrite:
             valid = nonempty(prompt) && parts.isEmpty && targets.isEmpty
                 && options.isEmpty && correctOptionID == nil && !answers.isEmpty
@@ -135,11 +158,26 @@ public struct StudyExercise: Codable, Equatable, Sendable {
 }
 
 public extension DueCard {
+    var typedClozeExercise: StudyExercise? {
+        guard let fields = itemType.typedClozePromptFields(in: template),
+              studyItem.isFieldEmpty(fields.cloze),
+              case let .studyExercise(exercise)? = studyItem.value(for: fields.exercise),
+              exercise.isTypedClozeExercise else { return nil }
+        return exercise
+    }
+
     var studyExercise: StudyExercise? {
         for value in SideContent.values(for: .question, in: template, from: item) {
             if case let .studyExercise(exercise) = value { return exercise }
         }
         return nil
+    }
+
+    var composedTypedExercise: StudyExercise? {
+        guard response == .type else { return nil }
+        if let exercise = typedClozeExercise { return exercise }
+        guard let exercise = studyExercise, exercise.mode == .rewrite else { return nil }
+        return exercise
     }
 
     /// Keep a visual question in the ordinary card composition while using
@@ -154,6 +192,6 @@ public extension DueCard {
     }
 
     var standaloneStudyExercise: StudyExercise? {
-        composedChoiceExercise == nil ? studyExercise : nil
+        composedChoiceExercise == nil && composedTypedExercise == nil ? studyExercise : nil
     }
 }

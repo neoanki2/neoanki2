@@ -279,30 +279,14 @@ struct TemplatesView: View {
                     )
                 } else {
                     List(selection: selection) {
-                        if !model.itemTypes.isEmpty {
-                            Section(model.destinationDeckID == nil ? "Available Everywhere" : "This Deck") {
-                                ForEach(model.itemTypes) { itemType in
-                                    itemTypeRow(itemType).tag(itemType.id)
+                        ForEach(model.catalogItemTypes) { itemType in
+                            itemTypeRow(itemType)
+                                .tag(itemType.id)
+                                .contextMenu {
+                                    ItemTypeCatalogPlacementActions(model: model, itemTypeID: itemType.id) {
+                                        actionError = $0.localizedDescription
+                                    }
                                 }
-                            }
-                        }
-                        IncludedItemTypesSection(model: model) { type in
-                            itemTypeRow(type).tag(type.id)
-                        }
-                        if !model.needsOrganization.isEmpty {
-                            DisclosureGroup("Needs Organization") {
-                                ForEach(model.needsOrganization) { type in
-                                    itemTypeRow(type).tag(type.id)
-                                        .contextMenu {
-                                            Button("Make Available Everywhere") { model.selectItemType(id: type.id); Task { do { try await model.makeSelectedTypeAvailableEverywhere() } catch { actionError = error.localizedDescription } } }
-                                            Menu("Attach to Deck") {
-                                                ForEach(model.decks) { deck in
-                                                    Button(deck.name) { model.selectItemType(id: type.id); Task { do { try await model.attachSelectedType(to: deck.id) } catch { actionError = error.localizedDescription } } }
-                                                }
-                                            }
-                                        }
-                                }
-                            }
                         }
                     }
                     .listStyle(.sidebar)

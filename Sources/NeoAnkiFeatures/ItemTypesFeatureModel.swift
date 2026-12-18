@@ -91,6 +91,7 @@ public struct ItemTypeStudioSaveImpact: Sendable, Equatable {
     public let generatedCardRetirementCount: Int
     public let persistentSpokenResponseCount: Int
     public let cardCreationPreview: CardCreationPreview?
+    public let removedSharedRows: [String]
 
     public init(
         removedFields: [FieldDef],
@@ -100,10 +101,12 @@ public struct ItemTypeStudioSaveImpact: Sendable, Equatable {
         generatedCardRetirementCount: Int,
         persistentSpokenResponseCount: Int,
         linkedDeckPaths: [String] = [],
-        cardCreationPreview: CardCreationPreview? = nil
+        cardCreationPreview: CardCreationPreview? = nil,
+        removedSharedRows: [String] = []
     ) {
         self.linkedDeckPaths = linkedDeckPaths
         self.cardCreationPreview = cardCreationPreview
+        self.removedSharedRows = removedSharedRows
         self.removedFields = removedFields
         self.changedFields = changedFields
         self.schemaChange = schemaChange
@@ -119,6 +122,7 @@ public struct ItemTypeStudioSaveImpact: Sendable, Equatable {
     /// must not be inferred only from removed Card setups.
     public var isDestructive: Bool {
         !removedFields.isEmpty
+            || !removedSharedRows.isEmpty
             || !removedCardSetups.isEmpty
             || generatedCardRetirementCount > 0
             || persistentSpokenResponseCount > 0
@@ -128,6 +132,7 @@ public struct ItemTypeStudioSaveImpact: Sendable, Equatable {
     public var requiresConfirmation: Bool {
         cardCreationPreview.map { $0.added > 0 || $0.retired > 0 } == true
             || linkedDeckPaths.count > 1
+            || !removedSharedRows.isEmpty
             || schemaChange.requiresConfirmation
             || !removedCardSetups.isEmpty
             || generatedCardRetirementCount > 0
@@ -184,11 +189,33 @@ public final class ItemTypesFeatureModel {
     public private(set) var loadState: ItemTypesFeatureLoadState = .loading
     public private(set) var selectedItemTypeID: UUID?
     public var studioDraft: ItemTypeStudioDraft?
+    public private(set) var studioSampleItems: [Item] = []
+    public private(set) var studioSampleMediaStore: MediaStore?
+    public var selectedStudioSampleID: UUID?
+    public var studioSampleItem: Item? {
+        studioSampleItems.first { $0.id == selectedStudioSampleID } ?? studioSampleItems.first
+    }
+    @ObservationIgnored private var studioSampleTask: Task<Void, Never>?
     public private(set) var decks: [DeckSummary] = []
     public var destinationDeckID: UUID?
     public var creationDeckID: UUID?
     public var createsSharedType = true
     public private(set) var needsOrganization: [ItemType] = []
+    /// One row per definition, even when several decks link the same type.
+    /// The catalog's deck scope is already applied when its sources are loaded.
+    public var catalogItemTypes: [ItemType] {
+        let types = itemTypes + includedItemTypeGroups.flatMap(\.itemTypes) + needsOrganization
+        var seen = Set<UUID>()
+        return types.filter { seen.insert($0.id).inserted }.sorted { lhs, rhs in
+            let order = lhs.name.localizedStandardCompare(rhs.name)
+            return order == .orderedSame ? lhs.id.uuidString < rhs.id.uuidString : order == .orderedAscending
+        }
+    }
+
+    public func needsCatalogPlacement(id: UUID) -> Bool {
+        needsOrganization.contains { $0.id == id }
+    }
+
     public var hasCatalogTypes: Bool {
         !itemTypes.isEmpty || !includedItemTypeGroups.isEmpty || !needsOrganization.isEmpty
     }
@@ -269,6 +296,7 @@ public final class ItemTypesFeatureModel {
     public func beginCreatingItemType(id: UUID = UUID(), starter: ItemTypeStarter) {
         if let destinationDeckID { creationDeckID = destinationDeckID }
         selectedItemTypeID = nil
+        clearStudioSample()
         studioDraft = starter.makeDraft(id: id)
     }
 
@@ -276,11 +304,42 @@ public final class ItemTypesFeatureModel {
     public func beginEditingSelectedItemType() -> Bool {
         guard let selectedItemType else { return false }
         studioDraft = ItemTypeStudioDraft(itemType: selectedItemType)
+        loadStudioSample(for: selectedItemType.id)
         return true
     }
 
     public func discardStudioDraft() {
+        clearStudioSample()
         studioDraft = nil
+    }
+
+    public func setStudioSampleItem(_ item: Item) {
+        guard studioDraft?.id == item.itemTypeID,
+              let index = studioSampleItems.firstIndex(where: { $0.id == item.id }) else { return }
+        studioSampleItems[index] = item
+    }
+
+    private func clearStudioSample() {
+        studioSampleTask?.cancel()
+        studioSampleTask = nil
+        studioSampleItems = []
+        selectedStudioSampleID = nil
+        studioSampleMediaStore = nil
+    }
+
+    private func loadStudioSample(for itemTypeID: UUID) {
+        clearStudioSample()
+        guard let source = library as? any LibraryItemTypeStudioSampling else { return }
+        let mediaSource = library as? any LibraryBootstrapping
+        studioSampleTask = Task { [weak self] in
+            async let samples = try? source.studioSampleItems(itemTypeID: itemTypeID)
+            async let media = mediaSource?.mediaStore()
+            let (items, store) = await (samples, media)
+            guard !Task.isCancelled, self?.studioDraft?.id == itemTypeID else { return }
+            self?.studioSampleItems = items ?? []
+            self?.studioSampleMediaStore = store
+            self?.studioSampleTask = nil
+        }
     }
 
     /// Validates the entire candidate and obtains every persistence impact
@@ -320,6 +379,16 @@ public final class ItemTypesFeatureModel {
         )
         let updatedFields = Dictionary(uniqueKeysWithValues: candidate.fields.map { ($0.id, $0) })
         let removedFields = original.fields.filter { updatedFields[$0.id] == nil }
+        let removedSharedRows = original.lists.compactMap { previous -> String? in
+            guard let rows = previous.sharedRows, !rows.isEmpty else { return nil }
+            let updatedRows = candidate.lists.first { $0.id == previous.id }?.sharedRows ?? []
+            let retained = Set(updatedRows.map(\.id))
+            let removed = rows.filter { !retained.contains($0.id) }
+            guard !removed.isEmpty else { return nil }
+            let labels = removed.prefix(3).map { PracticeProgression.rowLabel($0, in: previous) }.joined(separator: ", ")
+            let more = removed.count > 3 ? " and \(removed.count - 3) more" : ""
+            return "\(previous.name) · \(labels)\(more)"
+        }
         let changedFields = original.fields.compactMap { previous -> ItemTypeStudioFieldUpdate? in
             guard let updated = updatedFields[previous.id], updated != previous else { return nil }
             return ItemTypeStudioFieldUpdate(previous: previous, updated: updated)
@@ -348,7 +417,8 @@ public final class ItemTypesFeatureModel {
                 generatedCardRetirementCount: authorization.expectedGeneratedCardRetirementCount,
                 persistentSpokenResponseCount: authorization.expectedStudyResponseDeletionCount,
                 linkedDeckPaths: linkedPaths,
-                cardCreationPreview: authorization.cardCreationPreview
+                cardCreationPreview: authorization.cardCreationPreview,
+                removedSharedRows: removedSharedRows
             ),
             updateAuthorization: authorization
         )
@@ -497,6 +567,11 @@ public final class ItemTypesFeatureModel {
         committedTypes.removeValue(forKey: selectedItemTypeID)
         itemTypes.removeAll { $0.id == selectedItemTypeID }
         needsOrganization.removeAll { $0.id == selectedItemTypeID }
+        includedItemTypeGroups = includedItemTypeGroups.compactMap { group in
+            let types = group.itemTypes.filter { $0.id != selectedItemTypeID }
+            guard !types.isEmpty else { return nil }
+            return IncludedItemTypeGroup(rootDeck: group.rootDeck, deckPath: group.deckPath, itemTypes: types)
+        }
         self.selectedItemTypeID = itemTypes.first?.id ?? needsOrganization.first?.id
         scheduleCatalogRefresh()
         loadState = .ready
@@ -514,6 +589,7 @@ public final class ItemTypesFeatureModel {
         let copy = try await library.createItemType(source.duplicated(), deckID: targetDeckID, availableEverywhere: targetDeckID == nil)
         installCommittedType(copy)
         studioDraft = ItemTypeStudioDraft(itemType: copy)
+        loadStudioSample(for: copy.id)
         scheduleCatalogRefresh()
     }
 

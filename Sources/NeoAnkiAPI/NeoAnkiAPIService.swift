@@ -3006,7 +3006,7 @@ public actor NeoAnkiAPIService {
             input,
             id: try input.id.map { try parseUUID($0, pointer: "/id") } ?? UUID()
         )
-        try ItemTypeValidation.validate(itemType)
+        try ItemTypeValidation.validateAuthoring(itemType)
         return APIResponse(status: 204)
     }
 
@@ -3025,7 +3025,7 @@ public actor NeoAnkiAPIService {
             throw APIServiceError.validation("The body id must match the route id.", pointer: "/id")
         }
         let proposed = try domainItemType(input, id: id)
-        try ItemTypeValidation.validate(proposed)
+        try ItemTypeValidation.validateAuthoring(proposed, preserving: current)
         let requestHash = try APIJSON.canonicalRequestHash(
             method: request.method, path: request.path, body: request.body
         )
@@ -3939,11 +3939,25 @@ public actor NeoAnkiAPIService {
             guard supplied.isSubset(of: names) else {
                 throw ImportError.unknownField(supplied.subtracting(names).sorted().first ?? "unknown")
             }
-            for field in itemType.fields where field.isRequired {
+            for field in itemType.fields {
                 let text = row.fieldValues[field.name]
                 let structured = row.structuredFields[field.name]
-                guard text?.isEmpty == false || structured != nil else {
+                if field.isRequired, text?.isEmpty != false, structured == nil {
                     throw DatabaseError.requiredFieldEmpty(field.name)
+                }
+                let needsCue: Bool
+                switch structured {
+                case let .cloze(sentence, blanks):
+                    needsCue = ClozeValidation.hasUncuedBlanks(text: sentence, blanks: blanks)
+                case .text where field.type == .studyExercise, nil where field.type == .studyExercise:
+                    let input: String?
+                    if case let .text(value) = structured { input = value } else { input = text }
+                    needsCue = input.flatMap { try? StudyExercise(editorText: $0) }?.hasUncuedTargets == true
+                default:
+                    needsCue = false
+                }
+                if needsCue {
+                    throw DatabaseError.invalidItem("Add a cue for each cloze gap in “\(field.name)”.")
                 }
             }
         }

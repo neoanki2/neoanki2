@@ -284,7 +284,7 @@ enum MacJourneyScenarioSeeder {
                         fieldID: BuiltInItemTypes.clozeTextFieldID,
                         value: .cloze(
                             "The capital of France is Paris.",
-                            blanks: [ClozeSpan(group: 1, start: 25, length: 5)]
+                            blanks: [ClozeSpan(group: 1, start: 25, length: 5, hint: "city")]
                         )
                     ),
                     FieldValue(

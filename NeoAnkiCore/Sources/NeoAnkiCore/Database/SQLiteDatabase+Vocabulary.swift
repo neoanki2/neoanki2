@@ -135,6 +135,7 @@ extension SQLiteDatabase {
             }
             let type = try vocabularySetType(withMedia: !VocabularySet.acceptsExamples(item))
             try ItemStore.validateContent(item, against: type)
+            try ItemStore.validateClozeCues(item, against: type)
             let cards = CardGenerator.cards(for: item, type: type, now: now, deterministicIDs: true)
             try insertItemWithCards(item, cards: cards, createdAt: now, updatedAt: now, mediaDescriptors: mediaDescriptors)
             for card in cards { _ = try ensureSchedulerCardHistory(cardID: card.id, now: now) }
@@ -173,6 +174,7 @@ extension SQLiteDatabase {
                   VocabularySet.acceptsExamples(target),
                   let row = VocabularySet.examples.rows(in: candidate).first else { throw VocabularySetError.idConflict }
             let type = try vocabularySetType()
+            let previous = target
             var rows = VocabularySet.examples.rows(in: target)
             if let existing = rows.first(where: { $0.id == row.id }) {
                 guard existing == row else { throw VocabularySetError.idConflict }
@@ -182,6 +184,7 @@ extension SQLiteDatabase {
             target.fields.removeAll { $0.fieldID == VocabularySet.examples.id }
             target.fields.append(FieldValue(fieldID: VocabularySet.examples.id, value: .rows(rows)))
             try ItemStore.validateContent(target, against: type)
+            try ItemStore.validateClozeCues(target, against: type, preserving: previous)
             let cards = CardGenerator.cards(for: target, type: type, now: now, deterministicIDs: true)
             try updateItemWithMediaWithoutTransaction(target, desiredCards: cards, updatedAt: now, mediaDescriptors: [:])
             for card in try fetchCards(for: itemID) { _ = try ensureSchedulerCardHistory(cardID: card.id, now: now) }
@@ -310,7 +313,7 @@ extension SQLiteDatabase {
 
         struct Candidate {
             let card: Card
-            let fingerprint: String
+            let prompts: VocabularySet.ReviewPrompts
             let importedPrompt: String?
             let evidence: Int
             let canBeMature: Bool
@@ -321,12 +324,12 @@ extension SQLiteDatabase {
             guard let type = byID[item.itemTypeID], let term = VocabularySet.term(in: item) else { continue }
             var row = VocabularyEvidence(term: term)
             for card in cardsByItem[item.id] ?? [] {
-                guard let fingerprint = VocabularySet.prompt(for: card, item: item, type: type) else { continue }
+                guard let prompts = VocabularySet.reviewPrompts(for: card, item: item, type: type) else { continue }
                 if !card.isSuspended { row.hasCards = true }
                 let canBeMature = card.memory.phase == .review && card.memory.stability.isFinite
                     && card.memory.stability >= CardMaturityStatus.maintainingStabilityDays
                 guard !card.isSuspended || canBeMature else { continue }
-                candidates.append(.init(card: card, fingerprint: fingerprint,
+                candidates.append(.init(card: card, prompts: prompts,
                                         importedPrompt: VocabularySet.importedPrompt(for: card, item: item, type: type),
                                         evidence: evidence.count, canBeMature: canBeMature))
             }
@@ -342,7 +345,7 @@ extension SQLiteDatabase {
             guard candidate.canBeMature else { continue }
             card.isSuspended = false
             let current = reviews.reversed().prefix {
-                ($0.vocabularyPrompt ?? candidate.importedPrompt) == candidate.fingerprint
+                candidate.prompts.matches($0.vocabularyPrompt ?? candidate.importedPrompt)
             }
             guard CardMaturityStatus.evaluate(card: card, reviews: Array(current)) == .maintaining else { continue }
             if VocabularySet.isProduction(card.templateID) {

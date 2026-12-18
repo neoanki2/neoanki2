@@ -121,7 +121,7 @@ import Testing
         #expect(EditorDecisionState.dismissalDecision(initial: initial, current: changed) == .dismiss)
     }
 
-    @Test(arguments: ["valid", "none", "overlap", "negative", "past-end", "zero-length", "unicode"])
+    @Test(arguments: ["valid", "none", "overlap", "negative", "past-end", "zero-length", "unicode", "uncued"])
     func draftClozeAcceptanceAgreesWithPersistenceValidation(scenario: String) {
         let field = FieldDef(name: "Cloze", type: .cloze, isRequired: true)
         let type = ItemType(name: "Editor", fields: [field], templates: [])
@@ -133,14 +133,18 @@ import Testing
         case "negative": blanks = [.init(group: 1, start: -1, length: 1)]
         case "past-end": blanks = [.init(group: 1, start: 9, length: 2)]
         case "zero-length": blanks = [.init(group: 1, start: 0, length: 0)]
-        case "unicode": blanks = [.init(group: 1, start: 2, length: 1)]
-        default: blanks = [.init(group: 1, start: 0, length: 5)]
+        case "unicode": blanks = [.init(group: 1, start: 2, length: 1, hint: "organ of thought")]
+        case "uncued": blanks = [.init(group: 1, start: 0, length: 5)]
+        default: blanks = [.init(group: 1, start: 0, length: 5, hint: "first Greek letter")]
         }
         var draft = ItemEditorState.empty(for: type)
         draft.fieldText[field.id] = text
         draft.fieldClozeBlanks[field.id] = blanks
         let coreAccepts: Bool
-        do { try ClozeValidation.validate(text: text, blanks: blanks); coreAccepts = true }
+        do {
+            try ClozeValidation.validate(text: text, blanks: blanks)
+            coreAccepts = !ClozeValidation.hasUncuedBlanks(text: text, blanks: blanks)
+        }
         catch { coreAccepts = false }
         #expect(ItemEditorState.canSave(draft, itemType: type) == coreAccepts,
                 "Editor must not offer Save for cloze content persistence rejects: \(scenario)")

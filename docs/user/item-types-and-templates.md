@@ -152,19 +152,20 @@ from its masks or groups, so an image without masks does not yet produce cards.
 See [Images and image occlusion](../content-and-media/) for attachment,
 replacement, and mask-editing steps.
 
-On Mac, Studio takes over the Item Types window while a draft is open. The
-library navigator and its Done action return after Save or Cancel with the
-previous item type still selected. One compact rail contains the item-type
-name, **Card setups**, then **Fields**; the selected card remains visible in the
-main canvas without scrolling.
+On Mac and wide iPad windows, **Fields** and the Card setups sit beside the
+workspace. In a compact window or on iPhone, choose a destination to open it.
+The whole type remains one draft when you switch destinations.
 
-Select content directly on the card to highlight it and open its contextual
-controls. At the default window width, use the labeled **Inspector** button for
-setup, selected-content, and Advanced settings. On a wide window, the same
-inspector stays open as a trailing pane. On iPhone and iPad, select a Card setup
-to push the existing stacked editor at the device's adaptive width. System Back
-returns to the complete item-type draft without saving it; use the draft's
-top-level **Save** or **Cancel** action when the whole definition is ready.
+Each Card setup has three sections:
+
+- **Compose** controls which content appears on the card and where.
+- **Response** controls the prompt, the learner's response, and the layout.
+- **Generation** controls which cards are created and when new cards can start.
+
+In **Fields**, a single value belongs to each item. A **Repeatable Field**
+defines columns for rows entered on each item. A **Shared List** includes rows
+defined once for the item type. Adding rows does not create card variants
+until a setup uses the list in **Generation**.
 
 For each field, set:
 
@@ -185,15 +186,17 @@ setup cannot be removed because every item type must be able to generate a
 card. The built-in **Lesson** type is the one exception; see
 [Use item types included with decks](#use-item-types-included-with-decks).
 
-Save stays reachable when the draft is invalid. Choosing it explains the
+**Review & Save** stays reachable when the draft is invalid. Choosing it explains the
 problems and moves focus to the first field, Card setup, content entry, or
-Advanced rule that needs attention. Cancel closes an untouched existing
+generation rule that needs attention. For a valid draft, the review shows cards
+kept, added, or retired and any affected decks, field values, or recordings.
+Cancel closes an untouched existing
 definition directly. A new item type always asks before discarding its new
 identity and prefilled setup; edited definitions ask when they have unsaved work.
 
 ## Fill a static layout
 
-Choose **Prompt** for the format the learner sees. **Standard** displays the
+In **Response**, choose **Prompt** for the format the learner sees. **Standard** displays the
 mapped content. **Cloze** hides the selected group of blanks. **Image Occlusion**
 covers the selected masks.
 
@@ -203,12 +206,12 @@ selected Cloze blank, or the answer text attached to the selected image masks.
 Standard prompts can also use **Choose**, **Arrange**, **Record**, or **Audio
 Submission**.
 
-Choose fields for Question and Answer in the Inspector, then fill any empty
-named hole directly on the canvas: **Instruction**, **Question**, **Media**,
-**Context**, and **Answer**. Use **Add content** when a filled hole needs another
-entry. A source can be a compatible field or **Fixed text**, such as
-“Translate:” or “Explain why:”. Source pickers are searchable when the type has
-many fields.
+In **Compose**, use **Add content** to choose a placement and source. A source
+can be an item field, a column from a list used by this setup, or **Fixed text**.
+Select content on the card to get its source and actions in the strip below.
+Use **Move** or drag content to change its order. In **Focus**, you can reorder
+content across placements on the same side. Spatial layouts use named
+placements.
 
 Choose one of five code-owned layouts:
 
@@ -242,34 +245,24 @@ composition; it does not scroll the template, and scales text only when
 therefore cannot move session actions offscreen or embed them in the authored
 card composition.
 
-[![A fillable Card setup wireframe]({{ site.baseurl }}/assets/screenshots/template-editor.png)]({{ site.baseurl }}/assets/screenshots/template-editor.png)
+Use **Order** to select content that is hidden or empty for the sample.
+**Preview** shows the rendered card without selection controls. Switch between
+**Front** and **Revealed** to see how the card changes. An Audio Submission
+setup has no revealed answer.
 
-A hole can contain more than one entry. Select an entry, then use the Inspector
-to change its source, move it, duplicate it, or remove it; dragging is not
-required. **Show Answer** switches the same canvas from question to revealed
-state. Expected answers stay concealed before reveal even if an unusual older
-definition placed them in another region.
+Choose **Edit content** in the control strip to change only the selected entry.
+You can change its source, edit fixed text, show the field name as a caption,
+and configure reveal or playback when available.
 
-Playback appears only for compatible media. Reveal and blur controls appear
-for content that supports them, and Fixed text can be edited in the Inspector.
-
-An entry can show its field's name as a small caption above the content, for
-example **Meaning** above a definition. VoiceOver reads a short value together
-with its caption. Card setups from a portable deck or the local API can turn
-this on; the Card setup editor has no control for it yet. A deck that uses
-field captions exports as portable deck version 12.
-The canvas uses deterministic placeholders rather than personal item content
-or media and never grades, records, or saves a response.
-
-Older definitions may contain valid placements that do not correspond to a
-named hole. They remain ordered under **Additional content** and round-trip
-unchanged. Only **Move into named hole** converts one of those entries to the
-current canonical placement.
+Studio uses an item from the library when one is available. You can try
+different sample values in **Fields** without editing the saved item, and
+preview generated list combinations, blanks, or masks. Studio previews do
+not grade, record, or save a response.
 
 ## Choose an Answer method
 
-**Add Card Setup** immediately creates a valid Basic Reveal setup. The adjacent
-menu offers recipes that apply to the current fields:
+**Add Card Setup** offers Basic Reveal and other recipes that apply to the
+current fields:
 
 - **Reverse** asks in the opposite direction.
 - **Type Answer** compares typed text before self-grading.
@@ -296,10 +289,8 @@ stashed answer.
 
 ## Use Advanced settings
 
-[![Advanced Card setup settings]({{ site.baseurl }}/assets/screenshots/template-advanced.png)]({{ site.baseurl }}/assets/screenshots/template-advanced.png)
-
-Open **Inspector → Advanced** only when a setup needs conditional generation or
-an explicit learning route.
+Open **Generation** for availability and list rules. **Learning route** is in
+**Response** when you need to choose it explicitly.
 
 ### Availability
 
@@ -398,10 +389,10 @@ field is its title, and the vocabulary type generates the word-and-sentence
 cards you review. Playing every recording in order is a setting of the course,
 not of these item types; see [Practice audio](../courses/#practice-audio).
 
-Custom item types belong to decks. Find them by deck path under **Included with
-Decks** in Item Types. Open the deck's **Deck Settings** and, under **Item
-Types**, choose **Manage Item Types** to create a type, attach an existing definition, choose a default, or remove an
-attachment. Subdecks inherit their parent's choices until you turn off
+Item Types lists definitions alphabetically. A type linked to several decks
+appears once. To manage which types a deck offers, open the deck's **Deck
+Settings → Manage Item Types**. There you can create a type, attach an
+existing definition, choose a default, or remove an attachment. Subdecks inherit their parent's choices until you turn off
 **Use parent’s types**. An empty custom set uses the types available everywhere.
 
 The Add Item picker shows this deck's types. **Use another type…** opens common
@@ -421,9 +412,9 @@ progress**; lesson items never add to card counts. Which items are lessons is
 stored in the course, not recognized from item type names or tags.
 
 Existing libraries are organized automatically using imported ownership and item
-usage. Types used in several decks retain one linked identity. **Needs
-Organization** lists types whose scope is still undecided. You can attach them
-to a deck or make them available everywhere. Items keep their generated card
+usage. Types used in several decks retain one linked identity. For a type whose
+scope is still undecided, open its context menu in Item Types to attach it to a
+deck or make it available everywhere. Items keep their generated card
 identities, schedules, and review history.
 
 Generated poem and prose decks attach their item types to the new deck. When an
@@ -434,7 +425,7 @@ shared definition to fit the new content.
 Removing an attachment changes future authoring choices. Existing items stay
 editable. Moving an item preserves its type without automatically adding that
 type to the destination picker. Deck deletion retains definitions used elsewhere;
-orphaned definitions appear under Needs Organization.
+definitions without a deck attachment stay in Item Types.
 
 When a type has existing cards and is linked to multiple decks, saving lists
 those decks and offers an independent copy. Changes to stored field values and
@@ -468,31 +459,24 @@ count new cards the same way Study admits them.
 ## Save a mobile Studio draft
 
 On iPhone and iPad, Studio keeps field reordering and Card setup changes in one
-draft. Open a field to move it, return to the setup, and choose **Save** only
-when the complete definition is ready. **Cancel** discards the draft.
+draft. Choose **Review & Save** when the complete definition is ready.
+**Cancel** discards the draft after confirmation if it has changes.
 
 After a successful save, the saved definition is available even if refreshing
 the surrounding type list fails. A refresh warning is separate from a failed
 save; inspect the saved definition before trying to create or duplicate it again.
 
-The shared editor offers Layout, Answer method, Availability, and Learning
-route screens. A Media Aside layout requires a Media component; select a
-compatible layout before saving if the setup contains only text. Scroll a
-control fully into view before activating it, especially with large text.
-
-
 ## Create cards from lists
 
-In Item Type Studio, open **Lists** and choose **Add List**. Name the list,
-choose its column types, and decide whether the rows are shared across the item
-type. Add shared rows in Studio. Add item-specific rows in **Add Item** or
-**Edit Item**. Rows with up to three text, number, or checkbox columns edit
+In Item Type Studio, open **Fields** and choose **Add Field → Repeatable Field**
+or **Shared List**. Name it and choose its column types. Add shared rows in
+Studio. Add item-specific rows in **Add Item** or **Edit Item**. Rows with up to three text, number, or checkbox columns edit
 inline. To add many rows at once, choose **Paste Rows** and paste one row per
 line, with a tab or comma between columns. The preview marks lines that can't
 be added, such as a number column with text, and **Add Rows** adds only the
 valid lines. Removing a list also removes it from every Card setup.
 
-In Card Setup, use **Create cards from** to select one or more lists. With no
+In the Card setup’s **Generation** section, use **Create cards from** to select one or more lists. With no
 lists selected, the setup creates cards from the item. One list creates a card
 per row. Several lists combine one row from each list. Map item fields and
 columns from selected lists into the prompt or answer. If none of a selected

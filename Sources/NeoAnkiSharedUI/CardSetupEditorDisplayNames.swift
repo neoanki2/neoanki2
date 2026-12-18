@@ -20,7 +20,7 @@ extension ContentValue {
     }
 }
 
-extension CardSetupStarter {
+public extension CardSetupStarter {
     var editorDisplayName: String {
         switch self {
         case .basic: "Basic"

@@ -196,7 +196,8 @@ A Cloze field stores text plus explicit blank ranges; do not type Anki
 2. Select the text to hide.
 3. In **Add to**, keep **New group** or choose an existing group.
 4. Choose **Mark Blank**.
-5. Optionally add a Hint or change the blank's group.
+5. Add a **Hint** to tell the learner what goes in that blank. Change its group
+   if it should be studied with other blanks.
 
 If no text is selected, **Mark Blank** uses the last word. Blanks in the same
 group are concealed and tested together; each distinct group can generate its
@@ -207,7 +208,8 @@ iPad.
 NeoAnki2 adjusts blank positions as text is edited. If an edit crosses a
 blank's boundary, that blank is removed and the editor asks you to mark it
 again. Overlapping or otherwise invalid ranges are rejected. A required Cloze
-field must have both non-empty text and at least one blank.
+field must have both non-empty text and at least one blank. New or edited gaps
+need a cue. Vocabulary Sets supply the saved meaning as the cue.
 
 List columns support text, rich text, numbers, checkboxes, and Cloze blanks.
 Map a selected column into the prompt or answer in Card Setup. With **Type an

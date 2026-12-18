@@ -238,9 +238,12 @@ dictionary translates an example, such as JMdict's English for a Japanese
 sentence, the translation appears beside it in the example list and below the
 chosen example. If your
 dictionaries have no example for the selected meaning, enter a sentence
-yourself or choose **Generate Example** on devices and languages that support
-Apple Intelligence. Generated examples are labeled in the preview. The selected
-source is saved with the item.
+yourself or choose **Generate Example**. NeoAnki uses on-device Apple
+Intelligence where available. Builds configured with the online provider can
+enable **Cloudflare Workers AI** in Settings. On Mac, use **Integrations**.
+On iPhone or iPad, use **Example Generation**. The online provider sends the
+word or phrase, meaning, and language only when you request an example.
+Review the draft before saving. The selected source is saved with the item.
 
 Existing **Context Example** items remain editable and studyable. In a
 Vocabulary Set, edit the source text in **Examples**. Its recording and
@@ -263,7 +266,11 @@ until the visible required content is present.
 Additional content rules are checked when needed:
 
 - A required number must parse as a numeric value.
-- A required cloze field needs text and at least one valid marked blank.
+- A populated cloze field needs text, at least one valid marked blank, and a
+  cue for each blank. Vocabulary Sets use the definition as the cue.
+- Each gap in a grammar exercise needs a cue, marked correction text, or a
+  word bank. An article gap can use `article` as its cue even when the answer is
+  to leave the gap empty.
 - Image, GIF, and image occlusion descriptions are optional; adding one supplies
   a more informative accessibility label.
 - A required media field needs an attached file of its declared kind.

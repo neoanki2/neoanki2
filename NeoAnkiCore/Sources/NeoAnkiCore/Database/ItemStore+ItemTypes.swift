@@ -14,9 +14,14 @@ public extension ItemStore {
 
     @discardableResult
     func createItemType(_ itemType: ItemType) async throws -> ItemType {
-        try ItemTypeValidation.validate(itemType)
+        try ItemTypeValidation.validateAuthoring(itemType)
         try await database.createScopedType(itemType, deckID: nil, shared: false)
         return itemType
+    }
+
+    /// A bounded read for Studio previews; edits to the preview never write items.
+    func studioSampleItems(itemTypeID: UUID, limit: Int = 12) async throws -> [Item] {
+        try await database.fetchItems(itemTypeID: itemTypeID, limit: max(1, min(32, limit))).map(\.item)
     }
 
     func listItemTypes() async throws -> [ItemType] {
@@ -51,7 +56,7 @@ public extension ItemStore {
 
     @discardableResult
     func createItemType(_ type: ItemType, deckID: UUID?, availableEverywhere: Bool) async throws -> ItemType {
-        try ItemTypeValidation.validate(type)
+        try ItemTypeValidation.validateAuthoring(type)
         try await database.createScopedType(type, deckID: deckID, shared: availableEverywhere)
         return type
     }
@@ -163,7 +168,7 @@ public extension ItemStore {
         guard existing.id == updated.id else {
             throw DatabaseError.invalidItemType("The edited item type identity changed.")
         }
-        try ItemTypeValidation.validate(updated)
+        try ItemTypeValidation.validateAuthoring(updated, preserving: existing)
         return try await database.prepareItemTypeUpdateAuthorization(
             expectedOriginal: existing,
             updated: updated
@@ -184,7 +189,7 @@ public extension ItemStore {
     @discardableResult
     func updateItemType(_ itemType: ItemType, now: Date = .now) async throws -> ItemType {
         let previous = try await database.fetchItemType(id: itemType.id)
-        try ItemTypeValidation.validate(itemType)
+        try ItemTypeValidation.validateAuthoring(itemType, preserving: previous)
         try await database.updateItemTypeAndSyncCards(previous: previous, updated: itemType, now: now)
         return itemType
     }
@@ -201,7 +206,7 @@ public extension ItemStore {
         guard itemType.id == authorization.expectedOriginal.id else {
             throw DatabaseError.invalidItemType("The edited item type identity changed.")
         }
-        try ItemTypeValidation.validate(itemType)
+        try ItemTypeValidation.validateAuthoring(itemType, preserving: authorization.expectedOriginal)
         try await database.updateItemTypeAndSyncCards(
             updated: itemType,
             authorization: authorization,

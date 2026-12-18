@@ -71,6 +71,13 @@ import Testing
         ))
     }
 
+    let uncued = Data(#"{"itemType":"Cloze","rows":[{"Text":{"text":"The capital is Paris.","blanks":[{"group":1,"start":15,"length":5}]}}]}"#.utf8)
+    let uncuedSource = try await createImport(api: api, token: token, format: "json", path: "uncued.json", bytes: uncued)
+    #expect(await upload(api: api, token: token, importID: uncuedSource.id, fileID: uncuedSource.fileID, bytes: uncued).status == 204)
+    let rejected = await api.handle(request(.post, "/v1/imports/\(uncuedSource.id)/validations", headers: auth))
+    #expect(rejected.status == 422)
+    #expect((try jsonObject(rejected)["detail"] as? String)?.contains("Add a cue") == true)
+
     let json = Data(#"{"itemType":"Basic","rows":[{"Front":"Imported","Back":"Answer","tags":["api"]}]}"#.utf8)
     let source = try await createImport(
         api: api, token: token, format: "json", path: "items.json", bytes: json

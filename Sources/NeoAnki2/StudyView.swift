@@ -525,7 +525,7 @@ struct StudyView: View {
                     )
                 )
                 .typedAnswerFieldStyle(isFocused: typedAnswerFocused)
-                .autocorrectionDisabled(VocabularySet.supportsTypedResponse(card))
+                .autocorrectionDisabled()
                 .focused($typedAnswerFocused)
                 .onSubmit { model.submitTypedAnswer(); typedAnswerFocused = false }
                 .task(id: surface.typedResponseFocus) {

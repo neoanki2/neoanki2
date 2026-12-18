@@ -85,7 +85,7 @@ package enum APIEndpointHandler: String, CaseIterable, Sendable {
     package var additionalDescription: String? {
         switch self {
         case .createItem, .replaceItem, .validateItem:
-            "Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text."
+            "Each new or edited cloze gap needs a cue. Supply hint for each marked blank. A correction can use marked original text, a target exercise can use a word bank, and Vocabulary Sets use the meaning as the cue. Image occlusion values use type imageOcclusion with a still-image media reference, occlusionMode, masks, and nextGroup. Image descriptions (altText) are optional. Each stable mask group generates a separate recall card. Use type rows for a list defined on the item type. A rich span can have a ruby reading attached to its entire text."
         case .createItemType, .validateItemType, .replaceItemType:
             "Lists declare typed columns and optional shared rows. Templates select lists, checkbox filters, starting suspension, and a response override. Item rows use the list ID as their field ID."
         case .nextStudyCard:
@@ -95,7 +95,7 @@ package enum APIEndpointHandler: String, CaseIterable, Sendable {
         case .cardContent:
             "Image occlusion cards expose occlusionGroup alongside structured masks; render masks until answer reveal and conceal answerText before reveal."
         case .bulkItems:
-            "Optional order atomically reconciles one generated deck against complete expected item snapshots. Both dry runs and commits reject stale snapshots; only New-card introduction times are reordered."
+            "Both dry runs and commits require cues for new or edited cloze gaps. Optional order atomically reconciles one generated deck against complete expected item snapshots. Both dry runs and commits reject stale snapshots; only New-card introduction times are reordered."
         case .uploadMedia:
             "Media bytes must match the declared kind. An M4A or M4B major brand identifies M4A audio even when generic MP4 brands are listed for compatibility. With NeoAnki-Media-Capture: browser (the media.browser-captures capability), the app normalizes what a browser page captured: audio that is a WebM recording with Opus becomes mono AAC .m4a of at most 30 seconds (recording_too_long or unreadable_recording, 422), and a PNG or JPEG image becomes a JPEG no larger than 1280 pixels, first cut to NeoAnki-Media-Crop when given (crop_outside_image or unreadable_image, 422)."
         case .createVocabularySet:

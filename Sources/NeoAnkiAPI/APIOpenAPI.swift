@@ -1157,7 +1157,7 @@ package enum APIOpenAPI {
             ]),
             "ClozeSpan": object(["group", "start", "length"], [
                 "group": ["type": "integer"], "start": nonnegative, "length": nonnegative,
-                "hint": ["type": "string"],
+                "hint": ["type": "string", "description": "Inline cue for a newly authored blank. Required unless the prompt shows a marked correction or the Vocabulary Set supplies its meaning. Earlier values can omit this property."],
             ]),
             "ImageOcclusionMask": object(["id", "group", "rect"], [
                 "id": uuid, "group": ["type": "integer", "minimum": 1], "answerText": ["type": "string"],
@@ -1170,7 +1170,8 @@ package enum APIOpenAPI {
             ]),
             "StudyExerciseChoice": object(["id", "label"], ["id": string, "label": string]),
             "StudyExerciseTarget": object(["choices", "allowsOmission"], [
-                "original": string, "choices": array(string), "allowsOmission": ["type": "boolean"],
+                "original": string, "hint": ["type": "string", "description": "Inline cue required when authoring a gap without marked original text or a word bank."],
+                "choices": array(string), "allowsOmission": ["type": "boolean"],
             ]),
             "StudyExercise": object(["mode", "prompt", "parts", "targets", "options", "answers"], [
                 "mode": ["type": "string", "enum": ["target", "rewrite", "choose"]],

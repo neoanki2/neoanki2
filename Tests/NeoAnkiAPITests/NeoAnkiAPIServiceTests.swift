@@ -625,7 +625,7 @@ private let noOperationDetail = "No version-1 operation matches this method and 
             content.addMask(rect: .init(x: 0.1, y: 0.2, width: 0.3, height: 0.2))
             promptValue = .imageOcclusion(content)
         } else if interaction == .cloze {
-            promptValue = .cloze("One two", blanks: [ClozeSpan(group: 1, start: 4, length: 3)])
+            promptValue = .cloze("One two", blanks: [ClozeSpan(group: 1, start: 4, length: 3, hint: "next number")])
         } else { promptValue = .text("Prompt \(index)") }
         let item = Item(
             itemTypeID: type.id,

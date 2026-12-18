@@ -48,13 +48,11 @@ private struct TemplatesJourney {
         get throws { try #require(model.studioDraft) }
     }
 
-    /// Navigator rows exposed while the navigator is shown: the main section
-    /// plus, in the global catalog, the Needs Organization group.
+    /// One row per definition while the catalog navigator is shown.
     var visibleItemTypeRowIDs: [String] {
         guard !TemplatesNavigatorPolicy.showsStudio(model) else { return [] }
-        let organizing = model.destinationDeckID == nil ? model.needsOrganization : []
-        return (model.itemTypes + organizing).map {
-            TemplatesNavigatorPolicy.itemTypeRowID($0.name, readOnly: false)
+        return model.catalogItemTypes.map {
+            TemplatesNavigatorPolicy.itemTypeRowID($0.name, readOnly: model.isReadOnlyItemType(id: $0.id))
         }
     }
 

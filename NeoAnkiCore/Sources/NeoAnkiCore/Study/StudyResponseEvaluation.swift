@@ -21,11 +21,13 @@ public struct Arrangement: Sendable, Equatable {
 /// Platform-neutral study rules shared by macOS, iPhone, and iPad.
 public enum StudyResponseEvaluator {
     public static func acceptedAnswers(for card: DueCard) -> [String] {
+        if let exercise = card.composedTypedExercise { return exercise.answers.compactMap(\.first) }
         if let exercise = card.composedChoiceExercise {
             return exercise.options.first { $0.id == exercise.correctOptionID }.map { [$0.label] } ?? []
         }
+        let components = card.studyComponents
         if card.template.responseOverride == .type {
-            for component in card.studyComponents where component.purpose == .question {
+            for component in components where component.purpose == .question {
                 switch component.value {
                 case let .cloze(text, blanks):
                     guard let group = card.card.clozeGroup else { continue }
@@ -42,16 +44,26 @@ public enum StudyResponseEvaluator {
                 }
             }
         }
-        let values = card.studyComponents.filter { $0.purpose == .expectedAnswer }.map(\.value)
+        let values = components.filter { $0.purpose == .expectedAnswer }.map(\.value)
         let answers = values.flatMap(textRepresentations)
             .map(trimmed)
             .filter { !$0.isEmpty }
+        if card.response == .type, components.contains(where: { component in
+            guard component.purpose == .question, case .cloze = component.value else { return false }
+            return true
+        }) {
+            return unique(answers)
+        }
         let combined = trimmed(answers.joined(separator: " "))
         return unique(answers + (combined.isEmpty ? [] : [combined]))
     }
 
     public static func evaluate(_ response: String, for card: DueCard) -> AnswerEvaluation {
         if VocabularySet.supportsTypedResponse(card) { return VocabularySet.check(response, for: card) }
+        if let exercise = card.composedTypedExercise {
+            let answer = trimmed(response).isEmpty ? "" : response
+            return exercise.accepts([answer]) ? .correct : .incorrect
+        }
         let answers = acceptedAnswers(for: card)
         guard !answers.isEmpty else { return .unavailable }
         let normalizedResponse = normalized(response)

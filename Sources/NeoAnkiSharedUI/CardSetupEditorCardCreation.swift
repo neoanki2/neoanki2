@@ -11,6 +11,7 @@ struct CardCreationSettingsEditor: View {
     let cardSetupID: UUID
     /// True inside a grouped Form (iPhone and iPad), false in a stacked inspector.
     let isForm: Bool
+    var sampleItem: Item? = nil
     @State private var limitNote: String?
 
     var body: some View {
@@ -26,9 +27,7 @@ struct CardCreationSettingsEditor: View {
             ? "Item" : creation.listIDs.count == 1 ? "One card per row" : "One card per combination")
         listMenu(creation)
         ForEach(selected) { list in listRow(list, setup: setup, creation: creation) }
-        if let summary = CardCreationPreviewSummary.make(setup: setup, draft: draft) {
-            previewSummary(summary)
-        }
+        generationSummary(setup)
         if creation.progression != nil {
             Label(PracticeProgressionAuthoring.unlockRuleLine, systemImage: "lock.open")
                 .font(.callout)
@@ -150,6 +149,25 @@ struct CardCreationSettingsEditor: View {
     }
 
     // MARK: Preview
+
+    @ViewBuilder
+    private func generationSummary(_ setup: CardSetupDraft) -> some View {
+        if let sampleItem, sampleItem.itemTypeID == draft.id {
+            let proof = CardSetupEditorProof(draft: draft, setup: setup, sampleItem: sampleItem)
+            if let template = proof.template {
+                if proof.isLimited {
+                    Text("The preview shows a sample of the generated combinations.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                previewSummary(CardCreationPreviewSummary.make(
+                    template: template, type: proof.type, item: proof.item
+                ))
+            }
+        } else if let summary = CardCreationPreviewSummary.make(setup: setup, draft: draft) {
+            previewSummary(summary)
+        }
+    }
 
     private func previewSummary(_ summary: CardCreationPreviewSummary) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -277,6 +295,7 @@ struct CardCreationSettingsEditor: View {
 
 private struct RoundedFieldOutsideForm: ViewModifier {
     let isForm: Bool
+    var sampleItem: Item? = nil
 
     func body(content: Content) -> some View {
         if isForm { content } else { content.textFieldStyle(.roundedBorder) }

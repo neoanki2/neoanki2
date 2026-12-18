@@ -64,6 +64,28 @@ import Testing
     #expect(arranged.submitted == nil)
 }
 
+@Test func clozeReviewShowsContractionOnceForEitherApostropheStyle() {
+    let question = ResolvedTemplateComponent(
+        id: UUID(), region: .primary, purpose: .question,
+        value: .cloze("I am starting to get tired.", blanks: [.init(group: 1, start: 0, length: 13)]),
+        presentation: .init()
+    )
+    let answers = ["I am starting", "I'm starting", "I’m starting"].map {
+        ResolvedTemplateComponent(
+            id: UUID(), region: .secondary, purpose: .expectedAnswer,
+            value: .text($0), presentation: .init(reveal: .hiddenUntilAnswer)
+        )
+    }
+    let projection = StudyAnswerReviewProjection(components: [question] + answers)
+    #expect(projection.answer == Array(answers.prefix(2)))
+    for response in ["I'm starting", "I’m starting"] {
+        let plan = StudyAnswerRevealPlan(
+            projection: projection, response: response, evaluation: .correct, inlineAnswer: nil
+        )
+        #expect(plan.feedback.submitted == nil)
+    }
+}
+
 @Test func reviewKeepsDistinctAcceptedVariantsAndHighlightsIncorrectResponses() {
     let variant = StudyAnswerFeedback(
         response: "color", evaluation: .correct, reference: ["colour"], comparableAnswer: "colour"

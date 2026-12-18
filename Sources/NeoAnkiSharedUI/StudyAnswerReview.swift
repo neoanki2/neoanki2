@@ -2,6 +2,10 @@ import Foundation
 import NeoAnkiCore
 import SwiftUI
 
+private func foldApostropheStyle(_ text: String) -> String {
+    text.replacingOccurrences(of: "’", with: "'")
+}
+
 /// Keep answer-only notes out of the comparison without changing authored data.
 public struct StudyAnswerReviewProjection {
     public let prompt: [ResolvedTemplateComponent]
@@ -9,7 +13,16 @@ public struct StudyAnswerReviewProjection {
     public let explanation: [ResolvedTemplateComponent]
 
     public init(components: [ResolvedTemplateComponent]) {
-        answer = components.filter { $0.purpose == .expectedAnswer }
+        let hasClozePrompt = components.contains { component in
+            guard component.purpose == .question, case .cloze = component.value else { return false }
+            return true
+        }
+        var displayedAnswers = Set<String>()
+        answer = components.filter { component in
+            guard component.purpose == .expectedAnswer else { return false }
+            guard hasClozePrompt, case let .text(text, _) = component.value else { return true }
+            return displayedAnswers.insert(foldApostropheStyle(text)).inserted
+        }
         explanation = components.filter(Self.isExplanation)
         prompt = components.filter { $0.purpose != .expectedAnswer && !Self.isExplanation($0) }
     }
@@ -90,7 +103,8 @@ struct StudyAnswerFeedback {
     }
 
     static func matches(_ first: String, _ second: String) -> Bool {
-        first.split(whereSeparator: \.isWhitespace) == second.split(whereSeparator: \.isWhitespace)
+        foldApostropheStyle(first).split(whereSeparator: \.isWhitespace)
+            == foldApostropheStyle(second).split(whereSeparator: \.isWhitespace)
     }
 
     /// The Correct or Incorrect verdict row, absent for unchecked reveals.

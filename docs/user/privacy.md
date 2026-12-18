@@ -15,8 +15,7 @@ Effective December 16, 2026. NeoAnki2 is provided by Oleksii Grachov.
 
 NeoAnki2 stores your study library, review history, saved responses, and media
 on your device. You can use the app offline without a NeoAnki2 account.
-The app does not include advertising, analytics, or tracking SDKs, and does not
-send your study data to servers operated by the developer.
+The app does not include advertising, analytics, or tracking SDKs.
 
 ## Optional iCloud sync
 
@@ -59,6 +58,20 @@ They reveal your IP address and which packs you download, as any download
 does. Downloaded packs work offline; nothing is uploaded except, with iCloud
 sync on, to your private iCloud like any installed pack. The app checks the
 free storage space first so a download cannot fill the device.
+
+## Optional online example generation
+
+Cloudflare Workers AI is off by default. In builds that offer it, you can
+enable it in Settings. When you choose **Generate Example**, NeoAnki sends the
+target word or phrase, its meaning, and the language to a NeoAnki endpoint
+hosted by Cloudflare. The endpoint sends those details to Workers AI to
+generate a sentence. A correction request can also include model-generated
+sentences to avoid repeating. Requests exclude account identifiers, review
+history, and media. Cloudflare uses connection information to limit requests, and
+the endpoint keeps a daily request count. NeoAnki's endpoint does not store or
+log the supplied text or generated sentences. See [Cloudflare's Workers AI data
+policy](https://developers.cloudflare.com/workers-ai/platform/data-usage/) for
+its processing and retention practices.
 
 ## Camera, microphone, photos, and notifications
 

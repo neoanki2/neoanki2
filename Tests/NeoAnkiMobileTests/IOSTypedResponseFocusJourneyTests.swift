@@ -67,22 +67,22 @@ import Testing
 
     @Test func typedExercisesFocusTheirFirstFieldAndChoiceExercisesNone() async throws {
         let modes: [(String, Field?)] = [("target", .exerciseTarget(0)), ("replacement", .exerciseTarget(0)),
-                                         ("rewrite", .exerciseRewrite), ("choose", nil)]
+                                         ("rewrite", .answer), ("choose", nil)]
         for (mode, expected) in modes {
             let journey = try await MobileJourneyLibrary { try await MobileGrammarExerciseFixture.seed(mode: mode, library: $0) }
             defer { journey.cleanup() }
             let session = try await journey.study()
             let card = try #require(session.currentCard)
-            #expect(card.standaloneStudyExercise != nil)
+            #expect(card.studyExercise != nil)
+            #expect((card.standaloneStudyExercise == nil) == (mode == "rewrite"))
             #expect(focus(session)?.field == expected, "\(mode)")
             #expect(focus(session)?.cardID == (expected == nil ? nil : card.id), "\(mode)")
             #expect(focus(session, isCovered: true) == nil, "\(mode)")
 
             if mode == "target" {
-                // "No word" disables the only gap, so no field takes focus;
-                // clearing it makes the gap the focus target again.
+                // A draft from the old No word toggle still lets the learner type.
                 session.updateExerciseTarget(0, value: "")
-                #expect(focus(session) == nil)
+                #expect(focus(session)?.field == .exerciseTarget(0))
                 session.updateExerciseTarget(0, value: nil)
                 #expect(focus(session)?.field == .exerciseTarget(0))
             }
