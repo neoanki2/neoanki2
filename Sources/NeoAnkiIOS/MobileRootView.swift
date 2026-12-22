@@ -621,14 +621,21 @@ private struct DueNowCard: View {
                         || ScopeDueBreakdown(summary: summary).newCardsTomorrowLine != nil {
                         ScopeDueBreakdownView(summary: summary)
                     }
-                } else if !presentation.showsStudyButton, let nextStudyAt = summary.nextStudyAt {
-                    Text("Next card due \(nextStudyAt.formatted(.relative(presentation: .named, unitsStyle: .wide)))")
-                        .foregroundStyle(.secondary)
                 }
-                if presentation.showsStudyButton { studyButton }
-                InfiniteStudyButton(action: infiniteAction)
-                    .buttonStyle(.bordered)
-                    .disabled(isWorking)
+                HStack(spacing: SharedDesignSystem.compactSpacing) {
+                    if presentation.showsStudyButton {
+                        studyButton
+                    } else {
+                        if let nextStudyAt = summary.nextStudyAt {
+                            Text("Next card due \(nextStudyAt.formatted(.relative(presentation: .named, unitsStyle: .wide)))")
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    InfiniteStudyButton(action: infiniteAction)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .disabled(isWorking)
+                }
             } else {
                 ProgressView("Checking due cards…")
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)

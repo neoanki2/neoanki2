@@ -306,9 +306,9 @@ for every valid item; Cloze still generates once per distinct blank group.
 Daily deck limits control when generated cards can enter regular study.
 An [extra study session](../studying/#study-extra-new-cards) can include cards
 held back by a daily limit once the deck is caught up, and
-[Infinite Study](../studying/#infinite-study) can unlock them one at a time. Generated cards beyond
-the limit are not counted as arriving tomorrow; the scope home reports only the
-next study day's allowance.
+[Infinite Study](../studying/#infinite-study), opened with the **∞** button on
+the scope home, can unlock them one at a time. The scope home's estimate for
+tomorrow counts only the cards that fit the next study day's allowance.
 
 ### Learning route
 

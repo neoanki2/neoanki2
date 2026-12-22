@@ -236,9 +236,9 @@ from the deck whenever extra cards are available.
 
 ## Infinite Study
 
-Choose **Infinite Study** next to **Study** on Home or on a deck screen for a
-session that never shows **Session Complete**. It always shows the most
-urgent work first:
+Choose the **∞** button next to **Study** on Home or on a deck screen to open
+Infinite Study. The button stays available when you're caught up. The session
+keeps going and always shows the most urgent work first:
 
 1. Cards that are due, including reviews that come due while you study.
 2. New cards within your daily limits.
