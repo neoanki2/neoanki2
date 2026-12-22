@@ -51,7 +51,9 @@ language and expression across creation batches.
 
 ## Build a poem deck
 
-Choose **File → Build Deck…** to open the deck-builder catalog, then select
+The deck-builder catalog offers **Poem Deck**, **Prose Deck**, and
+[**Vocabulary from Text**](../authoring-items/#build-vocabulary-from-a-passage).
+Choose **File → Build Deck…** to open the catalog, then select
 **Poem Deck**. Enter the author, title, and poem text, then choose **Add to
 Library** after reviewing the generated cards.
 

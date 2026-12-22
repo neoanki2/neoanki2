@@ -260,11 +260,16 @@ The Home summary is prepared while the app window opens, so its counts and
 primary study action are ready with the rest of the library view. When a
 selected deck is caught up, **Study Extra Cards** can open a batch of new
 cards held back by its daily limit. You can also open the picker from that
-deck’s regular session completion screen.
+deck’s regular session completion screen. Choose **Infinite Study** beside
+**Study** for a session with no end: due cards come first, then reviews that
+are nearly due, and every three of those you clear unlock one more new card.
+See [Infinite Study](../studying/#infinite-study).
 
 To build a passage deck on Mac, choose **File → Build Deck… → Prose Deck**.
 The builder opens beside Poem Deck and imports the result beneath a selected
 root deck. See [Build a prose deck](../import-export/#build-a-prose-deck).
+**Vocabulary from Text** in the same catalog turns a pasted passage or
+subtitles into vocabulary cards for the words you don’t know yet.
 
 NeoAnki2 uses focused, full-window modes while adding an item, editing an item
 type, or studying. Item Type Studio replaces its navigator with a preview-first
