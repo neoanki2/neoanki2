@@ -1155,8 +1155,12 @@ public struct VocabularyComposerView: View {
                 let capability = await lookup.generationAvailability(language: targetLanguage)
                 try Task.checkCancellation()
                 meaningChoices = choices
-                if let automatic = VocabularyExampleLookupPresentation.automaticMeaningID(in: choices) { selectMeaning(automatic) }
-                else if let message = VocabularyExampleLookupPresentation.message(for: choices) { lookupMessage = message }
+                if let automatic = VocabularyExampleLookupPresentation.automaticMeaningID(in: choices, currentMeaning: draft.meaning) {
+                    let hasMeaning = !draft.meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    selectMeaning(automatic, preservingDraft: hasMeaning)
+                } else {
+                    lookupMessage = VocabularyExampleLookupPresentation.message(for: choices)
+                }
                 generationCapability = capability
                 lookupStatus = nil
             } catch {
@@ -1167,19 +1171,21 @@ public struct VocabularyComposerView: View {
         }
     }
 
-    private func selectMeaning(_ id: String?) {
+    private func selectMeaning(_ id: String?, preservingDraft: Bool = false) {
         meaningID = id
         exampleID = nil
         lookupMessage = nil
-        if draft.sentence == sourcedSentence {
+        if !preservingDraft, draft.sentence == sourcedSentence {
             draft.sentence = ""
             exactForm = ""
             draft.source = nil
         }
         guard let choice = selectedMeaning else { return }
-        draft.meaning = choice.text
+        if !preservingDraft { draft.meaning = choice.text }
         if draft.sentence.isEmpty, let example = firstUsableExample(for: choice) {
             selectExample(example.id)
+        } else if preservingDraft, draft.sentence == sourcedSentence {
+            exampleID = choice.examples.first { $0.sentence == draft.sentence && $0.citation == draft.source }?.id
         }
     }
 

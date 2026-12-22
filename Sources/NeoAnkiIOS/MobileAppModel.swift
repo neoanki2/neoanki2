@@ -7,8 +7,8 @@ import NeoAnkiFeatures
 typealias MobileAppModel = LibraryFeatureModel
 
 extension LibraryFeatureModel {
-    func beginStudy(scope: DeckScope) async {
-        await beginStudy(scope: scope, title: scopeTitle(scope))
+    func beginStudy(scope: DeckScope, infinite: Bool = false) async {
+        await beginStudy(scope: scope, title: scopeTitle(scope), infinite: infinite)
     }
 
     func createDeck(name: String) async throws {

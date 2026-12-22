@@ -227,6 +227,7 @@ struct MobileTabBarVisibility: ViewModifier {
 
 private struct CreateHubView: View {
     @Environment(\.openWordCapture) private var openWordCapture
+    @Environment(\.vocabularyPackRootURL) private var vocabularyPackRootURL
     @Bindable var model: MobileAppModel
     @Binding var path: NavigationPath
     @State private var isAddingItem = false
@@ -242,7 +243,7 @@ private struct CreateHubView: View {
                     Button { isAddingDeck = true } label: { label(.newDeck) }
                     NavigationLink {
                         List {
-                            ForEach(DeckBuilderRegistry.bundled.features) { feature in
+                            ForEach(deckBuilders.features) { feature in
                                 NavigationLink {
                                     DeckBuilderMobileHost(model: model, feature: feature)
                                 } label: { Label(feature.descriptor.title, systemImage: feature.descriptor.systemImage) }
@@ -263,6 +264,14 @@ private struct CreateHubView: View {
             .sheet(isPresented: $isAddingItem) { AddItemView(model: model) }
             .sheet(isPresented: $isAddingDeck) { NewDeckView(model: model) }
         }
+    }
+
+    private var deckBuilders: DeckBuilderRegistry {
+        DeckBuilderRegistry.bundled.includingVocabularyFromText(
+            vocabularyPackRootURL.flatMap { model.features.makeVocabularyFromText(rootURL: $0) },
+            decks: model.decks.map { DeckBuilderDeckOption(id: $0.id, name: $0.name) },
+            onSaved: { _ in await model.authoringDidCommit() }
+        )
     }
 
     private func label(_ action: MobileCreateAction) -> some View {
@@ -336,6 +345,7 @@ private struct SettingsView: View {
                         .disabled(rolloverMinutes == nil || isSavingRollover)
                         .accessibilityIdentifier("study-day-rollover")
                 }
+                StudyAnalyticsSettingsSection(analytics: model.studyAnalytics)
                 WorkersAISettingsSection()
                 Section("About") {
                     Link("Privacy Policy", destination: URL(string: "https://neoanki2.github.io/user/privacy/")!)
@@ -483,7 +493,8 @@ private struct HomeView: View {
                 // Background count refreshes do not prevent study.
                 // Only starting a session must disable this action.
                 isWorking: model.isStartingStudy,
-                action: { startStudy(.allDecks) }
+                action: { startStudy(.allDecks) },
+                infiniteAction: { startStudy(.allDecks, infinite: true) }
             )
             // Home has no navigation title; this names the screen for UI tests.
             .accessibilityIdentifier(MobileHomePresentation.Element.dueNow.rawValue)
@@ -540,9 +551,9 @@ private struct HomeView: View {
         }
     }
 
-    private func startStudy(_ scope: DeckScope) {
+    private func startStudy(_ scope: DeckScope, infinite: Bool = false) {
         Task {
-            await model.beginStudy(scope: scope)
+            await model.beginStudy(scope: scope, infinite: infinite)
         }
     }
 
@@ -591,6 +602,7 @@ private struct DueNowCard: View {
     let retry: () -> Void
     let isWorking: Bool
     let action: () -> Void
+    let infiniteAction: () -> Void
 
     var body: some View {
         let presentation = DueNowPresentation(itemCount: summary.itemCount, dueCount: dueCount,
@@ -614,6 +626,9 @@ private struct DueNowCard: View {
                         .foregroundStyle(.secondary)
                 }
                 if presentation.showsStudyButton { studyButton }
+                InfiniteStudyButton(action: infiniteAction)
+                    .buttonStyle(.bordered)
+                    .disabled(isWorking)
             } else {
                 ProgressView("Checking due cards…")
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
@@ -713,7 +728,8 @@ private struct ScopeDetailView: View {
                             hasStandaloneLesson: hasStandaloneLesson,
                             retry: { Task { await model.dueCounts.refresh() } },
                             isWorking: model.isStartingStudy,
-                            action: startStudy
+                            action: { startStudy() },
+                            infiniteAction: { startStudy(infinite: true) }
                         )
                         if case .deck = scope, model.activeStudy == nil {
                             ExtraStudyAction(
@@ -807,9 +823,9 @@ private struct ScopeDetailView: View {
         }
     }
 
-    private func startStudy() {
+    private func startStudy(infinite: Bool = false) {
         Task {
-            await model.beginStudy(scope: scope)
+            await model.beginStudy(scope: scope, infinite: infinite)
         }
     }
 }

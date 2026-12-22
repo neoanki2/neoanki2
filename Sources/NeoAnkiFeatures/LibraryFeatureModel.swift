@@ -80,6 +80,7 @@ public final class LibraryFeatureModel {
 
     private let library: any LibraryRepository
     public let features: LibraryFeatureFactory
+    public let studyAnalytics: StudyAnalytics?
     /// Shares statistics evidence between scope homes so each deck's
     /// "Coming up" chart does not reload the library.
     @ObservationIgnored public private(set) lazy var statisticsWorkspace = features.makeStatisticsWorkspace()
@@ -122,9 +123,11 @@ public final class LibraryFeatureModel {
         settingsStore: (any MobileSettingsStoring)? = nil,
         errorMapper: any UserFacingErrorMapping = DefaultUserFacingErrorMapper(),
         reads: NativeLibraryReadCoordinator? = nil,
-        sampleDeckMarkers: (any SampleDeckMarkerStoring)? = nil
+        sampleDeckMarkers: (any SampleDeckMarkerStoring)? = nil,
+        studyAnalytics: StudyAnalytics? = nil
     ) {
         self.library = library
+        self.studyAnalytics = studyAnalytics
         self.firstStudy = FirstStudyGuide(library: library, markers: sampleDeckMarkers ?? UserDefaultsSampleDeckMarkerStore())
         self.dueCounts = LibraryDueCountsModel(library: library)
         self.features = LibraryFeatureFactory(library: library)
@@ -542,14 +545,13 @@ public final class LibraryFeatureModel {
         try await StudyPracticeLadderLoader.load(itemID: itemID, itemType: itemType, library: library, now: now)
     }
 
-    public func beginStudy(scope: DeckScope, title: String) async {
+    public func beginStudy(scope: DeckScope, title: String, infinite: Bool = false) async {
         guard !isStartingStudy else { return }
         isStartingStudy = true
         defer { isStartingStudy = false }
         let study = makeStudy(scope: scope, title: title)
         activeStudy = study
-        // Picks up where the learner left off in this scope, if anywhere.
-        await study.continueOrStart(scope: scope, title: title)
+        await study.begin(scope: scope, title: title, infinite: infinite)
     }
 
     public func extraStudyAvailability(in scope: DeckScope) async throws -> Int {
@@ -571,7 +573,8 @@ public final class LibraryFeatureModel {
             scope: scope,
             title: title,
             mediaStore: mediaStore,
-            onMutation: { [weak self] in await self?.studyDidMutate() }
+            onMutation: { [weak self] in await self?.studyDidMutate() },
+            studyAnalytics: studyAnalytics
         )
     }
 

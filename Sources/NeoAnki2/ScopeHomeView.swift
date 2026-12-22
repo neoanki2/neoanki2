@@ -15,6 +15,7 @@ struct ScopeHomeView: View {
     @Bindable var itemsModel: ItemBrowserFeatureModel
     let scope: StudyScope
     let onStudy: () -> Void
+    let onInfiniteStudy: () -> Void
     let extraStudyAvailability: () async throws -> Int
     let prepareExtraStudy: (Int) async throws -> (@MainActor () -> Void)
     let onBrowse: () -> Void
@@ -34,6 +35,7 @@ struct ScopeHomeView: View {
     init(
         itemsModel: ItemBrowserFeatureModel, statistics: StatisticsFeatureModel, scope: StudyScope,
         onStudy: @escaping () -> Void,
+        onInfiniteStudy: @escaping () -> Void,
         extraStudyAvailability: @escaping () async throws -> Int,
         prepareExtraStudy: @escaping (Int) async throws -> (@MainActor () -> Void),
         onBrowse: @escaping () -> Void,
@@ -45,6 +47,7 @@ struct ScopeHomeView: View {
         self.itemsModel = itemsModel
         self.scope = scope
         self.onStudy = onStudy
+        self.onInfiniteStudy = onInfiniteStudy
         self.extraStudyAvailability = extraStudyAvailability
         self.prepareExtraStudy = prepareExtraStudy
         self.onBrowse = onBrowse
@@ -249,6 +252,9 @@ struct ScopeHomeView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier(ScopeHomeDueAction.nextDue.accessibilityIdentifier)
             }
+
+            InfiniteStudyButton(action: onInfiniteStudy)
+                .buttonStyle(.bordered)
 
             if case .deck = scope.filter {
                 ExtraStudyAction(regularStudyReady: summary.hasDueCards || course.isLessonReady,

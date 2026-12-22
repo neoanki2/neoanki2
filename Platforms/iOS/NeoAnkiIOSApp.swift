@@ -30,8 +30,13 @@ struct NeoAnkiIOSApp: App {
     private let composition: MobileAppComposition
 
     init() {
+        if Bundle.main.object(forInfoDictionaryKey: "NeoAnkiWorkersAIEnabledByDefault") as? String == "YES",
+           ContextGenerationSettings.workersAIEndpoint != nil {
+            UserDefaults.standard.register(defaults: [ContextGenerationSettings.workersAIEnabledKey: true])
+        }
         let composition = try! MobileAppComposition(
-            libraryDirectory: LibraryStorageLayout.standardLibraryDirectory(), adapters: .iOS)
+            libraryDirectory: LibraryStorageLayout.standardLibraryDirectory(), adapters: .iOS,
+            studyAnalytics: .shared)
         self.composition = composition
         _model = State(initialValue: composition.model)
         IOSBackgroundRefresh.shared.model = composition.model
@@ -44,6 +49,7 @@ struct NeoAnkiIOSApp: App {
         .onChange(of: scenePhase, initial: true) { previous, phase in
             Task { await model.setSyncForeground(phase == .active) }
             if phase == .active {
+                model.studyAnalytics?.flush()
                 model.dueCounts.setForeground(true)
                 Task {
                     guard model.loadState == .ready else { return }

@@ -125,6 +125,17 @@ public struct StudySessionPresentation {
     /// answer is revealed, so the grade keys never type into a field.
     public let typedResponseFocus: TypedResponseFocus?
 
+    /// The session kind named in titles; nil for regular Study.
+    public static func modeName(for session: StudyFeatureModel) -> String? {
+        session.isInfiniteStudy ? "Infinite Study" : session.isExtraStudy ? "Extra Study" : nil
+    }
+
+    /// Earned slots toward the next extra introduction, such as "2/3 toward a new card".
+    public static func infiniteProgress(slots: Int) -> String {
+        let price = InfiniteStudy.slotsPerIntroduction
+        return "\(min(max(slots, 0), price))/\(price) toward a new card"
+    }
+
     public init(
         session: StudyFeatureModel,
         recording: Recording = Recording(),
@@ -137,8 +148,9 @@ public struct StudySessionPresentation {
         } else if card == nil {
             navigationTitle = session.title
         } else {
-            let remaining = "\(session.remainingCount) left"
-            navigationTitle = session.isExtraStudy ? "Extra Study · \(remaining)" : remaining
+            let progress = session.isInfiniteStudy
+                ? Self.infiniteProgress(slots: session.infiniteSlots) : "\(session.remainingCount) left"
+            navigationTitle = Self.modeName(for: session).map { "\($0) · \(progress)" } ?? progress
         }
         completionTitle = session.isExtraStudy ? "Extra Session Complete" : "Session Complete"
         showsEndButton = !session.isComplete

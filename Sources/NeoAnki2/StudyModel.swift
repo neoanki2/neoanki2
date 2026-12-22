@@ -9,12 +9,16 @@ import Observation
 @MainActor @Observable
 final class StudyModel {
     let session: StudyFeatureModel
+    /// Set before the session view appears; it then starts Infinite Study.
+    var startsInfiniteStudy = false
 
     init(
         library: any LibraryBrowsing & LibraryStudying & LibraryStudyResponses,
-        remainingQueueLoadGate: (@Sendable () async -> Void)? = nil
+        remainingQueueLoadGate: (@Sendable () async -> Void)? = nil,
+        studyAnalytics: StudyAnalytics? = nil
     ) {
-        session = StudyFeatureModel(library: library, scope: .allDecks, title: "All Decks")
+        session = StudyFeatureModel(library: library, scope: .allDecks, title: "All Decks",
+                                    studyAnalytics: studyAnalytics)
         session.remainingQueueLoadGate = remainingQueueLoadGate
     }
 
@@ -57,6 +61,7 @@ final class StudyModel {
     var remainingCardCount: Int { session.remainingCount }
 
     var remainingLabel: String {
+        if session.isInfiniteStudy { return StudySessionPresentation.infiniteProgress(slots: session.infiniteSlots) }
         let count = remainingCardCount
         guard count > 0 else { return "" }
         let noun = count == 1 ? "card" : "cards"
@@ -64,7 +69,7 @@ final class StudyModel {
     }
 
     var headerLabel: String {
-        let title = session.isExtraStudy ? "Extra Study · \(scopeLabel)" : scopeLabel
+        let title = StudySessionPresentation.modeName(for: session).map { "\($0) · \(scopeLabel)" } ?? scopeLabel
         guard !title.isEmpty else { return remainingLabel }
         guard !remainingLabel.isEmpty else { return title }
         return "\(title) · \(remainingLabel)"
@@ -75,7 +80,7 @@ final class StudyModel {
     }
 
     func startSession(scope: StudyScope = .allDecks) async {
-        await session.continueOrStart(scope: scope.filter, title: scope.label)
+        await session.begin(scope: scope.filter, title: scope.label, infinite: startsInfiniteStudy)
     }
     func retryLoadingCards() async { await session.retryLoadingCards() }
     func revealAnswer() { session.revealAnswer() }

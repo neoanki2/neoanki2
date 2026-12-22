@@ -205,11 +205,11 @@ another deck makes it that language's new choice; each device remembers it per
 library. From **Known Words → Add Word**, choose **Create Cards**.
 
 1. Enter a word or phrase. Press Return or choose **Find Examples** to search
-   installed packs, and pick a dictionary meaning and example if more than one
-   matches. Meanings come in the order the Reading Mode word panel uses, so the
-   first is the one it would show: *wherefore* lists "why" before the noun of
-   *the whys and wherefores*. For Ukrainian, the updated СУМ-11 pack provides literary
-   quotations and their citations.
+   installed packs. Add Word selects the first meaning in Reading Mode’s
+   dictionary order for an empty draft. You can choose another meaning or
+   example. For instance, *wherefore* lists “why” before the noun in *the whys
+   and wherefores*. The updated Ukrainian СУМ-11 pack includes literary
+   quotations and citations.
 2. Check the sentence and meaning. **Preview** shows the sentence with the
    word in bold; that is what the cloze card blanks.
 3. Choose **Cards** (both, recognition only, or cloze only) and a deck, then
@@ -232,6 +232,38 @@ its meaning.
 A cloze card must not show its answer elsewhere. When the sentence uses the
 word twice or the meaning contains it, a short note says so; choose
 **Recognition** to keep the sentence anyway.
+
+### Build vocabulary from a passage
+
+On Mac, choose **File → Build Deck → Vocabulary from Text**. On iPhone or
+iPad, open **Create → Build Deck → Vocabulary from Text**. Pick the learning
+and meaning languages, paste a book passage or subtitles, and choose
+**Find Words**. A source title is optional. Subtitle timestamps are removed.
+When the subtitles do not give a clear sentence, the builder uses up to four
+words on each side of the target as context.
+
+Known and ignored words stay out of the preview. Select the words you want
+to study and open a word to see its original sentence and dictionary meaning.
+The preview shows up to 100 suggestions. New words with meanings start
+selected. Words you are already studying or that need a meaning are available
+to select individually.
+English suggestions keep ordinary combinations such as *window seat* as
+separate words and can group dictionary phrasal verbs such as *call off*.
+The builder also filters English names it recognizes, including repeated
+mentions it can link to a person named earlier or later in the passage.
+Each suggestion starts with the dictionary’s top-ranked meaning. In the word
+details, open the meaning menu to choose another dictionary meaning or enter a
+custom one. The available examples follow the selected dictionary meaning.
+
+Choose **I Know This** or **Ignore** beside any word to update Known Words
+immediately. Either action removes the row and updates the card count. Use
+**Undo** above the footer to restore the previous judgment and checkbox state.
+Unchecking a word skips it for the current deck.
+
+Each included example makes a recognition card. **Add Cloze cards** starts
+on and also adds a Cloze card whenever the sentence and meaning support it.
+The preview shows the total before you create a new deck or add to an
+existing one.
 
 Definitions and example sentences vary by dictionary meaning. When the
 dictionary translates an example, such as JMdict's English for a Japanese

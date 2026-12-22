@@ -140,6 +140,8 @@ public struct ReadingAnalyzer: Sendable {
     private let phraseLimit: Int
     /// The most keys one `resolveForms` call asks about.
     public var batchLimit = 20000
+    /// Allow a hyphenated spelling to join even if its dictionary entries are spaced phrases.
+    public var joinsSpacedCompoundForms = true
 
     public init(language: String, knownWords: ReadingKnownWords, cache: ReadingFormsCache = ReadingFormsCache(),
                 resolveForms: @escaping ReadingFormsResolver) {
@@ -264,7 +266,12 @@ public struct ReadingAnalyzer: Sendable {
         // A compound the dictionary knows under one of its spellings joins into one word with that
         // spelling's forms (door-nail: doornail); otherwise its parts stay apart.
         for chain in block.chains.reversed() {
-            guard let found = chain.spellings.lazy.compactMap({ forms[$0] }).first(where: { !$0.isEmpty }) else { continue }
+            let found = chain.spellings.lazy.compactMap { spelling in
+                forms[spelling].map { options in
+                    joinsSpacedCompoundForms ? options : options.filter { !$0.contains(where: \.isWhitespace) }
+                }
+            }.first(where: { !$0.isEmpty })
+            guard let found else { continue }
             block.compoundForms[chain.key] = found
             let joined = Token(index: tokens[chain.first].index, end: tokens[chain.last].end,
                                text: block.units.slice(tokens[chain.first].index, tokens[chain.last].end), compound: true)

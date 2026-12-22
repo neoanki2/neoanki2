@@ -65,6 +65,8 @@ let package = Package(
             dependencies: [
                 .product(name: "NeoAnkiCore", package: "NeoAnkiCore"),
                 "NeoAnkiApplication",
+                "NeoAnkiReading",
+                "NeoAnkiTimedMedia",
                 "NeoAnkiVocabularyKit",
             ],
             path: "Sources/NeoAnkiFeatures"

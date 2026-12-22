@@ -139,7 +139,7 @@ struct MobileAppCompositionTests {
         ] {
             #expect(adapters.contains(choice), "Production adapters changed: \(choice)")
         }
-        #expect(shell.contains("MobileAppComposition(\n            libraryDirectory: LibraryStorageLayout.standardLibraryDirectory(), adapters: .iOS)"))
+        #expect(shell.contains("MobileAppComposition(\n            libraryDirectory: LibraryStorageLayout.standardLibraryDirectory(), adapters: .iOS,\n            studyAnalytics: .shared)"))
         // Each conformance in the shell's services file is a production adapter.
         for adapter in ["NotificationSchedulingService", "AppIconBadgePublishing", "WidgetSnapshotPublishing", "SyncService"] {
             let conformances = services.components(separatedBy: ": \(adapter) {").count - 1

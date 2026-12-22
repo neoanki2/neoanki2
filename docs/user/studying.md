@@ -171,8 +171,9 @@ A session moves through a small set of states:
 6. **Repair** repeats every failed card after the cards already waiting.
    Consecutive failures remain unresolved and repeat in the same session.
 7. **Session Complete** appears after the app checks the selected scope again
-   and finds no more eligible due cards. Cards that became due during study
-   are added to the same session. The completion screen offers **View Session
+   and finds no more eligible due cards. A review that comes due during study,
+   such as a failed card returning hours later, joins the same session within
+   a minute, ahead of any new cards still waiting. The completion screen offers **View Session
    Statistics**, **Undo Last Grade** when available, and **Done**.
 
 After checking an answer on Mac, iPhone, or iPad, look for **Correct** or
@@ -232,6 +233,31 @@ one-time override even when the deck’s limit is **0**. Your saved limit still
 applies to regular study. Extra cards follow the normal scheduling and spacing
 rules, and grades save as you go. If you end early, you can start another batch
 from the deck whenever extra cards are available.
+
+## Infinite Study
+
+Choose **Infinite Study** next to **Study** on Home or on a deck screen for a
+session that never shows **Session Complete**. It always shows the most
+urgent work first:
+
+1. Cards that are due, including reviews that come due while you study.
+2. New cards within your daily limits.
+3. Reviews due on a later day that have already waited at least 90% of their
+   interval, the most nearly due first. Reviews due later today wait for
+   their time.
+
+Each pulled-forward review you remember well enough that it no longer falls
+on its original day earns one slot. **Again** earns nothing. Three slots
+unlock one extra new card, shown after at least one review, so new cards
+never come back to back. The header shows progress, such as **2/3 toward a
+new card**. Extra new cards follow the mix of decks you introduced today,
+and in a single deck whose limit holds cards back, the same order as
+**Study Extra Cards**. Slots count across the whole library and reset at the
+study-day rollover. Undoing a grade gives back what it earned or spent.
+
+When nothing is ready, the session shows **Waiting for the Next Card** with
+the time the next card is ready, and continues on its own when that time
+comes. Choose **Leave** to end the session.
 
 ## Study queue order
 

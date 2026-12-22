@@ -11,6 +11,8 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>NeoAnkiWorkersAIURL</key><string>$(NEOANKI_WORKERS_AI_URL)</string>
+<key>NeoAnkiStudyAnalyticsURL</key><string>$(NEOANKI_STUDY_ANALYTICS_URL)</string>
+<key>NeoAnkiWorkersAIEnabledByDefault</key><string>$(NEOANKI_WORKERS_AI_ENABLED_BY_DEFAULT)</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
 <key>UILaunchScreen</key><dict/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

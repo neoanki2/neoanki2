@@ -18,9 +18,12 @@ public enum VocabularyExampleLookupPresentation {
             && !meaningLanguage.isEmpty && !isSearching
     }
 
-    /// A single dictionary meaning is chosen for the learner.
-    public static func automaticMeaningID(in choices: [VocabularyExampleLookup.Meaning]) -> String? {
-        choices.count == 1 ? choices[0].id : nil
+    /// Use dictionary rank for an empty draft. Keep an existing meaning and reconnect its
+    /// examples if the dictionary still offers the same gloss.
+    public static func automaticMeaningID(in choices: [VocabularyExampleLookup.Meaning], currentMeaning: String = "") -> String? {
+        let current = currentMeaning.trimmingCharacters(in: .whitespacesAndNewlines)
+        if current.isEmpty { return choices.first?.id }
+        return choices.first { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == current }?.id
     }
 
     public static func message(for choices: [VocabularyExampleLookup.Meaning]) -> String? {

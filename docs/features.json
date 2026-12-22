@@ -428,6 +428,22 @@
       "screenshot": "assets/screenshots/study-prompt.png"
     },
     {
+      "id": "study-infinite",
+      "name": "Infinite Study: pull nearly due reviews forward and earn extra new cards",
+      "article": "user/studying.md",
+      "sources": [
+        "NeoAnkiCore/Sources/NeoAnkiCore/Study/InfiniteStudy.swift",
+        "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase+InfiniteStudy.swift",
+        "Sources/NeoAnkiFeatures/StudyFeatureModel.swift",
+        "Sources/NeoAnkiSharedUI/InfiniteStudyViews.swift"
+      ],
+      "tests": [
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/InfiniteStudyTests.swift",
+        "Tests/NeoAnkiFeaturesTests/InfiniteStudySessionTests.swift",
+        "Tests/NeoAnkiApplicationTests/StudyPracticeAdmissionTests.swift"
+      ]
+    },
+    {
       "id": "study-queue-ordering",
       "name": "Review due cards and introduce new material in order",
       "article": "user/studying.md",
@@ -607,6 +623,24 @@
       "tests": ["Tests/NeoAnkiSharedUITests/GeneratedDeckEditorContextTests.swift", "Tests/NeoAnki2Tests/DeckBuilderIntegrationTests.swift", "Tests/PoemDeckBuilderTests/PoemDeckBuilderTests.swift"]
     },
     {
+      "id": "vocabulary-from-text",
+      "name": "Build vocabulary decks from book passages or subtitles",
+      "article": "user/authoring-items.md",
+      "sources": [
+        "Sources/NeoAnkiSharedUI/VocabularyFromTextBuilderView.swift",
+        "Sources/NeoAnkiFeatures/VocabularyFromText.swift",
+        "Sources/NeoAnkiFeatures/VocabularyFromTextPersistence.swift",
+        "Sources/NeoAnkiApplication/LibraryVocabularyBatchSaving.swift",
+        "NeoAnkiCore/Sources/NeoAnkiCore/Study/VocabularyBatch.swift",
+        "NeoAnkiCore/Sources/NeoAnkiCore/Database/SQLiteDatabase+Vocabulary.swift"
+      ],
+      "tests": [
+        "Tests/NeoAnkiFeaturesTests/VocabularyFromTextTests.swift",
+        "NeoAnkiCore/Tests/NeoAnkiCoreTests/VocabularyBatchTests.swift",
+        "Tests/NeoAnki2Tests/DeckBuilderIntegrationTests.swift"
+      ]
+    },
+    {
       "id": "scheduling-optimize",
       "name": "Automatic FSRS scheduling optimization",
       "article": "user/scheduling.md",
@@ -716,6 +750,20 @@
         "Tests/NeoAnkiFeaturesTests/StatisticsFeatureTests.swift",
         "Tests/NeoAnkiFeaturesTests/StatisticsNavigationPerformanceTests.swift",
         "Tests/NeoAnkiSharedUITests/StatisticsCalendarRenderingTests.swift"
+      ]
+    },
+    {
+      "id": "study-analytics",
+      "name": "Share study activity with opt-in analytics",
+      "article": "user/privacy.md",
+      "sources": [
+        "Sources/NeoAnkiFeatures/StudyAnalytics.swift",
+        "Sources/NeoAnkiSharedUI/StudyAnalyticsSettingsSection.swift",
+        "Workers/StudyAnalytics/worker.mjs"
+      ],
+      "tests": [
+        "Tests/NeoAnkiFeaturesTests/StudyAnalyticsTests.swift",
+        "Workers/StudyAnalytics/worker.test.mjs"
       ]
     },
     {"id": "item-type-starters", "name": "Start a new item type from an editable starter gallery", "article": "user/item-types-and-templates.md", "sources": ["Sources/NeoAnkiApplication/ItemTypeStarter.swift", "Sources/NeoAnkiSharedUI/ItemTypeStarterMenu.swift"], "tests": ["Tests/NeoAnkiApplicationTests/ItemTypeStarterTests.swift"]},

@@ -20,8 +20,10 @@ struct NeoAnki2App: App {
     @State private var syncService: OfflineFirstSyncService?
     @State private var syncStatusModel = SyncStatusFeatureModel()
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppPreferences.cloudSyncEnabled) private var cloudSyncEnabled = false
     @State private var bootstrapper: MacAppBootstrap<SQLiteLibraryRepository>
+    private let studyAnalytics: StudyAnalytics?
 
     init() {
         AppStartupTrace.mark("app_init")
@@ -29,6 +31,7 @@ struct NeoAnki2App: App {
             AppPreferences.resetForTesting()
         }
         let isTesting = AppDatabase.isTesting
+        studyAnalytics = isTesting ? nil : .shared
         _bootstrapper = State(initialValue: MacAppBootstrap(
             databaseURL: AppDatabase.defaultURL,
             openLibrary: { try SQLiteLibraryRepository(databaseURL: $0) },
@@ -51,7 +54,8 @@ struct NeoAnki2App: App {
                         schedulingModel: schedulingModel,
                         vocabularyLibraryModel: vocabularyLibraryModel,
                         library: library,
-                        deckBuilderRegistry: .bundled
+                        deckBuilderRegistry: .bundled,
+                        studyAnalytics: studyAnalytics
                     )
                 } else if case let .failed(message) = AppLaunchPresentation(
                     libraryReady: false,
@@ -78,6 +82,9 @@ struct NeoAnki2App: App {
             }
             .onChange(of: decksModel?.selectedDeckID) { _, deckID in
                 Task { await syncService?.prioritizeMedia(in: deckID.map { .deck($0) }) }
+            }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { studyAnalytics?.flush() }
             }
             .alert(
                 "Approve Local API Client?",
@@ -126,7 +133,10 @@ struct NeoAnki2App: App {
                 StudySettingsView()
                     .tabItem { Label("Study", systemImage: "rectangle.stack") }
 
-                Form { WorkersAISettingsSection() }
+                Form {
+                    StudyAnalyticsSettingsSection(analytics: studyAnalytics)
+                    WorkersAISettingsSection()
+                }
                     .formStyle(.grouped)
                     .frame(width: 440)
                     .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }

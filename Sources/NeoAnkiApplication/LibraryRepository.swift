@@ -135,12 +135,15 @@ public protocol LibraryExtraStudying: Sendable {
     func extraStudyCardCount(scope: DeckScope, asOf: Date) async throws -> Int
     func extraStudyCards(scope: DeckScope, asOf: Date, limit: Int) async throws -> [DueCard]
     func isExtraStudyCardEligible(cardID: UUID, scope: DeckScope, asOf: Date) async throws -> Bool
+    /// `spendsSlots` marks an Infinite Study introduction paid for with earned slots.
     func submitExtraStudyReview(
-        cardID: UUID, scope: DeckScope, rating: ReviewRating, asOf: Date, durationMilliseconds: Int
+        cardID: UUID, scope: DeckScope, rating: ReviewRating, asOf: Date, durationMilliseconds: Int, spendsSlots: Bool
     ) async throws -> ReviewSubmission
     func completeExtraStudyAudioSubmission(
         _ draft: StudyResponseDraft, scope: DeckScope, asOf: Date
     ) async throws -> StudyResponse
+    /// Infinite Study's next card once the scope's regular queue is empty.
+    func infiniteStudyStep(scope: DeckScope, asOf: Date, afterIntroduction: Bool) async throws -> InfiniteStudy.Step
 }
 
 public extension LibraryExtraStudying {
@@ -169,10 +172,10 @@ extension SQLiteLibraryRepository: LibraryExtraStudying {
     }
 
     public func submitExtraStudyReview(
-        cardID: UUID, scope: DeckScope, rating: ReviewRating, asOf now: Date, durationMilliseconds: Int
+        cardID: UUID, scope: DeckScope, rating: ReviewRating, asOf now: Date, durationMilliseconds: Int, spendsSlots: Bool
     ) async throws -> ReviewSubmission {
-        try await store.submitReviewWithReceipt(cardID: cardID, rating: rating, now: now,
-                                                durationMs: durationMilliseconds, extraStudyScope: scope)
+        try await store.submitReviewWithReceipt(cardID: cardID, rating: rating, now: now, durationMs: durationMilliseconds,
+                                                extraStudyScope: scope, spendsExtraStudySlots: spendsSlots)
     }
 
     public func completeExtraStudyAudioSubmission(
@@ -180,15 +183,25 @@ extension SQLiteLibraryRepository: LibraryExtraStudying {
     ) async throws -> StudyResponse {
         try await store.completeAudioSubmission(draft, submittedAt: now, extraStudyScope: scope)
     }
+
+    public func infiniteStudyStep(scope: DeckScope, asOf now: Date, afterIntroduction: Bool) async throws -> InfiniteStudy.Step {
+        try await store.infiniteStudyStep(scope: scope, asOf: now, afterIntroduction: afterIntroduction)
+    }
 }
 
 public protocol LibraryStudyQueuePreparing: Sendable {
     func prepareStudyQueue(scope: DeckScope, asOf: Date) async throws -> (cards: [DueCard], isComplete: Bool)
+    /// Due reviews other than `excluded`, for a session already under way.
+    func dueReviews(scope: DeckScope, asOf: Date, excluding excluded: Set<UUID>) async throws -> [DueCard]
 }
 
 extension SQLiteLibraryRepository: LibraryStudyQueuePreparing {
     public func prepareStudyQueue(scope: DeckScope, asOf: Date) async throws -> (cards: [DueCard], isComplete: Bool) {
         try await store.prepareStudyQueue(scope: scope, asOf: asOf)
+    }
+
+    public func dueReviews(scope: DeckScope, asOf: Date, excluding excluded: Set<UUID>) async throws -> [DueCard] {
+        try await store.fetchDueReviews(scope: scope, asOf: asOf, excluding: excluded)
     }
 }
 

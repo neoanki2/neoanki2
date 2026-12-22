@@ -62,6 +62,8 @@ public struct StudySessionState: Sendable {
     public init() {}
     public var currentCard: DueCard? { queue.indices.contains(index) ? queue[index] : nil }
     public var remainingCount: Int { max(0, queue.count - index) + repairs.count }
+    /// Cards still to be shown in this pass or its repair round.
+    public var waitingCardIDs: Set<UUID> { Set(queue.dropFirst(index).map(\.id)).union(repairs.map(\.id)) }
     public var hasPendingRepairs: Bool { !repairs.isEmpty }
 
     public mutating func reset() { self = .init() }
@@ -77,25 +79,33 @@ public struct StudySessionState: Sendable {
         queue.append(contentsOf: cards)
     }
 
-    /// Admits unlocked practice cards at the next new-card opportunity:
-    /// before the first new card still waiting, so due reviews keep their
-    /// priority, or at the end of the current pass, before any repair round.
-    /// Each card is still checked against the scheduler when it reaches the
-    /// head of the queue. The newest grade owns the admission for Undo.
+    /// Admits unlocked practice cards at the next new-card opportunity. Each
+    /// card is still checked against the scheduler when it reaches the head
+    /// of the queue. The newest grade owns the admission for Undo.
     public mutating func admitUnlockedCards(_ cards: [DueCard]) {
-        var waiting = Set(queue.dropFirst(index).map(\.id))
-        waiting.formUnion(repairs.map(\.id))
-        var fresh: [DueCard] = []
-        for card in cards where waiting.insert(card.id).inserted && !reviewedCardIDs.contains(card.id) {
-            fresh.append(card)
-        }
-        guard !fresh.isEmpty else { return }
+        let fresh = insertBeforeWaitingNewCards(cards.filter { !reviewedCardIDs.contains($0.id) })
+        guard !fresh.isEmpty, !undoStack.isEmpty else { return }
+        undoStack[undoStack.count - 1].admittedCardIDs = (undoStack[undoStack.count - 1].admittedCardIDs ?? [])
+            + fresh.map(\.id)
+    }
+
+    /// Admits reviews that came due during the session, including another
+    /// round of a card graded earlier, at the next new-card opportunity.
+    public mutating func admitDueCards(_ cards: [DueCard]) {
+        insertBeforeWaitingNewCards(cards)
+    }
+
+    /// Before the first new card still waiting, so due reviews keep their
+    /// priority, or at the end of the current pass, before any repair round.
+    /// Cards already waiting are skipped.
+    @discardableResult
+    private mutating func insertBeforeWaitingNewCards(_ cards: [DueCard]) -> [DueCard] {
+        var waiting = waitingCardIDs
+        let fresh = cards.filter { waiting.insert($0.id).inserted }
+        guard !fresh.isEmpty else { return [] }
         let position = queue.indices.dropFirst(index).first { queue[$0].card.memory.phase == .new } ?? queue.count
         queue.insert(contentsOf: fresh, at: position)
-        if !undoStack.isEmpty {
-            undoStack[undoStack.count - 1].admittedCardIDs = (undoStack[undoStack.count - 1].admittedCardIDs ?? [])
-                + fresh.map(\.id)
-        }
+        return fresh
     }
 
     public mutating func recordGrade(_ submission: ReviewSubmission, for card: DueCard, rating: ReviewRating,

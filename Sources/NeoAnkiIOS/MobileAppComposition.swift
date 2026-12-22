@@ -57,7 +57,9 @@ public final class MobileAppComposition {
     public let services: MobileAppServices
     public let model: LibraryFeatureModel
 
-    public init<Library>(libraryDirectory: URL, adapters: MobileAppAdapters<Library>) throws {
+    public init<Library>(
+        libraryDirectory: URL, adapters: MobileAppAdapters<Library>, studyAnalytics: StudyAnalytics? = nil
+    ) throws {
         try FileManager.default.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
         let storage = LibraryStorageLayout.iOS(libraryDirectory: libraryDirectory)
         let library = try adapters.openLibrary(storage)
@@ -75,7 +77,8 @@ public final class MobileAppComposition {
             notifier: services.notifier,
             widgetPublisher: services.widgetPublisher,
             badgePublisher: services.badgePublisher,
-            settingsStore: services.settingsStore
+            settingsStore: services.settingsStore,
+            studyAnalytics: studyAnalytics
         )
         model.libraryRestorePlan = storage.restorePlan
         self.storage = storage

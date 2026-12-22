@@ -11,6 +11,9 @@ public protocol PersonalVocabulary: Sendable {
                                changeID: UUID) async throws -> VocabularyJudgmentChange
     /// Record many judgments at once. Retrying the same `batchID` returns the first receipt.
     func setVocabularyJudgments(_ entries: [VocabularyJudgmentEntry], batchID: UUID) async throws -> VocabularyBatchReceipt
+    /// Record a word-wide judgment and keep its change independently undoable.
+    func setVocabularyWordJudgment(_ judgment: VocabularyJudgment, for term: VocabularyTerm,
+                                   batchID: UUID) async throws -> VocabularyBatchReceipt
     /// Undo a bulk change for every term nothing has changed since.
     func undoVocabularyBatch(_ batchID: UUID, undoID: UUID) async throws -> VocabularyBatchReceipt
     func createVocabularySet(_ draft: VocabularySetDraft, id: UUID) async throws -> UUID
@@ -22,6 +25,12 @@ public protocol PersonalVocabulary: Sendable {
 }
 
 public extension PersonalVocabulary {
+    func setVocabularyWordJudgment(_ judgment: VocabularyJudgment, for term: VocabularyTerm,
+                                   batchID: UUID) async throws -> VocabularyBatchReceipt {
+        guard judgment.isExplicit else { throw VocabularySetError.invalidJudgment }
+        return try await setVocabularyJudgments([.init(term: term.withoutSense, judgment: judgment)], batchID: batchID)
+    }
+
     func matchingVocabularySets(_ draft: VocabularySetDraft) async throws -> [VocabularySetMatch] { [] }
 
     func createVocabularyExample(_ draft: VocabularySetDraft, id: UUID, recognition: Bool, cloze: Bool) async throws -> UUID {
@@ -59,6 +68,11 @@ extension SQLiteLibraryRepository: PersonalVocabulary {
     public func setVocabularyJudgments(_ entries: [VocabularyJudgmentEntry],
                                        batchID: UUID) async throws -> VocabularyBatchReceipt {
         try await store.setVocabularyJudgments(entries, batchID: batchID)
+    }
+
+    public func setVocabularyWordJudgment(_ judgment: VocabularyJudgment, for term: VocabularyTerm,
+                                          batchID: UUID) async throws -> VocabularyBatchReceipt {
+        try await store.setVocabularyWordJudgment(judgment, for: term, batchID: batchID)
     }
 
     public func undoVocabularyBatch(_ batchID: UUID, undoID: UUID) async throws -> VocabularyBatchReceipt {
