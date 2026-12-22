@@ -152,10 +152,10 @@ Open the deck and choose **Study** to review it at its usual due dates. Its
 items still appear when you browse All Decks. This is useful for practice
 that requires an instrument or other equipment.
 
-[Infinite Study](../studying/#infinite-study) uses the scope you open it from. In a deck, extra new
-cards follow that deck’s order once its limit is used. In All Decks, they
-follow the mix of decks that introduced new cards today, so a deck paused at
-a limit of **0** stays paused.
+Open [Infinite Study](../studying/#infinite-study) with the **∞** button on the
+deck or in All Decks. In a deck, extra new cards follow that deck’s order once
+its limit is used. In All Decks, they follow the mix of decks that introduced
+new cards today, so a deck paused at a limit of **0** stays paused.
 
 ## Set a daily new-card limit
 

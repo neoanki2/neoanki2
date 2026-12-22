@@ -11,11 +11,24 @@ public struct InfiniteStudyButton: View {
 
     public var body: some View {
         Button(action: action) {
-            Label("Infinite Study", systemImage: "infinity")
+            Image(systemName: "infinity")
+                .foregroundStyle(.secondary)
 #if os(iOS)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .font(.body.weight(.medium))
+                .padding(6)
+                .frame(minWidth: 30, minHeight: 30)
+                .background(.primary.opacity(0.06), in: .rect(cornerRadius: 8))
+                .neoAnkiTouchTarget()
 #endif
         }
+#if os(iOS)
+        .buttonStyle(.plain)
+#else
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .help("Infinite Study")
+#endif
+        .accessibilityLabel("Infinite Study")
         .accessibilityIdentifier("infiniteStudy")
     }
 }

@@ -260,7 +260,7 @@ The Home summary is prepared while the app window opens, so its counts and
 primary study action are ready with the rest of the library view. When a
 selected deck is caught up, **Study Extra Cards** can open a batch of new
 cards held back by its daily limit. You can also open the picker from that
-deck’s regular session completion screen. Choose **Infinite Study** beside
+deck’s regular session completion screen. Choose the **∞** button beside
 **Study** for a session with no end: due cards come first, then reviews that
 are nearly due, and every three of those you clear unlock one more new card.
 See [Infinite Study](../studying/#infinite-study).

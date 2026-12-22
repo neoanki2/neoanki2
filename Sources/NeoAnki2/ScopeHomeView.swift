@@ -239,22 +239,23 @@ struct ScopeHomeView: View {
                 ScopeDueBreakdownView(summary: summary)
             }
 
-            if presentation.offersStudy {
-                Button("Study", systemImage: "play.fill") {
-                    onStudy()
+            HStack(spacing: DesignSystem.Spacing.xs) {
+                if presentation.offersStudy {
+                    Button("Study", systemImage: "play.fill") {
+                        onStudy()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .accessibilityIdentifier(ScopeHomePresentation.studyIdentifier)
+                } else {
+                    Text(nextDueSentence)
+                        .font(DesignSystem.Typography.uiBody)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(ScopeHomeDueAction.nextDue.accessibilityIdentifier)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .accessibilityIdentifier(ScopeHomePresentation.studyIdentifier)
-            } else {
-                Text(nextDueSentence)
-                    .font(DesignSystem.Typography.uiBody)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(ScopeHomeDueAction.nextDue.accessibilityIdentifier)
-            }
 
-            InfiniteStudyButton(action: onInfiniteStudy)
-                .buttonStyle(.bordered)
+                InfiniteStudyButton(action: onInfiniteStudy)
+            }
 
             if case .deck = scope.filter {
                 ExtraStudyAction(regularStudyReady: summary.hasDueCards || course.isLessonReady,
