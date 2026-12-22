@@ -188,7 +188,9 @@ waits for item and deck loading but can supply its own item types.
 Newly imported JSON and CSV cards show **Not started** maturity until they have
 review history; the import itself does not count as a recall. If the destination
 deck is caught up and its daily limit is holding new cards back, use
-[Study Extra Cards](../studying/#study-extra-new-cards) to introduce a batch.
+[Study Extra Cards](../studying/#study-extra-new-cards) to introduce a batch,
+or [Infinite Study](../studying/#infinite-study) to add them one at a time as
+you clear nearly due reviews.
 A large import does not change how many new cards the scope home expects
 tomorrow beyond the deck's daily allowance.
 If import reports

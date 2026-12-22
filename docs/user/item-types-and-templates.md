@@ -307,7 +307,8 @@ Daily deck limits control when generated cards can enter regular study.
 An [extra study session](../studying/#study-extra-new-cards) can include cards
 held back by a daily limit once the deck is caught up, and
 [Infinite Study](../studying/#infinite-study), opened with the **∞** button on
-the scope home, can unlock them one at a time. The scope home's estimate for
+the scope home, can unlock them one at a time, each after the number of early
+reviews set in Settings. The scope home's estimate for
 tomorrow counts only the cards that fit the next study day's allowance.
 
 ### Learning route
