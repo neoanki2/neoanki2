@@ -61,7 +61,7 @@ final class StudyModel {
     var remainingCardCount: Int { session.remainingCount }
 
     var remainingLabel: String {
-        if session.isInfiniteStudy { return StudySessionPresentation.infiniteProgress(slots: session.infiniteSlots) }
+        guard !session.isInfiniteStudy else { return "" }
         let count = remainingCardCount
         guard count > 0 else { return "" }
         let noun = count == 1 ? "card" : "cards"

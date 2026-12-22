@@ -1,4 +1,6 @@
 import Foundation
+import NeoAnkiCore
+import NeoAnkiFeatures
 import SwiftUI
 
 /// Scope-home entry point for Infinite Study on both platforms.
@@ -30,6 +32,55 @@ public struct InfiniteStudyButton: View {
 #endif
         .accessibilityLabel("Infinite Study")
         .accessibilityIdentifier("infiniteStudy")
+    }
+}
+
+package struct InfiniteStudyProgressHeader: View {
+    @Environment(\.colorScheme) private var colorScheme
+    private let state: StudySessionPresentation.InfiniteStudyHeader
+
+    package init(state: StudySessionPresentation.InfiniteStudyHeader) {
+        self.state = state
+    }
+
+    private var earnedStars: Int? {
+        if case let .stars(earned) = state { return earned }
+        return nil
+    }
+
+    private var earnedColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.96, green: 0.75, blue: 0.40)
+            : Color(red: 0.60, green: 0.37, blue: 0.03)
+    }
+
+    package var body: some View {
+        let earned = earnedStars
+        let total = InfiniteStudy.slotsPerIntroduction
+
+        ZStack {
+            HStack(spacing: 8) {
+                ForEach(0..<total, id: \.self) { position in
+                    let isEarned = position < (earned ?? 0)
+                    Image(systemName: isEarned ? "star.fill" : "star")
+                        .foregroundStyle(isEarned ? earnedColor : Color.secondary)
+                }
+            }
+            .font(.title3)
+            .opacity(earned == nil ? 0 : 1)
+
+            Text("New card")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(.tint.opacity(0.12), in: .rect(cornerRadius: 5))
+                .opacity(earned == nil ? 1 : 0)
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(earned.map { Text("\($0) of \(total) stars toward a new card") } ?? Text("New card"))
+        .accessibilityIdentifier("infiniteStudyProgress")
     }
 }
 

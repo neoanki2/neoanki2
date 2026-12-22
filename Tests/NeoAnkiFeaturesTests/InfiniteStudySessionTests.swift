@@ -43,16 +43,21 @@ private func addItems(_ count: Int, to deck: Deck, in store: ItemStore) async th
     for slots in 0..<3 {
         #expect(model.infiniteSlots == slots)
         #expect(model.currentCard?.card.memory.phase == .review)
+        #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .stars(earned: slots))
+        #expect(StudySessionPresentation(session: model).navigationTitle == "Infinite Study")
         model.revealAnswer()
         await model.grade(.good)
     }
     #expect(model.infiniteSlots == 3)
     #expect(model.currentCard?.card.memory.phase == .new)
+    #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .newCard)
     model.revealAnswer()
+    #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .newCard)
     await model.grade(.good)
 
     #expect(model.infiniteSlots == 0)
     #expect(model.currentCard == nil)
+    #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == nil)
     #expect(!model.isComplete)
     #expect(model.waitingUntil != nil)
     #expect(model.completion.reviews == 4)
@@ -61,8 +66,28 @@ private func addItems(_ count: Int, to deck: Deck, in store: ItemStore) async th
     await model.undoLastGrade()
     #expect(model.waitingUntil == nil)
     #expect(model.currentCard?.card.memory.phase == .new)
+    #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .newCard)
     await model.grade(.good)
     #expect(model.infiniteSlots == 0)
     #expect(model.waitingUntil != nil)
     #expect(model.completion.reviews == 4)
+}
+
+@Test @MainActor func dailyNewCardShowsTheNewCardLabelOnlyInInfiniteStudy() async throws {
+    let url = TestTemporaryDirectory.url.appendingPathComponent("infinite-new-card-\(UUID())/library.sqlite")
+    let store = try ItemStore(databaseURL: url)
+    try await store.bootstrap()
+    let deck = try await store.createDeck(Deck(name: "New cards"))
+    try await addItems(1, to: deck, in: store)
+
+    let scope = DeckScope.deck(deck.id)
+    let model = StudyFeatureModel(library: SQLiteLibraryRepository(store: store), scope: scope,
+                                  title: deck.name, clock: { now })
+    await model.start()
+    #expect(model.currentCard?.card.memory.phase == .new)
+    #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == nil)
+
+    await model.startInfiniteStudy(scope: scope, title: deck.name)
+    #expect(model.infiniteSlots == 0)
+    #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .newCard)
 }
