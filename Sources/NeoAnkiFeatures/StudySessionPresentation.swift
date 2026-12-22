@@ -131,15 +131,16 @@ public struct StudySessionPresentation {
     }
 
     public enum InfiniteStudyHeader: Sendable, Equatable {
-        case stars(earned: Int)
+        /// `total` is the current price of a new card.
+        case stars(earned: Int, total: Int)
         case newCard
     }
 
     public static func infiniteStudyHeader(for session: StudyFeatureModel) -> InfiniteStudyHeader? {
         guard session.isInfiniteStudy, let card = session.currentCard else { return nil }
         if card.card.memory.phase == .new { return .newCard }
-        let price = InfiniteStudy.slotsPerIntroduction
-        return .stars(earned: min(max(session.infiniteSlots, 0), price))
+        let price = session.infiniteSlotPrice
+        return .stars(earned: min(max(session.infiniteSlots, 0), price), total: price)
     }
 
     public init(

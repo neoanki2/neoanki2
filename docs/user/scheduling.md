@@ -120,7 +120,7 @@ without hiding learning or review cards. When you’re caught up,
 beyond that day’s limit, including a limit of **0**.
 The **∞** button opens [Infinite Study](../studying/#infinite-study), which can
 also go beyond the limit. Every three nearly due reviews you clear unlock
-one extra new card. A review pulled forward is scheduled from the time it
+one extra new card; raise that number in Settings to add fewer. A review pulled forward is scheduled from the time it
 actually waited, like any early review.
 
 The allowance is shared by the deck and its entire subtree. When you set a

@@ -19,13 +19,13 @@ extension SQLiteDatabase {
     }
 
     func infiniteStudyNext(
-        scope: DeckScope, asOf now: Date, afterIntroduction: Bool
+        scope: DeckScope, asOf now: Date, afterIntroduction: Bool, price: Int
     ) throws -> (next: InfiniteStudy.Next<Card>, slots: Int) {
         try inReadTransaction {
             let resolved = try extraStudyScope(scope)
             let day = StudyDayBounds(asOf: now, rollover: try studyDayRollover())
             let slots = try infiniteStudySlots(day: day)
-            if !afterIntroduction, slots >= InfiniteStudy.slotsPerIntroduction,
+            if !afterIntroduction, slots >= price,
                let card = try nextExtraIntroduction(scope: resolved, day: day, asOf: now) {
                 return (.introduction(card), slots)
             }
@@ -65,7 +65,7 @@ extension SQLiteDatabase {
         for row in rows {
             guard let cardID = row["card_id"] as? String, let logData = payload(row, "log") else { continue }
             let log = try decode(ReviewLog.self, from: logData)
-            if log.spendsExtraStudySlots == true { slots -= InfiniteStudy.slotsPerIntroduction }
+            slots -= log.extraStudySlotsSpent
             guard gradedCards.insert(cardID).inserted, let beforeData = payload(row, "memory_before"),
                   let after = log.schedulingAudit?.memoryAfter else { continue }
             let before = try decode(MemoryState.self, from: beforeData)

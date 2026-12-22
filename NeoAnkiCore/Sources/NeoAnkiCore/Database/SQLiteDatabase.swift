@@ -5331,8 +5331,8 @@ actor SQLiteDatabase {
                       let live = try fetchCard(id: cardID), live.deckID == introducedDeckID,
                       memoryBefore.phase == .new else { throw ExtraStudyCardUnavailable() }
             }
-            if log.spendsExtraStudySlots == true,
-               try infiniteStudySlots(asOf: log.reviewedAt) < InfiniteStudy.slotsPerIntroduction {
+            if log.extraStudySlotsSpent > 0,
+               try infiniteStudySlots(asOf: log.reviewedAt) < log.extraStudySlotsSpent {
                 throw ExtraStudyCardUnavailable()
             }
             if let audit = log.schedulingAudit {

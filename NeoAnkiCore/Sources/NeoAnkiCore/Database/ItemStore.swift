@@ -1151,7 +1151,7 @@ public actor ItemStore {
         now: Date = .now,
         durationMs: Int = 0,
         extraStudyScope: DeckScope? = nil,
-        spendsExtraStudySlots: Bool = false
+        extraStudySlotPrice: Int? = nil
     ) async throws -> ReviewSubmission {
         guard let persistedCard = try await database.fetchCard(id: cardID) else {
             throw DatabaseError.cardNotFound(cardID)
@@ -1187,7 +1187,7 @@ public actor ItemStore {
             phaseBefore: phaseBefore,
             durationMs: ReviewWorkloadTimingPolicy.clamped(durationMs),
             schedulingAudit: prepared.audit,
-            spendsExtraStudySlots: spendsExtraStudySlots && phaseBefore == .new
+            extraStudySlotsSpent: phaseBefore == .new ? extraStudySlotPrice ?? 0 : 0
         )
         let introducedDeckID = phaseBefore == .new ? card.deckID : nil
         let introductionStudyDay: String?

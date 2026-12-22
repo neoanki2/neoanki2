@@ -155,7 +155,9 @@ that requires an instrument or other equipment.
 Open [Infinite Study](../studying/#infinite-study) with the **∞** button on the
 deck or in All Decks. In a deck, extra new cards follow that deck’s order once
 its limit is used. In All Decks, they follow the mix of decks that introduced
-new cards today, so a deck paused at a limit of **0** stays paused.
+new cards today, so a deck paused at a limit of **0** stays paused. Cards it
+adds start at **Not started** maturity like any new card, and the number of
+early reviews each one costs is set in Settings, three by default.
 
 ## Set a daily new-card limit
 

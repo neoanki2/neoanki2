@@ -1,7 +1,16 @@
+import Foundation
 import NeoAnkiCore
 
 public enum StudyPreferences {
     public static let usesPassFailGrades = "usesPassFailGrades"
+    /// Reviews pulled forward that buy one Infinite Study new card on this
+    /// device. Each spend records its price, so devices may differ.
+    public static let infiniteStudySlotPriceKey = "infiniteStudySlotPrice"
+
+    public static func infiniteStudySlotPrice(in defaults: UserDefaults = .standard) -> Int {
+        let stored = defaults.integer(forKey: infiniteStudySlotPriceKey)
+        return InfiniteStudy.slotPriceRange.contains(stored) ? stored : InfiniteStudy.defaultSlotsPerIntroduction
+    }
 }
 
 public struct StudyGradeChoice: Equatable, Sendable {

@@ -43,7 +43,7 @@ private func addItems(_ count: Int, to deck: Deck, in store: ItemStore) async th
     for slots in 0..<3 {
         #expect(model.infiniteSlots == slots)
         #expect(model.currentCard?.card.memory.phase == .review)
-        #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .stars(earned: slots))
+        #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .stars(earned: slots, total: 3))
         #expect(StudySessionPresentation(session: model).navigationTitle == "Infinite Study")
         model.revealAnswer()
         await model.grade(.good)
@@ -90,4 +90,36 @@ private func addItems(_ count: Int, to deck: Deck, in store: ItemStore) async th
     await model.startInfiniteStudy(scope: scope, title: deck.name)
     #expect(model.infiniteSlots == 0)
     #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .newCard)
+}
+
+@Test @MainActor func aLowerPriceInSettingsBuysANewCardSoonerAndShowsFewerStars() async throws {
+    let url = TestTemporaryDirectory.url.appendingPathComponent("infinite-price-\(UUID())/library.sqlite")
+    let store = try ItemStore(databaseURL: url)
+    try await store.bootstrap()
+    var course = try await store.createDeck(Deck(name: "Course"))
+    try await addItems(2, to: course, in: store)
+    let due = StudyDay.nextRollover(after: now, rolloverMinutes: StudyDay.defaultRolloverMinutes)
+        .addingTimeInterval(3_600)
+    for card in try await store.fetchDueCards(scope: .deck(course.id), asOf: now) {
+        try await store.testingScheduleReview(
+            cardID: card.id, lastReview: due.addingTimeInterval(-due.timeIntervalSince(now) / 0.05), due: due)
+    }
+    course.newCardsPerDay = 0
+    course = try await store.updateDeck(course)
+    try await addItems(1, to: course, in: store)
+
+    let model = StudyFeatureModel(library: SQLiteLibraryRepository(store: store), scope: .deck(course.id),
+                                  title: course.name, clock: { now })
+    model.readInfiniteSlotPrice = { 2 }
+    await model.startInfiniteStudy(scope: .deck(course.id), title: course.name)
+    #expect(model.infiniteSlotPrice == 2)
+    for slots in 0..<2 {
+        #expect(StudySessionPresentation.infiniteStudyHeader(for: model) == .stars(earned: slots, total: 2))
+        model.revealAnswer()
+        await model.grade(.good)
+    }
+    #expect(model.currentCard?.card.memory.phase == .new)
+    await model.grade(.good)
+    #expect(model.infiniteSlots == 0)
+    #expect(model.completion.reviews == 3)
 }

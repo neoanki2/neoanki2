@@ -157,7 +157,8 @@ See [Study extra new cards](../studying/#study-extra-new-cards).
 
 Tap the **∞** button beside **Study** on Home or on a deck for a session that
 keeps going after the due cards. It pulls nearly due reviews forward and
-unlocks one new card for every three you clear. The stars below the navigation
+unlocks one new card for every three you clear, or the number set under
+**Settings → Study**. The stars below the navigation
 bar show your progress. **New card** takes their place when a card is
 introduced. When nothing is ready, **Waiting for the Next Card** shows the
 time. Tap **Leave** to close the session.

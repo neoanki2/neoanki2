@@ -26,6 +26,14 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
     /// slots. Absent (never `false`) on every other review, so older payloads
     /// and their encodings are unchanged.
     public let spendsExtraStudySlots: Bool?
+    /// The price that spend paid, from the spending device's setting. Absent
+    /// on spends saved before the price was configurable, which paid the default.
+    public let extraStudySlotPrice: Int?
+    /// Slots this review spent: its recorded price, or 0 for any other review.
+    /// Every device derives the same balance whatever its own setting.
+    public var extraStudySlotsSpent: Int {
+        spendsExtraStudySlots == true ? extraStudySlotPrice ?? InfiniteStudy.defaultSlotsPerIntroduction : 0
+    }
 
     public init(
         id: UUID = UUID(),
@@ -39,7 +47,7 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
         sequence: Int64? = nil,
         schedulingAudit: ReviewSchedulingAudit? = nil,
         vocabularyPrompt: String? = nil,
-        spendsExtraStudySlots: Bool? = nil
+        extraStudySlotsSpent: Int = 0
     ) {
         self.id = id
         self.cardID = cardID
@@ -52,7 +60,8 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
         self.sequence = sequence
         self.schedulingAudit = schedulingAudit
         self.vocabularyPrompt = vocabularyPrompt
-        self.spendsExtraStudySlots = spendsExtraStudySlots == true ? true : nil
+        spendsExtraStudySlots = extraStudySlotsSpent > 0 ? true : nil
+        extraStudySlotPrice = extraStudySlotsSpent > 0 ? extraStudySlotsSpent : nil
     }
 
     func withSequence(_ sequence: Int64) -> ReviewLog { copy(sequence: sequence) }
@@ -72,13 +81,13 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
             id: id ?? self.id, cardID: cardID ?? self.cardID, reviewedAt: reviewedAt, rating: rating,
             elapsedDays: elapsedDays, scheduledDays: scheduledDays, phaseBefore: phaseBefore,
             durationMs: durationMs, sequence: sequence ?? self.sequence, schedulingAudit: schedulingAudit,
-            vocabularyPrompt: vocabularyPrompt ?? self.vocabularyPrompt, spendsExtraStudySlots: spendsExtraStudySlots
+            vocabularyPrompt: vocabularyPrompt ?? self.vocabularyPrompt, extraStudySlotsSpent: extraStudySlotsSpent
         )
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, cardID, reviewedAt, rating, elapsedDays, scheduledDays
-        case phaseBefore, durationMs, sequence, schedulingAudit, vocabularyPrompt, spendsExtraStudySlots
+        case phaseBefore, durationMs, sequence, schedulingAudit, vocabularyPrompt, spendsExtraStudySlots, extraStudySlotPrice
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,7 +107,9 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
                 forKey: .schedulingAudit
             ),
             vocabularyPrompt: try values.decodeIfPresent(String.self, forKey: .vocabularyPrompt),
-            spendsExtraStudySlots: try values.decodeIfPresent(Bool.self, forKey: .spendsExtraStudySlots)
+            extraStudySlotsSpent: try values.decodeIfPresent(Bool.self, forKey: .spendsExtraStudySlots) == true
+                ? try values.decodeIfPresent(Int.self, forKey: .extraStudySlotPrice) ?? InfiniteStudy.defaultSlotsPerIntroduction
+                : 0
         )
     }
 }

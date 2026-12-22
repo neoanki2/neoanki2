@@ -344,6 +344,7 @@ private struct SettingsView: View {
                     DatePicker("New day begins", selection: rolloverTime, displayedComponents: .hourAndMinute)
                         .disabled(rolloverMinutes == nil || isSavingRollover)
                         .accessibilityIdentifier("study-day-rollover")
+                    InfiniteStudyPriceSetting()
                 }
                 StudyAnalyticsSettingsSection(analytics: model.studyAnalytics)
                 WorkersAISettingsSection()

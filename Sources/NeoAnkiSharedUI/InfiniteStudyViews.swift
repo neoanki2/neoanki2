@@ -44,8 +44,13 @@ package struct InfiniteStudyProgressHeader: View {
     }
 
     private var earnedStars: Int? {
-        if case let .stars(earned) = state { return earned }
+        if case let .stars(earned, _) = state { return earned }
         return nil
+    }
+
+    private var total: Int {
+        if case let .stars(_, total) = state { return total }
+        return InfiniteStudy.defaultSlotsPerIntroduction
     }
 
     private var earnedColor: Color {
@@ -56,10 +61,9 @@ package struct InfiniteStudyProgressHeader: View {
 
     package var body: some View {
         let earned = earnedStars
-        let total = InfiniteStudy.slotsPerIntroduction
 
         ZStack {
-            HStack(spacing: 8) {
+            HStack(spacing: total > 5 ? 4 : 8) {
                 ForEach(0..<total, id: \.self) { position in
                     let isEarned = position < (earned ?? 0)
                     Image(systemName: isEarned ? "star.fill" : "star")
@@ -105,5 +109,23 @@ public struct InfiniteStudyWaitingView: View {
                 .accessibilityIdentifier("infiniteStudyLeave")
         }
         .accessibilityIdentifier("infiniteStudyWaiting")
+    }
+}
+
+/// How many pulled-forward reviews buy one Infinite Study new card on this device.
+public struct InfiniteStudyPriceSetting: View {
+    @AppStorage(StudyPreferences.infiniteStudySlotPriceKey)
+    private var price = InfiniteStudy.defaultSlotsPerIntroduction
+
+    public init() {}
+
+    public var body: some View {
+        Stepper(value: $price, in: InfiniteStudy.slotPriceRange) {
+            Text("Infinite Study: new card every \(price) \(price == 1 ? "review" : "reviews")")
+        }
+        .accessibilityIdentifier("infiniteStudySlotPrice")
+        Text("Infinite Study clears reviews early and adds a new card after this many. A higher number keeps the coming days lighter.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
     }
 }
