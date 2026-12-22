@@ -207,7 +207,10 @@ Study an excluded deck directly to see its separate queue.
 [Infinite Study](../studying/#infinite-study) keeps no separate balance. Its earned slots and extra
 new cards are worked out from the synced review history, so after sync every
 device shows the same progress toward the next new card, and undoing a grade
-on one device gives back what it earned or spent everywhere.
+on one device gives back what it earned or spent everywhere. A device needs
+version 1.0.396 or later to count new cards that another device paid for;
+earlier versions counted only the earned slots and could offer extra new
+cards too often for the rest of that study day.
 
 Choosing **Continue** on a [course](../courses/) lesson marks it read.
 Reading progress syncs separately from the lesson item, so devices using the

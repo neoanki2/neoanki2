@@ -1075,3 +1075,40 @@ func synchronizedImagesSurviveExpiryAndUnrelatedDeletion(mediaArrivesLater: Bool
     #expect(restored.item.fields == item.fields)
     #expect(restored.item.value(for: lesson.id) == .document(document))
 }
+
+@Test func syncedInfiniteStudySpendKeepsTheBalanceEqualOnEveryDevice() async throws {
+    let rollover = StudyDay.defaultRolloverMinutes
+    let dayStart = StudyDay.start(for: Date(timeIntervalSince1970: 1_900_000_000), rolloverMinutes: rollover)
+    let now = dayStart.addingTimeInterval(10 * 3_600)
+    let due = StudyDay.nextRollover(after: now, rolloverMinutes: rollover).addingTimeInterval(3_600)
+    let source = try await makeSyncRepository()
+    let destination = try await makeSyncRepository()
+    let store = try ItemStore(databaseURL: source.directory.appendingPathComponent("library.sqlite"))
+    try await store.bootstrap()
+    let repository = SQLiteLibraryRepository(store: store)
+    let deck = try await store.createDeck(Deck(name: "Paused", newCardsPerDay: 0))
+    let scope = DeckScope.deck(deck.id)
+    for index in 0..<4 {
+        _ = try await store.createItem(Item(itemTypeID: BuiltInItemTypes.basicID, fields: [
+            .init(fieldID: BuiltInItemTypes.frontFieldID, value: .text("Card \(index)")),
+            .init(fieldID: BuiltInItemTypes.backFieldID, value: .text("Answer")),
+        ], deckID: deck.id), now: dayStart.addingTimeInterval(Double(index - 1_000_000)))
+    }
+    let cards = try await repository.cards()
+    // Three reviews pulled forward from tomorrow buy the fourth, new card.
+    for card in cards.dropLast() {
+        try await store.testingScheduleReview(
+            cardID: card.id, lastReview: due.addingTimeInterval(-due.timeIntervalSince(now) / 0.05), due: due)
+        _ = try await repository.submitReview(cardID: card.id, rating: .good, asOf: now, durationMilliseconds: 10)
+    }
+    #expect(try await repository.infiniteStudyStep(scope: scope, asOf: now, afterIntroduction: false).slots == 3)
+    _ = try await repository.submitExtraStudyReview(
+        cardID: try #require(cards.last).id, scope: scope, rating: .good, asOf: now, durationMilliseconds: 10, spendsSlots: true)
+    #expect(try await repository.infiniteStudyStep(scope: scope, asOf: now, afterIntroduction: true).slots == 0)
+
+    let records = try await SQLiteLibrarySyncAdapter(repository: repository)
+        .encode(changes: try await repository.changes(after: 0, limit: 1_000), deviceID: "source")
+    try await SQLiteLibrarySyncAdapter(repository: destination.repository).applyRemote(records, origin: .cloud)
+
+    #expect(try await destination.repository.infiniteStudyStep(scope: scope, asOf: now, afterIntroduction: true).slots == 0)
+}
