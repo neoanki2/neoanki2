@@ -15,10 +15,13 @@ struct StudySettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            Section("Infinite Study") {
+                InfiniteStudyPriceSetting()
+            }
             ReaderSettingsSection()
         }
         .formStyle(.grouped)
         .padding()
-        .frame(minWidth: 420, idealWidth: 480, minHeight: 260, idealHeight: 300)
+        .frame(minWidth: 420, idealWidth: 480, minHeight: 340, idealHeight: 400)
     }
 }

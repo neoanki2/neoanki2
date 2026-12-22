@@ -249,8 +249,17 @@ keeps going and always shows the most urgent work first:
 Each pulled-forward review you remember well enough that it no longer falls
 on its original day earns one slot. **Again** earns nothing. Three slots
 unlock one extra new card, shown after at least one review, so new cards
-never come back to back. The header fills one star for each earned slot, up
-to three. **New card** appears in the same spot when a card is introduced.
+never come back to back. The header fills one star for each earned slot,
+with one star per slot the next new card costs. **New card** appears in the
+same spot when a card is introduced.
+
+To change the price, open Settings and set **Infinite Study: new card every
+3 reviews** under **Study** (on Mac, in the **Infinite Study** section of the
+Study tab), from 1 to 10. A higher number brings fewer new cards, and the
+reviews you clear early keep more of the coming days light. The price
+is set on each device and applies from the next card. Each new card keeps
+the price it was bought at, so devices with different settings still agree
+on the balance.
 Extra new cards follow the mix of decks you introduced today,
 and in a single deck whose limit holds cards back, the same order as
 **Study Extra Cards**. Slots count across the whole library and reset at the

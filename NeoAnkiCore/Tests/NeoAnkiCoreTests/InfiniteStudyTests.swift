@@ -116,12 +116,12 @@ private func introductionID(_ step: InfiniteStudy.Step) -> UUID? {
         scope: .allDecks, asOf: infiniteNow, afterIntroduction: true)) == nil)
 
     let spent = try await store.submitReviewWithReceipt(
-        cardID: introduced, rating: .good, now: infiniteNow, extraStudyScope: .allDecks, spendsExtraStudySlots: true)
+        cardID: introduced, rating: .good, now: infiniteNow, extraStudyScope: .allDecks, extraStudySlotPrice: 3)
     #expect(try await store.database.infiniteStudySlots(asOf: infiniteNow) == 0)
     await #expect(throws: ExtraStudyCardUnavailable.self) {
         _ = try await store.submitReviewWithReceipt(
             cardID: vocabularyNew[1], rating: .good, now: infiniteNow,
-            extraStudyScope: .allDecks, spendsExtraStudySlots: true)
+            extraStudyScope: .allDecks, extraStudySlotPrice: 3)
     }
     _ = try await store.submitReview(cardID: reviews[3], rating: .good, now: infiniteNow)
     // Undo refunds the slots, and grammar is again furthest below its share.
@@ -138,4 +138,47 @@ private func introductionID(_ step: InfiniteStudy.Step) -> UUID? {
     try await makeReview(cards[1], in: store, lateness: 0.5, dueIn: -7_200)
     let due = try await store.fetchDueReviews(scope: .allDecks, asOf: infiniteNow, excluding: [cards[1]])
     #expect(due.map(\.id) == [cards[0]])
+}
+
+@Test func eachSpendPaysThePriceItRecordedSoDevicesWithDifferentSettingsAgree() async throws {
+    let store = try await infiniteStore()
+    let deck = try await store.createDeck(Deck(name: "Paused", newCardsPerDay: 0))
+    let scope = DeckScope.deck(deck.id)
+    let fresh = try await addCards(2, to: deck, in: store, prefix: "New")
+    let reviews = try await addCards(5, to: nil, in: store, prefix: "Review")
+    let untilEnd = dayEnd.timeIntervalSince(infiniteNow)
+    for card in reviews { try await makeReview(card, in: store, lateness: 0.95, dueIn: untilEnd + 86_400) }
+    for card in reviews.prefix(4) { _ = try await store.submitReview(cardID: card, rating: .good, now: infiniteNow) }
+
+    // Four slots do not buy a card priced at five.
+    let pricey = try await store.infiniteStudyStep(scope: scope, asOf: infiniteNow, afterIntroduction: false, price: 5)
+    #expect(introductionID(pricey) == nil)
+    await #expect(throws: ExtraStudyCardUnavailable.self) {
+        _ = try await store.submitReviewWithReceipt(
+            cardID: fresh[0], rating: .good, now: infiniteNow, extraStudyScope: scope, extraStudySlotPrice: 5)
+    }
+    // At two they do, and the spend records what it paid.
+    let cheap = try await store.infiniteStudyStep(scope: scope, asOf: infiniteNow, afterIntroduction: false, price: 2)
+    let spent = try await store.submitReviewWithReceipt(
+        cardID: try #require(introductionID(cheap)), rating: .good, now: infiniteNow,
+        extraStudyScope: scope, extraStudySlotPrice: 2)
+    #expect(try await store.database.fetchReviewLog(id: spent.reviewLogID)?.extraStudySlotPrice == 2)
+    // The recorded price stands whatever price is asked next.
+    let after = try await store.infiniteStudyStep(scope: scope, asOf: infiniteNow, afterIntroduction: true, price: 7)
+    #expect(after.slots == 2)
+}
+
+@Test func spendsSavedBeforeThePriceWasConfigurablePaidTheDefault() throws {
+    let log = ReviewLog(cardID: UUID(), reviewedAt: infiniteNow, rating: .good, elapsedDays: 0, scheduledDays: 0,
+                        phaseBefore: .new, durationMs: 0, extraStudySlotsSpent: 5)
+    var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(log)) as? [String: Any])
+    #expect(json["spendsExtraStudySlots"] as? Bool == true && json["extraStudySlotPrice"] as? Int == 5)
+    #expect(try JSONDecoder().decode(ReviewLog.self, from: JSONEncoder().encode(log)).extraStudySlotsSpent == 5)
+    json.removeValue(forKey: "extraStudySlotPrice")
+    let legacy = try JSONDecoder().decode(ReviewLog.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(legacy.extraStudySlotsSpent == InfiniteStudy.defaultSlotsPerIntroduction)
+    let plain = ReviewLog(cardID: UUID(), reviewedAt: infiniteNow, rating: .good, elapsedDays: 0, scheduledDays: 0,
+                          phaseBefore: .review, durationMs: 0)
+    let encoded = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any])
+    #expect(encoded["spendsExtraStudySlots"] == nil && encoded["extraStudySlotPrice"] == nil)
 }

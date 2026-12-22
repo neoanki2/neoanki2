@@ -3,8 +3,10 @@ import Foundation
 /// Rules and results of Infinite Study's Extra Study layer, which runs once a
 /// scope has no due cards and no regular new cards left.
 public enum InfiniteStudy {
-    /// Earned slots that one extra introduction costs.
-    public static let slotsPerIntroduction = 3
+    /// Earned slots that one extra introduction costs unless the learner
+    /// chooses another price in Settings.
+    public static let defaultSlotsPerIntroduction = 3
+    public static let slotPriceRange = 1...10
     /// The share of its interval a review must have waited before it is pulled forward.
     public static let pullForwardMinimum = 0.9
 
@@ -31,12 +33,14 @@ public enum InfiniteStudy {
 
 extension ItemStore {
     /// The next Extra Study card for a scope whose regular queue is empty.
-    /// `afterIntroduction` keeps extra introductions from coming back to back.
+    /// `afterIntroduction` keeps extra introductions from coming back to back;
+    /// an introduction needs at least `price` slots.
     public func infiniteStudyStep(
-        scope: DeckScope, asOf now: Date, afterIntroduction: Bool
+        scope: DeckScope, asOf now: Date, afterIntroduction: Bool,
+        price: Int = InfiniteStudy.defaultSlotsPerIntroduction
     ) async throws -> InfiniteStudy.Step {
         let (next, slots) = try await database.infiniteStudyNext(
-            scope: scope, asOf: now, afterIntroduction: afterIntroduction)
+            scope: scope, asOf: now, afterIntroduction: afterIntroduction, price: price)
         func hydrated(_ card: Card) async throws -> DueCard? { try await hydrateDueCards([card]).first }
         switch next {
         case let .review(card):

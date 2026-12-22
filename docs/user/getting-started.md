@@ -263,6 +263,7 @@ cards held back by its daily limit. You can also open the picker from that
 deck’s regular session completion screen. Choose the **∞** button beside
 **Study** for a session with no end: due cards come first, then reviews that
 are nearly due, and every three of those you clear unlock one more new card.
+You can change that number in Settings.
 See [Infinite Study](../studying/#infinite-study).
 
 To build a passage deck on Mac, choose **File → Build Deck… → Prose Deck**.

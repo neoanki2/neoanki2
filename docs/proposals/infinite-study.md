@@ -145,7 +145,7 @@ review no longer falls on that day or any earlier one. A grade that brings
 the card due on or before its original study day earns nothing, and that
 includes every **Again**.
 
-An extra introduction **costs three slots**, spent by its first saved grade,
+An extra introduction **costs three slots** by default, spent by its first saved grade,
 including **Again**. A recorded answer submitted for later grading spends
 nothing, because the grade that would spend the slots is not saved during
 the session. The price reflects what a new card costs. In the
@@ -359,6 +359,19 @@ about one card in four was new instead of one in two. At 0.8 with three
 slots, the same eight-day saving came with 64 extra introductions, at the
 cost of a larger stability loss on every early review.
 
+### Measured after launch
+
+The first real day of use did not match the simulation. In that library a
+new card cost 1.2 more reviews on its first day and 3.7 over the next
+seven, about 4.9 in all, where the simulation assumed about 3.3. Two thirds
+of the 72 reviews pulled forward were due within a week, and only 2 were
+forgotten. Each pulled review therefore removed about one review from the
+week. At a price of three, each new card added about 1.7 reviews to the
+following week, so an hour of Infinite Study added about 50, mostly in the
+first two or three days. A price of five or six keeps the week about even.
+Reviews pulled forward from further out lighten the weeks after. The price
+is therefore a setting rather than a fixed rule.
+
 ### Deck mix
 
 At three slots and a 0.9 minimum, each rule produced 30 extra introductions
@@ -415,7 +428,10 @@ and the simulation produced about 3.3.
 - Whether the price should vary by deck. In one library, a new card's
   first-week cost ranged from 1.3 reviews in a vocabulary deck to 12.2 in a
   poem deck. A per-deck price could come from that history, but a single
-  price of three is easier to explain.
+  price is easier to explain. The single price is a setting from 1 to 10,
+  three by default. It is set on each device. Each spend records the price
+  it paid on its review log, so the balance derived from synced logs is
+  the same everywhere. Spends saved before the setting count as three.
 
 ## Out of scope
 

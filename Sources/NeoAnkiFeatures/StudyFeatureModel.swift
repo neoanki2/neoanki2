@@ -131,6 +131,10 @@ public final class StudyFeatureModel: Identifiable {
     public var isInfiniteStudy: Bool { mode == .infinite }
     /// Infinite Study's unspent slots today, across the library.
     public private(set) var infiniteSlots = 0
+    /// Slots one Infinite Study new card costs, read from Settings at each
+    /// Extra Study step so a change applies to the running session.
+    public private(set) var infiniteSlotPrice = InfiniteStudy.defaultSlotsPerIntroduction
+    @ObservationIgnored var readInfiniteSlotPrice: () -> Int = { StudyPreferences.infiniteStudySlotPrice() }
     /// Set while Infinite Study has nothing to show before this time.
     /// Clearing it cancels the pending re-check.
     public private(set) var waitingUntil: Date? {
@@ -771,7 +775,7 @@ public final class StudyFeatureModel: Identifiable {
                 if let extraLibrary, isExtraIntroduction(card) {
                     return try await extraLibrary.submitExtraStudyReview(
                         cardID: card.id, scope: sessionScope, rating: rating, asOf: now,
-                        durationMilliseconds: duration, spendsSlots: isInfiniteStudy)
+                        durationMilliseconds: duration, slotPrice: isInfiniteStudy ? infiniteSlotPrice : nil)
                 }
                 return try await library.submitReview(cardID: card.id, rating: rating,
                                                       asOf: now, durationMilliseconds: duration)
@@ -1134,9 +1138,11 @@ public final class StudyFeatureModel: Identifiable {
     private func appendInfiniteStudyCard() async throws {
         guard let extraLibrary else { return }
         let generation = startGeneration
+        let price = readInfiniteSlotPrice()
         let step = try await extraLibrary.infiniteStudyStep(
-            scope: sessionScope, asOf: clock(), afterIntroduction: lastCardWasIntroduction)
+            scope: sessionScope, asOf: clock(), afterIntroduction: lastCardWasIntroduction, price: price)
         guard generation == startGeneration else { return }
+        infiniteSlotPrice = price
         infiniteSlots = step.slots
         switch step.next {
         case let .review(card):
@@ -1295,6 +1301,7 @@ public final class StudyFeatureModel: Identifiable {
         didFailToLoad = false
         self.mode = mode
         infiniteSlots = 0
+        infiniteSlotPrice = readInfiniteSlotPrice()
         waitingUntil = nil
         slotIntroductionIDs = []
         lastDueRead = startedAt
