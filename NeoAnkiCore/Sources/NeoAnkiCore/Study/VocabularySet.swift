@@ -930,6 +930,42 @@ public enum VocabularySet {
             && left.value(for: meaningField.id) == right.value(for: meaningField.id)
     }
 
+    static func sameRecognitionExample(_ left: ItemListRow, _ right: ItemListRow) -> Bool {
+        left.values.first { $0.fieldID == readingColumn.id }?.value
+            == right.values.first { $0.fieldID == readingColumn.id }?.value
+    }
+
+    static func batchKey(in item: Item) -> String? {
+        guard let term = term(in: item) else { return nil }
+        return VocabularyTerm(language: term.language, expression: term.lemmaKey).id
+    }
+
+    static func sameBatchMeaning(_ left: Item, _ right: Item) -> Bool {
+        left.value(for: meaningField.id) == right.value(for: meaningField.id)
+    }
+
+    static func addingMissingCards(from candidate: ItemListRow, to saved: ItemListRow,
+                                   coveredBy existing: [ItemListRow] = []) -> ItemListRow {
+        var merged = saved
+        let flags = (existing + [saved]).flatMap(\.values)
+        for field in [recognizeColumn.id, produceColumn.id] {
+            guard candidate.values.contains(where: { $0.fieldID == field && $0.value == .checkbox(true) }),
+                  !flags.contains(where: { $0.fieldID == field && $0.value == .checkbox(true) })
+            else { continue }
+            let replacing = field == produceColumn.id ? [field, clozeColumn.id, acceptedColumn.id] : [field]
+            merged.values.removeAll { replacing.contains($0.fieldID) }
+            merged.values.append(contentsOf: candidate.values.filter { replacing.contains($0.fieldID) })
+        }
+        return merged
+    }
+
+    static func settingExamples(_ rows: [ItemListRow], in item: Item) -> Item {
+        var item = item
+        item.fields.removeAll { $0.fieldID == examples.id }
+        item.fields.append(FieldValue(fieldID: examples.id, value: .rows(rows)))
+        return item
+    }
+
     static func firstExampleLabel(in item: Item) -> String {
         let values = examples.rows(in: item).first?.values ?? []
         for field in [readingColumn, courseSentence] {

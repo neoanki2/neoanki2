@@ -65,6 +65,7 @@ documentation, and releases.
 - [Shared application and UI layers ADR]({{ '/adr/0001-shared-application-and-ui-layers/' | relative_url }})
 - [CloudKit offline-first sync ADR]({{ '/adr/0002-cloudkit-offline-first-sync/' | relative_url }})
 - [Application library boundary ADR]({{ '/adr/0003-application-library-boundary/' | relative_url }})
+- [Infinite Study RFC]({{ '/proposals/infinite-study/' | relative_url }})
 - [Persistent spoken-response proposal]({{ '/proposals/persistent-spoken-responses/' | relative_url }})
 - [Practice progression proposal]({{ '/proposals/practice-progression/' | relative_url }})
 - [Practice progression UX proposal]({{ '/proposals/practice-progression-ux/' | relative_url }})

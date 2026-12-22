@@ -90,4 +90,18 @@ private func card(_ question: String, phase: Phase = .new) -> DueCard {
         let old = try JSONDecoder().decode(StudyGradeUndo.self, from: JSONSerialization.data(withJSONObject: legacy))
         #expect(old.admittedCardIDs == nil)
     }
+
+    @Test func reviewsThatComeDueMidSessionJoinBeforeWaitingNewCardsWithoutOwningUndo() throws {
+        let failed = card("Failed", phase: .review), waitingReview = card("Review", phase: .review)
+        let waitingNew = card("New"), due = card("Came due", phase: .review)
+        var state = StudySessionState()
+        state.load([failed, waitingReview, waitingNew])
+        state.recordGrade(.init(memory: .init(phase: .review), reviewLogID: UUID()), for: failed, rating: .good)
+
+        // The graded card's next round counts as newly due; a card still waiting does not.
+        state.admitDueCards([due, failed, waitingReview])
+
+        #expect(state.queue.map(\.id) == [failed.id, waitingReview.id, due.id, failed.id, waitingNew.id])
+        #expect(state.pendingGradeUndo?.admittedCardIDs == nil)
+    }
 }

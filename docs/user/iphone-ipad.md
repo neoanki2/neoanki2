@@ -155,6 +155,12 @@ regular session completion screen. Choose the batch size, then tap
 **Start Extra Session**. The batch uses the same full-screen study controls.
 See [Study extra new cards](../studying/#study-extra-new-cards).
 
+Tap **Infinite Study** under **Study** on Home or on a deck for a session that
+keeps going after the due cards. It pulls nearly due reviews forward and
+unlocks one new card for every three you clear. When nothing is ready, it
+shows **Waiting for the Next Card** with the time; tap **Leave** to close it.
+See [Infinite Study](../studying/#infinite-study).
+
 On a Record card, tap **Record Answer**, then **Stop Recording**. **Compare
 Recording** appears when your recording is ready, and you can replay it while
 grading your recall. To study without recording, tap **Reveal & Self-Grade**.
@@ -307,7 +313,8 @@ with every deck, item, review, schedule, and media file; save it to Files or
 another location off the device. See
 [Back up and restore your library](../troubleshooting/#back-up-and-restore-your-library).
 
-**Create → Build Deck** offers guided **Poem Deck** and **Prose Deck** builders.
+**Create → Build Deck** offers guided **Poem Deck**, **Prose Deck**, and
+**Vocabulary from Text** builders.
 Created poems and prose passages are placed in their selected parent
 decks. Editing a generated unit from item details opens the whole source
 editor for that passage.

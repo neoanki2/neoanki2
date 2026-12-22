@@ -123,6 +123,53 @@ The app bundle contains the public endpoint URL. Wrangler credentials stay in
 the deployment environment. Users can opt in from Settings after installing a
 build with the endpoint configured.
 
+## Study analytics
+
+Deploy the study analytics Worker from `Workers/StudyAnalytics` with Wrangler
+using the same Cloudflare account setup as the example Worker above. It uses
+a SQLite-backed Durable Object and creates its storage on first use.
+
+```bash
+cd Workers/StudyAnalytics
+node --test worker.test.mjs
+CLOUDFLARE_AUTH_USE_KEYRING=true npx wrangler@4.157.0 deploy
+CLOUDFLARE_AUTH_USE_KEYRING=true npx wrangler@4.157.0 secret put STUDY_REPORT_TOKEN
+```
+
+Set `STUDY_REPORT_TOKEN` to 32 random bytes encoded as lowercase hex. Keep the
+token in your local secret store and the Worker secret. App builds need only
+the public collector URL.
+
+Set `NEOANKI_STUDY_ANALYTICS_URL` to the Worker HTTPS address with
+`/v1/study-counts` appended. Export it for the Homebrew artifact build,
+`Scripts/install-app.sh`, or `Scripts/build-ios.sh`. For Xcode store archives
+and physical iPhone builds, use the same `XCODE_XCCONFIG_FILE` mechanism as
+above.
+
+```xcconfig
+NEOANKI_STUDY_ANALYTICS_URL = https:/$()/neoanki-study-analytics.your-subdomain.workers.dev/v1/study-counts
+```
+
+In a configured build, the learner can turn on **Share study activity** in
+iOS Settings or macOS Settings under **Integrations**. Keep the App Store
+privacy answers current when publishing a build with collection available.
+The app privacy manifests declare Device ID and Product Interaction for
+analytics. See [Apple's App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/).
+
+Read aggregate counts with the report token loaded into
+`NEOANKI_STUDY_REPORT_TOKEN` locally. Set `NEOANKI_STUDY_WORKER_URL` to the
+Worker's base HTTPS address.
+
+```bash
+printf 'header = "Authorization: Bearer %s"\n' "$NEOANKI_STUDY_REPORT_TOKEN" |
+  curl --fail-with-body --silent --show-error --config - \
+    "${NEOANKI_STUDY_WORKER_URL}/v1/summary?days=30"
+```
+
+The report covers the requested 1 to 90 UTC days through today and returns
+the number of installations with a reported review and their total reviews.
+Today is partial. Offline activity may arrive later.
+
 ## Local data
 
 Development and installed macOS builds normally share

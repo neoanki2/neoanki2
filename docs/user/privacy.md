@@ -17,6 +17,25 @@ NeoAnki2 stores your study library, review history, saved responses, and media
 on your device. You can use the app offline without a NeoAnki2 account.
 The app does not include advertising, analytics, or tracking SDKs.
 
+## Optional study analytics
+
+In builds that offer Study Analytics, **Share study activity** is off until you
+enable it in Settings. NeoAnki2 then sends daily counts of graded card reviews
+and a random installation ID to a NeoAnki2 service hosted by Cloudflare. The
+counts cover grades made in the app after you enable sharing. They include
+repeated reviews and exclude changes to an already recorded grade. The ID
+lets the service count an installation once per reporting period. Reports use
+UTC dates and show aggregate totals.
+
+The report contains only the installation ID, date, and count. It excludes
+account information, card and deck identifiers, study content, answers, and
+media. Cloudflare processes network connection information to limit requests.
+NeoAnki2 keeps the submitted daily counts and installation IDs for 90 days.
+
+Turning sharing off stops future collection and discards any counts waiting to
+be sent. Counts already received expire on the same 90-day schedule. Enabling
+sharing again creates a fresh installation ID.
+
 ## Optional iCloud sync
 
 iCloud sync is off until you enable it. Before library content first uploads,

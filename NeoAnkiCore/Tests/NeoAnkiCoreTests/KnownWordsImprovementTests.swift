@@ -138,6 +138,72 @@ import Testing
         await #expect(throws: VocabularySetError.self) { _ = try await store.undoVocabularyBatch(UUID()) }
     }
 
+    @Test func singleWordMarkFollowsTheAuthoritativeSpellingAndUndoKeepsANewerAlias() async throws {
+        let store = try await store()
+        let plain = VocabularyTerm(language: "uk", expression: "ґанок")
+        let stressed = VocabularyTerm(language: "uk", expression: "ґа́нок")
+        _ = try await store.setVocabularyJudgment(.known, for: plain, now: start)
+        _ = try await store.setVocabularyJudgment(.unfamiliar, for: stressed, now: start.addingTimeInterval(1))
+
+        let batchID = UUID()
+        let mark = try await store.markVocabularyWordKnown(plain, batchID: batchID, now: start.addingTimeInterval(2))
+        #expect(mark.recorded == 1)
+        #expect(mark.changes.first?.term == stressed)
+        #expect(try await store.vocabularySnapshot(language: "uk").state(of: plain.expression) == .known)
+        #expect(try await store.markVocabularyWordKnown(plain, batchID: UUID(), now: start.addingTimeInterval(2)).recorded == 0)
+        #expect(try await store.markVocabularyWordKnown(plain, batchID: batchID).changes == mark.changes)
+
+        let later = VocabularyJudgmentChange(id: UUID(), term: plain, judgment: .ignored, changedAt: start.addingTimeInterval(3))
+        try await store.mergeVocabularyJudgments([later])
+        let undo = try await store.undoVocabularyBatch(batchID, now: start.addingTimeInterval(4))
+        #expect(undo.recorded == 0 && undo.unchanged == 1)
+        #expect(try await store.vocabularySnapshot(language: "uk").state(of: stressed.expression) == .ignored)
+        let statuses = try await store.vocabularyStatuses(language: "uk", expression: stressed.expression)
+        #expect(statuses.first { $0.term.id == plain.id }?.judgedAt == later.changedAt)
+        #expect(statuses.first { $0.term.id == stressed.id }?.judgment == .known)
+    }
+
+    @Test func batchUndoRestoresEquivalentSpellingsWithoutOverwritingSenseJudgments() async throws {
+        let store = try await store()
+        let plain = VocabularyTerm(language: "uk", expression: "ґанок")
+        let stressed = VocabularyTerm(language: "uk", expression: "ґа́нок")
+        let sense = VocabularyTerm(language: "uk", expression: "ґанок", sense: "porch")
+        _ = try await store.setVocabularyJudgment(.unfamiliar, for: plain, now: start)
+        _ = try await store.setVocabularyJudgment(.ignored, for: stressed, now: start)
+        let batchID = UUID()
+        let mark = try await store.setVocabularyJudgments([plain, stressed].map { .init(term: $0, judgment: .known) },
+            batchID: batchID, now: start.addingTimeInterval(1))
+        #expect(mark.recorded == 2)
+        _ = try await store.setVocabularyJudgment(.known, for: sense, now: start.addingTimeInterval(2))
+
+        let undo = try await store.undoVocabularyBatch(batchID, now: start.addingTimeInterval(3))
+        #expect(undo.recorded == 2)
+        let statuses = Dictionary(uniqueKeysWithValues:
+            try await store.vocabularyStatuses(language: "uk", expression: plain.expression).map { ($0.id, $0) })
+        #expect(statuses[plain.id]?.judgment == .unfamiliar)
+        #expect(statuses[stressed.id]?.judgment == .ignored)
+        #expect(statuses[sense.id]?.judgment == .known)
+    }
+
+    @Test func aPreexistingAliasWithAFutureTimestampDoesNotBlockBatchUndo() async throws {
+        let store = try await store()
+        let plain = VocabularyTerm(language: "uk", expression: "ґанок")
+        let stressed = VocabularyTerm(language: "uk", expression: "ґа́нок")
+        _ = try await store.setVocabularyJudgment(.unfamiliar, for: plain, now: start)
+        try await store.mergeVocabularyJudgments([.init(id: UUID(), term: stressed, judgment: .ignored,
+            changedAt: start.addingTimeInterval(100))])
+        let batchID = UUID()
+        _ = try await store.setVocabularyJudgments([.init(term: plain, judgment: .known)],
+            batchID: batchID, now: start.addingTimeInterval(1))
+
+        let undo = try await store.undoVocabularyBatch(batchID, now: start.addingTimeInterval(2))
+        #expect(undo.recorded == 1)
+        let statuses = Dictionary(uniqueKeysWithValues:
+            try await store.vocabularyStatuses(language: "uk", expression: plain.expression).map { ($0.id, $0) })
+        #expect(statuses[plain.id]?.judgment == .unfamiliar)
+        #expect(statuses[stressed.id]?.judgment == .ignored)
+    }
+
     @Test func listImportAcceptsPlainListsAndCSVAndExportRoundTrips() throws {
         let text = """
             expression,judgment,sense

@@ -41,17 +41,7 @@ public extension ItemStore {
     }
 
     func authoringItemTypes(for deckID: UUID?) async throws -> AuthoringItemTypes {
-        let policy: DeckItemTypePolicy?
-        if let deckID { policy = try await database.resolvedTypePolicy(deckID: deckID) } else { policy = nil }
-        let useShared = policy?.itemTypes.isEmpty != false
-        let choices: [ItemType]
-        if useShared {
-            let settings = Dictionary(uniqueKeysWithValues: try await database.fetchTypeSettings().map { ($0.itemTypeID, $0) })
-            choices = try await database.fetchAllItemTypes().filter { settings[$0.id]?.isShared ?? BuiltInItemTypes.isBuiltIn($0.id) }
-        } else { choices = policy!.itemTypes }
-        let defaultID = useShared ? choices.first { $0.id == BuiltInItemTypes.basicID }?.id : policy?.defaultItemTypeID
-        return .init(deckID: deckID, sourceDeckID: policy?.sourceDeckID, itemTypes: choices,
-            defaultItemTypeID: defaultID, usesSharedFallback: useShared)
+        try await database.authoringItemTypes(for: deckID)
     }
 
     @discardableResult
@@ -228,6 +218,18 @@ private func itemStoreDeckPath(for deckID: UUID, decksByID: [UUID: Deck]) -> Str
 }
 
 extension SQLiteDatabase {
+    func authoringItemTypes(for deckID: UUID?) throws -> AuthoringItemTypes {
+        let policy = try deckID.flatMap { try resolvedTypePolicy(deckID: $0) }
+        if let policy, !policy.itemTypes.isEmpty {
+            return .init(deckID: deckID, sourceDeckID: policy.sourceDeckID, itemTypes: policy.itemTypes,
+                         defaultItemTypeID: policy.defaultItemTypeID, usesSharedFallback: false)
+        }
+        let settings = Dictionary(uniqueKeysWithValues: try fetchTypeSettings().map { ($0.itemTypeID, $0) })
+        let shared = try fetchAllItemTypes().filter { settings[$0.id]?.isShared ?? BuiltInItemTypes.isBuiltIn($0.id) }
+        return .init(deckID: deckID, sourceDeckID: policy?.sourceDeckID, itemTypes: shared,
+                     defaultItemTypeID: shared.first { $0.id == BuiltInItemTypes.basicID }?.id, usesSharedFallback: true)
+    }
+
     func resolvedTypePolicies(decks: [UUID: Deck]) throws -> [UUID: DeckItemTypePolicy] {
         let policy = try typePolicyResolver(
             decks: decks,

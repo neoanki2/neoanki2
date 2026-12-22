@@ -22,6 +22,10 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
     /// versioned scheduler audit format was introduced.
     public let schedulingAudit: ReviewSchedulingAudit?
     public let vocabularyPrompt: String?
+    /// The first grade of a new card that Infinite Study paid for with earned
+    /// slots. Absent (never `false`) on every other review, so older payloads
+    /// and their encodings are unchanged.
+    public let spendsExtraStudySlots: Bool?
 
     public init(
         id: UUID = UUID(),
@@ -34,7 +38,8 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
         durationMs: Int,
         sequence: Int64? = nil,
         schedulingAudit: ReviewSchedulingAudit? = nil,
-        vocabularyPrompt: String? = nil
+        vocabularyPrompt: String? = nil,
+        spendsExtraStudySlots: Bool? = nil
     ) {
         self.id = id
         self.cardID = cardID
@@ -47,6 +52,7 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
         self.sequence = sequence
         self.schedulingAudit = schedulingAudit
         self.vocabularyPrompt = vocabularyPrompt
+        self.spendsExtraStudySlots = spendsExtraStudySlots == true ? true : nil
     }
 
     func withSequence(_ sequence: Int64) -> ReviewLog {
@@ -65,13 +71,14 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
             durationMs: durationMs,
             sequence: sequence ?? self.sequence,
             schedulingAudit: schedulingAudit,
-            vocabularyPrompt: prompt
+            vocabularyPrompt: prompt,
+            spendsExtraStudySlots: spendsExtraStudySlots
         )
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, cardID, reviewedAt, rating, elapsedDays, scheduledDays
-        case phaseBefore, durationMs, sequence, schedulingAudit, vocabularyPrompt
+        case phaseBefore, durationMs, sequence, schedulingAudit, vocabularyPrompt, spendsExtraStudySlots
     }
 
     public init(from decoder: Decoder) throws {
@@ -90,7 +97,8 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
                 ReviewSchedulingAudit.self,
                 forKey: .schedulingAudit
             ),
-            vocabularyPrompt: try values.decodeIfPresent(String.self, forKey: .vocabularyPrompt)
+            vocabularyPrompt: try values.decodeIfPresent(String.self, forKey: .vocabularyPrompt),
+            spendsExtraStudySlots: try values.decodeIfPresent(Bool.self, forKey: .spendsExtraStudySlots)
         )
     }
 }

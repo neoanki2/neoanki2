@@ -753,33 +753,28 @@ public actor ItemStore {
         asOf now: Date = .now,
         limit: Int? = nil
     ) async throws -> [DueCard] {
+        try await hydrateDueCards(dueCardRows(scope: scope, asOf: now, limit: limit))
+    }
+
+    /// Due reviews in the scope other than `excluded`, for a session already
+    /// under way: a failed card returning, a synced grade, or an edit.
+    public func fetchDueReviews(scope: DeckScope, asOf now: Date, excluding excluded: Set<UUID>) async throws -> [DueCard] {
+        try await hydrateDueCards(dueCardRows(scope: scope, asOf: now, limit: nil).filter {
+            $0.memory.phase != .new && !excluded.contains($0.id)
+        })
+    }
+
+    private func dueCardRows(scope: DeckScope, asOf now: Date, limit: Int?) async throws -> [Card] {
         let studyDay = try await studyDayKey(asOf: now)
-        let cards: [Card]
         switch scope {
         case .allDecks:
-            cards = try await database.fetchDueCards(asOf: now, studyDay: studyDay, limit: limit)
+            return try await database.fetchDueCards(asOf: now, studyDay: studyDay, limit: limit)
         case .unassigned:
-            cards = try await database.fetchUnassignedDueCards(asOf: now, limit: limit)
+            return try await database.fetchUnassignedDueCards(asOf: now, limit: limit)
         case let .deck(deckID, includeDescendants):
-            if includeDescendants {
-                let tree = try await deckTreeSummaries()
-                let deckIDs = DeckTree.descendantIDs(of: deckID, in: tree)
-                cards = try await database.fetchDueCards(
-                    deckIDs: deckIDs,
-                    asOf: now,
-                    studyDay: studyDay,
-                    limit: limit
-                )
-            } else {
-                cards = try await database.fetchDueCards(
-                    deckIDs: [deckID],
-                    asOf: now,
-                    studyDay: studyDay,
-                    limit: limit
-                )
-            }
+            let deckIDs = includeDescendants ? DeckTree.descendantIDs(of: deckID, in: try await deckTreeSummaries()) : [deckID]
+            return try await database.fetchDueCards(deckIDs: deckIDs, asOf: now, studyDay: studyDay, limit: limit)
         }
-        return try await hydrateDueCards(cards)
     }
 
     public func prepareStudyQueue(scope: DeckScope, asOf now: Date) async throws
@@ -1155,7 +1150,8 @@ public actor ItemStore {
         rating: ReviewRating,
         now: Date = .now,
         durationMs: Int = 0,
-        extraStudyScope: DeckScope? = nil
+        extraStudyScope: DeckScope? = nil,
+        spendsExtraStudySlots: Bool = false
     ) async throws -> ReviewSubmission {
         guard let persistedCard = try await database.fetchCard(id: cardID) else {
             throw DatabaseError.cardNotFound(cardID)
@@ -1190,7 +1186,8 @@ public actor ItemStore {
             scheduledDays: scheduledDays,
             phaseBefore: phaseBefore,
             durationMs: ReviewWorkloadTimingPolicy.clamped(durationMs),
-            schedulingAudit: prepared.audit
+            schedulingAudit: prepared.audit,
+            spendsExtraStudySlots: spendsExtraStudySlots && phaseBefore == .new
         )
         let introducedDeckID = phaseBefore == .new ? card.deckID : nil
         let introductionStudyDay: String?

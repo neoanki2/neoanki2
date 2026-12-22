@@ -62,6 +62,8 @@ struct StudyView: View {
                 .onExitCommand { endSession() }
             } else if let card = model.currentCard {
                 activeCardView(card)
+            } else if let until = model.session.waitingUntil {
+                InfiniteStudyWaitingView(until: until, onLeave: onEndSession)
             } else {
                 emptyDueView
             }

@@ -65,7 +65,7 @@ private func whereforePack() async throws -> (root: URL, pack: URL) {
     #expect(model.results.map(\.id) == [noun, conjunction, adverb])
 }
 
-@Test func findExamplesOffersReadingsFirstMeaningFirst() async throws {
+@Test func addWordDefaultsToReadingsFirstMeaningAndKeepsExistingMeaning() async throws {
     let (root, pack) = try await whereforePack()
     defer { try? FileManager.default.removeItem(at: root) }
     let installed = root.appendingPathComponent("installed")
@@ -73,4 +73,10 @@ private func whereforePack() async throws -> (root: URL, pack: URL) {
     let choices = try await VocabularyExampleLookup().meanings(for: "wherefore", language: "en", meaningLanguage: "en", root: installed)
     #expect(choices.map(\.text) == [adverbGloss] + nounGlosses + [conjunctionGloss])
     #expect(choices.first?.examples.first?.form == "Wherefore")
+    let rankedFirst = try #require(choices.first)
+    let otherSense = try #require(choices.first { $0.text == conjunctionGloss })
+    #expect(VocabularyExampleLookupPresentation.automaticMeaningID(in: choices) == rankedFirst.id)
+    #expect(VocabularyExampleLookupPresentation.automaticMeaningID(in: choices, currentMeaning: conjunctionGloss) == otherSense.id)
+    #expect(VocabularyExampleLookupPresentation.automaticMeaningID(in: choices, currentMeaning: "My own wording") == nil)
+    #expect(VocabularyExampleLookupPresentation.automaticMeaningID(in: []) == nil)
 }

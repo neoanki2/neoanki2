@@ -83,6 +83,8 @@ struct StudySessionView: View {
                     .id(lesson.id)
                 } else if let card = session.currentCard {
                     studyCard(card)
+                } else if let until = session.waitingUntil {
+                    InfiniteStudyWaitingView(until: until, onLeave: { dismiss() })
                 }
             }
             .navigationTitle(navigationTitle)

@@ -23,6 +23,9 @@ common=(
 if [[ -n "${NEOANKI_WORKERS_AI_URL:-}" ]]; then
   common+=(NEOANKI_WORKERS_AI_URL="$NEOANKI_WORKERS_AI_URL")
 fi
+if [[ -n "${NEOANKI_STUDY_ANALYTICS_URL:-}" ]]; then
+  common+=(NEOANKI_STUDY_ANALYTICS_URL="$NEOANKI_STUDY_ANALYTICS_URL")
+fi
 
 if [[ "${NEOANKI_SKIP_ASSETS:-0}" == "1" ]]; then
   common+=(EXCLUDED_SOURCE_FILE_NAMES=Assets.xcassets)

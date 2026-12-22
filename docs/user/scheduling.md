@@ -118,6 +118,10 @@ set a limit. A limit of **0** pauses new cards in that deck and its subdecks
 without hiding learning or review cards. When you’re caught up,
 [Study Extra Cards](../studying/#study-extra-new-cards) can introduce a batch
 beyond that day’s limit, including a limit of **0**.
+[Infinite Study](../studying/#infinite-study) can also go beyond the limit, one new card for every
+three nearly due reviews you clear, so the extra cards are paid for by
+lighter days ahead. A review pulled forward is scheduled from the time it
+actually waited, like any early review.
 
 The allowance is shared by the deck and its entire subtree. When you set a
 parent deck to 20, at most 20 new cards total are available from that parent and

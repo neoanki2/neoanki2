@@ -1,0 +1,25 @@
+name = "neoanki-study-analytics"
+main = "worker.mjs"
+compatibility_date = "2026-11-10"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[[ratelimits]]
+name = "STUDY_RATE_LIMIT"
+namespace_id = "42602"
+simple = { limit = 30, period = 60 }
+
+[[durable_objects.bindings]]
+name = "STUDY_COUNTS"
+class_name = "StudyCounts"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StudyCounts"]
+
+[triggers]
+crons = ["10 0 * * *"]
+
+[observability]
+enabled = false

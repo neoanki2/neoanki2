@@ -204,6 +204,11 @@ Study an excluded deck directly to see its separate queue.
 
 ## What syncs
 
+[Infinite Study](../studying/#infinite-study) keeps no separate balance. Its earned slots and extra
+new cards are worked out from the synced review history, so after sync every
+device shows the same progress toward the next new card, and undoing a grade
+on one device gives back what it earned or spent everywhere.
+
 Choosing **Continue** on a [course](../courses/) lesson marks it read.
 Reading progress syncs separately from the lesson item, so devices using the
 same iCloud library can pick up at the next unread lesson. When the same
@@ -525,7 +530,8 @@ currently available to study across the whole library. Selecting one deck does
 not narrow this count. Suspended cards and new cards deferred by daily limits
 are excluded, so suspending a selection in the library lowers the count once the
 change is saved. The badge clears when no cards are due, even when a deck can
-offer an extra study batch. The badge, reminders, and widget report only the
+offer an extra study batch. Reviews that Infinite Study could pull forward are
+not due yet and are not counted. The badge, reminders, and widget report only the
 total; open a scope home for its split into due reviews, learning steps, and
 new cards.
 Switching the Mac window into or out of [Full Screen](../getting-started/#navigate-the-library)

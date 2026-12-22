@@ -37,6 +37,45 @@ public extension ItemStore {
         try await database.appendVocabularyExample(item, to: itemID, now: now)
     }
 
+    /// Validate every example before opening a single write transaction.
+    func saveVocabularyBatch(_ batch: VocabularyBatchRequest, now: Date = .now) async throws -> Int {
+        guard !batch.words.isEmpty, batch.words.count <= 500 else {
+            throw DatabaseError.invalidItem("Select between 1 and 500 words.")
+        }
+        var prepared: [Item] = []
+        for word in batch.words {
+            try Task.checkCancellation()
+            guard let primary = word.examples.first, word.examples.count <= 32 else {
+                throw DatabaseError.invalidItem("Each word needs a source sentence and supports up to 31 additional examples.")
+            }
+            var item = try batchItem(primary, deckID: batch.deckID)
+            var rows = VocabularySet.examples.rows(in: item)
+            for example in word.examples.dropFirst() {
+                let extra = try batchItem(example, deckID: batch.deckID)
+                guard VocabularySet.matches(item, extra), let row = VocabularySet.examples.rows(in: extra).first else {
+                    throw DatabaseError.invalidItem("Additional examples must use the same word and meaning.")
+                }
+                if let offset = rows.firstIndex(where: { VocabularySet.sameRecognitionExample($0, row) }) {
+                    rows[offset] = VocabularySet.addingMissingCards(from: row, to: rows[offset])
+                } else {
+                    rows.append(row)
+                }
+            }
+            item = VocabularySet.settingExamples(rows, in: item)
+            prepared.append(item)
+        }
+        return try await database.saveVocabularyBatch(batch.destination, deckID: batch.deckID, items: prepared, now: now)
+    }
+
+    private func batchItem(_ example: VocabularyBatchExample, deckID: UUID) throws -> Item {
+        if let failure = example.itemSource?.validationFailure { throw DatabaseError.invalidItem(failure) }
+        var draft = example.draft
+        draft.deckID = deckID
+        var item = try VocabularySet.makeExampleItem(draft, id: UUID(), recognition: true, cloze: example.cloze)
+        item.source = example.itemSource
+        return item
+    }
+
     /// Statuses for terms that have a judgment or cards. `expression` filters by match key.
     func vocabularyStatuses(language: String? = nil, expression: String? = nil) async throws -> [VocabularyStatus] {
         try await database.vocabularyStatuses(language: language.map(VocabularyTerm.languageCode), expression: expression)
@@ -57,6 +96,17 @@ public extension ItemStore {
                                 now: Date = .now) async throws -> VocabularyBatchReceipt {
         let validated = try entries.map { VocabularyJudgmentEntry(term: try $0.term.validated(), judgment: $0.judgment) }
         return try await database.setVocabularyJudgments(validated, batchID: batchID, now: now)
+    }
+
+    /// Marks the whole word known, using the spelling that controls its current judgment.
+    func markVocabularyWordKnown(_ term: VocabularyTerm, batchID: UUID, now: Date = .now) async throws -> VocabularyBatchReceipt {
+        try await setVocabularyWordJudgment(.known, for: term, batchID: batchID, now: now)
+    }
+
+    /// Records an explicit judgment for all senses, retaining the spelling that controls the current judgment.
+    func setVocabularyWordJudgment(_ judgment: VocabularyJudgment, for term: VocabularyTerm,
+                                   batchID: UUID, now: Date = .now) async throws -> VocabularyBatchReceipt {
+        try await database.setVocabularyWordJudgment(judgment, for: term.withoutSense.validated(), batchID: batchID, now: now)
     }
 
     /// Restore, for every term the batch changed and nothing changed since, the judgment it replaced.
@@ -181,14 +231,121 @@ extension SQLiteDatabase {
                 return
             }
             rows.append(row)
-            target.fields.removeAll { $0.fieldID == VocabularySet.examples.id }
-            target.fields.append(FieldValue(fieldID: VocabularySet.examples.id, value: .rows(rows)))
+            target = VocabularySet.settingExamples(rows, in: target)
             try ItemStore.validateContent(target, against: type)
             try ItemStore.validateClozeCues(target, against: type, preserving: previous)
             let cards = CardGenerator.cards(for: target, type: type, now: now, deterministicIDs: true)
             try updateItemWithMediaWithoutTransaction(target, desiredCards: cards, updatedAt: now, mediaDescriptors: [:])
             for card in try fetchCards(for: itemID) { _ = try ensureSchedulerCardHistory(cardID: card.id, now: now) }
         }
+    }
+
+    func saveVocabularyBatch(_ destination: VocabularyBatchDestination, deckID: UUID, items: [Item], now: Date) throws -> Int {
+        try inTransaction(recordNativeCommand: true) {
+            try Task.checkCancellation()
+            let terms = items.compactMap(VocabularySet.term(in:))
+            for (language, selected) in Dictionary(grouping: terms, by: \.language) {
+                let snapshot = try vocabularySnapshot(language: language)
+                if selected.contains(where: {
+                    let state = snapshot.state(of: $0.expression)
+                    return state == .known || state == .ignored
+                }) {
+                    throw VocabularyBatchError.knownWordsChanged
+                }
+            }
+            switch destination {
+            case .existingDeck:
+                guard try fetchDeck(id: deckID) != nil else { throw DatabaseError.deckNotFound(deckID) }
+            case let .newDeck(name):
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, trimmed.count <= ItemSource.maximumTitleLength else {
+                    throw DatabaseError.invalidItem("Enter a deck name of 1 to 1,000 characters.")
+                }
+                try insertDeck(Deck(id: deckID, name: trimmed))
+            }
+            let effectiveTypes = try authoringItemTypes(for: deckID)
+            let type = try vocabularySetType()
+            let existingItems = try fetchItems(deckID: deckID, itemTypeIDs: Set(VocabularySet.supportedItemTypeIDs))
+            var byTerm = Dictionary(grouping: existingItems.map(\.item), by: VocabularySet.batchKey(in:))
+            var addedCards = 0
+            for candidate in items {
+                try Task.checkCancellation()
+                let key = VocabularySet.batchKey(in: candidate)
+                var existing = byTerm[key, default: []]
+                addedCards += try saveVocabularyBatchItem(candidate, existing: &existing, type: type, now: now)
+                byTerm[key] = existing
+            }
+            if !effectiveTypes.itemTypes.contains(where: { $0.id == type.id }) {
+                try saveDeckTypeSettings(.init(deckID: deckID, itemTypeIDs: effectiveTypes.itemTypes.map(\.id) + [type.id],
+                                               defaultItemTypeID: effectiveTypes.defaultItemTypeID))
+            }
+            return addedCards
+        }
+    }
+
+    private func saveVocabularyBatchItem(_ candidate: Item, existing: inout [Item], type: ItemType, now: Date) throws -> Int {
+        var updated: [Int: [ItemListRow]] = [:]
+        var existingSourceIndex: Int?
+        var rows: [ItemListRow] = []
+        let candidateRows = VocabularySet.examples.rows(in: candidate)
+        for row in candidateRows {
+            var matches: [ItemListRow] = []
+            var writable: (item: Int, row: Int)?
+            for (index, item) in existing.enumerated() {
+                let comparable = item.itemTypeID == VocabularySet.legacyTypeID ? try VocabularySet.modernItem(from: item) : item
+                guard VocabularySet.sameBatchMeaning(comparable, candidate) else { continue }
+                let savedRows = updated[index] ?? VocabularySet.examples.rows(in: comparable)
+                for (offset, saved) in savedRows.enumerated() where VocabularySet.sameRecognitionExample(saved, row) {
+                    matches.append(saved)
+                    if writable == nil, item.itemTypeID == VocabularySet.typeID, VocabularySet.acceptsExamples(item) {
+                        writable = (index, offset)
+                    }
+                }
+            }
+            guard !matches.isEmpty else {
+                rows.append(row)
+                continue
+            }
+            if let writable {
+                if row.id == candidateRows.first?.id { existingSourceIndex = writable.item }
+                var savedRows = updated[writable.item] ?? VocabularySet.examples.rows(in: existing[writable.item])
+                let saved = savedRows[writable.row]
+                let merged = VocabularySet.addingMissingCards(from: row, to: saved, coveredBy: matches)
+                if merged != saved {
+                    savedRows[writable.row] = merged
+                    updated[writable.item] = savedRows
+                }
+            }
+        }
+        if let index = existingSourceIndex, !rows.isEmpty {
+            updated[index] = (updated[index] ?? VocabularySet.examples.rows(in: existing[index])) + rows
+            rows.removeAll()
+        }
+
+        var added = 0
+        for (index, rows) in updated.sorted(by: { $0.key < $1.key }) {
+            let previous = existing[index]
+            let item = VocabularySet.settingExamples(rows, in: previous)
+            try ItemStore.validateContent(item, against: type)
+            try ItemStore.validateClozeCues(item, against: type, preserving: previous)
+            let priorIDs = Set(try fetchCards(for: item.id).map(\.id))
+            let cards = CardGenerator.cards(for: item, type: type, now: now, deterministicIDs: true)
+            try updateItemWithMediaWithoutTransaction(item, desiredCards: cards, updatedAt: now, mediaDescriptors: [:])
+            for card in try fetchCards(for: item.id) where !priorIDs.contains(card.id) {
+                _ = try ensureSchedulerCardHistory(cardID: card.id, now: now)
+                added += 1
+            }
+            existing[index] = item
+        }
+
+        if !rows.isEmpty {
+            var item = VocabularySet.settingExamples(rows, in: candidate)
+            if rows.first?.id != candidateRows.first?.id { item.source = nil }
+            try insertVocabularySet(item, legacy: nil, now: now)
+            added += try fetchCards(for: item.id).count
+            existing.append(item)
+        }
+        return added
     }
 
     func vocabularyReview(_ log: ReviewLog) throws -> ReviewLog {
@@ -264,14 +421,15 @@ extension SQLiteDatabase {
         return VocabularyStatus.combiningExpressions(visible.sorted { $0.key < $1.key }.map(\.value))
     }
 
-    private func latestVocabularyJudgments() throws -> [VocabularyJudgmentChange] {
-        try query("""
+    private func latestVocabularyJudgments(language: String? = nil) throws -> [VocabularyJudgmentChange] {
+        let languageFilter = language == nil ? "" : "AND change.language = ?"
+        return try query("""
             SELECT change.payload FROM vocabulary_judgments AS change
             WHERE change.id = (
                 SELECT latest.id FROM vocabulary_judgments AS latest WHERE latest.term_id = change.term_id
                 ORDER BY latest.changed_at DESC, latest.id DESC LIMIT 1
-            );
-            """).map(decodeVocabularyJudgment)
+            ) \(languageFilter);
+            """, bindings: language.map { [.text($0)] } ?? []).map(decodeVocabularyJudgment)
     }
 
     private struct VocabularyEvidence {
@@ -424,11 +582,49 @@ extension SQLiteDatabase {
                            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
-    private func batchChanges(_ batchID: UUID) throws -> [VocabularyJudgmentChange] {
+    private func batchRows(_ batchID: UUID) throws -> [[String: Any?]] {
         try query("""
-            SELECT payload FROM vocabulary_judgments
+            SELECT sequence, payload FROM vocabulary_judgments
             WHERE json_extract(CAST(payload AS TEXT), '$.batchID') = ? ORDER BY sequence;
-            """, bindings: [.text(batchID.uuidString)]).map(decodeVocabularyJudgment)
+            """, bindings: [.text(batchID.uuidString)])
+    }
+
+    private func batchChanges(_ batchID: UUID) throws -> [VocabularyJudgmentChange] {
+        try batchRows(batchID).map(decodeVocabularyJudgment)
+    }
+
+    private func recordVocabularyBatchJudgment(_ entry: VocabularyJudgmentEntry, batchID: UUID,
+                                               now: Date) throws -> VocabularyJudgmentChange {
+        let change = VocabularyJudgmentChange(id: batchChangeID(batchID, entry.term), term: entry.term,
+            judgment: entry.judgment, changedAt: try nextJudgmentTime(for: entry.term, now: now), batchID: batchID)
+        try insertVocabularyJudgment(change, outbound: true)
+        return change
+    }
+
+    func setVocabularyWordJudgment(_ judgment: VocabularyJudgment, for term: VocabularyTerm,
+                                   batchID: UUID, now: Date) throws -> VocabularyBatchReceipt {
+        guard judgment.isExplicit else { throw VocabularySetError.invalidJudgment }
+        let receipt = try inTransaction { () -> VocabularyBatchReceipt in
+            let existing = try batchChanges(batchID)
+            if !existing.isEmpty {
+                guard existing.count == 1, existing[0].judgment == judgment,
+                      existing[0].term.language == term.language, existing[0].term.matchKey == term.matchKey,
+                      (existing[0].term.sense ?? "").isEmpty else { throw VocabularySetError.idConflict }
+                return .init(batchID: batchID, recorded: 1, unchanged: 0, changes: existing)
+            }
+            let statuses = try latestVocabularyJudgments(language: term.language)
+                .filter { $0.term.matchKey == term.matchKey && $0.judgment.isExplicit }
+                .map { VocabularyStatus(term: $0.term, judgment: $0.judgment, judgedAt: $0.changedAt) }
+            let controlling = VocabularyStatus.latestGeneral(in: statuses)
+            if controlling?.explicitJudgment == judgment {
+                return .init(batchID: batchID, recorded: 0, unchanged: 1, changes: [])
+            }
+            let entry = VocabularyJudgmentEntry(term: controlling?.term ?? term, judgment: judgment)
+            let change = try recordVocabularyBatchJudgment(entry, batchID: batchID, now: now)
+            return .init(batchID: batchID, recorded: 1, unchanged: 0, changes: [change])
+        }
+        if receipt.recorded > 0 { publishVocabularyChange() }
+        return receipt
     }
 
     func setVocabularyJudgments(_ entries: [VocabularyJudgmentEntry], batchID: UUID,
@@ -452,12 +648,7 @@ extension SQLiteDatabase {
                 let current = latest[entry.term.id]
                 let same = current == entry.judgment || (entry.judgment == .reviewHistory && !(current?.isExplicit ?? false))
                 if same { unchanged += 1; continue }
-                let change = VocabularyJudgmentChange(id: batchChangeID(batchID, entry.term), term: entry.term,
-                                                      judgment: entry.judgment,
-                                                      changedAt: try nextJudgmentTime(for: entry.term, now: now),
-                                                      batchID: batchID)
-                try insertVocabularyJudgment(change, outbound: true)
-                changes.append(change)
+                changes.append(try recordVocabularyBatchJudgment(entry, batchID: batchID, now: now))
             }
             return .init(batchID: batchID, recorded: changes.count, unchanged: unchanged, changes: changes)
         }
@@ -469,8 +660,10 @@ extension SQLiteDatabase {
         let receipt = try inTransaction { () -> VocabularyBatchReceipt in
             let existing = try batchChanges(undoID)
             if !existing.isEmpty { return .init(batchID: undoID, recorded: existing.count, unchanged: 0, changes: existing) }
-            let original = try batchChanges(batchID)
-            guard !original.isEmpty else { throw VocabularySetError.batchNotFound }
+            let originalRows = try batchRows(batchID)
+            guard let lastSequence = originalRows.last?["sequence"] as? Int64 else { throw VocabularySetError.batchNotFound }
+            let original = try originalRows.map(decodeVocabularyJudgment)
+            let aliases = try competingVocabularyJudgments(for: original, afterSequence: lastSequence)
             var changes: [VocabularyJudgmentChange] = []
             var unchanged = 0
             for change in original {
@@ -480,6 +673,13 @@ extension SQLiteDatabase {
                     """, bindings: [.text(change.term.id)]).map(decodeVocabularyJudgment)
                 // A later change by the learner wins over undoing an earlier bulk action.
                 guard history.first?.id == change.id else { unchanged += 1; continue }
+                if (change.term.sense ?? "").isEmpty,
+                   aliases[VocabularyStatus(term: change.term).expressionKey]?.contains(where: {
+                       $0.key != change.term.id && $0.value >= change.changedAt
+                   }) == true {
+                    unchanged += 1
+                    continue
+                }
                 let previous = history.dropFirst().first
                 let judgment = previous?.judgment ?? .reviewHistory
                 let restore = VocabularyJudgmentChange(
@@ -494,6 +694,30 @@ extension SQLiteDatabase {
         }
         if receipt.recorded > 0 { publishVocabularyChange() }
         return receipt
+    }
+
+    /// A differently written spelling can represent the same Known Words judgment. Take this
+    /// snapshot before inserting restores so changes from one Undo cannot block each other.
+    private func competingVocabularyJudgments(for original: [VocabularyJudgmentChange],
+                                               afterSequence lastSequence: Int64) throws -> [String: [String: Date]] {
+        let general = original.filter { ($0.term.sense ?? "").isEmpty }
+        guard let earliest = general.map(\.changedAt).min() else { return [:] }
+        let keys = Set(general.map { VocabularyStatus(term: $0.term).expressionKey })
+        // A preexisting spelling can carry a future timestamp from another device.
+        // Only rows received since the original action can supersede its Undo.
+        let recent = try query("""
+            SELECT payload FROM vocabulary_judgments WHERE sequence > ? AND changed_at >= ?;
+            """, bindings: [.int(lastSequence), .double(earliest.timeIntervalSince1970)])
+        var dates: [String: [String: Date]] = [:]
+        for row in recent {
+            let change = try decodeVocabularyJudgment(row)
+            guard (change.term.sense ?? "").isEmpty else { continue }
+            let key = VocabularyStatus(term: change.term).expressionKey
+            guard keys.contains(key) else { continue }
+            let termID = change.term.id
+            dates[key, default: [:]][termID] = max(dates[key]?[termID] ?? .distantPast, change.changedAt)
+        }
+        return dates
     }
 
     func mergeVocabularyJudgments(_ changes: [(change: VocabularyJudgmentChange, payload: Data?)]) throws {

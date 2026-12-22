@@ -115,6 +115,11 @@ final class TimedTextParserTests: XCTestCase {
         XCTAssertEqual(try TimedTextParser.parse(windows, language: "en"), cues)
     }
 
+    func testMalformedTimestampDoesNotTrap() {
+        XCTAssertNil(TimedTextParser.timestamp("00:00:.", decimal: "."))
+        XCTAssertNil(TimedTextParser.timestamp("00:00:-1.000", decimal: "."))
+    }
+
     func testTimestamps() {
         XCTAssertEqual(TimedTextParser.timestamp("01:02:03.250", decimal: "."), 3_723.25)
         XCTAssertEqual(TimedTextParser.timestamp("02:03.5", decimal: "."), 123.5)

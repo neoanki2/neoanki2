@@ -45,6 +45,13 @@ public struct LibraryFeatureFactory {
     public var personalVocabulary: (any PersonalVocabulary)? { library as? any PersonalVocabulary }
     public var vocabularyDecks: any LibraryDeckManaging { library }
 
+    public func makeVocabularyFromText(rootURL: URL) -> VocabularyFromTextWorkflow? {
+        guard let vocabulary = library as? any PersonalVocabulary & LibraryLanguagePairs & LibraryVocabularyBatchSaving else {
+            return nil
+        }
+        return VocabularyFromTextWorkflow(library: vocabulary, rootURL: rootURL)
+    }
+
     public func makeFirstStudyGuide(markers: (any SampleDeckMarkerStoring)? = nil) -> FirstStudyGuide {
         FirstStudyGuide(library: library, markers: markers ?? UserDefaultsSampleDeckMarkerStore())
     }

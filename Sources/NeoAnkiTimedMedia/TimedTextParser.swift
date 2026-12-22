@@ -38,6 +38,26 @@ public enum TimedTextParser {
         try read(body, format: format, language: language).cues
     }
 
+    /// Caption dialogue for sentence mining, separated at clear breaks in the speech.
+    public static func dialogue(_ body: String, format: TimedTextFormat? = nil, language: String) throws -> String {
+        let cues = try parse(body, format: format, language: language)
+        let planner = PhrasePlanner(language: language)
+        var paragraphs: [String] = []
+        var texts: [String] = []
+        var previousEnd = 0.0
+        for cue in cues {
+            if !texts.isEmpty, cue.speakerChange || cue.start - previousEnd >= 2 {
+                paragraphs.append(planner.join(texts))
+                texts.removeAll(keepingCapacity: true)
+                previousEnd = cue.end
+            }
+            texts.append(cue.text)
+            previousEnd = max(previousEnd, cue.end)
+        }
+        if !texts.isEmpty { paragraphs.append(planner.join(texts)) }
+        return paragraphs.joined(separator: "\n\n")
+    }
+
     /// The speech cues, and the captioned sounds (`(Laughter)`, `[Music]`) between them.
     public static func read(_ body: String, format: TimedTextFormat? = nil,
                             language: String) throws -> (cues: [TimedTextCue], sounds: [TimedTextCue]) {
@@ -323,7 +343,8 @@ public enum TimedTextParser {
         let parts = text.split(separator: ":")
         guard (2 ... 3).contains(parts.count), let last = parts.last else { return nil }
         let secondParts = last.split(separator: decimal)
-        guard secondParts.count <= 2, let seconds = Int(secondParts[0]), seconds < 60 else { return nil }
+        guard secondParts.count <= 2, let wholeSeconds = secondParts.first,
+              let seconds = Int(wholeSeconds), (0..<60).contains(seconds) else { return nil }
         let fraction = secondParts.count == 2 ? Double("0." + secondParts[1]) : 0
         guard let fraction else { return nil }
         var total = Double(seconds) + fraction
@@ -359,8 +380,8 @@ public enum TimedTextParser {
     /// Caption markup removed: WebVTT and SRT tags (`<i>`, `<c.yellow>`, `<00:00:01.000>`),
     /// SSA overrides (`{\an8}`), entities, and line breaks.
     static func plainText(_ text: String) -> String {
-        var cleaned = text.replacingOccurrences(of: #"<[^>\n]*>"#, with: "", options: .regularExpression)
-        cleaned = cleaned.replacingOccurrences(of: #"\{\\[^}\n]*\}"#, with: "", options: .regularExpression)
+        var cleaned = text.replacingOccurrences(of: #"<[^<>\n]*>"#, with: "", options: .regularExpression)
+        cleaned = cleaned.replacingOccurrences(of: #"\{\\[^{}\n]*\}"#, with: "", options: .regularExpression)
         return collapse(decodeEntities(cleaned))
     }
 

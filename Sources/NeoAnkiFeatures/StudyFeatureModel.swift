@@ -3,6 +3,14 @@ import NeoAnkiApplication
 import NeoAnkiCore
 import Observation
 
+/// What a study session draws from once its due queue is done: nothing
+/// (regular Study), a fixed batch of new cards, or Infinite Study.
+public enum StudySessionMode: Sendable, Equatable {
+    case regular
+    case extra(limit: Int)
+    case infinite
+}
+
 public struct ExtraStudyStartUnavailable: LocalizedError, Sendable {
     public var errorDescription: String? {
         "This deck’s study availability changed. Check what’s ready on the deck."
@@ -43,6 +51,7 @@ public final class StudyFeatureModel: Identifiable {
     private let errorMapper: any UserFacingErrorMapping
     private let onMutation: (@MainActor @Sendable () async -> Void)?
     private let clock: @Sendable () -> Date
+    @ObservationIgnored private let studyAnalytics: StudyAnalytics?
     private var sessionState = StudySessionState() { didSet { updateLearningTime() } }
     public var queue: [DueCard] { sessionState.queue }
     public var index: Int { sessionState.index }
@@ -117,8 +126,24 @@ public final class StudyFeatureModel: Identifiable {
 
     private let library: any LibraryBrowsing & LibraryStudying & LibraryStudyResponses
     private var extraLibrary: (any LibraryExtraStudying)? { library as? any LibraryExtraStudying }
-    private var extraCardLimit: Int?
-    public var isExtraStudy: Bool { extraCardLimit != nil }
+    private var mode = StudySessionMode.regular
+    public var isExtraStudy: Bool { if case .extra = mode { true } else { false } }
+    public var isInfiniteStudy: Bool { mode == .infinite }
+    /// Infinite Study's unspent slots today, across the library.
+    public private(set) var infiniteSlots = 0
+    /// Set while Infinite Study has nothing to show before this time.
+    /// Clearing it cancels the pending re-check.
+    public private(set) var waitingUntil: Date? {
+        didSet { if waitingUntil == nil { waitTask?.cancel() } }
+    }
+    /// Infinite Study introductions shown this session; each spends slots.
+    private var slotIntroductionIDs: Set<UUID> = []
+    /// Introductions never come back to back.
+    private var lastCardWasIntroduction: Bool {
+        index > 0 && queue.indices.contains(index - 1) && slotIntroductionIDs.contains(queue[index - 1].id)
+    }
+    private var waitTask: Task<Void, Never>?
+    private var lastDueRead = Date.distantPast
     private let itemSnapshotReader: (any LibraryStudyItemSnapshotReading)?
     private let practiceProgression: (any LibraryPracticeProgressionReading)?
     /// Repeats only need the newly persisted scheduling state while waiting for
@@ -150,7 +175,8 @@ public final class StudyFeatureModel: Identifiable {
         practiceProgression: (any LibraryPracticeProgressionReading)? = nil,
         onMutation: (@MainActor @Sendable () async -> Void)? = nil,
         errorMapper: any UserFacingErrorMapping = DefaultUserFacingErrorMapper(),
-        clock: @escaping @Sendable () -> Date = { .now }
+        clock: @escaping @Sendable () -> Date = { .now },
+        studyAnalytics: StudyAnalytics? = nil
     ) {
         self.library = library
         self.itemSnapshotReader = itemSnapshotReader ?? (library as? any LibraryStudyItemSnapshotReading)
@@ -161,6 +187,7 @@ public final class StudyFeatureModel: Identifiable {
         self.onMutation = onMutation
         self.errorMapper = errorMapper
         self.clock = clock
+        self.studyAnalytics = studyAnalytics
         self.learningTime = LearningTimeTracker(library: library as? any LibraryLearningTime)
     }
 
@@ -206,7 +233,7 @@ public final class StudyFeatureModel: Identifiable {
         }
     }
 
-    public func start() async { await start(scope: sessionScope, title: title, extraCardLimit: extraCardLimit) }
+    public func start() async { await start(scope: sessionScope, title: title, mode: mode) }
 
     public func extraStudyAvailability() async throws -> Int {
         guard isComplete, !isExtraStudy else { return 0 }
@@ -214,7 +241,7 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     public func startExtraStudy(scope: DeckScope, title: String, limit: Int) async throws {
-        await start(scope: scope, title: title, extraCardLimit: limit)
+        await start(scope: scope, title: title, mode: .extra(limit: limit))
         try Task.checkCancellation()
         if let error = error ?? dueCheckError { throw error }
         guard !isFinished else {
@@ -240,14 +267,10 @@ public final class StudyFeatureModel: Identifiable {
     public func retryLoadingCards() async {
         guard !isLoading, !isGrading, !isCompletingSubmission, !isCompletingLesson else { return }
         if dueCheckError != nil {
-            if isExtraStudy {
-                dueCheckError = nil
-                await advanceSession()
-            } else {
-                await checkForMoreDueCards()
-            }
+            dueCheckError = nil
+            await advanceSession()
         } else if didFailToLoad {
-            if isExtraStudy { await start() } else { await continueOrStart(scope: sessionScope, title: title) }
+            if mode == .regular { await continueOrStart(scope: sessionScope, title: title) } else { await start() }
         }
     }
 
@@ -302,10 +325,33 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     public func start(scope: DeckScope, title: String) async {
-        await start(scope: scope, title: title, extraCardLimit: nil)
+        await start(scope: scope, title: title, mode: .regular)
     }
 
-    private func start(scope: DeckScope, title: String, extraCardLimit: Int?) async {
+    /// Due cards first, then Extra Study for as long as the learner stays.
+    public func startInfiniteStudy(scope: DeckScope, title: String) async {
+        await start(scope: scope, title: title, mode: .infinite)
+    }
+
+    /// Opens study from a library: Infinite Study, or the regular session the
+    /// learner left off in this scope. A view reappearing mid-session keeps a
+    /// running Infinite Study session.
+    public func begin(scope: DeckScope, title: String, infinite: Bool) async {
+        guard infinite else { return await continueOrStart(scope: scope, title: title) }
+        guard !isInfiniteStudy || sessionScope != scope || didFailToLoad else { return }
+        await startInfiniteStudy(scope: scope, title: title)
+    }
+
+    private func start(scope: DeckScope, title: String, mode: StudySessionMode) async {
+        await load(scope: scope, title: title, mode: mode)
+        // Infinite Study never finishes: an empty due queue goes on to Extra Study.
+        if isInfiniteStudy, isFinished, !didFailToLoad {
+            isFinished = false
+            await checkForMoreDueCards()
+        }
+    }
+
+    private func load(scope: DeckScope, title: String, mode: StudySessionMode) async {
         let start = ContinuousClock.now
         guard !isGrading, !isCompletingSubmission, !isCompletingLesson else { return }
         let sessionNow = clock()
@@ -313,8 +359,8 @@ public final class StudyFeatureModel: Identifiable {
         startGeneration &+= 1
         let generation = startGeneration
         lastStartTiming = timing
-        resetForNewSession(scope: scope, title: title, extraCardLimit: extraCardLimit, startedAt: sessionNow)
-        if extraCardLimit == nil, !didResolveSnapshotStore || (snapshotStore != nil && snapshotLibraryID == nil) {
+        resetForNewSession(scope: scope, title: title, mode: mode, startedAt: sessionNow)
+        if mode == .regular, !didResolveSnapshotStore || (snapshotStore != nil && snapshotLibraryID == nil) {
             // Known before the first answer, so a draft can be saved synchronously.
             await resolveSnapshotStore()
             if snapshotStore != nil, snapshotLibraryID == nil { snapshotLibraryID = try? await library.libraryID() }
@@ -322,7 +368,7 @@ public final class StudyFeatureModel: Identifiable {
         }
 
         do {
-            if let extraCardLimit {
+            if case let .extra(extraCardLimit) = mode {
                 if let courses = library as? any LibraryCourseStudying {
                     let lessons = try await courses.studyCourseLessons(in: scope)
                     guard startIsCurrent(generation) else { return }
@@ -670,6 +716,7 @@ public final class StudyFeatureModel: Identifiable {
             }
             sessionState.recordSubmission(for: card)
             isAnswerRevealed = false
+            await admitNewlyDueCards()
             await advanceSession()
             await persistSnapshot()
             await onMutation?()
@@ -722,12 +769,14 @@ public final class StudyFeatureModel: Identifiable {
             let submission = try await StatisticsCapture.$context.withValue(context) {
                 let duration = attempt.durationMilliseconds
                 if let extraLibrary, isExtraIntroduction(card) {
-                    return try await extraLibrary.submitExtraStudyReview(cardID: card.id, scope: sessionScope,
-                                                                         rating: rating, asOf: now, durationMilliseconds: duration)
+                    return try await extraLibrary.submitExtraStudyReview(
+                        cardID: card.id, scope: sessionScope, rating: rating, asOf: now,
+                        durationMilliseconds: duration, spendsSlots: isInfiniteStudy)
                 }
                 return try await library.submitReview(cardID: card.id, rating: rating,
                                                       asOf: now, durationMilliseconds: duration)
             }
+            if original == nil { studyAnalytics?.recordCompletedReview() }
             coursePath.updateIntroductions(for: card, change: 1)
             sessionState.recordGrade(submission, for: card, rating: rating, attempt: attempt)
             practiceFeedback = nil
@@ -736,6 +785,7 @@ public final class StudyFeatureModel: Identifiable {
             }
             isUndoBannerDismissed = false
             isAnswerRevealed = false
+            await admitNewlyDueCards()
             await advanceSession()
             await persistSnapshot()
             await onMutation?()
@@ -769,6 +819,7 @@ public final class StudyFeatureModel: Identifiable {
                 return
             }
             sessionState.undoGrade(undo)
+            waitingUntil = nil
             practiceFeedback = nil
             if let card = sessionState.currentCard { coursePath.updateIntroductions(for: card, change: -1) }
             dueCheckError = nil
@@ -1058,8 +1109,55 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     private func isExtraIntroduction(_ card: DueCard?) -> Bool {
-        guard isExtraStudy, let card else { return false }
+        guard let card, isExtraStudy || slotIntroductionIDs.contains(card.id) else { return false }
         return !sessionState.reviewedCardIDs.contains(card.id)
+    }
+
+    /// Reviews that came due during the pass, such as a failed card
+    /// returning, join before the next waiting new card instead of waiting
+    /// for the whole pass. Reads at most once a minute; the end-of-pass
+    /// check still reads everything.
+    private func admitNewlyDueCards() async {
+        guard !isExtraStudy, let preparer = library as? any LibraryStudyQueuePreparing else { return }
+        let now = clock()
+        guard now.timeIntervalSince(lastDueRead) >= 60 else { return }
+        lastDueRead = now
+        let generation = startGeneration
+        guard let cards = try? await preparer.dueReviews(
+            scope: sessionScope, asOf: now, excluding: sessionState.waitingCardIDs),
+              generation == startGeneration else { return }
+        sessionState.admitDueCards(cards)
+    }
+
+    /// Infinite Study's Extra Study layer, reached when the regular queue is
+    /// empty: one pulled-forward review or paid introduction, or a wait.
+    private func appendInfiniteStudyCard() async throws {
+        guard let extraLibrary else { return }
+        let generation = startGeneration
+        let step = try await extraLibrary.infiniteStudyStep(
+            scope: sessionScope, asOf: clock(), afterIntroduction: lastCardWasIntroduction)
+        guard generation == startGeneration else { return }
+        infiniteSlots = step.slots
+        switch step.next {
+        case let .review(card):
+            waitingUntil = nil
+            sessionState.appendDueCards([card])
+        case let .introduction(card):
+            waitingUntil = nil
+            slotIntroductionIDs.insert(card.id)
+            sessionState.appendDueCards([card])
+        case let .wait(until):
+            waitTask?.cancel()
+            waitingUntil = until
+            // Capped so sync, edits, and the clock are noticed while waiting.
+            let delay = min(max(until.timeIntervalSince(clock()), 1), 60)
+            waitTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, !Task.isCancelled, generation == self.startGeneration,
+                      self.waitingUntil != nil, self.sessionState.currentCard == nil, !self.isGrading else { return }
+                await self.checkForMoreDueCards()
+            }
+        }
     }
 
     private func advanceSession() async {
@@ -1122,18 +1220,26 @@ public final class StudyFeatureModel: Identifiable {
 
     private func checkForMoreDueCards() async {
         let generation = startGeneration
-        isLoading = true
+        // A wait re-checks quietly instead of flashing the loading state.
+        isLoading = waitingUntil == nil
         dueCheckError = nil
         do {
             // Time, sync, or a change in eligibility can add due cards after
-            // the startup read. Check again only after the current pass and
-            // its repairs are exhausted.
-            let cards = try await library.dueCards(scope: sessionScope, asOf: clock())
+            // the startup read. Reviews join during the pass once a minute;
+            // everything else is read once the pass and its repairs are done.
+            let now = clock()
+            let cards = try await library.dueCards(scope: sessionScope, asOf: now)
             guard generation == startGeneration else { return }
             try Task.checkCancellation()
+            lastDueRead = now
+            if !cards.isEmpty { waitingUntil = nil }
             sessionState.appendDueCards(cards)
+            if cards.isEmpty, nextLesson == nil, isInfiniteStudy {
+                try await appendInfiniteStudyCard()
+                guard generation == startGeneration else { return }
+            }
             sessionState.separateRelated()
-            isFinished = cards.isEmpty && nextLesson == nil
+            isFinished = cards.isEmpty && nextLesson == nil && !isInfiniteStudy
             isLoading = false
             prepareCurrentInteraction()
             if !isFinished { resetAttemptTiming() }
@@ -1172,7 +1278,7 @@ public final class StudyFeatureModel: Identifiable {
         lastStartTiming = timing
     }
 
-    private func resetForNewSession(scope: DeckScope, title: String, extraCardLimit: Int?, startedAt: Date) {
+    private func resetForNewSession(scope: DeckScope, title: String, mode: StudySessionMode, startedAt: Date) {
         isLoading = true
         isPreparingQueue = false
         expectedQueueCount = 0
@@ -1187,7 +1293,11 @@ public final class StudyFeatureModel: Identifiable {
         self.title = title
         sessionScope = scope
         didFailToLoad = false
-        self.extraCardLimit = extraCardLimit
+        self.mode = mode
+        infiniteSlots = 0
+        waitingUntil = nil
+        slotIntroductionIDs = []
+        lastDueRead = startedAt
         isUndoBannerDismissed = false
         practiceFeedback = nil
         restoreResult = nil
@@ -1232,7 +1342,7 @@ public final class StudyFeatureModel: Identifiable {
         }
         startGeneration &+= 1
         let generation = startGeneration
-        resetForNewSession(scope: scope, title: title, extraCardLimit: nil, startedAt: snapshot.startedAt)
+        resetForNewSession(scope: scope, title: title, mode: .regular, startedAt: snapshot.startedAt)
         snapshotLibraryID = libraryID
         hasSavedSnapshot = true
         do {
@@ -1318,7 +1428,7 @@ public final class StudyFeatureModel: Identifiable {
     }
 
     private var isSnapshotEligible: Bool {
-        snapshotStore != nil && !isExtraStudy && !didFailToLoad && !isLoading && !isPreparingQueue
+        snapshotStore != nil && mode == .regular && !didFailToLoad && !isLoading && !isPreparingQueue
     }
 
     private func persistDraft() {

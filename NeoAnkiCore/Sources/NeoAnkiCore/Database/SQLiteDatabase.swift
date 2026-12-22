@@ -491,9 +491,15 @@ actor SQLiteDatabase {
             """, [.double(dueAt), .double(dueAt), .text(cardID.uuidString)])
     }
 
-    private func extraStudyScope(_ scope: DeckScope) throws -> CardScope {
-        guard case let .deck(id, includeDescendants) = scope else { return .decks([]) }
-        guard includeDescendants else { return .decks([id]) }
+    func extraStudyScope(_ scope: DeckScope) throws -> CardScope {
+        let id: UUID
+        switch scope {
+        case .allDecks: return try allDecksStudyScope()
+        case .unassigned: return .unassigned
+        case let .deck(deckID, includeDescendants):
+            guard includeDescendants else { return .decks([deckID]) }
+            id = deckID
+        }
         let rows = try query("""
             WITH RECURSIVE subtree(id) AS (
                 SELECT id FROM decks WHERE id = ?
@@ -539,21 +545,22 @@ actor SQLiteDatabase {
     }
 
     func fetchExtraStudyCards(scope: DeckScope, asOf now: Date, limit: Int) throws -> [Card] {
-        guard limit > 0 else { return [] }
-        return try inReadTransaction {
-            let resolved = try extraStudyScope(scope)
-            guard let candidates = try extraStudyCandidates(scope: resolved, asOf: now) else { return [] }
-            let hasWork = try hasDueStudyWork(scope: resolved, asOf: now, newOnly: true)
-            let courseRank = courseNewCardRankSQL(itemColumn: "cards.item_id").map { $0 + ", " } ?? ""
-            let sql = "SELECT cards.* " + candidates.sql + " ORDER BY \(courseRank)cards.due_at, cards.id"
-                + studyQueueLimitSQL(hasWork ? nil : limit)
-            var cards = try query(sql, bindings: candidates.bindings).map { try decodeCard(from: $0) }
-            if hasWork {
-                let relations = try studyRelations(itemIDs: Set(cards.map(\.itemID)))
-                StudyQueueOrdering.orderWorks(in: &cards, relations: relations)
-            }
-            return Array(cards.prefix(limit))
+        try inReadTransaction { try fetchExtraStudyCards(resolved: extraStudyScope(scope), asOf: now, limit: limit) }
+    }
+
+    /// Callers hold a read transaction.
+    func fetchExtraStudyCards(resolved: CardScope, asOf now: Date, limit: Int) throws -> [Card] {
+        guard limit > 0, let candidates = try extraStudyCandidates(scope: resolved, asOf: now) else { return [] }
+        let hasWork = try hasDueStudyWork(scope: resolved, asOf: now, newOnly: true)
+        let courseRank = courseNewCardRankSQL(itemColumn: "cards.item_id").map { $0 + ", " } ?? ""
+        let sql = "SELECT cards.* " + candidates.sql + " ORDER BY \(courseRank)cards.due_at, cards.id"
+            + studyQueueLimitSQL(hasWork ? nil : limit)
+        var cards = try query(sql, bindings: candidates.bindings).map { try decodeCard(from: $0) }
+        if hasWork {
+            let relations = try studyRelations(itemIDs: Set(cards.map(\.itemID)))
+            StudyQueueOrdering.orderWorks(in: &cards, relations: relations)
         }
+        return Array(cards.prefix(limit))
     }
 
     func isExtraStudyCardEligible(cardID: UUID, scope: DeckScope, asOf now: Date) throws -> Bool {
@@ -2544,15 +2551,23 @@ actor SQLiteDatabase {
         )
     }
 
-    func fetchItems(deckID: UUID) throws -> [PersistedItem] {
+    func fetchItems(deckID: UUID, itemTypeIDs: Set<UUID>? = nil) throws -> [PersistedItem] {
+        var typeFilter = ""
+        var bindings: [Binding] = [.text(deckID.uuidString)]
+        if let itemTypeIDs {
+            guard !itemTypeIDs.isEmpty else { return [] }
+            let placeholders = Array(repeating: "?", count: itemTypeIDs.count).joined(separator: ", ")
+            typeFilter = "AND item_type_id IN (\(placeholders))"
+            bindings.append(contentsOf: itemTypeIDs.sorted { $0.uuidString < $1.uuidString }.map { .text($0.uuidString) })
+        }
         let rows = try query(
             """
             SELECT id, item_type_id, fields, tags, deck_id, created_at, updated_at, source
             FROM items
-            WHERE deck_id = ?
+            WHERE deck_id = ? \(typeFilter)
             ORDER BY created_at DESC;
             """,
-            bindings: [.text(deckID.uuidString)]
+            bindings: bindings
         )
         return try rows.map { try decodePersistedItem(from: $0) }
     }
@@ -5315,6 +5330,10 @@ actor SQLiteDatabase {
                 guard try containsExtraStudyCard(cardID: cardID, scope: extraStudyScope, asOf: log.reviewedAt),
                       let live = try fetchCard(id: cardID), live.deckID == introducedDeckID,
                       memoryBefore.phase == .new else { throw ExtraStudyCardUnavailable() }
+            }
+            if log.spendsExtraStudySlots == true,
+               try infiniteStudySlots(asOf: log.reviewedAt) < InfiniteStudy.slotsPerIntroduction {
+                throw ExtraStudyCardUnavailable()
             }
             if let audit = log.schedulingAudit {
                 try updateCardSchedulingMemory(

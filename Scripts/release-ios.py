@@ -77,7 +77,7 @@ def json_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def validate_privacy_data(data, scope, required):
+def validate_privacy_data(data, scope, required, *, study_analytics=False):
     try:
         manifest = plistlib.loads(data)
     except (ValueError, plistlib.InvalidFileException) as error:
@@ -87,8 +87,17 @@ def validate_privacy_data(data, scope, required):
     for category, values in required.items():
         if not values <= reasons.get(category, set()):
             raise ReleaseError(scope + " privacy manifest lacks required reasons for " + category)
-    if manifest.get("NSPrivacyTracking") is not False or manifest.get("NSPrivacyCollectedDataTypes") != []:
-        raise ReleaseError(scope + " privacy manifest differs from the no-tracking/no-collection declaration")
+    expected_collection = [{
+        "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataType" + kind,
+        "NSPrivacyCollectedDataTypeLinked": True,
+        "NSPrivacyCollectedDataTypeTracking": False,
+        "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+    } for kind in ("DeviceID", "ProductInteraction")] if study_analytics else []
+    collected = manifest.get("NSPrivacyCollectedDataTypes")
+    if (manifest.get("NSPrivacyTracking") is not False or manifest.get("NSPrivacyTrackingDomains") != []
+            or not isinstance(collected, list) or len(collected) != len(expected_collection)
+            or any(entry not in collected for entry in expected_collection)):
+        raise ReleaseError(scope + " privacy manifest differs from the expected collection and tracking declaration")
 
 
 def validate_ios_privacy_data(data, scope):
@@ -97,7 +106,7 @@ def validate_ios_privacy_data(data, scope):
         required["NSPrivacyAccessedAPICategoryFileTimestamp"] = {"C617.1", "3B52.1"}
         # Free-space check before a vocabulary pack download.
         required["NSPrivacyAccessedAPICategoryDiskSpace"] = {"E174.1"}
-    validate_privacy_data(data, scope, required)
+    validate_privacy_data(data, scope, required, study_analytics=scope == "app")
 
 
 def validate_ios_archive_privacy(app):

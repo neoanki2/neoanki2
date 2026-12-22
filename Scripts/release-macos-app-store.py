@@ -155,7 +155,7 @@ def validate_mac_privacy(app):
         "NSPrivacyAccessedAPICategoryFileTimestamp": {"C617.1", "3B52.1"},
         # Free-space check before a vocabulary pack download.
         "NSPrivacyAccessedAPICategoryDiskSpace": {"E174.1"},
-    })
+    }, study_analytics=True)
 
 
 def validate_internal_review(review, context, output):

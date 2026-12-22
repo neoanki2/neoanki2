@@ -266,6 +266,9 @@ These states are informational:
 - **You're caught up / Nothing Due Right Now:** there is nothing due in the
   current scope. The scope home names the time the next card returns; this is
   not a scheduling error.
+- **Waiting for the Next Card:** [Infinite Study](../studying/#infinite-study) has shown everything
+  ready in its scope. It names the time the next card is ready and continues
+  on its own; choose **Leave** to end the session.
 - **Session Complete:** the app checked the session's scope again and found
   no more eligible due cards.
 

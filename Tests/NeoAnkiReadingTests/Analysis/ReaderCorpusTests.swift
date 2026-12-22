@@ -241,6 +241,20 @@ private func context(_ text: String, _ selection: String, language: String = "en
     #expect(!ReadingRules.endsWithAbbreviation("Madr.", language: "en") && !ReadingRules.endsWithAbbreviation("Dr. Smith", language: "en"))
 }
 
+@Test func selectionContextJoinsSpeechAttributionAndLeavesIndependentSentencesSeparate() {
+    let question = #""What? Again?" she asked."#
+    let reply = "“Wait, where?” I replied."
+    let separate = #""Stop!" I walked off."#
+    let text = "\(question) \(reply) \(separate)"
+    #expect(context(text, "asked").sentence == question)
+    #expect(context(text, "Again").sentence == question)
+    #expect(context(text, "replied").sentence == reply)
+    #expect(context(text, "Stop").sentence == #""Stop!""#)
+    #expect(context(text, "walked").sentence == "I walked off.")
+    let paragraphs = "“Stop!”\n\nI asked a different question."
+    #expect(context(paragraphs, "asked").sentence == "I asked a different question.")
+}
+
 @Test func aLongPageIsAnalyzedQuicklyInScreenSizedBatches() async throws {
     // About 150,000 characters of Japanese, the hardest language to join, analyzed 40 blocks at a time.
     var blocks: [ReadingBlock] = []

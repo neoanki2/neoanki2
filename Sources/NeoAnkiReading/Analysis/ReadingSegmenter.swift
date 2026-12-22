@@ -24,6 +24,11 @@ public struct ReadingSegment: Equatable, Hashable, Sendable {
 public struct ReadingSegmenter: Sendable {
     public let language: String
 
+    // ICU can break after an exclamation inside quoted speech and before its attribution.
+    private static let quotedSpeechWithAttribution = try! NSRegularExpression(
+        pattern: #"(?:“[^“”\r\n]*[!?]”|"[^"\r\n]*[!?]")\h+(?:(?:I|he|she|they|we|you)\h+)?(?:added|answered|asked|cried|exclaimed|murmured|replied|said|shouted|whispered|yelled)\b"#
+    )
+
     /// The version of the ICU that segments text, such as "78.3".
     public static var icuVersion: String {
         var version = [UInt8](repeating: 0, count: 4)
@@ -55,12 +60,14 @@ public struct ReadingSegmenter: Sendable {
     /// a block is that same sentence. ICU's sentences with the language's standard break
     /// suppressions (`@ss=standard`: "Mr. Smith went home." is one sentence), and a sentence that
     /// ends in an English title or initialism (`ReadingRules.endsWithAbbreviation`: Dr., U.S.)
-    /// joined to the next. One ICU pass, and each segment's end checked once: linear in the text.
+    /// joined to the next. Quoted questions and exclamations stay with their speech attribution.
     public func miningSentences(_ text: String) -> [ReadingSegment] {
         let units = Array(text.utf16)
         let suppressing = language + (language.contains("@") ? ";" : "@") + "ss=standard"
         let pieces = segments(units, type: Int32(NEOANKI_ICU_SENTENCES), locale: suppressing)
         guard ReadingText.primaryLanguage(language) == "en", pieces.count > 1 else { return pieces }
+        let attributions = Self.quotedSpeechWithAttribution.matches(in: text, range: NSRange(0..<units.count))
+        var attributionIndex = 0
         var result: [ReadingSegment] = []
         result.reserveCapacity(pieces.count)
         var open: Int?
@@ -68,8 +75,14 @@ public struct ReadingSegmenter: Sendable {
             let start = open ?? piece.index
             var end = piece.end
             while end > piece.index, ReadingText.isJavaScriptSpace(unit: units[end - 1]) { end -= 1 }
+            while attributionIndex < attributions.count, NSMaxRange(attributions[attributionIndex].range) <= piece.end {
+                attributionIndex += 1
+            }
+            let splitsQuotedSpeech = attributionIndex < attributions.count
+                && attributions[attributionIndex].range.location < piece.end
             if position + 1 < pieces.count, end > piece.index,
-               ReadingRules.endsWithAbbreviation(String(decoding: units[piece.index ..< end], as: UTF16.self), language: language) {
+               splitsQuotedSpeech || ReadingRules.endsWithAbbreviation(
+                   String(decoding: units[piece.index ..< end], as: UTF16.self), language: language) {
                 open = start
                 continue
             }

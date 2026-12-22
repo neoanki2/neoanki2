@@ -171,7 +171,8 @@ struct ContentView: View {
         schedulingModel: SchedulingModel,
         vocabularyLibraryModel: VocabularyPackLibraryModel,
         library: any LibraryRepository,
-        deckBuilderRegistry: DeckBuilderRegistry
+        deckBuilderRegistry: DeckBuilderRegistry,
+        studyAnalytics: StudyAnalytics? = nil
     ) {
         self.itemsModel = itemsModel
         self.decksModel = decksModel
@@ -181,7 +182,7 @@ struct ContentView: View {
         self.libraryDirectory = (library as? any LibraryBackupManaging)?.libraryDirectory
         _statisticsWorkspace = State(initialValue: features.makeStatisticsWorkspace())
         _firstStudy = State(initialValue: features.makeFirstStudyGuide())
-        self.makeStudyModel = { StudyModel(library: library) }
+        self.makeStudyModel = { StudyModel(library: library, studyAnalytics: studyAnalytics) }
         self.makeImportModel = { ImportModel(itemsModel: itemsModel, library: library) }
         self.loadHome = { try await library.coldHomeSnapshot(scope: $0, asOf: $1) }
         _portableDeckTransfer = State(
@@ -297,7 +298,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: deckBuilderPresentation) {
             DeckBuilderSheet(
-                registry: deckBuilderRegistry,
+                registry: availableDeckBuilders,
                 context: deckBuilderContext,
                 isImporting: portableDeckTransfer.isBusy || isCreatingGeneratedDeck,
                 onPrepared: createPreparedDeck,
@@ -519,7 +520,7 @@ struct ContentView: View {
             isVocabularyImporting: vocabularyLibraryModel.isImporting,
             hasLibraryDirectory: libraryDirectory != nil,
             isLibraryBackupOpen: libraryBackupRequest != nil,
-            hasDeckBuilders: !deckBuilderRegistry.features.isEmpty
+            hasDeckBuilders: !availableDeckBuilders.features.isEmpty
         ))
     }
 
@@ -575,6 +576,14 @@ struct ContentView: View {
             rootDecks: decksModel.summaries
                 .filter { $0.parentID == nil }
                 .map { DeckBuilderDeckOption(id: $0.id, name: $0.name) }
+        )
+    }
+
+    private var availableDeckBuilders: DeckBuilderRegistry {
+        deckBuilderRegistry.includingVocabularyFromText(
+            features.makeVocabularyFromText(rootURL: vocabularyLibraryModel.rootURL),
+            decks: decksModel.summaries.map { DeckBuilderDeckOption(id: $0.id, name: $0.name) },
+            onSaved: { await refreshAfterDeckCreation($0) }
         )
     }
 
@@ -682,6 +691,7 @@ struct ContentView: View {
                 statistics: statisticsWorkspace.home(scope: scope.filter),
                 scope: scope,
                 onStudy: { startStudy() },
+                onInfiniteStudy: { startStudy(infinite: true) },
                 extraStudyAvailability: { try await features.extraStudyAvailability(in: scope.filter) },
                 prepareExtraStudy: { try await prepareExtraStudy(scope: scope, limit: $0) },
                 onBrowse: { openBrowse() },
@@ -884,11 +894,14 @@ struct ContentView: View {
     }
 
     private func refreshAfterPortableDeckImport(_ result: PortableDeckImportResult) async {
+        await refreshAfterDeckCreation(result.deckIDs.first)
+    }
+
+    private func refreshAfterDeckCreation(_ deckID: UUID?) async {
         let now = Date.now
         await decksModel.load(asOf: now)
-        if let rootID = result.deckIDs.first,
-           decksModel.summaries.contains(where: { $0.id == rootID }) {
-            decksModel.selectedScope = .deck(rootID)
+        if let deckID, decksModel.summaries.contains(where: { $0.id == deckID }) {
+            decksModel.selectedScope = .deck(deckID)
         }
         itemsModel.invalidateItemTypes()
         await reloadScope(asOf: now)
@@ -1027,9 +1040,11 @@ struct ContentView: View {
         return min(max(nextStudyAt.timeIntervalSinceNow, 5), ceiling)
     }
 
-    private func startStudy() {
+    private func startStudy(infinite: Bool = false) {
         studyScope = decksModel.studyScope
-        studyModel = makeStudyModel()
+        let model = makeStudyModel()
+        model.startsInfiniteStudy = infinite
+        studyModel = model
         isStudying = true
     }
 

@@ -1,5 +1,6 @@
 import NeoAnkiApplication
 import NeoAnkiCore
+import NeoAnkiFeatures
 import PoemDeckBuilder
 import ProseDeckBuilder
 import SwiftUI
@@ -9,6 +10,7 @@ import SwiftUI
 @MainActor
 public struct AnyDeckBuilderFeature: Identifiable {
     public let descriptor: DeckBuilderDescriptor
+    fileprivate let savesInView: Bool
     private let makeViewOperation: (
         DeckBuilderHostContext,
         @escaping @MainActor (GeneratedDeckCreation) -> Void,
@@ -19,6 +21,7 @@ public struct AnyDeckBuilderFeature: Identifiable {
 
     public init<Content: View>(
         descriptor: DeckBuilderDescriptor,
+        savesInView: Bool = false,
         @ViewBuilder makeView: @escaping (
             DeckBuilderHostContext,
             @escaping @MainActor (GeneratedDeckCreation) -> Void,
@@ -26,6 +29,7 @@ public struct AnyDeckBuilderFeature: Identifiable {
         ) -> Content
     ) {
         self.descriptor = descriptor
+        self.savesInView = savesInView
         makeViewOperation = { context, onPrepared, onCancel in
             AnyView(makeView(context, onPrepared, onCancel))
         }
@@ -69,6 +73,34 @@ public struct DeckBuilderRegistry {
             },
         ])
     }
+
+    /// Only native libraries with vocabulary analysis and atomic storage offer this builder.
+    public func includingVocabularyFromText(
+        _ workflow: VocabularyFromTextWorkflow?,
+        decks: [DeckBuilderDeckOption],
+        onSaved: @escaping @MainActor (UUID) async -> Void
+    ) -> DeckBuilderRegistry {
+        guard let workflow else { return self }
+        let vocabulary = AnyDeckBuilderFeature(descriptor: .init(
+            id: "vocabulary-from-text", title: "Vocabulary from Text",
+            subtitle: "Find words to study in a book passage or subtitles.", systemImage: "text.magnifyingglass"
+        ), savesInView: true) { _, _, onFinish in
+            VocabularyFromTextBuilderView(
+                decks: decks,
+                loadLanguages: { try await workflow.loadLanguages() },
+                analyze: { try await workflow.analyze(text: $0, title: $1, pair: $2) },
+                markWord: { try await workflow.markWord($0, as: $1, id: $2) },
+                undoWordJudgment: { try await workflow.undoWordJudgment($0, batchID: $1, undoID: $2) },
+                save: { request in
+                    let added = try await workflow.save(request)
+                    await onSaved(request.deckID)
+                    return added
+                },
+                onFinish: onFinish
+            )
+        }
+        return DeckBuilderRegistry(features + [vocabulary])
+    }
 }
 
 /// Hosts one builder's form as a pushed screen: persists its validated creation,
@@ -97,6 +129,14 @@ public struct DeckBuilderImportHost: View {
     }
 
     public var body: some View {
+        if feature.savesInView {
+            feature.makeView(context: context, onPrepared: { _ in }, onCancel: onFinish)
+        } else {
+            generatedDeckBuilder
+        }
+    }
+
+    private var generatedDeckBuilder: some View {
         feature.makeView(
             context: context,
             onPrepared: { creation in
