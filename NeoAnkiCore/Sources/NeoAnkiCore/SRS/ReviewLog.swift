@@ -55,24 +55,24 @@ public struct ReviewLog: Codable, Equatable, Sendable, Identifiable {
         self.spendsExtraStudySlots = spendsExtraStudySlots == true ? true : nil
     }
 
-    func withSequence(_ sequence: Int64) -> ReviewLog {
-        withVocabularyPrompt(vocabularyPrompt, sequence: sequence)
-    }
+    func withSequence(_ sequence: Int64) -> ReviewLog { copy(sequence: sequence) }
 
     func withVocabularyPrompt(_ prompt: String?, sequence: Int64? = nil) -> ReviewLog {
+        copy(sequence: sequence, vocabularyPrompt: .some(prompt))
+    }
+
+    /// The same review under another library's identities, as when merging
+    /// libraries. Every other field, including the Infinite Study spend, is kept.
+    public func withIdentity(id: UUID, cardID: UUID) -> ReviewLog { copy(id: id, cardID: cardID) }
+
+    private func copy(
+        id: UUID? = nil, cardID: UUID? = nil, sequence: Int64? = nil, vocabularyPrompt: String?? = nil
+    ) -> ReviewLog {
         ReviewLog(
-            id: id,
-            cardID: cardID,
-            reviewedAt: reviewedAt,
-            rating: rating,
-            elapsedDays: elapsedDays,
-            scheduledDays: scheduledDays,
-            phaseBefore: phaseBefore,
-            durationMs: durationMs,
-            sequence: sequence ?? self.sequence,
-            schedulingAudit: schedulingAudit,
-            vocabularyPrompt: prompt,
-            spendsExtraStudySlots: spendsExtraStudySlots
+            id: id ?? self.id, cardID: cardID ?? self.cardID, reviewedAt: reviewedAt, rating: rating,
+            elapsedDays: elapsedDays, scheduledDays: scheduledDays, phaseBefore: phaseBefore,
+            durationMs: durationMs, sequence: sequence ?? self.sequence, schedulingAudit: schedulingAudit,
+            vocabularyPrompt: vocabularyPrompt ?? self.vocabularyPrompt, spendsExtraStudySlots: spendsExtraStudySlots
         )
     }
 

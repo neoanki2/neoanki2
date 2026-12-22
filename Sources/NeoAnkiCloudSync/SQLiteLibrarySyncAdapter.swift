@@ -580,19 +580,7 @@ public actor SQLiteLibrarySyncAdapter: MediaSyncAdapter {
             case let .review(review):
                 let log = review.log
                 let value = SynchronizedReviewRecord(
-                    log: ReviewLog(
-                        id: mapped(log.id, kind: .review),
-                        cardID: mapped(log.cardID, kind: .card),
-                        reviewedAt: log.reviewedAt,
-                        rating: log.rating,
-                        elapsedDays: log.elapsedDays,
-                        scheduledDays: log.scheduledDays,
-                        phaseBefore: log.phaseBefore,
-                        durationMs: log.durationMs,
-                        sequence: log.sequence,
-                        schedulingAudit: log.schedulingAudit,
-                        vocabularyPrompt: log.vocabularyPrompt
-                    ),
+                    log: log.withIdentity(id: mapped(log.id, kind: .review), cardID: mapped(log.cardID, kind: .card)),
                     memoryBefore: review.memoryBefore,
                     introductionContext: review.introductionContext.map {
                         .init(deckID: $0.deckID.map { mapped($0, kind: .deck) }, studyDay: $0.studyDay)
