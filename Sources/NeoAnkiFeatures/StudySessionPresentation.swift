@@ -130,10 +130,16 @@ public struct StudySessionPresentation {
         session.isInfiniteStudy ? "Infinite Study" : session.isExtraStudy ? "Extra Study" : nil
     }
 
-    /// Earned slots toward the next extra introduction, such as "2/3 toward a new card".
-    public static func infiniteProgress(slots: Int) -> String {
+    public enum InfiniteStudyHeader: Sendable, Equatable {
+        case stars(earned: Int)
+        case newCard
+    }
+
+    public static func infiniteStudyHeader(for session: StudyFeatureModel) -> InfiniteStudyHeader? {
+        guard session.isInfiniteStudy, let card = session.currentCard else { return nil }
+        if card.card.memory.phase == .new { return .newCard }
         let price = InfiniteStudy.slotsPerIntroduction
-        return "\(min(max(slots, 0), price))/\(price) toward a new card"
+        return .stars(earned: min(max(session.infiniteSlots, 0), price))
     }
 
     public init(
@@ -147,9 +153,10 @@ public struct StudySessionPresentation {
             navigationTitle = "Lesson"
         } else if card == nil {
             navigationTitle = session.title
+        } else if session.isInfiniteStudy, let title = Self.modeName(for: session) {
+            navigationTitle = title
         } else {
-            let progress = session.isInfiniteStudy
-                ? Self.infiniteProgress(slots: session.infiniteSlots) : "\(session.remainingCount) left"
+            let progress = "\(session.remainingCount) left"
             navigationTitle = Self.modeName(for: session).map { "\($0) · \(progress)" } ?? progress
         }
         completionTitle = session.isExtraStudy ? "Extra Session Complete" : "Session Complete"

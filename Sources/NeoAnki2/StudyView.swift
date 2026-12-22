@@ -321,6 +321,10 @@ struct StudyView: View {
 
             Divider()
 
+            if let progress = StudySessionPresentation.infiniteStudyHeader(for: model.session) {
+                InfiniteStudyProgressHeader(state: progress)
+            }
+
             AdaptiveStudyStage(
                 layout: StudyStageGeometry.effectiveLayout(
                     for: card.template,
@@ -363,7 +367,7 @@ struct StudyView: View {
                 .font(DesignSystem.Typography.uiCaption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .accessibilityLabel("Progress, \(model.headerLabel)")
+                .accessibilityLabel(model.session.isInfiniteStudy ? model.headerLabel : "Progress, \(model.headerLabel)")
                 .accessibilityIdentifier("studyProgress")
 
             Spacer(minLength: DesignSystem.Spacing.md)

@@ -249,8 +249,9 @@ keeps going and always shows the most urgent work first:
 Each pulled-forward review you remember well enough that it no longer falls
 on its original day earns one slot. **Again** earns nothing. Three slots
 unlock one extra new card, shown after at least one review, so new cards
-never come back to back. The header shows progress, such as **2/3 toward a
-new card**. Extra new cards follow the mix of decks you introduced today,
+never come back to back. The header fills one star for each earned slot, up
+to three. **New card** appears in the same spot when a card is introduced.
+Extra new cards follow the mix of decks you introduced today,
 and in a single deck whose limit holds cards back, the same order as
 **Study Extra Cards**. Slots count across the whole library and reset at the
 study-day rollover. Undoing a grade gives back what it earned or spent.

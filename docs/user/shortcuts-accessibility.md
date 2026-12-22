@@ -234,6 +234,10 @@ starter in the **New Item Type** menu exposes its summary as a hint. Each
 **Card changes** line names the card, the reason, and what happens to its
 schedule.
 
+In Infinite Study, VoiceOver reads the earned stars as one progress label,
+such as “2 of 3 stars toward a new card.” When a card is introduced, that
+label becomes **New card**.
+
 A missing attachment is announced with its status, such as downloading from
 iCloud, and its download action is a labeled button. In **Sync Issues**, each
 issue reads its title, explanation, and next step before its actions; technical

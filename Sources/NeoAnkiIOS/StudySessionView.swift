@@ -82,7 +82,12 @@ struct StudySessionView: View {
                     }
                     .id(lesson.id)
                 } else if let card = session.currentCard {
-                    studyCard(card)
+                    VStack(spacing: 0) {
+                        if let progress = StudySessionPresentation.infiniteStudyHeader(for: session) {
+                            InfiniteStudyProgressHeader(state: progress)
+                        }
+                        studyCard(card)
+                    }
                 } else if let until = session.waitingUntil {
                     InfiniteStudyWaitingView(until: until, onLeave: { dismiss() })
                 }
