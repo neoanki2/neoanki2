@@ -173,7 +173,8 @@ A session moves through a small set of states:
 7. **Session Complete** appears after the app checks the selected scope again
    and finds no more eligible due cards. A review that comes due during study,
    such as a failed card returning hours later, joins the same session within
-   a minute, ahead of any new cards still waiting. The completion screen offers **View Session
+   a minute, ahead of any new cards still waiting. The card on screen is never
+   replaced; a review that comes due joins after it. The completion screen offers **View Session
    Statistics**, **Undo Last Grade** when available, and **Done**.
 
 After checking an answer on Mac, iPhone, or iPad, look for **Correct** or

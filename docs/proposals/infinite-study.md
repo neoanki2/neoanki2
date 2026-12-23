@@ -70,7 +70,8 @@ Instead, a card that comes due during a session joins it right away:
   screen is never replaced or interrupted. New cards still join only when
   the pass and its repairs are done.
 - **Where.** Insert newly due cards before the first new card still
-  waiting. Without a waiting new card, insert them at the end of the
+  waiting after the card on screen, which is settled as soon as it becomes
+  current and never moves. Without a waiting new card, insert them at the end of the
   current pass, before any repair round. This is the position the session
   already uses to admit unlocked practice cards. Due reviews keep their
   priority over new cards, and the reviewed part of the queue keeps its
