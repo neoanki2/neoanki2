@@ -97,13 +97,15 @@ public struct StudySessionState: Sendable {
 
     /// Before the first new card still waiting, so due reviews keep their
     /// priority, or at the end of the current pass, before any repair round.
+    /// Never before the current card: a card on screen is never replaced.
     /// Cards already waiting are skipped.
     @discardableResult
     private mutating func insertBeforeWaitingNewCards(_ cards: [DueCard]) -> [DueCard] {
         var waiting = waitingCardIDs
         let fresh = cards.filter { waiting.insert($0.id).inserted }
         guard !fresh.isEmpty else { return [] }
-        let position = queue.indices.dropFirst(index).first { queue[$0].card.memory.phase == .new } ?? queue.count
+        let firstMovable = currentCard == nil ? index : index + 1
+        let position = queue.indices.dropFirst(firstMovable).first { queue[$0].card.memory.phase == .new } ?? queue.count
         queue.insert(contentsOf: fresh, at: position)
         return fresh
     }
@@ -123,8 +125,8 @@ public struct StudySessionState: Sendable {
             rating: rating, requeuedCardID: needsRepair ? card.id : nil,
             memoryAfter: submission.memory, attempt: attempt))
         if undoStack.count > Self.maximumUndoDepth { undoStack.removeFirst(undoStack.count - Self.maximumUndoDepth) }
-        index += 1
         reviewedCount += 1
+        advance()
     }
 
     public mutating func recordSubmission(for card: DueCard) {
@@ -134,7 +136,7 @@ public struct StudySessionState: Sendable {
         // A saved response is not reverted by Undo. Undoing an earlier grade
         // across it would make the session show the completed card again.
         undoStack = []
-        index += 1
+        advance()
     }
 
     /// Restores the newest grade. Older entries remain available in order.
@@ -173,11 +175,20 @@ public struct StudySessionState: Sendable {
         guard currentCard != nil else { return }
         materializeRepairs()
         queue.append(queue.remove(at: index))
+        separateRelated()
     }
     public mutating func discardCurrent() {
         guard let card = currentCard else { return }
         queue.remove(at: index)
         repairs.removeAll { $0.id == card.id }
+        separateRelated()
+    }
+
+    /// Moves to the next card and settles it at once: it is on screen from
+    /// here on, so nothing later may replace it.
+    private mutating func advance() {
+        index += 1
+        separateRelated()
     }
     public mutating func separateRelated() { StudyQueueOrdering.separateRelated(in: &queue, at: index) }
 

@@ -104,4 +104,18 @@ private func card(_ question: String, phase: Phase = .new) -> DueCard {
         #expect(state.queue.map(\.id) == [failed.id, waitingReview.id, due.id, failed.id, waitingNew.id])
         #expect(state.pendingGradeUndo?.admittedCardIDs == nil)
     }
+
+    @Test func aReviewThatComesDueNeverReplacesTheNewCardOnScreen() throws {
+        let graded = card("Graded", phase: .review), onScreen = card("On screen"), later = card("Later new")
+        let due = card("Came due", phase: .review)
+        var state = StudySessionState()
+        state.load([graded, onScreen, later])
+        state.recordGrade(.init(memory: .init(phase: .review), reviewLogID: UUID()), for: graded, rating: .good)
+        #expect(state.currentCard?.id == onScreen.id)
+
+        state.admitDueCards([due])
+
+        #expect(state.currentCard?.id == onScreen.id)
+        #expect(state.queue.map(\.id) == [graded.id, onScreen.id, due.id, later.id])
+    }
 }
