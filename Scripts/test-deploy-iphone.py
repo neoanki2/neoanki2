@@ -100,7 +100,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertFalse(deploy.installed_app_matches(good, 'other-device', receipt))
 
     def test_preparation_precedes_device_contact_and_delivery_never_launches(self):
-        for failure in (None, 'install', 'verify', 'widget-version', 'offline', 'prepare-only', 'already-current', 'standalone'):
+        for failure in (None, 'install', 'verify', 'widget-version', 'offline', 'prepare-only', 'already-current', 'standalone', 'archive'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
                 scenario = failure
                 online = failure != 'offline'
@@ -114,9 +114,19 @@ class DeploymentTests(unittest.TestCase):
                     path.write_bytes(plistlib.dumps({}))
                 flow = deploy.Workflow(output, root); mutations = []; builds = []
                 args = SimpleNamespace(signing_dir=signing, device=None, version='1.0.400', build='401',
-                                       prepare_only=failure == 'prepare-only', resume=None, wait_seconds=0)
+                                       prepare_only=failure == 'prepare-only', resume=None, wait_seconds=0, app=None)
                 if scenario == 'standalone':
                     args.version = args.build = None
+                expected_builds = 0 if scenario == 'archive' else 1
+                if scenario == 'archive':
+                    # A release signs the archived app instead of building again.
+                    args.app = root / 'archive/NeoAnki2.app'
+                    widget = args.app / 'PlugIns/NeoAnki2Widget.appex'; widget.mkdir(parents=True)
+                    for path, bundle in ((args.app, deploy.APP_ID), (widget, deploy.WIDGET_ID)):
+                        (path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': bundle,
+                            'CFBundleShortVersionString': '1.0.400', 'CFBundleVersion': '401'}))
+                    (args.app / 'NeoAnki2').write_bytes(b'executable')
+                    failure = None
                 def run(command, **kwargs):
                     if command[:3] == ['openssl', 'x509', '-in']:
                         return b'certificate'
@@ -141,7 +151,7 @@ class DeploymentTests(unittest.TestCase):
                     if name == 'devices':
                         prepared = json.loads((output / 'deployment.json').read_text())
                         self.assertTrue(prepared['temporarySigningKeychainRemoved'])
-                        self.assertEqual(len(builds), 1)
+                        self.assertEqual(len(builds), expected_builds)
                         self.assertFalse(args.prepare_only)
                         return {'result': {'devices': [device()] if online else []}}
                     receipt = json.loads((output / 'deployment.json').read_text())
@@ -179,9 +189,9 @@ class DeploymentTests(unittest.TestCase):
                     if scenario in ('offline', 'verify'):
                         failure = None; online = True; args.resume = output
                         flow.execute(args)
-                self.assertEqual(len(builds), 1)
+                self.assertEqual(len(builds), expected_builds)
                 self.assertEqual(mutations, [] if scenario in ('widget-version', 'prepare-only', 'already-current') else ['install'])
-                if scenario in (None, 'offline', 'verify', 'already-current'):
+                if scenario in (None, 'offline', 'verify', 'already-current', 'archive'):
                     receipt = json.loads((output / 'deployment.json').read_text())
                     self.assertTrue(receipt['installed'] and receipt['installedVersionVerified'])
                     self.assertFalse(receipt['launched'])

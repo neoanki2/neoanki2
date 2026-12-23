@@ -103,22 +103,24 @@ changes, although their bundle IDs, signatures, sandboxing, and binaries differ.
 7. Saves per-channel progress after external operations and checks that its
    recorded main source remains in remote `main` before publishing. It never
    publishes an unmerged branch or bypasses branch protection.
-8. Reports actual channel states and the checkpoint path. After Homebrew
-   publication, the agent completes the release request by refreshing the tap
-   and running `brew upgrade --cask neoanki2/tap/neoanki2` on this Mac. It verifies
-   the installed version and signature, then launches NeoAnki2 exactly once,
-   terminating the previous process if needed for a safe upgrade. The local
-   library and settings are preserved. An iOS-only release with no newer Mac
-   version skips this step. Local installation and Store availability are
-   reported separately; Apple's review can still be pending.
-9. While Apple processes the Store uploads, the controller prepares the phone
-   update with `./Scripts/deploy-iphone.sh --prepare-only`, using its pinned
-   source and the iOS version and build this release publishes (or the latest
-   released iOS version for a Mac-only release). The build is logged in
-   `iphone-N-prepare.log`; a failed preparation is retried after publication.
-   As soon as the signed update is ready, the controller installs it, still
-   while Apple processes the uploads; the phone does not wait for Store
-   submission. A failed installation is reported when the run ends and retried by
+8. Right after Homebrew publication, the controller upgrades this Mac:
+   `brew update`, then `brew upgrade --cask neoanki2/tap/neoanki2`. It asks a
+   running NeoAnki2 to quit first and waits up to a minute; it never kills it.
+   It checks the installed version and build, `codesign --verify --deep --strict`,
+   and Gatekeeper's notarized Developer ID assessment. Then it launches NeoAnki2
+   exactly once and writes `mac-upgrade.json`. The library and settings are
+   preserved. The step is skipped when Homebrew is not selected, and recorded as
+   `not_installed` when the cask is not installed. A failure is reported as
+   `mac:` and retried by `--resume`.
+9. As soon as the builds finish, the controller prepares the phone update with
+   `./Scripts/deploy-iphone.sh --prepare-only`. It runs alongside the Store
+   exports, uploads, and Apple processing. When iOS is selected, it signs the
+   unsigned app from this release's iOS Store archive (`--app`), so the phone
+   runs the exact binary submitted to Apple without a fourth build. A Mac-only
+   release builds the latest released iOS version from pinned source. The work
+   is logged in `iphone-N-prepare.log`; a failed preparation is retried after
+   publication. As soon as the signed update is ready, the controller installs
+   it; the phone does not wait for Store submission. A failed installation is reported when the run ends and retried by
    `--resume`. It signs with the saved Ad Hoc
    profiles before contacting the phone, installs in place on the paired iPhone,
    and verifies the version/build reported by the device. An already-current
@@ -127,7 +129,17 @@ changes, although their bundle IDs, signatures, sandboxing, and binaries differ.
    data and does not require TestFlight or waiting for Store approval. Mac-only
    releases install the latest existing iOS version; they do not advance its
    version number. Every release requires this verified iPhone installation as
-   well as the applicable local Mac upgrade before the agent reports completion.
+   well as the applicable local Mac upgrade before it reports completion.
+10. When uploads are done and only Apple processing remains, the command starts a
+   detached `--resume VERSION --background-submission` run and returns. It prints
+   `RELEASE_APPLE_SUBMISSION=background` and the `submission.log` path. The
+   detached run waits for the release lock, then polls Apple every 30 seconds for
+   up to six hours and submits each Store build once processing finishes. It
+   publishes from the pinned worktree, so the checkout may move on meanwhile.
+   When publication and both local installations are complete, it runs cleanup
+   (below). Another release command started while it runs stops with a message
+   naming its log. A release whose builds Apple already processed completes and
+   cleans up in the foreground.
 
 No phone interaction is needed during CI, building, or signing.
 The installer uses an available wired/wireless paired iPhone automatically. If
@@ -174,11 +186,11 @@ retained when another channel is still processing or fails.
 ```
 
 The normal command resumes a pending release when current app inputs still match.
-It waits up to six hours for Apple processing/cancellation, checking every 30
-seconds, and submits each Store build as soon as Apple finishes processing it.
-An unattended release therefore submits without a resume. `--wait-seconds 0`
-returns immediately with the resume command. Apple review itself is not waited
-on. Another version is never allocated just because processing is slow.
+The background submitter waits up to six hours for Apple processing/cancellation,
+checking every 30 seconds, and submits each Store build as soon as Apple finishes
+processing it. A release therefore submits without a resume.
+`--wait-seconds N` waits in the foreground first, then hands any remaining
+processing to the background submitter. Apple review itself is not waited on. Another version is never allocated just because processing is slow.
 The controller confirms that a superseded review is no longer active using
 Apple's submissions list. Apple may stop serving an individual canceled
 submission even while the list still records it.
@@ -226,14 +238,21 @@ this controller requires a deliberate, evidence-backed baseline migration.
 
 ## Cleanup after a successful release
 
-The release agent cleans disposable outputs after the controller records
-`complete: true`, every selected channel is published or submitted, and the
-local Mac upgrade and iPhone installation are verified. The local checkpoint must
-show `local_iphone.status: installed` and retain the matching deployment receipt;
-publication's `complete: true` flag alone is insufficient. Apple review may still
-be pending. Older successfully completed releases can be cleaned in the same pass. Hold the
-release lock and preserve recovery inputs for pending, failed, abandoned, or
-uncertain uploads.
+The controller cleans up automatically through `Scripts/release_cleanup.py`
+once it records `complete: true`, every selected channel is published or
+submitted, and the local Mac upgrade and iPhone installation are verified. The
+local checkpoint must show `local_iphone.status: installed` and retain the
+matching deployment receipt; publication's `complete: true` flag alone is
+insufficient. Apple review may still be pending. A refused cleanup prints
+`RELEASE_CLEANUP_ERROR=` and leaves everything in place without failing the
+release. For a complete release that was not cleaned, including an older
+successfully completed one, run `python3 Scripts/release_cleanup.py VERSION`.
+It takes the release lock and refuses pending, failed, abandoned, or uncertain
+releases.
+
+Every check runs before anything is deleted. If removal is interrupted,
+`cleanup.json` records the planned paths and a rerun finishes them. An iPhone app
+signed from the iOS archive shares the archive's dSYMs, which are archived once.
 
 Keep release/platform checkpoints, local-upgrade and iPhone deployment/device
 receipts, original validation and delivery logs, checksums, signing/notarization
@@ -248,8 +267,8 @@ Verify worktree revisions and inspect ignored files before removing generated
 outputs. A local DMG can be removed once authenticated `gh` confirms its published asset digest matches
 the release receipt. Keep the installed app, library/settings, saved credentials,
 remote assets, unrelated worktrees, and shared development caches intact.
-Record removed paths and reclaimed space in `cleanup.json` beside the retained
-release receipt and report the cleanup result.
+Removed paths and reclaimed space are recorded in `cleanup.json` beside the
+retained release receipt, and the command prints `RELEASE_CLEANUP=complete`.
 
 ## Signing setup
 
@@ -310,6 +329,7 @@ Release tooling can be verified without contacting Apple/GitHub or publishing:
 ```bash
 python3 Scripts/test-release.py
 python3 Scripts/test-deploy-iphone.py
+python3 Scripts/test-release-cleanup.py
 python3 Scripts/test-release-ios.py
 python3 Scripts/test-release-macos-app-store.py
 ```
