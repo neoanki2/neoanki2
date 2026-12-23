@@ -84,20 +84,24 @@ endpoint registry, tests, and generated `docs/api/` artifacts together.
   request. Preserve Apple's written rejection before claiming its issues fixed.
 - Use authenticated `gh` for GitHub and the official App Store Connect API through
   saved credentials. Publication does not install TestFlight or touch Store app
-  containers. A release request also authorizes upgrading this Mac's Homebrew
-  installation after Homebrew publication: refresh the tap, run
-  `brew upgrade --cask neoanki2/tap/neoanki2`, verify the installed version and
-  signature, and launch NeoAnki2 exactly once. Terminate the running app if needed
-  for a safe upgrade; preserve its library and settings. Complete this step rather
-  than giving the user an upgrade command. Skip it for an iOS-only release when
-  there is no newer Mac version. Report local installation separately from Store
-  submission and public availability.
+  containers. A release request also authorizes the controller's Homebrew
+  upgrade of this Mac. After Homebrew publication, `release.sh` refreshes the tap
+  and asks a running NeoAnki2 to quit (it never kills it). It upgrades the cask,
+  verifies the version, signature, and notarization, launches NeoAnki2 exactly
+  once, and writes `mac-upgrade.json`. Do not repeat these steps by hand. If the
+  run reports `mac:`, fix the cause and resume. Report local installation
+  separately from Store submission and public availability.
+- Once uploads are done, the command hands Apple processing and Store submission
+  to a detached `--background-submission` run and returns
+  (`RELEASE_APPLE_SUBMISSION=background`, log in `submission.log`). Report that
+  submission is in progress rather than waiting for it. Check
+  `./Scripts/release.sh --status` or that log when asked.
 - Every release also installs the latest released iOS version on the user's
   paired iPhone through `./Scripts/deploy-iphone.sh` and verifies the version
   reported by the device. Do not launch the app as an installation gate.
-  The controller uses its pinned source and this release's iOS version/build;
-  Mac-only releases retain the latest iOS version rather than inventing a new
-  one. Use `--device NAME_OR_IDENTIFIER` if multiple iPhones are available.
+  The controller signs the iOS Store archive's app for the phone; Mac-only
+  releases build the latest released iOS version from pinned source rather than
+  inventing a new one. Use `--device NAME_OR_IDENTIFIER` if multiple iPhones are available.
   Build/sign without the phone. The signed update installs as soon as it is
   ready, while Apple processes the Store uploads; do not wait for Store
   submission. Finish CI and phone preparation before asking for any phone
@@ -111,10 +115,11 @@ endpoint registry, tests, and generated `docs/api/` artifacts together.
   device receipts; never repeat an installation with an uncertain outcome.
   Release completion requires both the
   applicable Mac upgrade and the verified iPhone installation.
-- Finish successful releases by cleaning their disposable build outputs and
-  pinned worktrees after both local installations are verified. Keep receipts,
-  original logs, and production debug symbols; preserve pending/failed release
-  recovery inputs.
+- The controller cleans each successful release automatically once publication
+  and both local installations are verified (`RELEASE_CLEANUP=complete`). It
+  keeps receipts, original logs, and production debug symbols. Do not clean up by
+  hand. On `RELEASE_CLEANUP_ERROR`, fix the cause and run
+  `python3 Scripts/release_cleanup.py VERSION`.
 - Read `docs/RELEASING.md` for the workflow and recovery rules. Retired release
   entry points must not be used to allocate independent versions or bypass state.
 

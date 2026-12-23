@@ -282,12 +282,17 @@ class Workflow:
             source = plistlib.loads((self.source / file).read_bytes())
             entitlements[kind] = make_entitlements(source, profiles[kind], team, bundle)
             (self.output / (kind + "-entitlements.plist")).write_bytes(plistlib.dumps(entitlements[kind]))
-        self.mark("build")
-        derived = self.output / "DerivedData"
-        self.run(self.build_command(args, derived),
-                 timeout=900, log=self.output / "build.log")
         app = self.output / "NeoAnki2.app"
-        shutil.copytree(derived / "Build/Products/Release-iphoneos/NeoAnki2.app", app)
+        if args.app:
+            # A release signs the unsigned App Store archive's app, so the
+            # phone runs the exact binary submitted to Apple without a rebuild.
+            shutil.copytree(args.app.expanduser().resolve(), app, symlinks=True)
+        else:
+            self.mark("build")
+            derived = self.output / "DerivedData"
+            self.run(self.build_command(args, derived),
+                     timeout=900, log=self.output / "build.log")
+            shutil.copytree(derived / "Build/Products/Release-iphoneos/NeoAnki2.app", app)
         targets = [("widget", app / "PlugIns/NeoAnki2Widget.appex", "Widget-AdHoc.mobileprovision", WIDGET_ID),
                    ("app", app, "iOS-AdHoc.mobileprovision", APP_ID)]
         with self.signing_keychain(signing) as keychain:
@@ -450,11 +455,15 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="new directory for deployment artifacts and receipts")
     parser.add_argument("--version", help="release marketing version; requires --build")
     parser.add_argument("--build", help="release build number; requires --version")
+    parser.add_argument("--app", type=Path,
+                        help="unsigned Release NeoAnki2.app to sign instead of building (release archive)")
     parser.add_argument("--signing-dir", type=Path,
                         default=Path.home() / "Library/Application Support/NeoAnki2 Signing")
     args = parser.parse_args(argv)
     if args.resume and args.output:
         parser.error("--resume and --output cannot be combined")
+    if args.app and (args.resume or not args.version):
+        parser.error("--app needs --version/--build and cannot be combined with --resume")
     if args.wait_seconds < 0:
         parser.error("--wait-seconds must be nonnegative")
     if bool(args.version) != bool(args.build):

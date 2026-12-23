@@ -174,12 +174,14 @@ class PlanningTests(unittest.TestCase):
         class Release:
             def __init__(inner,github,api,app_id,state,directory,*args):
                 inner.state=state;inner.github=github;inner.path=directory/'release.json'
+                inner.directory=directory;inner.lock=threading.Lock()
             def validate(inner):calls.append(('verify',inner.state['tests']))
             def build(inner,c):calls.append(('build',c,inner.state['version'],inner.state['build']))
             def export(inner,c):calls.append(('export',c))
             def save(inner,remote=False):
-                controller.write_json(inner.path,inner.state)
-                if remote:inner.github.checkpoint(inner.path,inner.state)
+                with inner.lock:
+                    controller.write_json(inner.path,inner.state)
+                    if remote:inner.github.checkpoint(inner.path,inner.state)
             def finish_publication(inner):
                 calls.append(('finish-publication',inner.state['version']))
                 inner.save(remote=True)
@@ -216,7 +218,8 @@ class PlanningTests(unittest.TestCase):
              patch.object(controller,'preflight'),patch.object(controller,'make_api',return_value=(API(),'app')),\
              patch.object(controller,'install_release_iphone',side_effect=install),\
              patch.object(controller,'prepare_release_iphone',side_effect=prepare),\
-             patch.object(controller,'status',return_value={}):
+             patch.object(controller,'status',return_value={}),\
+             patch.object(controller,'clean_release',side_effect=lambda d,s,**k:calls.append(('cleanup',s['version'])) or {}):
             self.write('.gitignore','.build/\n')
             self.git('add','.');self.git('commit','-qm','merged release input')
             args = ['--defer-iphone'] if defer_phone else []
@@ -243,11 +246,14 @@ class PlanningTests(unittest.TestCase):
         # Resuming complete publication re-sends its checkpoint, which a failed upload may have missed.
         resumes = (1 if block_phone else 0) + (1 if defer_phone else 0)
         self.assertEqual([c for c in calls if c[0]=='finish-publication'],[('finish-publication','1.0.320')] * resumes)
-        # The phone update is prepared once, after exports and before publication completes.
+        # The phone update is prepared once, from the archive, before exports and publication complete.
         preparations = [c for c in calls if c[0]=='prepare-iphone']
         self.assertEqual(preparations, [] if defer_phone else [('prepare-iphone',False)])
         if preparations:
-            self.assertLess(calls.index(('export','ios')),calls.index(preparations[0]))
+            self.assertLess(calls.index(('build','ios','1.0.320','320')),calls.index(preparations[0]))
+        # Disposable outputs are cleaned exactly once, after both publication and the phone install.
+        self.assertEqual(calls.count(('cleanup','1.0.320')), 1)
+        self.assertGreater(calls.index(('cleanup','1.0.320')), max(i for i,c in enumerate(calls) if c[0]=='iphone'))
 
 
     def test_clean_synchronized_main_is_the_release_source(self):
@@ -527,6 +533,89 @@ class LocalIPhoneTests(unittest.TestCase):
             hub.checkpoint(self.directory / 'release.json', self.release.state)
         public = json.loads((self.directory / controller.STATE_ASSET).read_text())
         self.assertNotIn('local_iphone', public)
+
+
+class LocalMacTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+        self.app = self.directory / 'NeoAnki2.app'
+        self.release = type('Release', (), {})()
+        self.release.directory = self.directory
+        self.release.state = {'revision': 'merged-sha', 'version': '1.0.322', 'build': '322',
+                              'selected': ['homebrew'], 'phases': {'homebrew': {'status': 'published'}}}
+        self.release.save = lambda: None
+        self.installed = '1.0.321'; self.running = True; self.calls = []
+
+    def plist(self):
+        (self.app / 'Contents').mkdir(parents=True, exist_ok=True)
+        (self.app / 'Contents/Info.plist').write_bytes(controller.plistlib.dumps(
+            {'CFBundleShortVersionString': self.installed, 'CFBundleVersion': self.installed.split('.')[-1]}))
+
+    def fake_run(self, args, log=None, check=True, **kwargs):
+        self.calls.append(args[:3])
+        result = lambda code: subprocess.CompletedProcess(args, code)
+        if args[0] == 'pgrep':
+            return result(0 if self.running else 1)
+        if args[0] == 'pkill':
+            self.running = False
+        if args[0] == 'spctl':
+            Path(log).write_text('accepted\nsource=Notarized Developer ID\n')
+        return result(0) if not check else ''
+
+    def upgrade(self, args, **kwargs):
+        self.calls.append(args[:3]); self.installed = '1.0.322'; self.plist()
+        return subprocess.CompletedProcess(args, 0)
+
+    def test_upgrade_quits_the_app_verifies_it_and_launches_it_once(self):
+        self.plist()
+        with patch.object(controller, 'run', side_effect=self.fake_run), \
+             patch.object(controller.subprocess, 'run', side_effect=self.upgrade):
+            controller.upgrade_local_mac(self.release, self.app)
+            controller.upgrade_local_mac(self.release, self.app)
+        local = self.release.state['local_mac']
+        self.assertEqual((local['status'], local['version'], local['build']), ('upgraded', '1.0.322', '322'))
+        self.assertEqual([c[0] for c in self.calls], ['brew', 'brew', 'pgrep', 'pkill', 'pgrep', 'brew', 'codesign', 'spctl', 'open'])
+        receipt = json.loads(Path(local['receipt']).read_text())
+        self.assertEqual((receipt['launchCountAfterUpgrade'], receipt['notarizationAccepted']), (1, True))
+
+    def test_an_app_that_never_quits_is_not_killed(self):
+        self.plist()
+        never = lambda args, **kwargs: self.fake_run(args, **kwargs) if args[0] != 'pkill' else subprocess.CompletedProcess(args, 0)
+        with patch.object(controller, 'run', side_effect=never), \
+             patch.object(controller.time, 'monotonic', side_effect=[0, 0, 61]), patch.object(controller.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'did not quit'):
+                controller.upgrade_local_mac(self.release, self.app)
+        self.assertEqual(self.release.state['local_mac']['status'], 'blocked')
+        self.assertNotIn(['brew', 'upgrade', '--cask'], self.calls)
+
+    def test_ios_only_release_and_missing_cask_leave_the_mac_alone(self):
+        self.release.state['selected'] = ['ios']
+        with patch.object(controller, 'run', side_effect=AssertionError('touched the Mac')):
+            controller.upgrade_local_mac(self.release, self.app)
+        self.release.state['selected'] = ['homebrew']
+        with patch.object(controller, 'run', return_value=subprocess.CompletedProcess([], 1)):
+            controller.upgrade_local_mac(self.release, self.app)
+        self.assertEqual(self.release.state['local_mac']['status'], 'not_installed')
+        self.assertTrue(controller.locally_finished({**self.release.state, 'local_iphone': {'status': 'installed'}}))
+
+
+class BackgroundSubmissionTests(unittest.TestCase):
+    def test_apple_processing_continues_in_a_detached_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            release = type('Release', (), {})()
+            release.directory, release.state = Path(directory), {'version': '1.0.322'}
+            args = type('Args', (), {'config': Path('/c.json'), 'signing_dir': Path('/signing')})()
+            with patch.object(controller.subprocess, 'Popen') as popen:
+                controller.start_background_submission(release, args)
+            command = popen.call_args.args[0]
+            self.assertEqual(command[2:], ['--resume', '1.0.322', '--background-submission',
+                                           '--config', '/c.json', '--signing-dir', '/signing'])
+            self.assertTrue(popen.call_args.kwargs['start_new_session'])
+
+    def test_background_submission_is_only_a_resume(self):
+        with self.assertRaises(SystemExit), patch('sys.stderr'):
+            controller.main(['--background-submission'])
 
 
 class VersionTests(unittest.TestCase):

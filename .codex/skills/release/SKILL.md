@@ -121,9 +121,12 @@ before using the controller for publication.
 After source integration, the command handles change detection, version
 reservation, relevant headless checks, parallel builds, signing, Store
 upload/submission, Homebrew publication, and receipts.
-It also runs the local iPhone deployment automatically as soon as the signed
-update is ready, while Apple processes the Store uploads. It waits up to six
-hours for that processing, so an unattended release still submits.
+It also signs the phone update from the iOS Store archive and installs it as
+soon as it is ready, upgrades this Mac through Homebrew and launches it once,
+and cleans up. Once the uploads are done, it hands Apple processing and Store
+submission to a detached background run (`RELEASE_APPLE_SUBMISSION=background`,
+`submission.log`) and returns. That run waits up to six hours and cleans up when
+it finishes. Report submission as in progress instead of waiting for it.
 Do not reconstruct these phases or invoke the retired per-platform/fast/ship
 entry points. Do not run a release merely because the user asks to develop or
 edit the release process.
@@ -153,13 +156,12 @@ edit the release process.
 - Preserve Developer ID/Store signing, production CloudKit, privacy/package
   validation, and accepted Mac notarization. Do not strip quarantine or weaken
   signing. Use `gh` authentication for GitHub; never the GitHub connector.
-- A release request includes upgrading this Mac after Homebrew publication.
-  Refresh the tap, run `brew upgrade --cask neoanki2/tap/neoanki2`, verify the
-  installed version and signature, and launch NeoAnki2 exactly once. Terminate
-  the running app if necessary for a safe upgrade, preserving its library and
-  settings. Perform this step rather than handing the user a command. An iOS-only
-  release with no newer Mac version needs no local upgrade. Do not install
-  TestFlight or manipulate Store containers; no other GUI interaction is allowed.
+- The controller upgrades this Mac after Homebrew publication. It asks a running
+  NeoAnki2 to quit (never kills it), runs `brew upgrade --cask`, verifies the
+  version, signature, and notarization, launches NeoAnki2 once, and writes
+  `mac-upgrade.json`. Do not repeat these steps by hand. On a `mac:` error,
+  resolve it and resume. Do not install TestFlight or manipulate Store
+  containers; no other GUI interaction is allowed.
 - Every release also includes updating the user's paired iPhone. The controller
   invokes `./Scripts/deploy-iphone.sh` with pinned source and this release's
   iOS version/build (the latest released one for a Mac-only release), verifies the device-reported installed version, and saves
@@ -184,33 +186,13 @@ edit the release process.
 
 ## Cleanup
 
-Finish a release by reclaiming its disposable outputs, including older completed
-releases. Acquire the release lock and confirm `release.json` has `complete: true`
-and every selected channel is `published`, `submitted`, or `available`. Complete
-the current release's applicable local Mac upgrade and iPhone installation first.
-The local `release.json` must show `local_iphone.status: installed` with its
-verified deployment receipt. `complete: true` records publication completion
-only and is insufficient for cleanup on its own. Pending Apple review does not
-require retaining build directories; pending processing, failed/abandoned
-releases, and uncertain uploads must retain their recovery inputs.
-
-- Keep receipts/checkpoints, local-upgrade and iPhone deployment verification,
-  original validation and delivery logs, checksums, signing/notarization evidence, and production debug
-  symbols. Preserve matching dSYMs/symbol maps before deleting archives or build
-  trees; retain exact shipped executables when no matching symbols exist. A
-  verified compressed symbols archive is sufficient. Leave hash-referenced logs
-  unchanged so resume can still validate them.
-- Remove release-owned derived data, build caches, `.xcarchive` bundles, exported
-  apps/IPA/PKG files, and temporary tap clones. Remove the pinned source worktree
-  through Git after verifying its revision and clean tracked/untracked state;
-  force removal only when remaining ignored files are known generated outputs.
-  Delete a local published DMG only after authenticated `gh` confirms the remote
-  asset's SHA-256 matches the release receipt.
-- Limit deletion to completed version directories and scratch outputs created by
-  this release. Preserve unrelated worktrees/caches, the installed app, library
-  data, saved signing material, and remote release assets. Record removed paths
-  and reclaimed space in a small local cleanup receipt, verify retained evidence,
-  and report the space recovered with the release result.
+The controller runs `Scripts/release_cleanup.py` itself once publication and both
+local installations are verified, and prints `RELEASE_CLEANUP=complete` with the
+reclaimed bytes in `cleanup.json`. Report that result; do not delete release
+outputs by hand. On `RELEASE_CLEANUP_ERROR=`, fix the stated cause and run
+`python3 Scripts/release_cleanup.py VERSION`, which also cleans an older
+completed release. It refuses pending, failed, abandoned, or uncertain releases
+and preserves receipts, original logs, and production debug symbols.
 
 ## Record release bottlenecks
 

@@ -4,12 +4,14 @@ import argparse
 import base64
 import concurrent.futures
 import copy
+import datetime as dt
 import fcntl
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import sys
@@ -19,6 +21,7 @@ import time
 from types import SimpleNamespace
 
 from release_app_store import AppStorePublisher, Pending, listing, version_state
+from release_cleanup import cleanup as clean_release
 from release_plan import AppInputs, next_version, plan, tree, version_tuple
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,12 +29,15 @@ WORK = ROOT / ".build/releases"
 STATE_ASSET = "release-state.json"
 # Posted by Scripts/post-local-validation.sh after the pre-push checks pass.
 VALIDATION_CONTEXT = "Local validation"
-# Wait for Apple processing until the Store builds can be submitted, so an
-# unattended release does not stop with uploads left unsubmitted.
+# Apple processing takes minutes to hours. The command returns once the
+# uploads and local installs are done; a detached run of this controller waits
+# up to this long, submits the Store builds, and cleans up.
 PUBLICATION_WAIT_SECONDS = 6 * 60 * 60
 PUBLICATION_POLL_SECONDS = 30
 SIGNING = Path.home() / "Library/Application Support/NeoAnki2 Signing"
 TAP = "neoanki2/homebrew-tap"
+CASK = "neoanki2/tap/neoanki2"
+MAC_APP = Path("/Applications/NeoAnki2.app")
 
 
 def run(args, cwd=None, log=None, env=None, check=True, live=False):
@@ -571,7 +577,7 @@ def iphone_identity(state):
 
 
 def prepare_release_iphone(release):
-    """Build and sign the phone update while Store publication waits on Apple.
+    """Sign the phone update while the Store exports and uploads run.
 
     Needs no phone. Best effort: on failure no receipt is recorded, so
     install_release_iphone prepares a fresh attempt after publication.
@@ -593,6 +599,10 @@ def prepare_release_iphone(release):
         command = [str(ROOT / "Scripts/deploy-iphone.sh"), "--source-dir", str(release.source),
                    "--output", str(output), "--version", identity["version"], "--build", identity["build"],
                    "--signing-dir", str(release.signing), "--prepare-only"]
+        archived = release.directory / "ios/NeoAnki2.xcarchive/Products/Applications/NeoAnki2.app"
+        if "ios" in state["selected"] and archived.is_dir():
+            # The phone runs the exact binary submitted to Apple, without a fourth build.
+            command += ["--app", str(archived)]
         # Store exports have finished; keep Keychain search-list edits serialized anyway.
         with (WORK / "signing.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -693,10 +703,131 @@ def install_release_iphone(release, device=None):
         raise
 
 
+def upgrade_local_mac(release, app=MAC_APP):
+    """Upgrade this Mac's Homebrew install to the published release and launch it once.
+
+    Runs after Homebrew publication, while Apple processes the Store uploads.
+    A NeoAnki2 that does not quit on request is never killed: the step stops
+    so the library is not interrupted mid-write.
+    """
+    state = release.state
+    local = state.setdefault("local_mac", {"status": "planned"})
+    if (local.get("status") == "upgraded" or "homebrew" not in state["selected"]
+            or state["phases"]["homebrew"].get("status") != "published"):
+        return
+    if run(["brew", "list", "--cask", "--versions", "neoanki2"], check=False).returncode:
+        local.update(status="not_installed")
+        release.save()
+        print("MAC_UPGRADE_STATUS=not_installed", flush=True)
+        return
+    version, build = state["version"], state["build"]
+    log = release.directory / "mac-upgrade.log"
+
+    def installed():
+        try:
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        except OSError:
+            return None
+        return info.get("CFBundleShortVersionString"), info.get("CFBundleVersion")
+
+    try:
+        if installed() != (version, build):
+            run(["brew", "update", "--quiet"], log=log)
+            if run(["pgrep", "-x", "NeoAnki2"], check=False).returncode == 0:
+                run(["pkill", "-TERM", "-x", "NeoAnki2"], check=False)
+                deadline = time.monotonic() + 60
+                while run(["pgrep", "-x", "NeoAnki2"], check=False).returncode == 0:
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("NeoAnki2 did not quit; quit it and resume the release")
+                    time.sleep(1)
+            with log.open("ab") as stream:
+                upgrade = subprocess.run(["brew", "upgrade", "--cask", CASK], stdout=stream, stderr=subprocess.STDOUT)
+            if upgrade.returncode:
+                raise RuntimeError("brew upgrade failed; see " + str(log))
+        if installed() != (version, build):
+            raise RuntimeError(f"{app} is not {version} ({build}) after the Homebrew upgrade")
+        run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)],
+            log=release.directory / "mac-signature.log")
+        gatekeeper = release.directory / "mac-gatekeeper.log"
+        run(["spctl", "--assess", "-vv", str(app)], log=gatekeeper)
+        if "source=Notarized Developer ID" not in gatekeeper.read_text():
+            raise RuntimeError("Gatekeeper does not accept the upgraded app as notarized; see " + str(gatekeeper))
+        receipt = {"version": version, "build": build, "sourceRevision": state["revision"],
+                   "appPath": str(app), "installedAt": now(), "signatureVerified": True,
+                   "notarizationAccepted": True}
+        if not local.get("launched"):
+            run(["open", "-a", str(app)])
+            receipt.update(launchRequestedAt=now(), launchedAfterUpgrade=True, launchCountAfterUpgrade=1)
+        path = release.directory / "mac-upgrade.json"
+        write_json(path, receipt)
+        local.update(status="upgraded", version=version, build=build, launched=True, receipt=str(path))
+        local.pop("error", None)
+        release.save()
+        print("MAC_UPGRADE_STATUS=upgraded", flush=True)
+    except Exception as error:
+        local.update(status="blocked", error=str(error))
+        release.save()
+        raise
+
+
+def local_mac(release, errors):
+    """Upgrade this Mac after Homebrew publication; a failure is reported, not fatal to the Store channels."""
+    try:
+        upgrade_local_mac(release)
+    except Exception as error:
+        errors["mac"] = str(error)
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def locally_finished(state):
+    """Both local installs are verified (or the Mac had nothing to upgrade)."""
+    mac = state.get("local_mac", {}).get("status")
+    return (state.get("local_iphone", {}).get("status") == "installed"
+            and ("homebrew" not in state["selected"] or mac in ("upgraded", "not_installed")))
+
+
+def finish_release(release):
+    """Clean disposable outputs once publication and both local installs are done."""
+    state = release.state
+    if not state.get("complete") or not locally_finished(state) or state.get("cleanup", {}).get("status") == "complete":
+        return
+    try:
+        result = clean_release(release.directory, state, run=run, installed_mac_app=MAC_APP,
+                               github_assets=lambda version: release.github.assets(version))
+    except Exception as error:
+        state["cleanup"] = {"status": "blocked", "error": str(error)}
+        release.save()
+        print("RELEASE_CLEANUP_ERROR=" + str(error), flush=True)
+        return
+    state["cleanup"] = {"status": "complete", "reclaimed_bytes": result.get("reclaimed_bytes")}
+    release.save()
+    print("RELEASE_CLEANUP=complete reclaimed_bytes=" + str(result.get("reclaimed_bytes")), flush=True)
+
+
+def start_background_submission(release, args):
+    """Continue Apple processing, Store submission, and cleanup after this command returns.
+
+    The detached run waits for the release lock this process holds, so it
+    starts once the foreground command exits.
+    """
+    log = release.directory / "submission.log"
+    command = [sys.executable, str(ROOT / "Scripts/release.py"), "--resume", release.state["version"],
+               "--background-submission", "--config", str(args.config), "--signing-dir", str(args.signing_dir)]
+    with log.open("ab") as stream:
+        subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
+                         start_new_session=True)
+    print("RELEASE_APPLE_SUBMISSION=background", flush=True)
+    print("RELEASE_SUBMISSION_LOG=" + str(log), flush=True)
+
+
 def status(state, api, app_id):
     result = {"version": state["version"], "revision": state.get("revision"), "channels": {}}
-    if "local_iphone" in state:
-        result["local_iphone"] = state["local_iphone"]
+    for key in ("local_iphone", "local_mac", "cleanup"):
+        if key in state:
+            result[key] = state[key]
     for channel, released in state["channels"].items():
         receipt = state.get("phases", {}).get(channel, {})
         version = state["version"] if channel in state.get("selected", []) else released["version"]
@@ -726,9 +857,10 @@ def main(argv=None):
     mode.add_argument("--status", action="store_true", help="read-only latest release/Apple state")
     parser.add_argument("--version", help="optional explicit shared version, greater than all existing versions")
     parser.add_argument("--notes", default="Bug fixes and reliability improvements.", help="App Store What's New and release notes")
-    parser.add_argument("--wait-seconds", type=int, default=PUBLICATION_WAIT_SECONDS,
-                        help="bounded Apple processing/cancellation wait, so an unattended release still "
-                             "submits (default 21600, six hours; 0 returns a checkpoint immediately)")
+    parser.add_argument("--wait-seconds", type=int, default=0,
+                        help="seconds to wait for Apple processing before a detached run takes over "
+                             "submission (default 0; the detached run waits up to six hours)")
+    parser.add_argument("--background-submission", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--config", type=Path, default=SIGNING / "app-store-connect.json")
     parser.add_argument("--signing-dir", type=Path, default=SIGNING)
     parser.add_argument("--device", help="target iPhone name, CoreDevice identifier, or UDID for local installation")
@@ -746,9 +878,18 @@ def main(argv=None):
         parser.error("--offline is only available with --plan")
     if args.defer_iphone and args.device:
         parser.error("--defer-iphone cannot be combined with --device")
+    if args.background_submission and not args.resume:
+        parser.error("--background-submission requires --resume")
     WORK.mkdir(parents=True, exist_ok=True)
     with (WORK / "release.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            # The detached submitter queues behind the command that started it.
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if args.background_submission else fcntl.LOCK_NB))
+        except BlockingIOError:
+            active = WORK / "active.json"
+            version = json.loads(active.read_text())["version"] if active.exists() else "VERSION"
+            raise RuntimeError("Another release command is running, usually the background Apple submission; "
+                               "it ends after Apple processing. See " + str(WORK / version / "submission.log")) from None
         github = None if args.offline else GitHub()
         baseline, history = (json.loads((ROOT / ".release/baseline.json").read_text()), []) if args.offline else github.baseline()
         if args.status:
@@ -757,8 +898,8 @@ def main(argv=None):
             latest = dict(baseline)
             if local_path.exists():
                 saved = json.loads(local_path.read_text())
-                if saved.get("revision") == baseline.get("revision") and "local_iphone" in saved:
-                    latest["local_iphone"] = saved["local_iphone"]
+                if saved.get("revision") == baseline.get("revision"):
+                    latest.update({k: saved[k] for k in ("local_iphone", "local_mac", "cleanup") if k in saved})
             print(json.dumps(status(latest, api, app_id), indent=2))
             return 0
         if args.abandon:
@@ -799,7 +940,8 @@ def main(argv=None):
                 proposal["version"], proposal["build"] = allocate(baseline, history, api, app_id, args.version)
             print(json.dumps({k: v for k, v in proposal.items() if k != "inputs"}, indent=2))
             return 0
-        main_revision = github.main_source()
+        # The detached submitter publishes pinned source; the checkout may have moved on.
+        main_revision = None if args.background_submission else github.main_source()
         if not args.resume and not proposal["channels"] and not pending_state:
             print("No application changes; nothing to release.")
             return 0
@@ -843,6 +985,14 @@ def main(argv=None):
             github.checkpoint(WORK / state["version"] / "release.json", state)
         release = Release(github, api, app_id, state, WORK / state["version"], args.config.resolve(), args.signing_dir.resolve())
         release.signing_preflighted = resume is None
+        if args.background_submission:
+            errors, waiting = release.publish_until_ready(PUBLICATION_WAIT_SECONDS)
+            finish_release(release)
+            print(json.dumps({"version": state["version"], "pending": waiting, "errors": errors,
+                              "complete": state.get("complete", False)}, indent=2), flush=True)
+            if waiting or errors:
+                print("Resume with ./Scripts/release.sh --resume " + state["version"])
+            return 1 if errors or waiting else 0
         local_iphone = state.setdefault("local_iphone", {"status": "planned"})
         if args.defer_iphone and local_iphone["status"] != "installed":
             local_iphone["deferred"] = True
@@ -859,37 +1009,42 @@ def main(argv=None):
             # serialize Keychain exports, then publish independent channels together.
             with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
                 list(pool.map(release.build, state["selected"]))
-            for channel in state["selected"]:
-                release.export(channel)
-            release.save(remote=True)
-            if defer_iphone:
+            # Sign and install the phone update from the iOS archive while the
+            # Store exports, uploads, and Apple processing run.
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                delivering = None if defer_iphone else pool.submit(deliver_release_iphone, release, args.device)
+                for channel in state["selected"]:
+                    release.export(channel)
+                release.save(remote=True)
                 errors, waiting = release.publish_until_ready(args.wait_seconds)
-            else:
-                # Prepare and install the phone update while Apple processes the Store uploads.
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    delivering = pool.submit(deliver_release_iphone, release, args.device)
-                    errors, waiting = release.publish_until_ready(args.wait_seconds)
-                    phone_error = delivering.result()
-                # A failed early installation is reported once; resume retries it.
-                phone_attempted = state.get("local_iphone", {}).get("status", "planned") != "planned"
-                if phone_error:
-                    errors["iphone"] = phone_error
+                local_mac(release, errors)
+                phone_error = delivering.result() if delivering else None
+            # A failed early installation is reported once; resume retries it.
+            phone_attempted = not defer_iphone and state.get("local_iphone", {}).get("status", "planned") != "planned"
+            if phone_error:
+                errors["iphone"] = phone_error
         else:
             release.finish_publication()
+            local_mac(release, errors)
         if state.get("complete") and not defer_iphone and not phone_attempted:
             try:
                 install_release_iphone(release, args.device)
             except Exception as error:
                 errors["iphone"] = str(error)
+        finish_release(release)
         print(json.dumps(status(state, api, app_id), indent=2))
         print("RELEASE_RECEIPT=" + str(release.path))
         for channel, message in {**waiting, **errors}.items():
             print(channel + ": " + message)
         if local_iphone.get("deferred"):
             print("IPHONE_DEPLOY_STATUS=deferred")
-        if waiting and defer_iphone:
-            print("Resume publication with ./Scripts/release.sh --resume " + state["version"] + " --defer-iphone")
-        elif waiting or "iphone" in errors or local_iphone.get("deferred"):
+        store_errors = {c for c in errors if c in state["selected"]}
+        if waiting and not store_errors:
+            # Uploads are done; Apple processing alone remains. Submission and
+            # cleanup finish detached so this command need not wait for Apple.
+            start_background_submission(release, args)
+        if store_errors or {"iphone", "mac"} & errors.keys() or local_iphone.get("deferred"):
+            # A running background submission holds the lock; resume after it finishes.
             print("Resume with ./Scripts/release.sh --resume " + state["version"])
         return 1 if errors else 0
 
